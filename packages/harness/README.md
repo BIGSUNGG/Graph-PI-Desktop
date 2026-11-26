@@ -62,6 +62,10 @@ node packages/harness/src/cli.ts show   --group g1
 
 모든 명령은 `--group` 이 필수이고 `--id` 로 기존 레코드를 갱신할 수 있다. 성공 시 `ok <type> <id> seq=<n>` 한 줄을, 실패 시 오류 메시지를 stderr 로 쓰고 종료 코드 1 을 낸다.
 
+사용법은 CLI 가 직접 보여준다. `node packages/harness/src/cli.ts help` 는 명령 목록·공통 플래그·환경변수를,
+`node packages/harness/src/cli.ts <명령> --help` 는 그 명령의 사용법·플래그·예시를 출력한다(둘 다 상태를 쓰지 않는다).
+모르는 명령에는 `알 수 없는 명령` 과 함께 가까운 명령 이름을 제안한다.
+
 ## 테스트
 
 ```bash

@@ -1,7 +1,7 @@
 ---
 type: spec
 status: active
-updated: 2026-11-24
+updated: 2026-11-26
 tags: [hub, preset, harness, chat, goal, list, loop, audit]
 ---
 
@@ -305,6 +305,8 @@ Goal·List·Loop·Audit은 세션의 작업을 결과 단위로 관리하고, �
 Audit 세션은 읽기 전용 도구만 받는다. 감사 세션이 파일을 수정하거나 Goal 상태를 승인하는 도구를 직접 호출하지 못하게 한다. verdict 기록은 패키지가 감사 결과 채널로만 받는다.
 
 패키지가 없거나 앱이 기대하는 버전과 맞지 않으면 앱은 안내를 보여주고 Goal·List·Loop·Audit·TODO·에이전트 대화·에이전트 질문 기능을 비활성화한다. 채팅과 @참조는 앱 기능이므로 계속 동작한다.
+
+CLI 는 `help`·`--help`·`<명령> --help` 로 명령별 사용법·플래그·예시를 보여주고, 모르는 명령에는 가까운 명령 이름을 제안한다.
 
 ## 상태·오류 처리
 
