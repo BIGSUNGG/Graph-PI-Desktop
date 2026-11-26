@@ -639,3 +639,19 @@
 /* 보드 인라인 대화(수용기준 9) — 그래프 아래 한 줄 */
 .board-chat { border-top: 1px solid var(--line); }
 .board-chat .insp-chat { padding: 8px 12px; }
+
+/* ── 검색형 선택(ComboSelect) — 목업 #dialog 필드 톤 유지 ───────────── */
+.combo{position:relative;min-width:0}
+.combo-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 9px;border:1px solid var(--input-line);border-radius:8px;background:rgb(255 255 255 / .03);color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer;min-width:0}
+.combo-btn:hover,.combo-btn.on{border-color:var(--accent)}
+.combo-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.combo-caret{color:var(--dim);font-size:9px;flex:none}
+.combo-pop{position:absolute;z-index:40;top:calc(100% + 4px);left:0;right:0;display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:var(--shadow-pop)}
+.combo-input{width:100%;padding:5px 8px;border:1px solid var(--input-line);border-radius:7px;background:rgb(0 0 0 / .25);color:var(--text);font:inherit;font-size:12px;outline:none}
+.combo-input:focus{border-color:var(--accent)}
+.combo-list{display:flex;flex-direction:column;gap:2px;max-height:210px;overflow:auto}
+.combo-item{padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.combo-item.on{background:rgb(81 162 255 / .16);color:#cfe3ff}
+.combo-item[aria-selected="true"]{color:var(--accent)}
+.combo-empty{padding:5px 8px;font-size:11px;color:var(--dim)}
+.dialog-actions,.dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}

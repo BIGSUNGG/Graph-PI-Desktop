@@ -58,7 +58,7 @@ test('사이드바 "새 그룹" 은 #dialog 백드롭과 .dialog 를 열고 Esc 
     await window.getByTitle('새 그룹').click();
     await expect(window.locator('#dialog')).toBeVisible();
     await expect(window.locator('#dialog .dialog')).toBeVisible();
-    await expect(window.locator('#dialog .dialog h2')).toHaveText('새 그룹');
+    await expect(window.locator('#dialog .dialog > h2')).toHaveText('새 그룹');
 
     await window.keyboard.press('Escape');
     await expect(window.locator('#dialog')).toHaveCount(0);

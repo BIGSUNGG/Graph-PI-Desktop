@@ -22,7 +22,10 @@ export async function listProjects(): Promise<OrcaRunResult<OrcaProject[]>> {
       }
     }
   }
-  return { ok: true, result: projects }
+  // 경로를 확정하지 못한 프로젝트는 고아 항목이다(스모크·시나리오 실행 뒤 남은 행).
+  // Orca CLI 에 프로젝트 삭제 명령이 없어 목록에서 빼는 것이 유일한 정리 수단이고,
+  // 경로가 없으면 그룹 허브 cwd·워크트리 기준으로 쓸 수 없어 어차피 선택 대상이 아니다.
+  return { ok: true, result: projects.filter((project) => project.path !== '') }
 }
 
 /**

@@ -5,10 +5,10 @@
  * 대신 목업 인스펙터의 `삭제`(mock/index.html:1778, 2663-2690)를 이 다이얼로그에 모아,
  * 워크트리 삭제는 항상 확인 다이얼로그(`worktree-delete`)를 거치게 한다.
  */
-import { useState, type ReactElement } from 'react';
-import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../shared/contract/index.ts';
-import { MODELS } from '../../../shared/contract/index.ts';
+import { useEffect, useState, type ReactElement } from 'react';
+import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, SelectOption } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
+import { ComboSelect } from './ComboSelect.tsx';
 // 순환 import 처럼 보이지만, 이 함수는 클릭 시점에만 쓰인다(모듈 평가 중에는 접근하지 않는다).
 import { openWorktreeDeleteDialog } from './DialogHost.tsx';
 
@@ -44,7 +44,16 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
   const [branch, setBranch] = useState('');
   const [base, setBase] = useState('main');
   const [parentWorktreeId, setParentWorktreeId] = useState('');
-  const [model, setModel] = useState<string>(MODELS[0] ?? '');
+  const [model, setModel] = useState<string>('');
+  const [models, setModels] = useState<SelectOption[]>([]);
+  // 모델 목록은 그룹 생성과 같은 출처(Pi 설정)를 쓴다.
+  useEffect(() => {
+    const client = readApi();
+    if (client === null) return;
+    void client.invoke('models:list', undefined).then((options) => {
+      setModels(options);
+    });
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -89,6 +98,11 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
     props.onClose();
   };
 
+  // 베이스 브랜치 후보: 지금 보이는 워크트리 브랜치 + main. 없는 값은 목록에 없다(직접 입력은 못 한다).
+  const baseOptions: SelectOption[] = [...new Set(['main', ...worktrees.map((entry) => entry.branch)])].map(
+    (branch) => ({ value: branch, label: branch }),
+  );
+
   return (
     <>
       <div className="dlg-body">
@@ -101,20 +115,19 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
           <div className="grid2">
             <label className="field">
               <span className="lbl">레포지토리</span>
-              <select
+              <ComboSelect
+                label="레포지토리"
                 value={repo}
-                onChange={(event) => {
-                  setRepo(event.target.value);
+                options={orca.projects.map((project) => ({
+                  value: project.id,
+                  label: `${project.displayName} · ${project.path}`,
+                }))}
+                placeholder={orca.projects.length === 0 ? '프로젝트 없음' : '저장소 선택'}
+                onChange={(next) => {
+                  setRepo(next);
                   setError(null);
                 }}
-              >
-                {orca.projects.length === 0 ? <option value="">프로젝트 없음</option> : null}
-                {orca.projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.displayName} · {project.path}
-                  </option>
-                ))}
-              </select>
+              />
             </label>
             <label className="field">
               <span className="lbl">이름</span>
@@ -142,10 +155,13 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
             </label>
             <label className="field">
               <span className="lbl">베이스 브랜치</span>
-              <input
+              <ComboSelect
+                label="베이스 브랜치"
                 value={base}
-                onChange={(event) => {
-                  setBase(event.target.value);
+                options={baseOptions}
+                placeholder="main"
+                onChange={(next) => {
+                  setBase(next);
                 }}
               />
             </label>
@@ -154,34 +170,32 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
           <div className="grid2">
             <label className="field">
               <span className="lbl">모델</span>
-              <select
+              <ComboSelect
+                label="모델"
                 value={model}
-                onChange={(event) => {
-                  setModel(event.target.value);
+                options={models}
+                placeholder={models.length === 0 ? '모델 목록 없음' : '기본 모델'}
+                emptyLabel="기본 모델"
+                onChange={(next) => {
+                  setModel(next);
                 }}
-              >
-                {MODELS.map((entry) => (
-                  <option key={entry} value={entry}>
-                    {entry}
-                  </option>
-                ))}
-              </select>
+              />
             </label>
             <label className="field">
               <span className="lbl">부모 워크트리</span>
-              <select
+              <ComboSelect
+                label="부모 워크트리"
                 value={parentWorktreeId}
-                onChange={(event) => {
-                  setParentWorktreeId(event.target.value);
+                options={worktrees.map((worktree) => ({
+                  value: worktree.id,
+                  label: `${worktree.name} · ${worktree.branch}`,
+                }))}
+                placeholder="없음 (루트로 추가)"
+                emptyLabel="없음 (루트로 추가)"
+                onChange={(next) => {
+                  setParentWorktreeId(next);
                 }}
-              >
-                <option value="">없음 (루트로 추가)</option>
-                {worktrees.map((worktree) => (
-                  <option key={worktree.id} value={worktree.id}>
-                    {worktree.name} · {worktree.branch}
-                  </option>
-                ))}
-              </select>
+              />
             </label>
           </div>
 
