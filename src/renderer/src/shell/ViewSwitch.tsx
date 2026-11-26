@@ -9,6 +9,7 @@
 import type { ReactElement } from 'react';
 import type { ViewId } from '../../../shared/contract/index.ts';
 import { useApp, useDispatch, useSelectedGroup, useSessions } from '../state/hooks.ts';
+import { onTablistKeyDown } from './tablist.ts';
 
 type NavItem = {
   id: ViewId;
@@ -69,6 +70,9 @@ const NAV_ITEMS: readonly NavItem[] = [
   },
 ];
 
+/** tablist 키보드 이동의 기준 순서(화면에 그리는 순서와 같다). */
+const NAV_IDS: readonly ViewId[] = NAV_ITEMS.map((item) => item.id);
+
 export function ViewSwitch(): ReactElement {
   const { settings, index, orca } = useApp();
   const actions = useDispatch();
@@ -84,7 +88,19 @@ export function ViewSwitch(): ReactElement {
   };
 
   return (
-    <nav className="nav" id="nav" role="tablist" aria-label="화면 전환">
+    // `.nav` 는 세로 배치(mock.css `.nav{flex-direction:column}`)라 vertical 이동(↑↓)을 쓴다.
+    <nav
+      className="nav"
+      id="nav"
+      role="tablist"
+      aria-label="화면 전환"
+      aria-orientation="vertical"
+      onKeyDown={(event) => {
+        onTablistKeyDown(event, NAV_IDS, settings.view, 'vertical', (view) => {
+          actions.setView(view);
+        });
+      }}
+    >
       {NAV_ITEMS.map((item) => {
         const active = settings.view === item.id;
         const count = counts[item.id];
@@ -93,9 +109,13 @@ export function ViewSwitch(): ReactElement {
             key={item.id}
             type="button"
             role="tab"
+            id={`view-tab-${item.id}`}
             aria-selected={active}
             aria-label={item.label}
+            aria-controls="view-panel"
+            tabIndex={active ? 0 : -1}
             className={active ? 'nav-item is-active' : 'nav-item'}
+            data-tab-id={item.id}
             data-view={item.id}
             title={`${item.label} · ${item.countLabel} ${String(count)}`}
             onClick={() => {

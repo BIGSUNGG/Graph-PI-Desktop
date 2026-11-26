@@ -13,10 +13,14 @@ import type {
   IpcResult,
 } from '../../../shared/contract/index.ts';
 import { shortModel } from '../board/layout.ts';
+import { onTablistKeyDown } from '../shell/tablist.ts';
 import { useApp, useDispatch } from '../state/hooks.ts';
 
 const LIST_LIMIT = 200;
 const HIT_LIMIT = 100;
+
+/** 기간 탭 순서(표시 순서와 같다). tablist 키보드 이동과 roving tabindex 가 이 순서를 쓴다. */
+const PERIOD_IDS = ['recent', 'all'] as const;
 
 /** 목업 `ROLE`(:2163). 계약의 `role` 은 자유 문자열이라 표에 없으면 그대로 보여준다. */
 const ROLE_LABEL: Record<string, string> = {
@@ -236,11 +240,25 @@ export function HistoryView(): ReactElement {
         <button className="btn" type="submit" disabled={busy}>
           {busy ? '검색 중…' : '검색'}
         </button>
-        <div className="tabs" role="tablist" aria-label="기간">
+        <div
+          className="tabs"
+          role="tablist"
+          aria-label="기간"
+          onKeyDown={(event) => {
+            onTablistKeyDown(event, PERIOD_IDS, includeOlder ? 'all' : 'recent', 'horizontal', (period) => {
+              setIncludeOlder(period === 'all');
+            });
+          }}
+        >
           <button
             type="button"
             role="tab"
+            id="history-tab-recent"
+            data-tab-id="recent"
             aria-selected={!includeOlder}
+            aria-controls="history-panel"
+            // roving tabindex: Tab 키는 선택된 탭에만 멈춘다.
+            tabIndex={includeOlder ? -1 : 0}
             className={includeOlder ? 'tab' : 'tab is-active'}
             onClick={() => {
               setIncludeOlder(false);
@@ -251,7 +269,11 @@ export function HistoryView(): ReactElement {
           <button
             type="button"
             role="tab"
+            id="history-tab-all"
+            data-tab-id="all"
             aria-selected={includeOlder}
+            aria-controls="history-panel"
+            tabIndex={includeOlder ? 0 : -1}
             className={includeOlder ? 'tab is-active' : 'tab'}
             onClick={() => {
               setIncludeOlder(true);
@@ -279,7 +301,13 @@ export function HistoryView(): ReactElement {
 
       {error !== null ? <p className="muted">검색 오류: {error}</p> : null}
 
-      <div className="history-list">
+      {/* 기간 탭이 바꾸는 내용(목록·검색결과)을 담는 기존 요소가 패널이다. */}
+      <div
+        className="history-list"
+        id="history-panel"
+        role="tabpanel"
+        aria-labelledby={includeOlder ? 'history-tab-all' : 'history-tab-recent'}
+      >
         {hits === null
           ? entries.length === 0
             ? <p className="empty">조건에 맞는 세션이 없습니다.</p>
