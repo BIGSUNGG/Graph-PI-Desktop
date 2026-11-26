@@ -2,12 +2,12 @@
  * 계약 배럴 + IPC 채널 정의. main·preload·renderer 가 모두 이 파일을 통해 타입을 공유한다.
  * 규칙: 렌더러는 이 디렉터리만 import 한다.
  */
-import type { AppStatus, Banner, ListFilter, Settings, ViewId, PresetKind } from './app.ts';
+import type { AppStatus, Settings, PresetKind } from './app.ts';
 import type { OrcaSnapshot } from './orca.ts';
 import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
 import type { HistoryEntry, HistoryListQuery, HistorySearchQuery, IndexProgress } from './history.ts';
-import type { RefCandidate, RefKind, RefResolution, RefToken, RefValidation } from './refs.ts';
+import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
 
 export const CONTRACT_VERSION = 1;
 
@@ -30,6 +30,9 @@ export type AnswerQuestionRequest = {
   questionId: string;
   answer: Record<string, string[]>;
 };
+
+/** 선택 목록 한 줄. `value` 는 IPC 로 넘길 값, `label` 은 화면에 보이는 이름이다. */
+export type SelectOption = { value: string; label: string };
 
 export type CreateGroupRequest = {
   name: string;
@@ -102,6 +105,9 @@ export type IpcRequests = {
 
   'group:create': { req: CreateGroupRequest; res: CreateGroupResult };
   'group:delete': { req: DeleteGroupRequest; res: MutationResult };
+
+  /** Pi 설정(`~/.pi/agent/models-store.json`)에서 읽은 모델 목록. 읽지 못하면 빈 배열. */
+  'models:list': { req: void; res: SelectOption[] };
 
   'worktree:create': { req: CreateWorktreeRequest; res: MutationResult };
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };

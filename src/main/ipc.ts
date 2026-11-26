@@ -43,6 +43,7 @@ import { planHub, samePath } from './pi/hub.ts';
 import { runCommands } from './harness/commands.ts';
 import { RESUME_PROMPT, resumeSession } from './harness/resume.ts';
 import { planDelivery } from './pi/messages.ts';
+import { readModelOptions } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
 import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
@@ -526,6 +527,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // ── 검색 인덱스 ───────────────────────────────────────────────
   handle('history:list', (query: HistoryListQuery) => index.list(query));
   handle('history:search', async (query: HistorySearchQuery): Promise<HistorySearchResult> => index.search(query));
+  /** 모델 선택지 — Pi 설정에서 읽는다(없으면 빈 배열, 렌더러는 그대로 빈 목록을 보여준다). */
+  handle('models:list', () => readModelOptions());
+
   handle('history:index', (): IndexProgress => index.progress());
 
   // ── 참조 ──────────────────────────────────────────────────────
