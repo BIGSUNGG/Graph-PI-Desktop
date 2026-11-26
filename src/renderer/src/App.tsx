@@ -50,7 +50,8 @@ function Shell(): ReactElement {
       <RailHeader />
       <div className="workspace">
         <Sidebar onCreateGroup={onCreateGroup} />
-        <main className="main">
+        {/* 화면 전환 탭(`ViewSwitch`)의 `aria-controls` 대상. 랜드마크 role(=main)을 덮어쓰지 않고 id 만 준다. */}
+        <main className="main" id="view-panel">
           <AppBanner />
           {/* 목업 `header.topbar`(mock/index.html:633-636): 제목 + 설명 + 오른쪽 액션. */}
           <header className="topbar">

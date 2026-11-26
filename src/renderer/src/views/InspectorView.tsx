@@ -45,6 +45,7 @@ import {
 } from '../state/selectors.ts';
 import { SlotBadges } from '../state/slot-badges.tsx';
 import { InlineChat } from '../chat/InlineChat.tsx';
+import { onTablistKeyDown } from '../shell/tablist.ts';
 
 const TAB_LABEL: Record<InspectorTab, string> = { goal: 'Goal', list: 'List', loop: 'Loop', audit: 'Audit' };
 const TAB_ORDER: readonly InspectorTab[] = ['goal', 'list', 'loop', 'audit'];
@@ -109,6 +110,13 @@ export function InspectorView(): ReactElement {
     loop: loops.length,
     audit: audits.length,
   };
+  // 탭 ↔ 패널 연결. 본문을 담는 **이미 있는** 요소에만 роль을 준다(새 감싸는 요소는 CSS 를 깨뜨린다).
+  // 본문 자리는 상태에 따라 셋 중 하나만 그려지므로 같은 id 를 써도 DOM 에서 중복되지 않는다.
+  const panelAttrs = {
+    id: 'insp-panel',
+    role: 'tabpanel',
+    'aria-labelledby': `insp-tab-${settings.inspectorTab}`,
+  } as const;
 
   return (
     <aside className="inspector" aria-label="인스펙터" data-inspector-scope={isHub ? 'group' : 'session'}>
@@ -134,13 +142,27 @@ export function InspectorView(): ReactElement {
         )}
       </p>
       {session === null ? null : <InlineChat session={session} worktrees={worktrees} />}
-      <div className="sup-tabs insp-tabs" role="tablist" aria-label="인스펙터 탭">
+      <div
+        className="sup-tabs insp-tabs"
+        role="tablist"
+        aria-label="인스펙터 탭"
+        onKeyDown={(event) => {
+          onTablistKeyDown(event, TAB_ORDER, settings.inspectorTab, 'horizontal', (tab) => {
+            actions.setInspectorTab(tab);
+          });
+        }}
+      >
         {TAB_ORDER.map((tab) => (
           <button
             key={tab}
             type="button"
             role="tab"
+            id={`insp-tab-${tab}`}
+            data-tab-id={tab}
             aria-selected={settings.inspectorTab === tab}
+            aria-controls="insp-panel"
+            // roving tabindex: Tab 키는 선택된 탭에만 멈춘다.
+            tabIndex={settings.inspectorTab === tab ? 0 : -1}
             className={settings.inspectorTab === tab ? 'sup-tab is-active' : 'sup-tab'}
             aria-disabled={harnessMissing}
             onClick={() => {
@@ -154,11 +176,15 @@ export function InspectorView(): ReactElement {
       </div>
 
       {harnessMissing ? (
-        <p className="empty">하네스 상태가 없어 Goal·List·Loop·Audit 을 표시할 수 없습니다.</p>
+        <p className="empty" {...panelAttrs}>
+          하네스 상태가 없어 Goal·List·Loop·Audit 을 표시할 수 없습니다.
+        </p>
       ) : empty ? (
-        <p className="empty">노드를 선택하면 세션 상세가 보입니다.</p>
+        <p className="empty" {...panelAttrs}>
+          노드를 선택하면 세션 상세가 보입니다.
+        </p>
       ) : (
-        <div className="sup-panel insp-body">
+        <div className="sup-panel insp-body" {...panelAttrs}>
         {scopedSessionId === null ? null : (
           <QuestionCards sessionId={scopedSessionId} variant="panel" />
         )}
