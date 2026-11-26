@@ -1,0 +1,348 @@
+/**
+ * CLI 도움말 표 — cli.ts 가 실제로 읽는 명령·플래그를 한 곳에 적고, cli.ts 는 COMMANDS 를 여기서 가져다 쓴다.
+ * 도움말과 동작이 두 곳에서 갈라지지 않게 하려는 의도다(에이전트는 이 문구만 보고 명령을 만든다).
+ */
+
+export type CommandHelp = {
+  summary: string;
+  usage: readonly string[];
+  flags: readonly (readonly [string, string])[];
+  examples: readonly string[];
+};
+
+export const COMMANDS = [
+  'goal',
+  'list',
+  'loop',
+  'todo',
+  'audit',
+  'ask',
+  'say',
+  'command',
+  'show',
+  'archive',
+] as const;
+
+export type CommandName = (typeof COMMANDS)[number];
+
+/**
+ * 도움말에 쓸 실행 접두사를 만든다. 에이전트는 git-bash 에서 도움말 예시를 복사해 실행하므로
+ * 역슬래시는 이스케이프로 먹힌다 — 경로를 `/` 로 바꿔 bash 에서 그대로 쓸 수 있게 한다.
+ * 경로에 공백이 있어도 깨지지 않게 따옴표로 감싼다.
+ */
+export function invocationFor(scriptPath: string): string {
+  return `node "${scriptPath.replaceAll('\\', '/')}"`;
+}
+
+export const COMMON_FLAGS: readonly (readonly [string, string])[] = [
+  ['--group <id>', '그룹 id (모든 명령 필수)'],
+  ['--writer <id>', '기록자 세션 id (기본 cli)'],
+  ['--session <id>', '기록할 세션 id (기본은 --writer 값)'],
+  ['--id <id>', '레코드 id — 같은 id 로 다시 쓰면 마지막 레코드가 이긴다'],
+];
+
+const ENV_VARS: readonly (readonly [string, string])[] = [
+  ['GRAPH_PI_DATA_DIR', '상태 폴더 (기본 ~/.graph-pi/data)'],
+];
+
+export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
+  goal: {
+    summary: 'Goal 생성·완료·중단·조건 개정',
+    usage: [
+      `goal --group <id> --objective "<목적>" --check "<완료 조건>" [--check ...]`,
+      `goal complete --group <id> --id <goalId> [--summary "<요약>"]`,
+      `goal abort --group <id> --id <goalId> [--reason "<사유>"]`,
+      `goal --group <id> --id <goalId> --revision-bump "<사유>" --check "<완료 조건>"`,
+    ],
+    flags: [
+      ['--objective <text>', 'Goal 목적 (생성 시 필수)'],
+      [
+        '--check <text>',
+        '완료 조건 (생성 시 하나 이상, 반복 지정) — revision-bump 호출도 이 플래그를 요구한다',
+      ],
+      ['--status <status>', 'active | auditing | complete | paused | aborted (기본 active)'],
+      [
+        '--pause-reason <reason>',
+        'user | agent | audit_error | question | loop_bounds | dependency | standby | blocked',
+      ],
+      ['--loop <loopId>', '연결할 Loop id'],
+      ['--parent-list-item <id>', '이 Goal 을 배정한 List 항목 id'],
+      ['--parent-goal <goalId>', '부모 Goal id'],
+      [
+        '--id <goalId>',
+        '대상 Goal id (complete·abort·revision-bump 에서 필수, 생성 시에는 레코드 id)',
+      ],
+      ['--goal-id <goalId>', '--id 대신 쓸 대상 Goal id (complete·abort·revision-bump)'],
+      [
+        '--summary <text>',
+        'complete 의 완료 요약 — 현재 revision 을 승인한 Audit 이 없으면 완료는 거부된다',
+      ],
+      ['--reason <text>', 'abort 의 중단 사유 (생략 가능)'],
+      [
+        '--revision-bump <text>',
+        '조건 개정 사유 — revision 을 올려 이전 승인을 무효화한다 (현재 --check 를 함께 넘겨야 통과한다)',
+      ],
+    ],
+    examples: [
+      `goal --group g1 --writer s1 --id goal_1 --objective "로그인 API 완성" --check "npm test"`,
+      `goal complete --group g1 --id goal_1 --summary "테스트 통과"`,
+      `goal abort --group g1 --id goal_1 --reason "범위 변경"`,
+      `goal --group g1 --id goal_1 --revision-bump "완료 조건 변경" --check "npm test"`,
+    ],
+  },
+  list: {
+    summary: 'List 항목 생성·하위 Goal 고정',
+    usage: [
+      `list --group <id> --title "<제목>" [--state queued|active] [--goal <goalId>]`,
+      `list freeze --group <id> [--goal-id <goalId> ...]`,
+    ],
+    flags: [
+      ['--title <text>', '항목 제목 (생성 시 필수, freeze 에서는 읽지 않는다)'],
+      ['--state <state>', 'queued | active (기본 queued)'],
+      ['--goal <goalId>', '이 항목의 Goal id'],
+      ['--parent-goal <goalId>', '상위 Goal id'],
+      ['--order <n>', '큐 순서 (기본 seq)'],
+      ['--child-goal <goalId>', '하위 Goal id (반복 지정)'],
+      ['--frozen', '하위 Goal 집합을 지금 고정한다'],
+      ['--note <text>', '통합 메모'],
+      [
+        '--goal-id <goalId>',
+        'freeze 에서 고정할 하위 Goal id (반복 지정, 생략 시 기존 집합) — 아직 고정되지 않은 항목 전체에 적용된다',
+      ],
+    ],
+    examples: [
+      `list --group g1 --writer hub --title "로그인 API" --state queued`,
+      `list --group g1 --title "로그인 API" --child-goal goal_1 --child-goal goal_2`,
+      `list freeze --group g1 --goal-id goal_1 --goal-id goal_2`,
+    ],
+  },
+  loop: {
+    summary: 'Loop 시작·측정 기록',
+    usage: [
+      `loop --group <id> --goal <goalId> --target "<목표>" --measure "<측정 명령>" [--value <n>]`,
+      `loop measure --group <id> --loop <loopId> --value <n> [--exit-code <n>]`,
+    ],
+    flags: [
+      ['--goal <goalId>', 'Loop 이 향하는 Goal id (생성 시 필수, measure 에서는 그 Goal 의 최신 Loop)'],
+      ['--target <text>', '목표 설명 (생성 시 필수)'],
+      ['--measure <cmd>', '측정 명령 (생성 시 필수)'],
+      ['--direction <dir>', 'min | max (기본 min)'],
+      ['--value <n>', '측정값 (measure 에서 필수)'],
+      ['--iteration <n>', '반복 회차 (기본 0)'],
+      ['--max <n>', '최대 반복 (기본 50)'],
+      ['--time-limit <n>', '시간 상한(초)'],
+      ['--token-limit <n>', '토큰 상한'],
+      ['--tokens-used <n>', '사용 토큰 (기본 0)'],
+      ['--status <status>', 'idle | running | waiting | paused | done | stopped (기본 idle)'],
+      ['--loop <loopId>', '대상 Loop id (measure) — 생략하면 --goal 의 최신 Loop'],
+      ['--loop-id <loopId>', '--loop 대신 쓸 대상 Loop id (--id 도 같은 값으로 읽는다)'],
+      ['--exit-code <n>', '측정 명령 종료 코드 (기본 0)'],
+      ['--stderr <text>', '측정 명령 stderr 요약'],
+    ],
+    examples: [
+      `loop --group g1 --writer s1 --id loop_1 --goal goal_1 --target "실패 0" --measure "npm test" --value 3`,
+      `loop measure --group g1 --loop loop_1 --value 0 --exit-code 0`,
+    ],
+  },
+  todo: {
+    summary: 'TODO 생성·상태 갱신',
+    usage: [
+      `todo --group <id> --text "<할 일>" [--status todo|doing|done] [--scope session|group]`,
+      `todo --group <id> --id <todoId> --text "<할 일>" --status done`,
+    ],
+    flags: [
+      ['--text <text>', '할 일 내용 (필수)'],
+      ['--status <status>', 'todo | doing | done (기본 todo)'],
+      ['--scope <scope>', 'session | group (기본 session)'],
+    ],
+    examples: [`todo --group g1 --writer s1 --text "로그인 화면 점검" --status doing`],
+  },
+  audit: {
+    summary: 'Audit 기록·시작·종료·생략',
+    usage: [
+      `audit --group <id> --goal <goalId> [--gate <gate> ...] [--summary "<근거>"]`,
+      `audit start --group <id> --goal <goalId>`,
+      `audit finish --group <id> --goal <goalId> --summary "<근거>" [--gate <gate> ...]`,
+      `audit skip --group <id> --goal <goalId> --reason "<사유>" [--by <id>]`,
+    ],
+    flags: [
+      ['--goal <goalId>', '감사 대상 Goal id (필수)'],
+      [
+        '--gate <gate>',
+        'passed | pending | none (반복 지정 — 모두 passed 여야 approved, 아니면 rejected)',
+      ],
+      ['--verdict <verdict>', 'approved | rejected | impossible | error (--gate 가 없을 때, 기본 approved)'],
+      ['--summary <text>', '판정 근거 요약 (진행 중인 Audit 을 끝낼 때 필수)'],
+      ['--scope <scope>', 'session | parent | group (기본 session)'],
+      ['--audit-session <id>', '감사 세션 id'],
+      [
+        '--revision <n>',
+        '감사 대상 revision (기본 1 — start·finish 는 생략 시 대상 Goal 의 현재 revision, 진행 중 Audit 을 끝낼 때는 그 Audit 의 revision)',
+      ],
+      ['--commit <hash>', '감사 기록에 고정할 커밋 해시 (감사 중 변경 판정 기준)'],
+      ['--cwd <path>', '워크트리 상태를 비교할 경로 (기본 현재 디렉터리)'],
+      ['--report <text>', '상세 보고'],
+      ['--model <name>', '감사에 쓴 모델'],
+      ['--reason <text>', 'skip 사유 (skip 에서 필수)'],
+      ['--by <id>', 'skip 을 결정한 주체 (생략하면 "skip" 이 기록된다 — 지정 권장)'],
+    ],
+    examples: [
+      `audit --group g1 --writer audit-agent --goal goal_1 --gate passed --summary "테스트 통과"`,
+      `audit start --group g1 --writer audit-agent --goal goal_1`,
+      `audit finish --group g1 --goal goal_1 --gate none --summary "만료 처리 누락"`,
+      `audit skip --group g1 --goal goal_1 --reason "하위 Goal 없음" --by hub`,
+    ],
+  },
+  ask: {
+    summary: '사용자 질문 남기기',
+    usage: [`ask --group <id> --question "<질문>" [--option <a> ...] [--multi]`],
+    flags: [
+      ['--question <text>', '질문 본문 (필수)'],
+      ['--header <text>', '질문 제목 (기본 질문)'],
+      ['--option <label>', '선택지 (반복 지정)'],
+      ['--multi', '복수 선택 허용'],
+      ['--sequence <n>', '질문 순번 (기본 seq)'],
+    ],
+    examples: [
+      `ask --group g1 --writer s1 --question "배포 시점?" --option 지금 --option 내일`,
+    ],
+  },
+  say: {
+    summary: '세션 사이 메시지 남기기',
+    usage: [
+      `say --group <id> --text "<본문>" [--from <sessionId>] [--to <sessionId>]`,
+    ],
+    flags: [
+      ['--text <text>', '메시지 본문 (필수)'],
+      ['--from <sessionId>', '보내는 세션 id (기본 기록자)'],
+      ['--to <sessionId>', '받는 세션 id (기본 기록자)'],
+    ],
+    examples: [`say --group g1 --from s1 --to s2 --text "API 스키마 확정했습니다"`],
+  },
+  command: {
+    summary: '워크트리·세션 조작 요청',
+    usage: [`command --group <id> --action <action> --target <id> [--value "<새 이름>"]`],
+    flags: [
+      [
+        '--action <action>',
+        'remove-worktree | rename-worktree | remove-session | rename-session (필수)',
+      ],
+      ['--target <id>', '대상 워크트리 또는 세션 id (필수)'],
+      ['--value <text>', 'rename 일 때 새 이름'],
+    ],
+    examples: [
+      `command --group g1 --writer hub --action rename-worktree --target wt1 --value "로그인 API"`,
+    ],
+  },
+  show: {
+    summary: '그룹 상태 스냅샷(JSON) 출력',
+    usage: [`show --group <id>`],
+    flags: [],
+    examples: [`show --group g1`],
+  },
+  archive: {
+    summary: '아카이브된 Goal 과 Audit 이력 출력',
+    usage: [`archive --group <id>`],
+    flags: [],
+    examples: [`archive --group g1`],
+  },
+};
+
+function padded(entries: readonly (readonly [string, string])[]): string[] {
+  const width = Math.max(...entries.map(([name]) => name.length));
+  return entries.map(([name, desc]) => `  ${name.padEnd(width)}  ${desc}`);
+}
+
+function renderOverview(invocation: string): string {
+  const commandEntries = COMMANDS.map((name): readonly [string, string] => [
+    name,
+    COMMAND_HELP[name].summary,
+  ]);
+  const lines = [
+    '하네스 CLI — 그룹 상태(Goal·List·Loop·Audit·TODO·질문·메시지)를 append-only 로 남긴다.',
+    '',
+    '사용법:',
+    `  ${invocation} <명령> [플래그...]`,
+    `  ${invocation} <명령> --help`,
+    `  ${invocation} help [명령]`,
+    '',
+    '명령:',
+    ...padded(commandEntries),
+    '',
+    '공통 플래그:',
+    ...padded(COMMON_FLAGS),
+    '',
+    '환경변수:',
+    ...padded(ENV_VARS),
+    '',
+    `명령별 사용법은 \`${invocation} <명령> --help\` 로 확인한다.`,
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * usage·examples 는 명령부터 적는다(호출 경로는 렌더할 때 붙인다) — 실행 접두사가 실제 호출 경로와
+ * 어긋나면 에이전트가 복사한 예시가 실패하므로, 접두사는 호출자만 정한다.
+ */
+function renderCommandHelp(name: CommandName, invocation: string): string {
+  const help = COMMAND_HELP[name];
+  const lines = [
+    `${name} — ${help.summary}`,
+    '',
+    '사용법:',
+    ...help.usage.map((usage) => `  ${invocation} ${usage}`),
+  ];
+  if (help.flags.length > 0) {
+    lines.push('', '플래그:', ...padded(help.flags));
+  }
+  lines.push(
+    '',
+    '예시:',
+    ...help.examples.map((example) => `  ${invocation} ${example}`),
+    '',
+    `공통 플래그와 환경변수는 \`${invocation} help\` 에서 확인한다.`,
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * 인자가 없으면 명령 목록·공통 플래그·환경변수 개요를, 명령을 주면 그 명령의 사용법·플래그·예시를 돌려준다.
+ * `invocation` 은 `node "<경로>"` 같은 완성된 실행 접두사 — 실제 호출 경로를 그대로 보여주려고 받는다.
+ * 모르는 이름은 호출자가 이미 걸러내지만, 도움말이 예외로 실패하지 않도록 개요로 물러난다.
+ */
+export function renderHelp(command: string | undefined, invocation: string): string {
+  const known = COMMANDS.find((candidate) => candidate === command);
+  return known === undefined ? renderOverview(invocation) : renderCommandHelp(known, invocation);
+}
+
+/** 레벤슈타인 편집거리 — 오타 제안에만 쓰므로 의존성 없이 직접 센다. */
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const substituted = (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1);
+      const deleted = (previous[j] ?? 0) + 1;
+      const inserted = (current[j - 1] ?? 0) + 1;
+      current.push(Math.min(substituted, deleted, inserted));
+    }
+    previous = current;
+  }
+  return previous[b.length] ?? 0;
+}
+
+/**
+ * 편집거리 2 이내에서 가장 가까운 후보를 돌려준다. 거리가 같으면 앞의 후보를 지킨다
+ * (COMMANDS 순서가 곧 추천 우선순위다). 후보가 없으면 null.
+ */
+export function suggest(input: string, candidates: readonly string[]): string | null {
+  let best: string | null = null;
+  let bestDistance = 3; // 3 은 제안하지 않는 거리 — 2 이하만 후보가 된다.
+  for (const candidate of candidates) {
+    const distance = editDistance(input, candidate);
+    if (distance >= bestDistance) continue;
+    best = candidate;
+    bestDistance = distance;
+  }
+  return best;
+}

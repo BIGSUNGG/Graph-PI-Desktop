@@ -34,6 +34,7 @@ import type {
   TodoRecord,
 } from '../../../src/shared/contract/harness.ts';
 import { execFileSync } from 'node:child_process';
+import { COMMANDS, invocationFor, renderHelp, suggest } from './cli-help.ts';
 import { makeEnvelope } from './envelope.ts';
 import { dataDir } from './paths.ts';
 import { createHarnessStore } from './store.ts';
@@ -73,8 +74,6 @@ function commandAction(value: string): AgentCommandAction {
   if (found === undefined) throw new Error(`알 수 없는 action: ${value} (가능: ${COMMAND_ACTIONS.join(', ')})`);
   return found;
 }
-
-const COMMANDS = ['goal', 'list', 'loop', 'todo', 'audit', 'ask', 'say', 'command', 'show', 'archive'] as const;
 
 const AUDIT_GATES: readonly AuditGate[] = ['passed', 'pending', 'none'];
 
@@ -785,16 +784,52 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
   return 0;
 }
 
+/** `--help`·`-h` 는 위치와 무관하게 도움말 요청이다(플래그 값으로 쓰일 일이 없는 이름). */
+function helpRequested(argv: string[]): boolean {
+  return argv.includes('--help') || argv.includes('-h');
+}
+
+function isCommand(name: string): name is (typeof COMMANDS)[number] {
+  return (COMMANDS as readonly string[]).includes(name);
+}
+
+const invocation = invocationFor(process.argv[1] ?? 'packages/harness/src/cli.ts');
+
+/** 모르는 명령은 오타일 수 있다 — 제안과 도움말 경로를 알려 세션이 스스로 고치게 한다(종료 코드 2 는 유지). */
+function unknownCommand(command: string): number {
+  process.stderr.write(`알 수 없는 명령: ${command}\n`);
+  const hint = suggest(command, COMMANDS);
+  if (hint !== null) process.stderr.write(`혹시 '${hint}' 인가요?\n`);
+  process.stderr.write(`도움말: ${invocation} help\n`);
+  return 2;
+}
+
 async function run(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
-  if (args.command === '' || args.command === 'help') {
-    process.stdout.write(`commands: ${COMMANDS.join(' | ')}\n`);
+  // 도움말은 아무것도 쓰지 않는 경로다 — 그룹 검사·저장소 생성보다 먼저 끝낸다.
+  if (
+    args.command === '' ||
+    args.command === 'help' ||
+    args.command === '--help' ||
+    args.command === '-h'
+  ) {
+    const target = args.positionals[0];
+    if (target === undefined) {
+      process.stdout.write(renderHelp(undefined, invocation));
+      return 0;
+    }
+    // `help <모르는명령>` 은 모르는 명령 호출과 같게 다룬다.
+    if (!isCommand(target)) return unknownCommand(target);
+    process.stdout.write(renderHelp(target, invocation));
     return 0;
   }
-  if (!(COMMANDS as readonly string[]).includes(args.command)) {
-    process.stderr.write(`알 수 없는 명령: ${args.command}\n`);
-    return 2;
+  // 도움말은 기록을 남기지 않는다 — --group 이 없어도 여기서 끝난다.
+  if (helpRequested(argv)) {
+    if (!isCommand(args.command)) return unknownCommand(args.command);
+    process.stdout.write(renderHelp(args.command, invocation));
+    return 0;
   }
+  if (!isCommand(args.command)) return unknownCommand(args.command);
 
   const store = createHarnessStore({ dataDir: process.env['GRAPH_PI_DATA_DIR'] ?? dataDir() });
   const groupId = required(args, 'group');
