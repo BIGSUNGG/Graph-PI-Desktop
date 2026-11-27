@@ -3,13 +3,13 @@
  * 메시지·전송·질문 응답은 chat/* 컴포넌트가 맡고, 여기서는 선택과 재조회 트리거만 관리한다.
  */
 import { useEffect, useState, type ReactElement } from 'react';
-import type { SessionState } from '../../../shared/contract/index.ts';
 import { clockOf, shortModel } from '../board/layout.ts';
 import { Composer } from '../chat/Composer.tsx';
 import { MessageStream } from '../chat/MessageStream.tsx';
 import { QuestionCards } from '../chat/QuestionCards.tsx';
 import { SessionList } from '../chat/SessionList.tsx';
 import { useApp, useDispatch, useSelectedGroup, useSessions } from '../state/hooks.ts';
+import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 
 export function ChatView(): ReactElement {
   const { selection } = useApp();
@@ -52,7 +52,7 @@ export function ChatView(): ReactElement {
           {current === null ? null : (
             <span className={`pill ${current.state}`}>
               <span className="d" />
-              {STATE_LABEL[current.state]}
+              {SESSION_STATE_LABEL[current.state]}
             </span>
           )}
           <span className="meta">
@@ -77,11 +77,3 @@ export function ChatView(): ReactElement {
     </div>
   );
 }
-
-/** 목업 `STATE_LABEL`(mock/index.html:748-750 의 pill 텍스트). */
-const STATE_LABEL: Record<SessionState, string> = {
-  running: '실행 중',
-  done: '완료',
-  idle: '대기',
-  failed: '실패',
-};
