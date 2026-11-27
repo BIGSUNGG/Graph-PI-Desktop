@@ -1,21 +1,10 @@
 /**
  * 하네스 CLI — Pi 세션이 bash 로 호출해 그룹 상태(Goal/List/Loop/Audit/TODO/질문/메시지)를 append 한다.
  * 앱은 같은 파일을 읽기만 하므로 두 프로세스가 동시에 열어도 안전하다(append-only).
+ * 명령·플래그·예시의 단일 기준은 cli-help.ts 의 COMMAND_HELP(`help` 명령)다.
  *
- *   node packages/harness/src/cli.ts goal --group g1 --writer s1 --objective "..." [--status active]
- *   node packages/harness/src/cli.ts goal complete --group g1 --id goal_1 [--summary "..."]
- *   node packages/harness/src/cli.ts goal --group g1 --id goal_1 --revision-bump "완료 조건 변경"
- *   node packages/harness/src/cli.ts list --group g1 --writer s1 --title "..." [--state queued]
- *   node packages/harness/src/cli.ts list freeze --group g1 [--goal-id goal_1 --goal-id goal_2]
- *   node packages/harness/src/cli.ts loop --group g1 --writer s1 --goal g1-goal --target "..." --measure "npm test" [--value 3]
- *   node packages/harness/src/cli.ts loop measure --group g1 --loop loop_1 --value 3 [--exit-code 0]
- *   node packages/harness/src/cli.ts todo --group g1 --writer s1 --text "..." [--status done]
- *   node packages/harness/src/cli.ts audit --group g1 --writer audit-agent --goal g1-goal --verdict approved --summary "..."
- *   node packages/harness/src/cli.ts audit start --group g1 --writer audit-agent --goal g1-goal
- *   node packages/harness/src/cli.ts audit finish --group g1 --goal g1-goal --gate passed --summary "..."
- *   node packages/harness/src/cli.ts ask --group g1 --writer s1 --question "..." --option a --option b
- *   node packages/harness/src/cli.ts say --group g1 --from s1 --to s1 --text "..."
- *   node packages/harness/src/cli.ts show --group g1
+ * 입력·사용법 오류는 validateUsage 가 저장소를 만들기 전에 argv 만으로 걸러 exit 2 로 끝낸다(아무것도 쓰지 않는다).
+ * 저장된 상태를 읽어야 아는 오류(대상 없음·허용되지 않는 전이)만 exit 1 이다. 최상위 catch 도 UsageError 는 2 로 매핑한다.
  */
 import type {
   AgentCommandAction,
@@ -23,23 +12,32 @@ import type {
   AgentMessageRecord,
   AuditGate,
   AuditRecord,
+  AuditScope,
   AuditVerdict,
   GoalRecord,
+  GoalStatus,
   HarnessEnvelope,
   HarnessRecord,
   ListItemRecord,
+  ListItemState,
+  LoopDirection,
   LoopRecord,
+  LoopStatus,
   LoopStopReason,
+  PauseReason,
   QuestionRecord,
   TodoRecord,
+  TodoScope,
+  TodoStatus,
 } from '../../../src/shared/contract/harness.ts';
 import { execFileSync } from 'node:child_process';
-import { COMMANDS, invocationFor, renderHelp, suggest } from './cli-help.ts';
+import { COMMAND_HELP, COMMON_FLAGS, COMMANDS, SUBCOMMANDS, invocationFor, renderHelp, suggest } from './cli-help.ts';
+import type { CommandName } from './cli-help.ts';
 import { makeEnvelope } from './envelope.ts';
 import { dataDir } from './paths.ts';
 import { createHarnessStore } from './store.ts';
 import type { HarnessStore } from './store.ts';
-import { completeGoal } from './state/goal.ts';
+import { cancelGoal, completeGoal } from './state/goal.ts';
 import type { LoopResult } from './state/loop.ts';
 import { recordMeasurement, stopLoop } from './state/loop.ts';
 import { finishAudit } from './state/audit.ts';
@@ -61,12 +59,44 @@ type Args = { command: string; flags: Map<string, string[]>; positionals: string
 
 type Ctx = { args: Args; store: HarnessStore; groupId: string; writer: string };
 
-const COMMAND_ACTIONS: readonly AgentCommandAction[] = [
+/**
+ * 입력·사용법 오류. 상태 오류(exit 1)와 섞이지 않게 별도 타입으로 구분한다 — 최상위 catch 가 2 로 매핑하므로
+ * validateUsage 를 빠져나온 인자 오류도 상태 오류로 오분류되지 않는다(저장소를 열기 전에 던지는 것이 원칙).
+ */
+class UsageError extends Error {
+  readonly command: string;
+
+  constructor(command: string, message: string) {
+    super(message);
+    this.name = 'UsageError';
+    this.command = command;
+  }
+}
+
+/**
+ * 계약 유니언에서 허용 목록에 없는 값 — 목록이 계약을 다 담았으면 never 다.
+ * `as const satisfies readonly X[]` 는 "목록의 값이 계약에 있다"만 증명하므로, 반대 방향(계약 ⊆ 목록)을 이 타입으로 증명한다.
+ */
+type MissingContractValues<Union extends string, List extends readonly Union[]> =
+  Exclude<Union, List[number]> extends never
+    ? unknown
+    : { readonly missingContractValues: Exclude<Union, List[number]> };
+
+/**
+ * 허용 목록을 계약 유니언에 묶는다. 계약에 값이 늘었는데 목록에 없으면 인자 타입이
+ * `List & { missingContractValues: … }` 가 되어 이 호출이 컴파일 오류가 난다 — 목록 수정을 강제한다.
+ */
+function contractValues<Union extends string>() {
+  return <List extends readonly Union[]>(list: List & MissingContractValues<Union, List>): List => list;
+}
+
+/** 허브가 요청하는 보드 조작 이름 — 계약 값만 받는다(commandAction 이 실행 가능한 값으로 좁힌다). */
+const COMMAND_ACTIONS = contractValues<AgentCommandAction>()([
   'remove-worktree',
   'rename-worktree',
   'remove-session',
   'rename-session',
-];
+] as const);
 
 /** 허브가 요청하는 보드 조작 이름을 계약 값으로 좁힌다(오타를 조용히 저장하지 않는다). */
 function commandAction(value: string): AgentCommandAction {
@@ -75,7 +105,313 @@ function commandAction(value: string): AgentCommandAction {
   return found;
 }
 
-const AUDIT_GATES: readonly AuditGate[] = ['passed', 'pending', 'none'];
+const AUDIT_GATES = contractValues<AuditGate>()(['passed', 'pending', 'none'] as const);
+
+/**
+ * 값 유니언 플래그의 허용 값 — `contractValues` 가 계약 값과의 양방향 일치를 컴파일 시점에 증명한다.
+ * 오타나 낡은 값을 상태 파일에 조용히 기록하지 않으려는 검증의 근거다.
+ */
+const GOAL_STATUSES = contractValues<GoalStatus>()(['active', 'auditing', 'complete', 'paused', 'aborted'] as const);
+const PAUSE_REASONS = contractValues<PauseReason>()([
+  'user',
+  'agent',
+  'audit_error',
+  'question',
+  'loop_bounds',
+  'dependency',
+  'standby',
+  'blocked',
+] as const);
+const LIST_STATES = contractValues<ListItemState>()(['queued', 'active'] as const);
+const LOOP_STATUSES = contractValues<LoopStatus>()([
+  'idle',
+  'running',
+  'waiting',
+  'paused',
+  'done',
+  'stopped',
+] as const);
+const LOOP_DIRECTIONS = contractValues<LoopDirection>()(['min', 'max'] as const);
+const TODO_STATUSES = contractValues<TodoStatus>()(['todo', 'doing', 'done'] as const);
+const TODO_SCOPES = contractValues<TodoScope>()(['session', 'group'] as const);
+const AUDIT_VERDICTS = contractValues<AuditVerdict>()(['approved', 'rejected', 'impossible', 'error'] as const);
+const AUDIT_SCOPES = contractValues<AuditScope>()(['session', 'parent', 'group'] as const);
+
+/** 명령별 값 검증 규칙 — 계약 유니언 값을 받는 플래그를 모두 적는다(build() 를 읽어 확인한 목록). */
+const VALUE_RULES: Partial<Record<CommandName, readonly (readonly [string, readonly string[]])[]>> = {
+  goal: [
+    ['status', GOAL_STATUSES],
+    ['pause-reason', PAUSE_REASONS],
+  ],
+  list: [['state', LIST_STATES]],
+  loop: [
+    ['status', LOOP_STATUSES],
+    ['direction', LOOP_DIRECTIONS],
+  ],
+  todo: [
+    ['status', TODO_STATUSES],
+    ['scope', TODO_SCOPES],
+  ],
+  audit: [
+    ['verdict', AUDIT_VERDICTS],
+    ['scope', AUDIT_SCOPES],
+    ['gate', AUDIT_GATES],
+  ],
+  command: [['action', COMMAND_ACTIONS]],
+};
+
+/**
+ * 명령별 필수 플래그. 각 항목은 "이 중 하나" 묶음이고, 모든 묶음이 채워져야 통과한다.
+ * argv 만으로 판정할 수 있는 요구만 적는다 — 저장된 상태가 있어야 아는 요구(대상 Goal 존재 등)는 여기 없다.
+ */
+type FlagRequirement = {
+  /** 하위 명령 이름. null 은 하위 명령 없는 직접 호출(`goal --group …`)이다. */
+  readonly sub: string | null;
+  readonly flags: readonly (readonly string[])[];
+  /** 이 플래그가 주어진 호출에만 적용한다(`goal --revision-bump` 는 생성이 아니다). */
+  readonly onlyWith?: string;
+  /** 이 플래그가 주어진 호출에는 적용하지 않는다(`goal --revision-bump` 는 --check 가 필요 없다). */
+  readonly exceptWith?: string;
+  /** 기본 문구(`--x 값이 필요합니다`) 대신 쓸 설명 — 사유가 분명한 경우에만 쓴다. */
+  readonly message?: string;
+};
+
+const REQUIRED_FLAGS: Partial<Record<CommandName, readonly FlagRequirement[]>> = {
+  goal: [
+    { sub: null, flags: [['objective']], exceptWith: 'revision-bump' },
+    {
+      sub: null,
+      flags: [['check']],
+      exceptWith: 'revision-bump',
+      message: '완료 조건이 하나 이상 필요합니다. --check "<검증 항목>" 을 지정하세요',
+    },
+    { sub: null, flags: [['id', 'goal-id']], onlyWith: 'revision-bump' },
+    { sub: 'complete', flags: [['id', 'goal-id']] },
+    { sub: 'abort', flags: [['id', 'goal-id']] },
+  ],
+  list: [{ sub: null, flags: [['title']] }],
+  loop: [
+    { sub: null, flags: [['goal'], ['target'], ['measure']] },
+    {
+      sub: 'measure',
+      flags: [['loop', 'loop-id', 'id', 'goal']],
+      message: '--loop 또는 --goal 값이 필요합니다',
+    },
+    { sub: 'measure', flags: [['value']] },
+  ],
+  todo: [{ sub: null, flags: [['text']] }],
+  audit: [
+    { sub: null, flags: [['goal']] },
+    { sub: 'start', flags: [['goal']] },
+    { sub: 'finish', flags: [['goal']] },
+    { sub: 'skip', flags: [['goal']] },
+    {
+      sub: 'skip',
+      flags: [['reason']],
+      message: '감사를 생략하려면 --reason "<사유>" 가 필요합니다',
+    },
+  ],
+  ask: [{ sub: null, flags: [['question']] }],
+  say: [{ sub: null, flags: [['text']] }],
+  command: [
+    { sub: null, flags: [['action']] },
+    { sub: null, flags: [['target']] },
+  ],
+};
+
+/** 숫자를 받는 플래그 — 형식 오류도 저장소를 열기 전에 걸러야 한다(num()·optionalNum() 과 같은 판정). */
+const NUMBER_FLAGS: Partial<Record<CommandName, readonly string[]>> = {
+  list: ['order'],
+  loop: ['value', 'iteration', 'max', 'time-limit', 'token-limit', 'tokens-used', 'exit-code'],
+  audit: ['revision'],
+  ask: ['sequence'],
+};
+
+/** 반복 지정이 정상인 플래그 — 값이 여러 개여도 따옴표 누락으로 보지 않는다. */
+const REPEATABLE_FLAGS: ReadonlySet<string> = new Set(['check', 'gate', 'option', 'child-goal', 'goal-id']);
+
+/** 검증을 통과한 유니언 값을 계약 타입으로 좁힌다 — 목록 밖 값은 null(호출부가 기본값을 쓴다). */
+function enumFlag<T extends string>(args: Args, name: string, values: readonly T[]): T | null {
+  const value = one(args, name);
+  if (value === null) return null;
+  return values.find((candidate) => candidate === value) ?? null;
+}
+
+/** `--state <state>` 같은 도움말 표기에서 플래그 이름만 뽑는다. */
+function flagNameOf(usage: string): string {
+  const match = /^--([^\s<]+)/.exec(usage);
+  return match?.[1] ?? usage;
+}
+
+/** 명령별 허용 플래그 = 도움말 표 + 공통 플래그. 표에 없으면 실행해도 거부된다(단일 기준 유지). */
+function allowedFlagNames(command: CommandName): Set<string> {
+  const names = new Set<string>();
+  for (const [usage] of COMMAND_HELP[command].flags) names.add(flagNameOf(usage));
+  for (const [usage] of COMMON_FLAGS) names.add(flagNameOf(usage));
+  return names;
+}
+
+/**
+ * 입력·사용법 오류 문구. 저장소를 만들기 전에 만들어 호출부가 exit 2 로 끝낸다(입력 오류는 아무것도 쓰지 않는다).
+ * 통과하면 null, 아니면 stderr 에 그대로 쓸 줄들을 돌려준다.
+ *
+ * 여기서는 argv 만으로 판정할 수 있는 오류만 본다 — 저장된 상태를 읽어야 아는 오류(대상 없음·허용되지 않는 전이)는
+ * 각 명령 핸들러가 상태 오류(exit 1)로 알린다. 덕분에 "입력 오류는 아무것도 쓰지 않는다"가 구조적으로 보장된다.
+ */
+function validateUsage(args: Args): string[] | null {
+  const command = args.command;
+  // 모르는 명령은 unknownCommand 가 제안·도움말과 함께 처리한다.
+  if (!isCommand(command)) return null;
+
+  // 위치 인자(3)를 먼저 본다 — 하위 명령 이름이 검증의 다음 단계 입력이기 때문이다.
+  const positionals = positionalLines(command, args);
+  if (positionals !== null) return positionals;
+  const sub = args.positionals[0] ?? null;
+
+  return (
+    unknownFlagLines(command, args) ??
+    multiWordFlagLines(command, args) ??
+    refusedVerdictLines(command, sub, args) ??
+    contractValueLines(command, args) ??
+    groupFlagLines(command, args) ??
+    requiredFlagLines(command, sub, args) ??
+    numberFlagLines(command, args) ??
+    auditBasisLines(command, sub, args)
+  );
+}
+
+/** 모르는 플래그 — 도움말 표에 없는 이름은 오타일 가능성이 높다. */
+function unknownFlagLines(command: CommandName, args: Args): string[] | null {
+  const allowed = allowedFlagNames(command);
+  for (const name of args.flags.keys()) {
+    if (allowed.has(name)) continue;
+    const hint = suggest(name, [...allowed]);
+    return [
+      `알 수 없는 플래그: --${name}`,
+      ...(hint === null ? [] : [`혹시 '--${hint}' 인가요?`]),
+      helpLine(command),
+    ];
+  }
+  return null;
+}
+
+/** 따옴표 없는 여러 단어 — 한 값을 받는 플래그에 단어가 여러 개 들어왔다. */
+function multiWordFlagLines(command: CommandName, args: Args): string[] | null {
+  for (const [name, values] of args.flags) {
+    if (values.length <= 1 || REPEATABLE_FLAGS.has(name)) continue;
+    return multiWordLines(command, name, values);
+  }
+  return null;
+}
+
+/** 위치 인자 — 명령 이름과 그 명령의 하위 명령 밖에는 받지 않는다. */
+function positionalLines(command: CommandName, args: Args): string[] | null {
+  const subcommands = SUBCOMMANDS[command] ?? [];
+  const [first, ...extra] = args.positionals;
+  if (subcommands.length === 0) {
+    return args.positionals.length > 0 ? multiWordLines(command, null, args.positionals) : null;
+  }
+  if (first !== undefined && !subcommands.includes(first)) {
+    const hint = suggest(first, subcommands);
+    return [
+      `알 수 없는 하위 명령: ${first}`,
+      ...(hint === null ? [] : [`혹시 '${hint}' 인가요?`]),
+      helpLine(command),
+    ];
+  }
+  return extra.length > 0 ? multiWordLines(command, null, extra) : null;
+}
+
+/** 하위 명령이 받지 않는 판정 플래그 — 조용히 버리면 남기지 않은 판정을 남긴 것처럼 보인다. */
+function refusedVerdictLines(command: CommandName, sub: string | null, args: Args): string[] | null {
+  if (command !== 'audit' || (sub !== 'start' && sub !== 'skip')) return null;
+  for (const name of ['verdict', 'gate']) {
+    if ((args.flags.get(name) ?? []).length === 0) continue;
+    return [`audit ${sub} 에서는 --${name} 를 받지 않습니다 — 판정은 audit finish 에서 남깁니다`, helpLine(command)];
+  }
+  return null;
+}
+
+/** 계약 유니언 값을 받는 플래그 — 허용 목록 밖 값은 기록하지 않고 허용 값을 알린다. */
+function contractValueLines(command: CommandName, args: Args): string[] | null {
+  for (const [flag, values] of VALUE_RULES[command] ?? []) {
+    for (const value of args.flags.get(flag) ?? []) {
+      if (values.includes(value)) continue;
+      return [`--${flag} 값 '${value}' 는 쓸 수 없습니다. 허용 값: ${values.join('|')}`, helpLine(command)];
+    }
+  }
+  return null;
+}
+
+/**
+ * 감사 판정 근거 — 직접 기록과 finish 는 `--verdict` 또는 `--gate` 중 하나가 필요하고 함께 쓸 수 없다.
+ * 게이트로 표현할 수 없는 판정(impossible·error)이 있으므로 `--verdict` 경로는 막지 않는다.
+ */
+function auditBasisLines(command: CommandName, sub: string | null, args: Args): string[] | null {
+  if (command !== 'audit' || (sub !== null && sub !== 'finish')) return null;
+  const verdictGiven = (args.flags.get('verdict') ?? []).length > 0;
+  const gateGiven = (args.flags.get('gate') ?? []).length > 0;
+  if (verdictGiven && gateGiven) {
+    return [
+      '--verdict 와 --gate 는 함께 쓸 수 없습니다 — 게이트로 판정하려면 --gate 만, 판정을 직접 적으려면 --verdict 만 쓰세요',
+      helpLine(command),
+    ];
+  }
+  if (verdictGiven || gateGiven) return null;
+  // 주어별 조사(은/는)를 섞지 않게 문장을 통째로 적는다 — 세션이 문구를 그대로 사용자에게 보여준다.
+  if (sub === 'finish') {
+    return [
+      'audit finish 는 --verdict 또는 --gate 가 필요합니다 (판정 없이 결과를 기록할 수 없습니다)',
+      helpLine(command),
+    ];
+  }
+  return [
+    'audit 은 --verdict 또는 --gate 가 필요합니다 (판정 없이 결과를 기록할 수 없습니다)',
+    helpLine(command),
+  ];
+}
+
+/**
+ * 값이 없거나 공백뿐인지 — `--summary "   "` 는 값이 없는 것과 같다.
+ * 공백만 넘긴 호출은 인자를 고쳐야 풀리는 문제이므로 상태 오류(1)가 아니라 사용법 오류(2)다.
+ */
+function blank(value: string | null): boolean {
+  return value === null || value.trim() === '';
+}
+
+/** 모든 명령에 --group 이 필요하다(공통 플래그) — 저장소 경로가 여기서 정해진다. */
+function groupFlagLines(command: CommandName, args: Args): string[] | null {
+  return blank(one(args, 'group')) ? ['--group 값이 필요합니다', helpLine(command)] : null;
+}
+
+/** 필수 플래그가 비어 있는 첫 묶음을 오류 줄로 만든다 — 모두 채워졌으면 null. */
+function requiredFlagLines(command: CommandName, sub: string | null, args: Args): string[] | null {
+  for (const rule of REQUIRED_FLAGS[command] ?? []) {
+    if (rule.sub !== sub) continue;
+    if (rule.onlyWith !== undefined && !args.flags.has(rule.onlyWith)) continue;
+    if (rule.exceptWith !== undefined && args.flags.has(rule.exceptWith)) continue;
+    const empty = rule.flags.find((names) => names.every((name) => blank(one(args, name))));
+    if (empty === undefined) continue;
+    const labels = empty.map((name) => `--${name}`).join(' 또는 ');
+    return [rule.message ?? `${labels} 값이 필요합니다`, helpLine(command)];
+  }
+  return null;
+}
+
+/**
+ * 숫자 플래그의 형식 오류 — num()·optionalNum() 과 같은 판정을 저장소를 열기 전에 한다.
+ * `Number('')`·`Number('  ')` 는 0 이므로 trim 이 빈 값이면 형식 오류로 본다(0 으로 조용히 기록하지 않는다).
+ */
+function numberFlagLines(command: CommandName, args: Args): string[] | null {
+  for (const name of NUMBER_FLAGS[command] ?? []) {
+    for (const value of args.flags.get(name) ?? []) {
+      const trimmed = value.trim();
+      if (trimmed !== '' && Number.isFinite(Number(trimmed))) continue;
+      return [`--${name} 는 숫자여야 합니다`, helpLine(command)];
+    }
+  }
+  return null;
+}
 
 function parseArgs(argv: string[]): Args {
   const [command = '', ...rest] = argv;
@@ -105,23 +441,25 @@ function one(args: Args, name: string): string | null {
 
 function required(args: Args, name: string): string {
   const value = one(args, name);
-  if (value === null || value === '') throw new Error(`--${name} 값이 필요합니다`);
+  // validateUsage 가 먼저 거르지만, 빠져나온 필수 인자도 상태 오류(1)가 아니라 사용법 오류(2)로 끝난다.
+  // 공백만 있는 값은 필드 하나가 통째로 공백이 되어 나중에 빈 요약으로 보이므로 누락과 같이 본다.
+  if (value === null || value.trim() === '') throw new UsageError(args.command, `--${name} 값이 필요합니다`);
   return value;
 }
 
 function num(args: Args, name: string, fallback: number): number {
   const value = one(args, name);
   if (value === null) return fallback;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) throw new Error(`--${name} 는 숫자여야 합니다`);
+  const parsed = value.trim() === '' ? Number.NaN : Number(value);
+  if (!Number.isFinite(parsed)) throw new UsageError(args.command, `--${name} 는 숫자여야 합니다`);
   return parsed;
 }
 
 function optionalNum(args: Args, name: string): number | null {
   const value = one(args, name);
   if (value === null) return null;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) throw new Error(`--${name} 는 숫자여야 합니다`);
+  const parsed = value.trim() === '' ? Number.NaN : Number(value);
+  if (!Number.isFinite(parsed)) throw new UsageError(args.command, `--${name} 는 숫자여야 합니다`);
   return parsed;
 }
 
@@ -130,13 +468,16 @@ function gateFlags(args: Args): AuditGate[] {
   const raw = args.flags.get('gate') ?? [];
   return raw.map((value) => {
     const gate = AUDIT_GATES.find((candidate) => candidate === value);
-    if (gate === undefined) throw new Error(`--gate 는 ${AUDIT_GATES.join('|')} 중 하나여야 합니다`);
+    if (gate === undefined) {
+      throw new UsageError(args.command, `--gate 는 ${AUDIT_GATES.join('|')} 중 하나여야 합니다`);
+    }
     return gate;
   });
 }
 
-function verdictFlag(args: Args): AuditVerdict {
-  return (one(args, 'verdict') ?? 'approved') as AuditVerdict;
+function verdictFlag(args: Args): AuditVerdict | null {
+  const value = one(args, 'verdict');
+  return value === null ? null : (AUDIT_VERDICTS.find((candidate) => candidate === value) ?? null);
 }
 
 /** 감사 기록의 시작·종료 차이. `audit start` 는 running 으로만 남기고 verdict 는 finish 에서 쓴다(§10.4). */
@@ -149,12 +490,19 @@ function auditStamp(args: Args): {
   const revision = num(args, 'revision', 1);
   const pinned = pinCommit(String(revision), one(args, 'commit') ?? '');
   const gates = gateFlags(args);
-  const starting = args.positionals[0] === 'start';
-  const skipping = args.positionals[0] === 'skip';
+  const sub = args.positionals[0] ?? null;
+
+  let state: AuditRecord['state'] = 'finished';
+  if (sub === 'start') state = 'running';
+  else if (sub === 'skip') state = 'skipped';
+
+  // 감사 시작·생략은 판정을 남기지 않는다 — 판정은 직접 기록·finish 경로에서만 남고, 둘 다 판정 근거를 요구한다.
+  let verdict: AuditVerdict | null = null;
+  if (state === 'finished') verdict = gates.length > 0 ? auditVerdict(gates) : verdictFlag(args);
 
   return {
-    state: starting ? 'running' : skipping ? 'skipped' : 'finished',
-    verdict: starting || skipping ? null : gates.length > 0 ? auditVerdict(gates) : verdictFlag(args),
+    state,
+    verdict,
     // 감사 시작 시 커밋 해시를 고정한다(§10.4) — 감사 중 변경 판정의 기준값이다.
     commitHash: pinned.commit === '' ? null : pinned.commit,
     revision,
@@ -182,8 +530,8 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
           passed: false,
           evidence: null,
         })),
-        status: (one(args, 'status') ?? 'active') as GoalRecord['status'],
-        pauseReason: (one(args, 'pause-reason') ?? null) as GoalRecord['pauseReason'],
+        status: enumFlag(args, 'status', GOAL_STATUSES) ?? 'active',
+        pauseReason: enumFlag(args, 'pause-reason', PAUSE_REASONS),
         auditAttemptCount: 0,
         revision: 1,
         loopId: one(args, 'loop'),
@@ -203,7 +551,7 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
         goalId: one(args, 'goal'),
         parentGoalId: one(args, 'parent-goal'),
         title: required(args, 'title'),
-        state: (one(args, 'state') ?? 'queued') as ListItemRecord['state'],
+        state: enumFlag(args, 'state', LIST_STATES) ?? 'queued',
         queueOrder: num(args, 'order', envelope.seq),
         childGoalIds: args.flags.get('child-goal') ?? [],
         supersededGoalIds: [],
@@ -225,7 +573,7 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
         sessionId,
         target: required(args, 'target'),
         measureCmd: required(args, 'measure'),
-        direction: one(args, 'direction') === 'max' ? 'max' : 'min',
+        direction: enumFlag(args, 'direction', LOOP_DIRECTIONS) ?? 'min',
         currentValue: value,
         bestValue: value,
         iteration: num(args, 'iteration', 0),
@@ -233,7 +581,7 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
         timeLimitSeconds: optionalNum(args, 'time-limit'),
         tokenLimit: optionalNum(args, 'token-limit'),
         tokensUsed: num(args, 'tokens-used', 0),
-        status: (one(args, 'status') ?? 'idle') as LoopRecord['status'],
+        status: enumFlag(args, 'status', LOOP_STATUSES) ?? 'idle',
         pauseKind: null,
         stopReason: null,
         measureExitCode: optionalNum(args, 'exit-code'),
@@ -248,10 +596,10 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
     case 'todo': {
       const record: TodoRecord = {
         ...env('todo'),
-        scope: one(args, 'scope') === 'group' ? 'group' : 'session',
+        scope: enumFlag(args, 'scope', TODO_SCOPES) ?? 'session',
         sessionId,
         title: required(args, 'text'),
-        status: (one(args, 'status') ?? 'todo') as TodoRecord['status'],
+        status: enumFlag(args, 'status', TODO_STATUSES) ?? 'todo',
         createdBySessionId: sessionId,
         createdAt: now,
         updatedAt: now,
@@ -263,11 +611,12 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
       const record: AuditRecord = {
         ...env('audit'),
         goalId: required(args, 'goal'),
-        scope: (one(args, 'scope') ?? 'session') as AuditRecord['scope'],
+        scope: enumFlag(args, 'scope', AUDIT_SCOPES) ?? 'session',
         auditSessionId: one(args, 'audit-session'),
         state: stamp.state,
         skipReason: stamp.state === 'skipped' ? (one(args, 'reason') ?? '') : null,
-        skippedBy: stamp.state === 'skipped' ? (one(args, 'by') ?? args.positionals[0] ?? null) : null,
+        // 생략 주체를 하위 명령 이름("skip")으로 남기면 누가 생략했는지 알 수 없다 — 작성자를 쓴다.
+        skippedBy: stamp.state === 'skipped' ? (one(args, 'by') ?? envelope.writer) : null,
         skippedAt: stamp.state === 'skipped' ? now : null,
         verdict: stamp.verdict,
         commitHash: stamp.commitHash,
@@ -347,6 +696,29 @@ function fail(message: string): number {
   return 1;
 }
 
+/** 사용법 오류의 마지막 줄 — 세션이 바로 도움말을 찾아가게 실행 경로를 그대로 알려준다. */
+function helpLine(command: string): string {
+  return `도움말: ${invocation} ${command} --help`;
+}
+
+/** 입력·사용법 오류는 stderr 여러 줄 + exit 2. 상태 파일은 건드리지 않는다(검증이 먼저다). */
+function usageFail(lines: readonly string[]): number {
+  process.stderr.write(`${lines.join('\n')}\n`);
+  return 2;
+}
+
+/**
+ * 따옴표를 빠뜨려 한 값이 여러 단어로 쪼개진 경우. 어느 플래그의 값인지 알려 주면 고치기 쉽다 —
+ * 플래그를 특정할 수 없으면(위치 인자) 일반 문구로 알린다.
+ */
+function multiWordLines(command: string, flag: string | null, words: readonly string[]): string[] {
+  const subject = flag === null ? '값' : `--${flag} 값`;
+  return [
+    `따옴표 없이 여러 단어를 넘긴 것 같습니다: ${subject}은 "${words.join(' ')}" 처럼 따옴표로 감싸세요`,
+    helpLine(command),
+  ];
+}
+
 /** 같은 id 를 다시 append 하면 마지막 레코드가 이긴다(applyRecords) — 전이는 seq 만 올려 덧붙인다. */
 async function appendNext(
   store: HarnessStore,
@@ -386,7 +758,8 @@ function pinRevisionFlag(args: Args, revision: number): void {
 /** `goal complete` — 승인된 Audit 이 없으면 거부한다(§10.1, §38). */
 async function goalComplete(ctx: Ctx): Promise<number> {
   const id = goalIdFlag(ctx.args);
-  if (id === null) return fail('--id 또는 --goal-id 값이 필요합니다');
+  // 필수 인자 누락은 사용법 오류다 — validateUsage 가 먼저 거르지만 여기서도 상태 오류(1)로 오분류하지 않는다.
+  if (id === null) throw new UsageError('goal', '--id 또는 --goal-id 값이 필요합니다');
 
   const snapshot = await ctx.store.snapshot(ctx.groupId);
   const goal = snapshot.goals.find((candidate) => candidate.id === id);
@@ -469,20 +842,18 @@ function worktreeSnapshot(cwd: string): string | null {
 /** `goal abort --id --reason` — Goal 을 중단하고 아카이브에 남긴다(수용기준 54). */
 async function goalAbort(ctx: Ctx): Promise<number> {
   const id = goalIdFlag(ctx.args);
-  if (id === null) return fail('--id 또는 --goal-id 값이 필요합니다');
+  if (id === null) throw new UsageError('goal', '--id 또는 --goal-id 값이 필요합니다');
 
   const snapshot = await ctx.store.snapshot(ctx.groupId);
   const goal = snapshot.goals.find((candidate) => candidate.id === id);
   if (goal === undefined) return fail(`Goal 을 찾을 수 없습니다: ${id}`);
 
+  // 완료·중단은 종료 상태다(§10.1) — 늦은 중단 요청이 아카이브 기록을 덮어쓰지 않게 거부한다.
+  const canceled = cancelGoal(goal);
+  if (!canceled.ok) return fail(canceled.error);
+
   const at = new Date().toISOString();
-  const seq = await appendNext(ctx.store, ctx.groupId, {
-    ...goal,
-    status: 'aborted' as const,
-    pauseReason: null,
-    archivedAt: at,
-    updatedAt: at,
-  });
+  const seq = await appendNext(ctx.store, ctx.groupId, { ...canceled.record, archivedAt: at });
   process.stdout.write(
     `ok goal ${goal.id} seq=${seq} status=aborted reason=${one(ctx.args, 'reason') ?? ''}\n`,
   );
@@ -506,7 +877,7 @@ async function archiveReport(ctx: Ctx): Promise<number> {
 /** `goal --revision-bump` — 조건 개정으로 이전 승인을 무효화한다(§10.1, §37). */
 async function goalRevisionBump(ctx: Ctx): Promise<number> {
   const id = goalIdFlag(ctx.args);
-  if (id === null) return fail('--id 또는 --goal-id 값이 필요합니다');
+  if (id === null) throw new UsageError('goal', '--id 또는 --goal-id 값이 필요합니다');
 
   const snapshot = await ctx.store.snapshot(ctx.groupId);
   const goal = snapshot.goals.find((candidate) => candidate.id === id);
@@ -545,7 +916,7 @@ async function listFreeze(ctx: Ctx): Promise<number> {
 /** `audit start` gate — 직계 자식 정산과 그룹 Audit 대상을 확인한다(§10.4, §47~§49). */
 async function auditStartGate(ctx: Ctx): Promise<{ ok: boolean; reason: string }> {
   const id = one(ctx.args, 'goal');
-  if (id === null) return { ok: false, reason: '--goal 값이 필요합니다' };
+  if (id === null) throw new UsageError('audit', '--goal 값이 필요합니다');
 
   const snapshot = await ctx.store.snapshot(ctx.groupId);
   const goal = snapshot.goals.find((candidate) => candidate.id === id);
@@ -595,6 +966,22 @@ async function auditFinish(ctx: Ctx): Promise<number> {
 
   const gates = gateFlags(ctx.args);
   const requested = gates.length > 0 ? auditVerdict(gates) : verdictFlag(ctx.args);
+  // 진행 중 Audit 의 revision 과 다른 값을 조용히 무시하면 엉뚱한 revision 을 감사한 것처럼 남는다.
+  const givenRevision = optionalNum(ctx.args, 'revision');
+  if (givenRevision !== null && givenRevision !== running.revision) {
+    return usageFail([
+      `진행 중인 Audit 의 revision 은 ${running.revision} 입니다. --revision ${givenRevision} 대신 그 값을 쓰거나 --revision 을 빼세요`,
+      helpLine('audit'),
+    ]);
+  }
+
+  // 사용법 검증이 finish 의 --verdict/--gate 를 요구하므로 여기서 null 이면 입력 오류다(방어적 처리).
+  if (requested === null) {
+    return usageFail([
+      'audit finish 는 --verdict 또는 --gate 가 필요합니다 (판정 없이 결과를 기록할 수 없습니다)',
+      helpLine('audit'),
+    ]);
+  }
 
   // 감사 중 워크트리가 바뀌면 승인 근거가 무효다 — verdict 를 error 로 고정한다(§10.4).
   const actual = worktreeSnapshot(one(ctx.args, 'cwd') ?? process.cwd());
@@ -714,8 +1101,8 @@ function boundStopReason(code: 'max' | 'time' | 'tokens' | null): LoopStopReason
 async function loopMeasure(ctx: Ctx): Promise<number> {
   const loopId = one(ctx.args, 'loop') ?? one(ctx.args, 'loop-id') ?? one(ctx.args, 'id');
   const goalId = one(ctx.args, 'goal');
-  if (loopId === null && goalId === null) return fail('--loop 또는 --goal 값이 필요합니다');
-  if (one(ctx.args, 'value') === null) return fail('--value 값이 필요합니다');
+  if (loopId === null && goalId === null) throw new UsageError('loop', '--loop 또는 --goal 값이 필요합니다');
+  if (one(ctx.args, 'value') === null) throw new UsageError('loop', '--value 값이 필요합니다');
 
   const snapshot = await ctx.store.snapshot(ctx.groupId);
   const loop = findLoop(snapshot.loops, loopId, goalId);
@@ -784,9 +1171,12 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
   return 0;
 }
 
-/** `--help`·`-h` 는 위치와 무관하게 도움말 요청이다(플래그 값으로 쓰일 일이 없는 이름). */
-function helpRequested(argv: string[]): boolean {
-  return argv.includes('--help') || argv.includes('-h');
+/**
+ * 도움말 요청 판정은 파싱 결과로 한다 — `-h` 가 플래그 값으로 쓰인 `say --text -h` 는 도움말이 아니다.
+ * `--help` 는 `--` 로 시작해 값이 될 수 없으므로 플래그 키 존재만 본다.
+ */
+function helpRequested(args: Args): boolean {
+  return args.flags.has('help') || args.positionals.includes('-h');
 }
 
 function isCommand(name: string): name is (typeof COMMANDS)[number] {
@@ -813,7 +1203,8 @@ async function run(argv: string[]): Promise<number> {
     args.command === '--help' ||
     args.command === '-h'
   ) {
-    const target = args.positionals[0];
+    // `help -h`·`help --help` 는 대상 이름이 아니라 도움말 플래그라 개요를 보여준다.
+    const target = args.positionals.find((token) => token !== '-h' && token !== '--help');
     if (target === undefined) {
       process.stdout.write(renderHelp(undefined, invocation));
       return 0;
@@ -824,16 +1215,23 @@ async function run(argv: string[]): Promise<number> {
     return 0;
   }
   // 도움말은 기록을 남기지 않는다 — --group 이 없어도 여기서 끝난다.
-  if (helpRequested(argv)) {
+  if (helpRequested(args)) {
     if (!isCommand(args.command)) return unknownCommand(args.command);
     process.stdout.write(renderHelp(args.command, invocation));
     return 0;
   }
   if (!isCommand(args.command)) return unknownCommand(args.command);
 
-  const store = createHarnessStore({ dataDir: process.env['GRAPH_PI_DATA_DIR'] ?? dataDir() });
-  const groupId = required(args, 'group');
+  // 입력·사용법 오류는 저장소를 만들기 전에 exit 2 로 거부한다(무기록). 필수 플래그·숫자 형식·--check 요구도
+  // 여기서 끝나므로 저장소 경로가 잘못되었거나 폴더가 없어도 입력 오류가 상태 오류(1)로 섞이지 않는다.
+  const invalid = validateUsage(args);
+  if (invalid !== null) return usageFail(invalid);
+
   const sub = args.positionals[0] ?? null;
+
+  const store = createHarnessStore({ dataDir: process.env['GRAPH_PI_DATA_DIR'] ?? dataDir() });
+  // validateUsage 가 --group 존재를 이미 보장한다 — required 는 타입 좁힘용이며, 그래도 빠졌다면 UsageError(2)다.
+  const groupId = required(args, 'group');
 
   if (args.command === 'show') {
     process.stdout.write(`${JSON.stringify(await store.snapshot(groupId), null, 2)}\n`);
@@ -842,10 +1240,6 @@ async function run(argv: string[]): Promise<number> {
 
   const ctx: Ctx = { args, store, groupId, writer: one(args, 'writer') ?? 'cli' };
 
-  // 완료 조건 없는 Goal 은 감사가 판정할 근거가 없다(SPEC §10.1). 새 Goal 생성에서만 요구한다.
-  if (args.command === 'goal' && sub === null && (args.flags.get('check') ?? []).length === 0) {
-    return fail('완료 조건이 하나 이상 필요합니다. --check "<검증 항목>" 을 지정하세요');
-  }
   // 감사 중에는 소유 세션의 쓰기를 거부한다(§10.4 읽기 전용 감사).
   const refusal = await refuseWritesWhileAuditing(ctx);
   if (refusal !== null) return fail(refusal);
@@ -863,14 +1257,14 @@ async function run(argv: string[]): Promise<number> {
     // 감사가 시작되면 대상 Goal 은 읽기 전용 `auditing` 이 된다(SPEC-hub §51, §10.4).
     return await goalBeginAuditing(ctx);
   }
-  // 생략된 감사도 사유와 생략 주체를 남긴다(§48, §611).
-  if (args.command === 'audit' && sub === 'skip') {
-    if (one(ctx.args, 'reason') === null) return fail('감사를 생략하려면 --reason "<사유>" 가 필요합니다');
-    return await appendBuilt(ctx);
-  }
+  // 생략된 감사도 사유와 생략 주체를 남긴다(§48, §611) — 사유 필수 검사는 validateUsage 의 필수 플래그 표가 한다.
+  if (args.command === 'audit' && sub === 'skip') return await appendBuilt(ctx);
   // verdict 를 바로 받는 한 번짜리 `audit` 기록도 Goal 전이까지 연결한다(§52, §53).
   if (args.command === 'audit' && sub === null) return await auditDirect(ctx);
   if (args.command === 'loop' && sub === 'measure') return await loopMeasure(ctx);
+
+  // 완료 조건 없는 Goal 은 감사가 판정할 근거가 없다(SPEC §10.1) — 요구 자체는 validateUsage 의 필수 플래그 표가
+  // 저장소를 열기 전에(exit 2) 한다. `goal --revision-bump` 는 생성이 아니라 개정이라 --check 없이 통과한다.
 
   return await appendBuilt(ctx);
 }
@@ -880,6 +1274,11 @@ run(process.argv.slice(2))
     process.exitCode = code;
   })
   .catch((error: unknown) => {
+    // 입력·사용법 오류(필수 인자·숫자 형식)는 validateUsage 가 먼저 걸러지만, 남아 있으면 여기서도 1 이 아니라 2 로 끝낸다.
+    if (error instanceof UsageError) {
+      process.exitCode = usageFail([error.message, helpLine(error.command)]);
+      return;
+    }
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });

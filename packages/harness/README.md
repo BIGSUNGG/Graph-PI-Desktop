@@ -60,7 +60,12 @@ node packages/harness/src/cli.ts say    --group g1 --from s1 --to s1 --text "...
 node packages/harness/src/cli.ts show   --group g1
 ```
 
-모든 명령은 `--group` 이 필수이고 `--id` 로 기존 레코드를 갱신할 수 있다. 성공 시 `ok <type> <id> seq=<n>` 한 줄을, 실패 시 오류 메시지를 stderr 로 쓰고 종료 코드 1 을 낸다.
+모든 명령은 `--group` 이 필수이고 `--id` 로 기존 레코드를 갱신할 수 있다. 성공 시 `ok <type> <id> seq=<n>` 한 줄을, 실패 시 오류 메시지를 stderr 로 쓰고 종료 코드로 알린다.
+
+- 입력·사용법 오류 = `2`: 계약에 없는 값(`--state in-progress`), 모르는 플래그, 한 값을 받는 플래그 뒤에 따옴표 없이 넘긴 여러 단어, `--group`·`--objective`·`--check`·`--title`·`--target`·`--text`·`--question`·`--action`/`--target` 같은 필수 인자 누락(공백만 있는 값도 누락이다), 숫자 플래그(`--order`·`--value`·`--revision`·`--sequence` 등)의 형식 오류(빈 값 포함), `audit`/`audit finish` 의 판정 근거(`--verdict`/`--gate`) 누락 또는 둘의 동시 지정, `audit start`·`audit skip` 에 준 `--verdict`/`--gate`(판정은 `audit finish` 가 남긴다).
+  - 반복 지정 플래그(`--check`·`--gate`·`--option`·`--child-goal`·`--goal-id`)는 여러 번 주는 것이 정상이라 따옴표 누락과 구분할 수 없다 — 한 값을 받는 플래그만 검사한다.
+- 상태 오류 = `1`: 대상이 없음, 허용되지 않는 전이(`complete`·`aborted` Goal 중단 거부 등). 진행 중 Audit 의 revision 불일치는 사용법 오류(`2`)다.
+- 거부된 호출은 상태 파일에 아무것도 쓰지 않는다. 입력·사용법 검사는 저장소를 열기 전(`validateUsage`)에 끝나므로 데이터 폴더조차 만들지 않는다.
 
 사용법은 CLI 가 직접 보여준다. `node packages/harness/src/cli.ts help` 는 명령 목록·공통 플래그·환경변수를,
 `node packages/harness/src/cli.ts <명령> --help` 는 그 명령의 사용법·플래그·예시를 출력한다(둘 다 상태를 쓰지 않는다).

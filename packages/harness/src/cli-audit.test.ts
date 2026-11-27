@@ -164,7 +164,7 @@ test('감사 중인 Goal 의 소유 세션은 쓰기를 거부당한다', () => 
   run(data, ['audit', 'start', '--group', 'g1', '--writer', 'audit-agent', '--goal', goalId]);
 
   assert.throws(
-    () => run(data, ['todo', '--group', 'g1', '--session', 's1', '--add', '몰래 쓰기']),
+    () => run(data, ['todo', '--group', 'g1', '--session', 's1', '--text', '몰래 쓰기']),
     /감사 중에는 쓰기를 할 수 없습니다/,
   );
 });

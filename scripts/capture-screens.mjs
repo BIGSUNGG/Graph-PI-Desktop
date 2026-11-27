@@ -59,10 +59,10 @@ writeFileSync(
 
 cli(['goal', '--group', groupId, '--id', 'goal-1', '--objective', 'MVP 를 목업과 동일하게 완성', '--status', 'active', '--check', '빌드 통과', '--check', 'E2E 통과'])
 cli(['list', '--group', groupId, '--id', 'item-1', '--title', '인스펙터 탭 연결', '--state', 'queued', '--order', '1'])
-cli(['list', '--group', groupId, '--id', 'item-2', '--title', '검색 인덱스 점검', '--state', 'in-progress', '--order', '2'])
+cli(['list', '--group', groupId, '--id', 'item-2', '--title', '검색 인덱스 점검', '--state', 'active', '--order', '2'])
 cli(['loop', '--group', groupId, '--id', 'loop-1', '--goal', 'goal-1', '--target', 'typecheck 오류 0', '--measure', 'npx tsc --noEmit | wc -l', '--direction', 'min', '--max', '20'])
-cli(['todo', '--group', groupId, '--id', 'todo-1', '--text', '목업 스크린샷 대조', '--state', 'pending'])
-cli(['audit', '--group', groupId, '--id', 'audit-1', '--goal', 'goal-1', '--scope', 'goal', '--verdict', 'approved', '--summary', '하네스 상태 기계 검증 완료'])
+cli(['todo', '--group', groupId, '--id', 'todo-1', '--text', '목업 스크린샷 대조', '--status', 'todo'])
+cli(['audit', '--group', groupId, '--id', 'audit-1', '--goal', 'goal-1', '--scope', 'group', '--verdict', 'approved', '--summary', '하네스 상태 기계 검증 완료'])
 
 // 실제 Pi 세션을 하나 만들어 대화 화면이 빈 상태가 아니게 한다.
 if (process.platform === 'win32') {
