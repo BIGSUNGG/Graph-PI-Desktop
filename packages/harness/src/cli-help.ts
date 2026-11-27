@@ -41,6 +41,17 @@ export const COMMON_FLAGS: readonly (readonly [string, string])[] = [
   ['--id <id>', '레코드 id — 같은 id 로 다시 쓰면 마지막 레코드가 이긴다'],
 ];
 
+/**
+ * 명령별 하위 명령. cli.ts 는 이 목록 밖의 위치 인자를 입력 오류로 거부하므로
+ * 사용법(usage)과 검증이 같은 목록을 본다 — 목록을 두 곳에 적지 않는다.
+ */
+export const SUBCOMMANDS: Partial<Record<CommandName, readonly string[]>> = {
+  goal: ['complete', 'abort'],
+  list: ['freeze'],
+  loop: ['measure'],
+  audit: ['start', 'finish', 'skip'],
+};
+
 const ENV_VARS: readonly (readonly [string, string])[] = [
   ['GRAPH_PI_DATA_DIR', '상태 폴더 (기본 ~/.graph-pi/data)'],
 ];
@@ -52,14 +63,11 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       `goal --group <id> --objective "<목적>" --check "<완료 조건>" [--check ...]`,
       `goal complete --group <id> --id <goalId> [--summary "<요약>"]`,
       `goal abort --group <id> --id <goalId> [--reason "<사유>"]`,
-      `goal --group <id> --id <goalId> --revision-bump "<사유>" --check "<완료 조건>"`,
+      `goal --group <id> --id <goalId> --revision-bump "<사유>"`,
     ],
     flags: [
       ['--objective <text>', 'Goal 목적 (생성 시 필수)'],
-      [
-        '--check <text>',
-        '완료 조건 (생성 시 하나 이상, 반복 지정) — revision-bump 호출도 이 플래그를 요구한다',
-      ],
+      ['--check <text>', '완료 조건 (생성 시 하나 이상, 반복 지정)'],
       ['--status <status>', 'active | auditing | complete | paused | aborted (기본 active)'],
       [
         '--pause-reason <reason>',
@@ -80,14 +88,14 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       ['--reason <text>', 'abort 의 중단 사유 (생략 가능)'],
       [
         '--revision-bump <text>',
-        '조건 개정 사유 — revision 을 올려 이전 승인을 무효화한다 (현재 --check 를 함께 넘겨야 통과한다)',
+        '조건 개정 사유 — revision 을 올려 이전 승인을 무효화한다 (조건 통과·증거도 초기화된다)',
       ],
     ],
     examples: [
       `goal --group g1 --writer s1 --id goal_1 --objective "로그인 API 완성" --check "npm test"`,
       `goal complete --group g1 --id goal_1 --summary "테스트 통과"`,
       `goal abort --group g1 --id goal_1 --reason "범위 변경"`,
-      `goal --group g1 --id goal_1 --revision-bump "완료 조건 변경" --check "npm test"`,
+      `goal --group g1 --id goal_1 --revision-bump "완료 조건 변경"`,
     ],
   },
   list: {
@@ -160,31 +168,34 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
   audit: {
     summary: 'Audit 기록·시작·종료·생략',
     usage: [
-      `audit --group <id> --goal <goalId> [--gate <gate> ...] [--summary "<근거>"]`,
+      `audit --group <id> --goal <goalId> (--verdict <verdict> | --gate <gate> ...) [--summary "<근거>"]`,
       `audit start --group <id> --goal <goalId>`,
-      `audit finish --group <id> --goal <goalId> --summary "<근거>" [--gate <gate> ...]`,
+      `audit finish --group <id> --goal <goalId> (--verdict <verdict> | --gate <gate> ...) --summary "<근거>"`,
       `audit skip --group <id> --goal <goalId> --reason "<사유>" [--by <id>]`,
     ],
     flags: [
       ['--goal <goalId>', '감사 대상 Goal id (필수)'],
       [
         '--gate <gate>',
-        'passed | pending | none (반복 지정 — 모두 passed 여야 approved, 아니면 rejected)',
+        'passed | pending | none (반복 지정 — 모두 passed 여야 approved, 아니면 rejected. --verdict 와 함께 쓸 수 없고 start·skip 에서는 받지 않는다)',
       ],
-      ['--verdict <verdict>', 'approved | rejected | impossible | error (--gate 가 없을 때, 기본 approved)'],
+      [
+        '--verdict <verdict>',
+        'approved | rejected | impossible | error (게이트로 표현할 수 없는 판정용 — 직접 기록·finish 모두 --verdict 또는 --gate 중 하나가 필수, start·skip 에서는 받지 않는다)',
+      ],
       ['--summary <text>', '판정 근거 요약 (진행 중인 Audit 을 끝낼 때 필수)'],
       ['--scope <scope>', 'session | parent | group (기본 session)'],
       ['--audit-session <id>', '감사 세션 id'],
       [
         '--revision <n>',
-        '감사 대상 revision (기본 1 — start·finish 는 생략 시 대상 Goal 의 현재 revision, 진행 중 Audit 을 끝낼 때는 그 Audit 의 revision)',
+        '감사 대상 revision (기본 1 — start·finish 는 생략 시 대상 Goal 의 현재 revision. 진행 중 Audit 을 끝낼 때 그 Audit 의 revision 과 다르면 거부한다)',
       ],
       ['--commit <hash>', '감사 기록에 고정할 커밋 해시 (감사 중 변경 판정 기준)'],
       ['--cwd <path>', '워크트리 상태를 비교할 경로 (기본 현재 디렉터리)'],
       ['--report <text>', '상세 보고'],
       ['--model <name>', '감사에 쓴 모델'],
       ['--reason <text>', 'skip 사유 (skip 에서 필수)'],
-      ['--by <id>', 'skip 을 결정한 주체 (생략하면 "skip" 이 기록된다 — 지정 권장)'],
+      ['--by <id>', 'skip 을 결정한 주체 (생략하면 --writer 값, 그것도 없으면 cli)'],
     ],
     examples: [
       `audit --group g1 --writer audit-agent --goal goal_1 --gate passed --summary "테스트 통과"`,

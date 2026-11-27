@@ -55,7 +55,7 @@ E2E 는 `GRAPH_PI_DATA_DIR` 를 임시 디렉터리로 준다. 실제 사용자 
 
 ```bash
 node packages/harness/src/cli.ts show --group demo
-node packages/harness/src/cli.ts todo --group demo --title "확인" --state open
+node packages/harness/src/cli.ts todo --group demo --text "확인"
 ```
 
 첫 명령이 `todo` 로 추가한 항목을 보여주면 저장·재생 경로가 살아 있다.
