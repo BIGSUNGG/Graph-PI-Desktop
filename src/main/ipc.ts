@@ -42,7 +42,7 @@ import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
 import { runCommands } from './harness/commands.ts';
 import { resumePrompt, resumeSession } from './harness/resume.ts';
-import { planDelivery } from './pi/messages.ts';
+import { deliveryInputFor, deliveryText, planDelivery } from './pi/messages.ts';
 import { readModelOptions } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
 import { createRef, refTarget } from './refs/create.ts';
@@ -52,6 +52,12 @@ import type { PiService } from './pi/index.ts';
 import type { OrcaService } from './orca/index.ts';
 import type { IndexService } from './db/index.ts';
 import type { SettingsStore } from './state/store.ts';
+
+/**
+ * 하네스 CLI 경로. 앱과 같은 체크아웃에 있으므로 app.getAppPath() 기준 상대 경로를 쓴다.
+ * 허브 지시문과 메시지 답장 명령이 같은 경로를 알려야 한다 — 두 곳에 적지 않는다.
+ */
+const harnessCliPath = (): string => join(app.getAppPath(), 'packages/harness/src/cli.ts');
 
 export type IpcDeps = {
   groups: GroupStore;
@@ -146,8 +152,19 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       // 같은 배치에서 같은 세션을 두 번 재개하면 Pi 프로세스가 중복된다 — 재개한 세션은 실행 중으로 본다.
       let known = live.sessions;
       let seq = nextSeq(snapshot);
+      // 전달문(AX-09)의 답장 명령에 쓸 CLI 경로·허브 id 는 배치 안에서 같다.
+      const hubSessionId = groups.get(groupId)?.hubSessionId ?? null;
+      const cliPath = harnessCliPath();
 
       for (const message of pending) {
+        const at = new Date().toISOString();
+        // 손상·수기 편집 레코드 하나가 배치를 멈추지 않게 한다: 스토어는 body 타입을 검사하지 않으므로
+        // (store.ts isRecord) body 가 문자열이 아니면 그 메시지만 실패로 정리하고 다음 메시지를 계속 처리한다.
+        if (typeof message.body !== 'string') {
+          await harness.append(groupId, settled(message, seq++, '메시지 본문(body)이 문자열이 아닙니다', false, at));
+          continue;
+        }
+
         const recipient = known.find((session) => session.id === message.toSessionId) ?? null;
         const plan = planDelivery({
           message,
@@ -155,34 +172,38 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
           terminalId: recipient === null ? null : terminalIdFor(groupId, recipient),
           now: Date.now(),
         });
-        const at = new Date().toISOString();
+
+        // 재개도 전달도 불가능하면 메시지는 그대로 두고 실패 사유만 덧붙인다(수용기준 25).
+        if (plan.action === 'fail') {
+          await harness.append(groupId, settled(message, seq++, plan.reason, false, at));
+          continue;
+        }
+
+        // 받는 세션은 본문만으로는 보낸 세션·답장 방법을 모른다 — 실시간 전달·자동 재개가 같은 문장을 쓴다.
+        const text = deliveryText(
+          deliveryInputFor({ message, groupId, cliPath, sessions: known, hubSessionId }),
+        );
 
         if (plan.action === 'deliver') {
-          const sent = await orca.sendPrompt(plan.terminalId, message.body);
+          const sent = await orca.sendPrompt(plan.terminalId, text);
           let failure: string | null = null;
           if (!sent.ok) failure = sent.error;
           await harness.append(groupId, settled(message, seq++, failure, false, at));
           continue;
         }
 
-        if (plan.action === 'resume') {
-          const launched = await orca.launchPi({ cwd: plan.cwd, prompt: message.body, model: plan.model });
-          if (!launched.ok) {
-            await harness.append(groupId, settled(message, seq++, launched.error, true, at));
-            continue;
-          }
-          if (launched.result.terminalId !== null) {
-            await rememberTerminal(groupId, plan.cwd, launched.result.terminalId);
-            known = known.map((entry) =>
-              entry.id === message.toSessionId ? { ...entry, state: 'running' } : entry,
-            );
-          }
-          await harness.append(groupId, settled(message, seq++, null, true, at));
+        const launched = await orca.launchPi({ cwd: plan.cwd, prompt: text, model: plan.model });
+        if (!launched.ok) {
+          await harness.append(groupId, settled(message, seq++, launched.error, true, at));
           continue;
         }
-
-        // 재개도 전달도 불가능하면 메시지는 그대로 두고 실패 사유만 덧붙인다(수용기준 25).
-        await harness.append(groupId, settled(message, seq++, plan.reason, false, at));
+        if (launched.result.terminalId !== null) {
+          await rememberTerminal(groupId, plan.cwd, launched.result.terminalId);
+          known = known.map((entry) =>
+            entry.id === message.toSessionId ? { ...entry, state: 'running' } : entry,
+          );
+        }
+        await harness.append(groupId, settled(message, seq++, null, true, at));
       }
 
       // 전달·실패가 두 채팅에 바로 보여야 하므로 전이가 끝난 스냅샷을 민다.
@@ -316,7 +337,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       groupId: group.id,
       groupName: group.name,
       groupCwd: group.hubCwd,
-      cliPath: join(app.getAppPath(), 'packages/harness/src/cli.ts'),
+      cliPath: harnessCliPath(),
       preset: group.preset ?? HUB_FALLBACK_PRESET,
       firstPrompt: group.firstPrompt ?? '',
     });
