@@ -14,7 +14,7 @@ import { createWorktree, removeWorktree } from '../src/main/orca/worktrees.ts'
 import { startPiAgent } from '../src/main/orca/agents.ts'
 import { createPiService } from '../src/main/pi/index.ts'
 import { sendToTerminal } from '../src/main/orca/terminals.ts'
-import { RESUME_PROMPT, resumeSession } from '../src/main/harness/resume.ts'
+import { resumePrompt, resumeSession } from '../src/main/harness/resume.ts'
 
 const MODEL = process.env['SMOKE_MODEL'] ?? 'opencode-go/deepseek-v4.1-flash'
 const WAIT_MS = Number(process.env['SMOKE_WAIT_MS'] ?? 180_000)
@@ -105,7 +105,7 @@ try {
   step('session-node', node !== null, node === null ? '세션 노드 없음' : `id=${node.id.slice(0, 8)}`)
 
   if (node !== null && terminalId !== '') {
-    // 앱이 답변 후 쓰는 것과 같은 함수·같은 문구를 쓴다.
+    // 앱이 답변 후 쓰는 것과 같은 함수·같은 문장을 쓴다(AX-08: 답을 문장에 담는다).
     // 앱의 sendPrompt 와 같은 경로(터미널 입력 + Enter)를 쓴다. raw terminal send 는 줄바꿈이 없다.
     const orca = {
       sendPrompt: async (id, text) => {
@@ -113,19 +113,42 @@ try {
         return sent.ok ? { ok: true } : { ok: false, error: sent.error }
       },
     }
-    const resumed = await resumeSession(orca, { session: node, terminalId })
-    step('resume-send', resumed.ok, resumed.ok ? RESUME_PROMPT : String(resumed.error))
+    const at = new Date().toISOString()
+    const prompt = resumePrompt({
+      type: 'question',
+      id: `smoke-resume-${stamp}`,
+      groupId: 'smoke',
+      seq: 1,
+      at,
+      schemaVersion: 1,
+      writer: 'hub',
+      sessionId: node.id,
+      sequence: 1,
+      questions: [
+        { header: '재개 확인', question: '계속 진행할까요?', multiSelect: false, options: [] },
+      ],
+      status: 'answered',
+      answer: { '재개 확인': ['계속'] },
+      createdAt: at,
+      deliveredAt: at,
+      answeredAt: at,
+      answerAppliedAt: null,
+    })
+    const resumed = await resumeSession(orca, { session: node, terminalId, prompt })
+    step('resume-send', resumed.ok, resumed.ok ? prompt : String(resumed.error))
 
     let landed = false
     const sendStart = Date.now()
     while (Date.now() - sendStart < WAIT_MS) {
-      landed = userTexts(node.filePath ?? '').some((text) => text.includes(RESUME_PROMPT))
+      landed = userTexts(node.filePath ?? '').some((text) => text.includes(prompt))
       if (landed) break
       await sleep(3000)
     }
     step('resume-in-session-file', landed, landed ? 'user 메시지 확인' : '세션 파일에서 찾지 못함')
   }
 } finally {
+  // 한계(AX-08 리뷰 MINOR): Orca CLI 에 레포 등록을 되돌리는 명령이 없다(`orca repo` = list/add/show/set/hide/unhide,
+  // `project` = list/setups/setup-*) — `repo hide` 는 사이드바만 숨기고 `repo list` 에 남는다 → 임시 레포 1개가 프로젝트 목록에 누적된다.
   if (created !== null) {
     await orcaJson(['terminal', 'close', '--worktree', `path:${created.path}`, '--all'])
     let removed = await removeWorktree(created.id, { force: true })

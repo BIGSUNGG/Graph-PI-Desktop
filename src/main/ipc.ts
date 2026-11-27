@@ -41,7 +41,7 @@ import { groupStateFile, groupsDir } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
 import { runCommands } from './harness/commands.ts';
-import { RESUME_PROMPT, resumeSession } from './harness/resume.ts';
+import { resumePrompt, resumeSession } from './harness/resume.ts';
 import { planDelivery } from './pi/messages.ts';
 import { readModelOptions } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
@@ -647,18 +647,20 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    */
   async function resumeAfterAnswer(groupId: string, question: QuestionRecord): Promise<void> {
     if (question.sessionId === null) return;
+    // 세션이 `show` 로 질문을 다시 찾지 않아도 되게, 기록된 답을 그대로 문장에 담는다(AX-08).
+    const prompt = resumePrompt(question);
     const live = await pi.sessions(groupId, rootsOf(groupId));
     const session = live.sessions.find((entry) => entry.id === question.sessionId) ?? null;
     const terminalId = session === null ? null : terminalIdFor(groupId, session);
     if (session !== null && terminalId !== null) {
       // 앱과 실측 스크립트가 같은 문구·경로를 쓰도록 헬퍼로 모았다(수용기준 26).
-      await resumeSession(orca, { session, terminalId });
+      await resumeSession(orca, { session, terminalId, prompt });
       return;
     }
 
     const cwd = session?.worktreeId ?? '';
     if (cwd === '') return;
-    const launched = await orca.launchPi({ cwd, prompt: RESUME_PROMPT, model: session?.model ?? null });
+    const launched = await orca.launchPi({ cwd, prompt, model: session?.model ?? null });
     if (launched.ok && launched.result.terminalId !== null) {
       await rememberTerminal(groupId, cwd, launched.result.terminalId);
     }
