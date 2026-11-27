@@ -7,6 +7,8 @@
  */
 import type { AgentMessageRecord } from '../../shared/contract/harness.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
+// 줄바꿈·제어 문자를 접는 단일 관문은 재개 프롬프트(AX-08)와 같다 — 규칙을 두 벌 두지 않는다.
+import { oneLine } from '../harness/resume.ts';
 
 /** 전달 계획. 실행은 호출부(IPC)가 한다. */
 export type DeliveryPlan =
@@ -56,4 +58,98 @@ export function planDelivery(input: DeliveryInput): DeliveryPlan {
   const cwd = recipient.worktreeId ?? '';
   if (cwd === '') return { action: 'fail', reason: '수신 세션의 작업 경로를 알 수 없습니다' };
   return { action: 'resume', cwd, model: recipient.model };
+}
+
+/** 전달문에 쓰는 고정 문구. 결과가 PTY 입력이 되므로 동적 값은 모두 `oneLine` 을 거친다. */
+const DELIVERY_HEAD = '[에이전트 메시지] 보낸 세션: ';
+const HUB_LABEL = '허브';
+/** 답장 명령 끝의 자리 표시자 — 받는 세션이 괄호 안 자리에 답을 넣어 부른다. */
+const REPLY_PLACEHOLDER = '<답장 내용>';
+
+/**
+ * 문자열이 아니면 '' 로 다룬다. 하네스 스토어는 id·type·groupId·seq·schemaVersion 만 검사하고
+ * (`packages/harness/src/store.ts` isRecord) body·title 의 타입은 보지 않으므로, 손상·수기 편집
+ * 레코드에서 throw 하면 전달 배치 전체가 멈춘다(`resume.ts` asText 와 같은 이유).
+ */
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+/** 전달문 입력을 만드는 배치 단위 값. 발신 세션 레코드와 허브 여부는 여기서 찾는다. */
+export type DeliveryContext = {
+  /** 전달할 대기(pending) 메시지. */
+  message: AgentMessageRecord;
+  /** 메시지가 속한 그룹 id. 답장 명령의 `--group` 값이다. */
+  groupId: string;
+  /** 하네스 CLI 경로(앱 체크아웃 기준). 답장 명령에 그대로 들어간다. */
+  cliPath: string;
+  /** 이 그룹에서 방금 읽은 세션 목록. 발신 세션 레코드를 여기서 찾는다. */
+  sessions: readonly PiSession[];
+  /** 이 그룹의 허브 세션 id. 허브가 없으면 null. */
+  hubSessionId: string | null;
+};
+
+export type DeliveryTextInput = {
+  /** 전달할 대기(pending) 메시지. */
+  message: AgentMessageRecord;
+  /** 메시지가 속한 그룹 id. 답장 명령의 `--group` 값이다. */
+  groupId: string;
+  /** 하네스 CLI 경로(앱 체크아웃 기준). 답장 명령에 그대로 들어간다. */
+  cliPath: string;
+  /** 보낸 세션의 레코드(표시 이름용). 목록에 없으면 null. */
+  fromSession: PiSession | null;
+  /** 보낸 세션이 이 그룹의 허브인지 — 허브는 세션 title 대신 `허브` 로 부른다. */
+  fromIsHub: boolean;
+};
+
+/**
+ * 발신 세션 레코드와 허브 여부를 찾는다(AX-09). ipc.ts 의 실시간 전달·자동 재개 두 경로가 이 결과
+ * 하나로 같은 문장을 만들도록, 판정을 여기 순수 함수로 모은다.
+ *
+ * - 발신 세션이 이번에 읽은 목록에 없으면 null — 세션 파일은 첫 턴 뒤에 생기므로(A2) 정상 상황이다.
+ * - 허브 판정은 `hubSessionId !== null && hubSessionId === fromSessionId` 하나뿐이다.
+ */
+export function deliveryInputFor(input: DeliveryContext): DeliveryTextInput {
+  const fromSessionId = input.message.fromSessionId;
+  return {
+    message: input.message,
+    groupId: input.groupId,
+    cliPath: input.cliPath,
+    fromSession: input.sessions.find((session) => session.id === fromSessionId) ?? null,
+    fromIsHub: input.hubSessionId !== null && input.hubSessionId === fromSessionId,
+  };
+}
+
+/**
+ * 받는 세션에 보낼 한 줄(AX-09). 본문만 보내면 누가 보냈는지·어떻게 답하는지 알 수 없으므로
+ * 발신 세션(표시 이름 + id)과 그 세션이 그대로 실행할 수 있는 답장 명령을 한 문장에 붙이고,
+ * 본문은 앱이 붙인 문장과 섞이지 않도록 맨 끝에 「」로 감싼다.
+ *
+ * 형식: `[에이전트 메시지] 보낸 세션: <표시 이름> (<fromSessionId>) — 답장: node "<cliPath>" say
+ * --group "<groupId>" --session "<toSessionId>" --to "<fromSessionId>" --text "<답장 내용>" —
+ * 본문: 「<body>」`. 답장 명령은 받는 세션(= `--session`)이 보낸 세션(= `--to`)에게 다시 말하는
+ * 형태다. 세션 title 이 없으면 `보낸 세션: <id>` 만 쓰고, 허브는 `허브 (<id>)` 로 부른다. 답장
+ * 명령의 id·경로는 공백이 섞여도 CLI 인자 하나로 남도록 큰따옴표로 감싼다.
+ *
+ * 제어 문자 불변식: 이 문장은 `orca terminal send --text … --enter` 로 PTY 에 그대로 들어가므로
+ * 줄바꿈·제어 문자가 남으면 중간에 제출된다. 동적 값(body·title·id·경로·그룹)은 전부 `oneLine` 을
+ * 거친다(재개 프롬프트 AX-08 과 같은 규칙).
+ *
+ * 길이 상한은 두지 않는다(설계): 아주 긴 본문은 OS 명령줄 한도로 전송이 실패할 수 있고, 그때는
+ * 실패 사유가 기록된다. 본문을 자르는 내용 손실이 더 큰 비용이다.
+ */
+export function deliveryText(input: DeliveryTextInput): string {
+  const fromId = oneLine(asText(input.message.fromSessionId));
+  const title = input.fromSession === null ? '' : oneLine(asText(input.fromSession.title));
+  const fromLabel =
+    input.fromIsHub ? `${HUB_LABEL} (${fromId})` : title === '' ? fromId : `${title} (${fromId})`;
+  const toId = oneLine(asText(input.message.toSessionId));
+  const body = oneLine(asText(input.message.body));
+  const cliPath = oneLine(asText(input.cliPath));
+  const groupId = oneLine(asText(input.groupId));
+  return (
+    `${DELIVERY_HEAD}${fromLabel} — ` +
+    `답장: node "${cliPath}" say --group "${groupId}" --session "${toId}" --to "${fromId}" ` +
+    `--text "${REPLY_PLACEHOLDER}" — 본문: 「${body}」`
+  );
 }

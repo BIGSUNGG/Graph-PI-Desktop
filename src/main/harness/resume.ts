@@ -74,7 +74,7 @@ function isControlCode(code: number): boolean {
  * 이어서 줄바꿈·연속 공백을 공백 하나로 접는다. ESC 뒤에 남는 `[31m` 같은 글자는 보이는 글자이므로
  * 그대로 둔다 — 지워야 하는 것은 제어 바이트뿐이다. 답·header·질문 모두 여기를 거친다.
  */
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
   const spaced = Array.from(text, (ch) => (isControlCode(ch.codePointAt(0) ?? 0) ? ' ' : ch)).join('');
   return spaced.replace(/\s+/g, ' ').trim();
 }
