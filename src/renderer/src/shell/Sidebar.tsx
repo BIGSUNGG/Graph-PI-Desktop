@@ -27,12 +27,13 @@ import {
   sessionSlots,
   type SlotState,
 } from '../state/selectors.ts';
+import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 import { SlotBadges } from '../state/slot-badges.tsx';
 import { DIALOG_EVENT } from '../dialogs/DialogHost.tsx';
 import { ViewSwitch } from './ViewSwitch.tsx';
 
 /** 워크트리 점 색은 소속 세션 상태 집계에서 나온다(mock/index.html:1065-1067). */
-function worktreeDot(rows: SessionTreeRow[]): string {
+function worktreeDot(rows: SessionTreeRow[]): 'running' | 'failed' | 'done' {
   if (rows.some((row) => row.session.state === 'running')) return 'running';
   if (rows.some((row) => row.session.state === 'failed')) return 'failed';
   return 'done';
@@ -66,20 +67,28 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
     const dot = worktreeDot(rows);
     return (
       <div className="wt-item" key={worktree.id}>
+        {/* UX-08: 행에 실제 펼침·접힘이 없으므로 aria-expanded 를 두지 않는다(선택은 aria-current). */}
         <button
           className={selected ? 'wt-row is-sel' : 'wt-row'}
           type="button"
-          aria-expanded="true"
+          aria-current={selected ? 'true' : undefined}
           onClick={() => {
             actions.select({ kind: 'worktree', worktreeId: worktree.id });
           }}
         >
           <span className={`d ${dot}`} />
+          {/* 세션이 없는 워크트리는 집계 상태가 없다(worktreeDot 은 'done' 을 돌려준다) — 문구도 붙이지 않는다. */}
+          {rows.length === 0 ? null : (
+            <span className="visually-hidden">{SESSION_STATE_LABEL[dot]}</span>
+          )}
           <span className="wt-name">
             {worktree.repo} · {worktree.branch}
           </span>
           {worktree.dirty ? <span className="wt-dirty">미커밋</span> : null}
-          <span className="wt-chev">▾</span>
+          {/* UX-08: 장식 글자는 이름에 넣지 않는다(화면은 그대로). */}
+          <span className="wt-chev" aria-hidden="true">
+            ▾
+          </span>
         </button>
         <button
           className="wt-del"
@@ -124,12 +133,15 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
         data-session={session.id}
         data-attention={attention ? 'true' : 'false'}
         data-question={waiting ? 'true' : 'false'}
+        /* UX-08: 선택된 행만 aria-current 를 갖는다. 이 행에도 펼침·접힘은 없다. */
+        aria-current={selected ? 'true' : undefined}
         onClick={() => {
           actions.select({ kind: 'session', sessionId: session.id });
         }}
       >
         {guide === '' ? null : <span className="sess-guide">{guide}</span>}
         <span className={`d ${session.state}`} />
+        <span className="visually-hidden">{SESSION_STATE_LABEL[session.state]}</span>
         <span className="wt-sess-name">{session.title}</span>
         {isExternalSession(session, worktrees) ? (
           <span className="badge external muted">외부</span>
@@ -141,14 +153,19 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
           </span>
         )}
         {waiting ? (
-          <span
-            className="wt-sess-time"
-            style={{ color: 'var(--amber)' }}
-            title="질문 대기"
-            data-question-mark="true"
-          >
-            ?
-          </span>
+          <>
+            <span
+              className="wt-sess-time"
+              style={{ color: 'var(--amber)' }}
+              title="질문 대기"
+              data-question-mark="true"
+              aria-hidden="true"
+            >
+              ?
+            </span>
+            {/* UX-08: `?` 기호·툴팁만으로는 상태가 전달되지 않아 숨김 텍스트를 함께 둔다. */}
+            <span className="visually-hidden">질문 대기</span>
+          </>
         ) : null}
         <span className="wt-sess-time">
           {session.pendingLaunch ? '시작 중' : clockOf(session.lastActivityAt)}
@@ -187,7 +204,13 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
       <div className="side-sec">
         <div className="side-head">
           워크스페이스<span>{groups.length}</span>
-          <button className="side-add" type="button" title="새 그룹" onClick={props.onCreateGroup}>
+          <button
+            className="side-add"
+            type="button"
+            title="새 그룹"
+            aria-label="새 그룹"
+            onClick={props.onCreateGroup}
+          >
             +
           </button>
         </div>
@@ -195,6 +218,8 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
           {groups.map((group) => {
             const isActive = activeGroup !== null && activeGroup.id === group.id;
             const isClosed = closed[group.id] === true;
+            /* UX-08: 사이드바에서 aria-current 는 하나뿐이다. 그룹 자체를 선택했을 때만 이 머리에 준다. */
+            const isGroupSelection = selection.kind === 'group' && selection.groupId === group.id;
             const groupWorktrees = isActive ? worktrees : [];
             const groupAttention = isActive && aggregate.problemCount > 0;
             return (
@@ -207,6 +232,9 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
                 <button
                   className="grp-head"
                   type="button"
+                  // UX-08: 이 버튼이 목록 펼침·접힘을 바꾼다. 실제 상태(.grp.is-closed)를 그대로 알린다.
+                  aria-expanded={isClosed ? 'false' : 'true'}
+                  aria-current={isGroupSelection ? 'true' : undefined}
                   onClick={() => {
                     // 세션을 보던 중에 활성 그룹 머리를 누르면 접기가 아니라 그룹(허브) 스코프로 돌아간다(수용기준 33).
                     if (isActive && selection.kind !== 'group') {
@@ -217,10 +245,16 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
                       setClosed((prev) => ({ ...prev, [group.id]: prev[group.id] !== true }));
                       return;
                     }
+                    /* UX-08: 비활성 그룹을 고르면 접혀 있던 목록도 함께 펼친다. 접힌 채로 두면
+                       aria-expanded 버튼을 눌렀는데 화면이 그대로인 상태가 된다. */
+                    setClosed((prev) => ({ ...prev, [group.id]: false }));
                     actions.select({ kind: 'group', groupId: group.id });
                   }}
                 >
-                  <span className="chev">▾</span>
+                  {/* UX-08: `▾`/`⋯` 는 장식이다. 이름에 넣지 않는다(화면은 그대로). */}
+                  <span className="chev" aria-hidden="true">
+                    ▾
+                  </span>
                   <span className="grp-name">{group.name}</span>
                   <em>{group.note}</em>
                   {isActive && hub !== null ? (
@@ -231,8 +265,12 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
                   ) : (
                     <SlotBadges slots={[]} />
                   )}
-                  <span className="grp-more">⋯</span>
-                  <b>{groupWorktrees.length}</b>
+                  <span className="grp-more" aria-hidden="true">
+                    ⋯
+                  </span>
+                  {/* UX-08: 선택하지 않은 그룹은 워크트리 목록을 읽지 않고, Orca 미연결(reachable=false)
+                      이면 활성 그룹도 읽지 못한다. 모르는 수(0)는 그리지 않는다. */}
+                  {isActive && orca.reachable ? <b>{groupWorktrees.length}</b> : null}
                 </button>
                 <div className="grp-body">
                   {groupWorktrees.length === 0 ? (

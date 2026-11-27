@@ -655,3 +655,6 @@
 .combo-item[aria-selected="true"]{color:var(--accent)}
 .combo-empty{padding:5px 8px;font-size:11px;color:var(--dim)}
 .dialog-actions,.dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+/* 접근성(UX-08): 화면에는 보이지 않고 스크린리더에만 읽히는 텍스트. 표준 visually-hidden 규칙. */
+.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
