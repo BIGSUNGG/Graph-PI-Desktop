@@ -1,7 +1,7 @@
 /**
  * 검색형 선택 — 버튼을 누르면 목록이 열리고, 입력하면 부분일치(대소문자 무시)로 좁힌다.
  * 목업 `#dialog` 안의 필드 스타일(`div.field > label.lbl`)을 그대로 쓰므로 여기서는 동작만 담당한다.
- * 키보드: ↑↓ 이동, Enter 선택, Esc 닫기.
+ * 키보드: ↑↓ 이동, Enter 선택, Esc 는 **팝업만** 닫는다.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { SelectOption } from '../../../shared/contract/index.ts';
@@ -21,6 +21,9 @@ export function ComboSelect(props: {
   const [active, setActive] = useState(0);
   const wrap = useRef<HTMLDivElement | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
+  const button = useRef<HTMLButtonElement | null>(null);
+  /** Esc 로 닫았을 때만 참 — 팝업 안 입력이 사라지므로 포커스를 트리거 버튼으로 되돌린다. */
+  const refocus = useRef(false);
 
   const items = useMemo<SelectOption[]>(() => {
     const all = props.emptyLabel === undefined ? [...props.options] : [{ value: '', label: props.emptyLabel }, ...props.options];
@@ -48,6 +51,14 @@ export function ComboSelect(props: {
     if (open) input.current?.focus();
   }, [open]);
 
+  // Esc 로 닫혔으면 포커스를 트리거 버튼으로 되돌린다(팝업 안 입력·항목이 사라져 포커스가 body 로 떨어지지 않게).
+  useEffect(() => {
+    if (open) return;
+    if (!refocus.current) return;
+    refocus.current = false;
+    button.current?.focus();
+  }, [open]);
+
   const pick = (option: SelectOption): void => {
     props.onChange(option.value);
     setOpen(false);
@@ -56,9 +67,21 @@ export function ComboSelect(props: {
   };
 
   return (
-    <div className="combo" ref={wrap}>
+    <div
+      className="combo"
+      ref={wrap}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !open) return;
+        // 팝업만 닫는다. DialogHost 의 window keydown 은 defaultPrevented 를 보고 다이얼로그를 닫지 않는다.
+        // (React 합성 이벤트는 #root 에서 돌아 window 리스너보다 먼저 실행된다.)
+        event.preventDefault();
+        refocus.current = true;
+        setOpen(false);
+      }}
+    >
       <button
         type="button"
+        ref={button}
         className={open ? 'combo-btn on' : 'combo-btn'}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -78,6 +101,8 @@ export function ComboSelect(props: {
           <input
             ref={input}
             className="combo-input"
+            // 목록 검색 입력의 접근 가능한 이름(placeholder 는 이름이 아니다).
+            aria-label={`${props.label} 검색`}
             value={query}
             placeholder="이름으로 검색"
             onChange={(event) => {
@@ -85,7 +110,6 @@ export function ComboSelect(props: {
               setActive(0);
             }}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') setOpen(false);
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
                 setActive((index) => Math.min(index + 1, items.length - 1));
