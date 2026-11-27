@@ -101,7 +101,14 @@ export function DeleteWorktreeDialog(props: {
       </div>
 
       <div className="dlg-actions">
-        <button className="btn ghost" type="button" disabled={busy} onClick={props.onClose}>
+        {/* 파괴 동작이므로 첫 포커스를 `취소` 에 명시한다(DOM 순서에 기대지 않는다 — DialogHost 의 focusInitial). */}
+        <button
+          className="btn ghost"
+          type="button"
+          data-initial-focus=""
+          disabled={busy}
+          onClick={props.onClose}
+        >
           취소
         </button>
         <button

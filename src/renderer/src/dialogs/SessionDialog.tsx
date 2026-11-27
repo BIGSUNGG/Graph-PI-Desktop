@@ -90,9 +90,13 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
           대상: {worktree === null ? '허브 세션 (그룹 폴더)' : `${worktree.repo} · ${worktree.name}`}
         </p>
         <div className="form">
-          <label className="field">
-            <span className="lbl">제목</span>
+          <div className="field">
+            {/* GroupCreateDialog 와 같은 명시적 연결(span.lbl + htmlFor/id)로 통일한다. */}
+            <label className="lbl" htmlFor="dlg-s-title">
+              제목
+            </label>
             <input
+              id="dlg-s-title"
               value={title}
               placeholder="비우면 새 세션"
               onChange={(event) => {
@@ -100,11 +104,14 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
                 setError(null);
               }}
             />
-          </label>
+          </div>
 
-          <label className="field">
-            <span className="lbl">모델</span>
+          <div className="field">
+            <label className="lbl" htmlFor="dlg-s-model">
+              모델
+            </label>
             <select
+              id="dlg-s-model"
               value={model}
               onChange={(event) => {
                 setModel(event.target.value);
@@ -116,11 +123,14 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
                 </option>
               ))}
             </select>
-          </label>
+          </div>
 
-          <label className="field">
-            <span className="lbl">첫 프롬프트 (선택)</span>
+          <div className="field">
+            <label className="lbl" htmlFor="dlg-s-prompt">
+              첫 프롬프트 (선택)
+            </label>
             <textarea
+              id="dlg-s-prompt"
               rows={3}
               value={prompt}
               placeholder="무엇을 할까요?"
@@ -128,12 +138,14 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
                 setPrompt(event.target.value);
               }}
             />
-          </label>
+          </div>
 
           {error === null ? null : (
-            <label className="field err">
-              <span className="err-txt">{error}</span>
-            </label>
+            <div className="field err">
+              <span className="err-txt" role="alert">
+                {error}
+              </span>
+            </div>
           )}
         </div>
         {offline ? <p className="muted">Orca 연결 없음 · 세션을 시작할 수 없습니다.</p> : null}

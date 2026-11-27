@@ -115,7 +115,8 @@ export function GroupCreateDialog({ onClose }: { onClose: () => void }): ReactEl
 
             <div className="grid2">
               <div className="field">
-                <label className="lbl">부모 저장소</label>
+                {/* ComboSelect 의 버튼이 aria-label 로 이름을 갖는다(라벨을 잘못 연결하는 대신 span). */}
+                <span className="lbl">부모 저장소</span>
                 <ComboSelect
                   label="부모 저장소"
                   value={parentRepo}
@@ -127,7 +128,7 @@ export function GroupCreateDialog({ onClose }: { onClose: () => void }): ReactEl
                 />
               </div>
               <div className="field">
-                <label className="lbl">모델</label>
+                <span className="lbl">모델</span>
                 <ComboSelect
                   label="모델"
                   value={model}
@@ -142,8 +143,11 @@ export function GroupCreateDialog({ onClose }: { onClose: () => void }): ReactEl
             </div>
 
             <div className="field">
-              <label className="lbl">첫 프롬프트{promptRequired ? ' (필수)' : ' (선택)'}</label>
+              <label className="lbl" htmlFor="dlg-gprompt">
+                첫 프롬프트{promptRequired ? ' (필수)' : ' (선택)'}
+              </label>
               <textarea
+                id="dlg-gprompt"
                 value={firstPrompt}
                 onChange={(event) => {
                   setFirstPrompt(event.target.value);
@@ -162,7 +166,11 @@ export function GroupCreateDialog({ onClose }: { onClose: () => void }): ReactEl
             </div>
 
             {promptMissing ? <p className="hint">첫 프롬프트를 입력해야 그룹을 만들 수 있습니다.</p> : null}
-            {error === null ? null : <div className="hint error">{error}</div>}
+            {error === null ? null : (
+              <div className="hint error" role="alert">
+                {error}
+              </div>
+            )}
           </div>
         </section>
 

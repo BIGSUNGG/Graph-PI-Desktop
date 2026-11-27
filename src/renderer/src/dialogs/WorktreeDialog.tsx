@@ -113,7 +113,9 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
         )}
         <div className="form">
           <div className="grid2">
-            <label className="field">
+            {/* ComboSelect 는 버튼(`.combo-btn`)이 컨트롤이라 label 로 감싸면 잘못된 짝이 된다.
+                GroupCreateDialog 처럼 span.lbl 로 보이고 이름은 버튼의 aria-label 이 제공한다. */}
+            <div className="field">
               <span className="lbl">레포지토리</span>
               <ComboSelect
                 label="레포지토리"
@@ -128,7 +130,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                   setError(null);
                 }}
               />
-            </label>
+            </div>
             <label className="field">
               <span className="lbl">이름</span>
               <input
@@ -153,7 +155,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                 }}
               />
             </label>
-            <label className="field">
+            <div className="field">
               <span className="lbl">베이스 브랜치</span>
               <ComboSelect
                 label="베이스 브랜치"
@@ -164,11 +166,11 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                   setBase(next);
                 }}
               />
-            </label>
+            </div>
           </div>
 
           <div className="grid2">
-            <label className="field">
+            <div className="field">
               <span className="lbl">모델</span>
               <ComboSelect
                 label="모델"
@@ -180,8 +182,8 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                   setModel(next);
                 }}
               />
-            </label>
-            <label className="field">
+            </div>
+            <div className="field">
               <span className="lbl">부모 워크트리</span>
               <ComboSelect
                 label="부모 워크트리"
@@ -196,12 +198,14 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                   setParentWorktreeId(next);
                 }}
               />
-            </label>
+            </div>
           </div>
 
           {error === null ? null : (
             <div className="field err">
-              <span className="err-txt">{error}</span>
+              <span className="err-txt" role="alert">
+                {error}
+              </span>
             </div>
           )}
         </div>
@@ -225,6 +229,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                     type="button"
                     disabled={busy}
                     title={`${worktree.name} 삭제 (확인 필요)`}
+                    aria-label={`${worktree.name} 삭제`}
                     onClick={() => {
                       // 확인 다이얼로그가 열리고, 실제 삭제는 그 창의 `삭제` 클릭 뒤에만 실행된다.
                       openWorktreeDeleteDialog(worktree.id);
