@@ -1,7 +1,7 @@
 ---
 type: spec
 status: active
-updated: 2026-11-26
+updated: 2026-12-01
 tags: [hub, preset, harness, chat, goal, list, loop, audit]
 ---
 
@@ -313,6 +313,8 @@ CLI 는 `help`·`--help`·`<명령> --help` 로 명령별 사용법·플래그·
 CLI 는 입력을 상태 파일에 쓰기 전에 검증한다. 계약 값(상태·범위·판정 등) 밖의 값, 도움말 표에 없는 플래그, 한 값을 받는 플래그 뒤에 따옴표 없이 이어진 여러 단어, 명령·하위 명령 밖의 위치 인자, 진행 중 Audit 과 다른 `--revision` 은 사용법 오류다. `audit` 과 `audit finish` 는 `--verdict` 또는 `--gate` 중 한 종류가 필요하고 둘을 함께 쓸 수 없다. `impossible`·`error` 는 게이트로 표현할 수 없으므로 진행 중 Audit 은 `--verdict` 로 끝낸다. `audit skip` 의 생략 주체 기본값은 작성자다. 사용법 오류는 종료 코드 2, 대상이 없거나 허용되지 않는 상태 전이는 종료 코드 1 이며, 거부된 호출은 아무것도 기록하지 않는다.
 
 CLI 는 정상 실행에서 stderr 에 Node 경고를 쓰지 않는다. 에이전트의 도구 출력에는 명령 결과와 오류 문장만 남는다(`src/shared/package.json` 이 공유 계약 모듈을 ES 모듈로 선언한다).
+
+CLI 는 기록자(`--writer`)를 생략하면 Pi 가 도구 실행 환경에 넣는 `PI_SESSION_ID` 를 쓰고, 그 값이 없거나 공백뿐이면 `cli` 를 쓴다. `--session` 을 생략하면 기록자, `say` 의 `--from` 을 생략하면 `--session` 값, `audit skip` 의 `--by` 를 생략하면 기록자를 쓴다. 명시한 값이 항상 우선하므로 허브·자식 세션은 자기 이름으로 기록하려고 `--writer`·`--session` 을 직접 넣지 않아도 된다.
 
 ## 상태·오류 처리
 

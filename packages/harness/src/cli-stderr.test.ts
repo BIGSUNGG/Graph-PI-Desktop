@@ -20,11 +20,13 @@ interface Run {
 /**
  * 자식 env — 경고를 끄는 변수(NODE_OPTIONS=--no-warnings, NODE_NO_WARNINGS=1)를 지운다.
  * 그대로 물려주면 실행 환경에 따라 stderr 검사가 공허해진다(경고가 원래 꺼져 통과).
+ * PI_SESSION_ID 도 지운다 — Pi 셸 안에서 돌 때 기록자 기본값이 셸 세션으로 바뀌지 않게 한다.
  */
 function childEnv(data: string): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env, GRAPH_PI_DATA_DIR: data };
   delete env['NODE_OPTIONS'];
   delete env['NODE_NO_WARNINGS'];
+  delete env['PI_SESSION_ID'];
   return env;
 }
 

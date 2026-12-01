@@ -16,9 +16,16 @@ const CLI = join(import.meta.dirname, 'cli.ts');
 function run(data: string, argv: string[]): string {
   return execFileSync(process.execPath, [CLI, ...argv], {
     encoding: 'utf8',
-    env: { ...process.env, GRAPH_PI_DATA_DIR: data },
+    env: childEnv(data),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+}
+
+/** 자식 env — 테스트가 Pi 셸 안에서 돌아도 PI_SESSION_ID 가 새지 않게 지운다(기본 기록자는 cli). */
+function childEnv(data: string): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...process.env, GRAPH_PI_DATA_DIR: data };
+  delete env['PI_SESSION_ID'];
+  return env;
 }
 
 function idOf(out: string, kind: string): string {

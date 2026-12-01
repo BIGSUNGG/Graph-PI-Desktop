@@ -19,10 +19,17 @@ const groupId = 'demo'
 function cli(args) {
   const res = spawnSync(process.execPath, ['packages/harness/src/cli.ts', ...args], {
     encoding: 'utf8',
-    env: { ...process.env, GRAPH_PI_DATA_DIR: data },
+    env: childEnv(),
   })
   if (res.status !== 0) throw new Error(`cli ${args.join(' ')} 실패: ${res.stderr || res.stdout}`)
   return res.stdout.trim()
+}
+
+/** 자식 CLI env — Pi 셸에서 돌아도 PI_SESSION_ID 가 새지 않게 지운다. 시드 레코드가 실행 환경과 무관하게 결정적이어야 한다. */
+function childEnv() {
+  const env = { ...process.env, GRAPH_PI_DATA_DIR: data }
+  delete env.PI_SESSION_ID
+  return env
 }
 
 mkdirSync(repo, { recursive: true })

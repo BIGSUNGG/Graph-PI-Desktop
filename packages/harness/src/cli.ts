@@ -439,6 +439,19 @@ function one(args: Args, name: string): string | null {
   return values === undefined || values.length === 0 ? null : (values[0] ?? null);
 }
 
+/**
+ * 기록자 세션 id — `--writer` 명시값 ?? PI_SESSION_ID(앞뒤 공백 제거 후 비어 있으면 없는 것) ?? 'cli'.
+ * Pi 는 bash 도구 환경에 PI_SESSION_ID 를 넣으므로 허브·자식 세션이 매번 `--writer`·`--session` 을 붙이지 않아도
+ * 자기 세션으로 기록된다. `--session` 은 생략 시 이 값(writer)을 따르고, `--from`·`--to` 는 생략 시
+ * `--session` 값(`--session` 도 생략이면 이 writer 값)을 따른다.
+ */
+function writerFor(args: Args): string {
+  const explicit = one(args, 'writer');
+  if (explicit !== null) return explicit;
+  const fromEnv = (process.env['PI_SESSION_ID'] ?? '').trim();
+  return fromEnv === '' ? 'cli' : fromEnv;
+}
+
 function required(args: Args, name: string): string {
   const value = one(args, name);
   // validateUsage 가 먼저 거르지만, 빠져나온 필수 인자도 상태 오류(1)가 아니라 사용법 오류(2)로 끝난다.
@@ -1238,7 +1251,7 @@ async function run(argv: string[]): Promise<number> {
     return 0;
   }
 
-  const ctx: Ctx = { args, store, groupId, writer: one(args, 'writer') ?? 'cli' };
+  const ctx: Ctx = { args, store, groupId, writer: writerFor(args) };
 
   // 감사 중에는 소유 세션의 쓰기를 거부한다(§10.4 읽기 전용 감사).
   const refusal = await refuseWritesWhileAuditing(ctx);
