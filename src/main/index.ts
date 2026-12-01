@@ -1,4 +1,5 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import type { WebContents } from 'electron';
 import { join } from 'node:path';
 import { registerIpc } from './ipc.ts';
 import { createOrcaService } from './orca/index.ts';
@@ -8,6 +9,7 @@ import { createGroupStore } from './state/groups.ts';
 import { createSettingsStore } from './state/store.ts';
 import { appendAnswer, readSnapshot } from './harness/bridge.ts';
 import { appSettingsFile, indexDbPath } from './paths.ts';
+import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 
 const isDev = !app.isPackaged;
 
@@ -22,7 +24,10 @@ function createWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    frame: false,
+    // 창 최소화·최대화·닫기 버튼은 OS 가 titleBarOverlay 로 그린다(UX-01). 예전 `frame: false` 는 버튼을 없앴다.
+    // 색·높이는 mock.css 의 .titlebar 토큰(--card/--text/--tb)과 같은 값이어야 한다 — 한곳에서 온다.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { ...TITLEBAR },
     backgroundColor: '#0b0d12',
     title: 'graph-pi',
     webPreferences: {
@@ -51,7 +56,29 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+/**
+ * 확대율 보고를 받아 OS 창 버튼 오버레이 높이를 `.titlebar` 띠에 맞춘다.
+ * renderer 가 보낸 값은 신뢰하지 않는다: 유한수·0.25~5 만 받고 그 밖은 무시한다.
+ * macOS 는 titleBarOverlay 색/높이를 받지 않고 신호등을 직접 그리므로 부르지 않는다.
+ */
+function applyTitleBarOverlayZoom(contents: WebContents, factor: unknown): void {
+  if (process.platform === 'darwin') return;
+  if (typeof factor !== 'number') return;
+  const height = overlayHeight(factor);
+  if (height === null) return;
+  const win = BrowserWindow.fromWebContents(contents);
+  if (win === null || win.isDestroyed()) return;
+  win.setTitleBarOverlay({ ...TITLEBAR, height });
+}
+
 void app.whenReady().then(() => {
+  // preload 가 알려 준 페이지 확대율로 오버레이 높이를 다시 맞춘다. `.titlebar` 는 확대를 따라 커지는데
+  // 오버레이 높이는 DIP 고정이라, 확대 100% 가 아니면 OS 버튼이 타이틀바 아래 본문을 덮었다(UX-01).
+  // 창이 다시 만들어져도 리스너는 하나만 두도록 여기서 한 번만 등록하고 sender 로 창을 찾는다.
+  ipcMain.on(OVERLAY_ZOOM_CHANNEL, (event, factor: unknown) => {
+    applyTitleBarOverlayZoom(event.sender, factor);
+  });
+
   const settings = createSettingsStore(appSettingsFile());
   const groups = createGroupStore();
   const orca = createOrcaService({ intervalMs: 3_000 });

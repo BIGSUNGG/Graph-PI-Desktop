@@ -1,9 +1,11 @@
 /**
- * 레일 상단 헤더 + 배너. 목업 골격은 `header.titlebar`(mock/index.html:600-604) 와
- * 배너(mock/index.html:631-632, `.banner` 는 `.main` 안) 다.
+ * 레일 상단 헤더 + 배너. 목업 골격은 `header.titlebar`(그 안의 `.tb-left`/`.tb-mid`/`.tb-right`) 와
+ * 배너(`.main` 안의 `.banner`) 다. 목업이 바뀔 때마다 줄번호가 밀리므로 셀렉터로만 인용한다.
  *
- * 창이 `frame:false`(src/main/index.ts:21) 라 드래그 영역이 필요하므로 헤더는 목업과 같이
- * 전체 폭 `.titlebar` 로 두고, 왼쪽 로고 블록이 좌측 레일 위에 놓여 레일 헤더처럼 보이게 한다.
+ * 창은 `titleBarStyle: 'hidden'` + `titleBarOverlay`(src/main/index.ts) 라 프레임이 없고 창 버튼은 OS 가
+ * 타이틀바 위에 겹쳐 그린다(UX-01). 그래서 헤더는 목업과 같이 전체 폭 `.titlebar` 로 두고 드래그 영역을 주되,
+ * 오른쪽은 WCO 환경 변수만큼 CSS 가 비워 창 버튼과 겹치지 않게 한다(mock.css `.titlebar`).
+ * 왼쪽 로고 블록이 좌측 레일 위에 놓여 레일 헤더처럼 보이게 한다.
  * 화면 전환 탭은 목업처럼 레일 내비(Sidebar 안 `nav.nav`)로 옮겼다 — 여기에는 두지 않는다.
  */
 import type { CSSProperties, ReactElement } from 'react';

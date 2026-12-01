@@ -33,7 +33,11 @@
   /* ---------- titlebar (Orca: 36px, card surface, drag region) ---------- */
   .titlebar{
     display:flex;align-items:center;gap:10px;height:var(--tb);min-height:var(--tb);
-    padding:0 10px;background:var(--card);border-bottom:1px solid var(--line);
+    /* 창 버튼 자리를 비운다(UX-01). titleBarOverlay 가 켠 Window Controls Overlay 환경 변수를 읽고,
+       변수가 없는 브라우저·목업에서는 폴백(0px / 100vw) 때문에 기존 10px 패딩과 같아진다. */
+    padding:0 calc(10px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))
+            0 calc(10px + env(titlebar-area-x, 0px));
+    background:var(--card);border-bottom:1px solid var(--line);
     -webkit-app-region:drag;user-select:none;
   }
   .titlebar button,.titlebar input{-webkit-app-region:no-drag}
