@@ -50,6 +50,16 @@
   .tb-tag{font-size:10px;font-weight:500;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:0 6px;line-height:16px}
   .tb-mid{flex:1;min-width:0}
   .tb-right{display:flex;align-items:center;gap:8px}
+  /* 창 조작 버튼 자리(UX-01). Windows 캡션 버튼 크기 46×36px 를 흉내 낸다.
+     실제 앱은 OS 가 titleBarOverlay 로 그리므로 이 마크업은 목업 장식일 뿐이다. */
+  .tb-win{display:flex;align-items:stretch;flex:0 0 auto;align-self:stretch;margin:0 -10px 0 0}
+  .tb-wb{
+    display:inline-flex;align-items:center;justify-content:center;width:46px;height:36px;
+    font-size:10px;line-height:1;color:var(--muted);cursor:default;
+    transition:background .12s ease,color .12s ease;
+  }
+  .tb-wb:hover{background:rgb(255 255 255 / .08);color:var(--text)}
+  .tb-wb.tb-close:hover{background:var(--red);color:var(--text)}
 
   /* ---------- sidebar (Orca worktree sidebar: #2a2a2a) ---------- */
   .sidebar{display:flex;flex-direction:column;gap:6px;min-height:0;padding:8px;background:var(--sidebar);border-right:1px solid var(--line);overflow:hidden}
@@ -600,7 +610,14 @@
   <header class="titlebar">
     <div class="tb-left"><span class="mark"></span><span class="tb-name">Graph PI</span><span class="tb-tag">MOCKUP</span></div>
     <div class="tb-mid"></div>
-    <div class="tb-right"><span class="pill" id="tb-status"><span class="d"></span><span id="tb-status-text">Orca 연결됨</span></span></div>
+    <div class="tb-right"><span class="pill" id="tb-status"><span class="d"></span><span id="tb-status-text">Orca 연결됨</span></span>
+      <!-- 실제 앱은 OS 가 titleBarOverlay 로 창 버튼을 그린다. 목업에서는 자리만 보여 주는 장식이라 클릭해도 아무 일도 하지 않는다. -->
+      <span class="tb-win" aria-hidden="true">
+        <span class="tb-wb tb-min">─</span>
+        <span class="tb-wb tb-max">□</span>
+        <span class="tb-wb tb-close">✕</span>
+      </span>
+    </div>
   </header>
   <div class="workspace">
   <aside class="sidebar">
