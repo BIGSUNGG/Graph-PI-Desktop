@@ -62,6 +62,8 @@ node packages/harness/src/cli.ts show   --group g1
 
 모든 명령은 `--group` 이 필수이고 `--id` 로 기존 레코드를 갱신할 수 있다. 성공 시 `ok <type> <id> seq=<n>` 한 줄을, 실패 시 오류 메시지를 stderr 로 쓰고 종료 코드로 알린다.
 
+세션 기본값: 기록자는 `--writer` 명시값 → `PI_SESSION_ID`(Pi 가 bash 도구 환경에 넣는 현재 세션 id, 앞뒤 공백은 무시하고 빈 값은 없는 것으로 본다) → `cli` 순으로 정해진다. `--session` 은 생략 시 기록자를 따르고, `--from`·`--to` 는 생략 시 `--session` 값(`--session` 도 생략이면 기록자)을 따른다. 명시한 값은 항상 변수보다 우선한다(`--writer hub` 면 셋 다 `hub`, `--session s1` 이면 session 과 (생략한) `--from`·`--to` 가 `s1` 이고 기록자는 `PI_SESSION_ID` 값 — 없으면 `cli`).
+
 - 입력·사용법 오류 = `2`: 계약에 없는 값(`--state in-progress`), 모르는 플래그, 한 값을 받는 플래그 뒤에 따옴표 없이 넘긴 여러 단어, `--group`·`--objective`·`--check`·`--title`·`--target`·`--text`·`--question`·`--action`/`--target` 같은 필수 인자 누락(공백만 있는 값도 누락이다), 숫자 플래그(`--order`·`--value`·`--revision`·`--sequence` 등)의 형식 오류(빈 값 포함), `audit`/`audit finish` 의 판정 근거(`--verdict`/`--gate`) 누락 또는 둘의 동시 지정, `audit start`·`audit skip` 에 준 `--verdict`/`--gate`(판정은 `audit finish` 가 남긴다).
   - 반복 지정 플래그(`--check`·`--gate`·`--option`·`--child-goal`·`--goal-id`)는 여러 번 주는 것이 정상이라 따옴표 누락과 구분할 수 없다 — 한 값을 받는 플래그만 검사한다.
 - 상태 오류 = `1`: 대상이 없음, 허용되지 않는 전이(`complete`·`aborted` Goal 중단 거부 등). 진행 중 Audit 의 revision 불일치는 사용법 오류(`2`)다.

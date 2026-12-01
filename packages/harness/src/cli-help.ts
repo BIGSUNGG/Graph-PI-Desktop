@@ -36,7 +36,7 @@ export function invocationFor(scriptPath: string): string {
 
 export const COMMON_FLAGS: readonly (readonly [string, string])[] = [
   ['--group <id>', '그룹 id (모든 명령 필수)'],
-  ['--writer <id>', '기록자 세션 id (기본 cli)'],
+  ['--writer <id>', '기록자 세션 id (기본 PI_SESSION_ID, 그것도 없으면 cli)'],
   ['--session <id>', '기록할 세션 id (기본은 --writer 값)'],
   ['--id <id>', '레코드 id — 같은 id 로 다시 쓰면 마지막 레코드가 이긴다'],
 ];
@@ -54,6 +54,7 @@ export const SUBCOMMANDS: Partial<Record<CommandName, readonly string[]>> = {
 
 const ENV_VARS: readonly (readonly [string, string])[] = [
   ['GRAPH_PI_DATA_DIR', '상태 폴더 (기본 ~/.graph-pi/data)'],
+  ['PI_SESSION_ID', 'Pi 가 bash 에 넣는 현재 세션 id (--writer 기본값, 공백은 무시)'],
 ];
 
 export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
@@ -195,7 +196,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       ['--report <text>', '상세 보고'],
       ['--model <name>', '감사에 쓴 모델'],
       ['--reason <text>', 'skip 사유 (skip 에서 필수)'],
-      ['--by <id>', 'skip 을 결정한 주체 (생략하면 --writer 값, 그것도 없으면 cli)'],
+      ['--by <id>', 'skip 을 결정한 주체 (기본은 --writer 값)'],
     ],
     examples: [
       `audit --group g1 --writer audit-agent --goal goal_1 --gate passed --summary "테스트 통과"`,
@@ -225,8 +226,8 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     ],
     flags: [
       ['--text <text>', '메시지 본문 (필수)'],
-      ['--from <sessionId>', '보내는 세션 id (기본 기록자)'],
-      ['--to <sessionId>', '받는 세션 id (기본 기록자)'],
+      ['--from <sessionId>', '보내는 세션 id (기본 --session 값, 생략 시 기록자)'],
+      ['--to <sessionId>', '받는 세션 id (기본 --session 값, 생략 시 기록자)'],
     ],
     examples: [`say --group g1 --from s1 --to s2 --text "API 스키마 확정했습니다"`],
   },

@@ -22,9 +22,16 @@ function data(): string {
 function run(dataDir: string, argv: readonly string[]): string {
   return execFileSync(process.execPath, [CLI, ...argv], {
     encoding: 'utf8',
-    env: { ...process.env, GRAPH_PI_DATA_DIR: dataDir },
+    env: childEnv(dataDir),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+}
+
+/** 자식 env — 테스트가 Pi 셸 안에서 돌아도 PI_SESSION_ID 가 새지 않게 지운다(기본 기록자는 cli). */
+function childEnv(dataDir: string): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...process.env, GRAPH_PI_DATA_DIR: dataDir };
+  delete env['PI_SESSION_ID'];
+  return env;
 }
 
 /** 실패 종료는 execFileSync 가 던지므로 상태·stderr 를 꺼내 검사한다. */

@@ -20,8 +20,15 @@ const step = (label, ok, detail) => {
 const cli = (argv) =>
   execFileSync(process.execPath, [CLI, ...argv], {
     encoding: 'utf8',
-    env: { ...process.env, GRAPH_PI_DATA_DIR: data },
+    // Pi 셸에서 돌아도 PI_SESSION_ID 가 새지 않게 지운다 — 모든 호출이 --writer 를 명시한다.
+    env: childEnv(),
   })
+
+function childEnv() {
+  const env = { ...process.env, GRAPH_PI_DATA_DIR: data }
+  delete env.PI_SESSION_ID
+  return env
+}
 
 /** `ok <kind> <id> …` 에서 id 만 꺼낸다. */
 const idOf = (out, kind) => {
