@@ -317,7 +317,8 @@
   .chat-question .q-opt:hover{border-color:var(--amber)}
   #ref-menu{position:absolute;left:8px;right:8px;bottom:100%;margin-bottom:6px;max-height:220px;overflow:auto;padding:5px;border:1px solid var(--input-line);border-radius:9px;background:rgb(23 23 23 / .98);box-shadow:var(--shadow-pop);z-index:20}
   #ref-menu .ref-item{display:flex;flex-direction:column;gap:1px;width:100%;padding:5px 7px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
-  #ref-menu .ref-item:hover{background:rgb(255 255 255 / .07)}
+  #ref-menu .ref-item:hover,#ref-menu .ref-item[aria-selected="true"]{background:rgb(255 255 255 / .07)}
+  #ref-menu .ref-item[aria-disabled="true"]{cursor:default;opacity:.65}
   #ref-menu .ri-t{font-size:10.5px}
   #ref-menu .ri-d{font-size:9px;color:var(--dim)}
   .ref-tag{color:var(--accent)}
@@ -1009,11 +1010,47 @@
     return p.files.some(function (f) { return f === rest || f.indexOf(rest) === 0; }) ||
       p.branches.some(function (b) { return b === rest || rest.indexOf(b + "/") === 0; });
   }
+  /* AI-05: 참조 메뉴 키보드 — 고를 수 있는 항목([data-ref])만 세고, '만들기'(생성 확인) 행은
+     기본 활성 후보가 아니다(↑/↓ 로 직접 옮겼을 때만 Enter 가 실행, Tab 은 절대 실행하지 않는다). */
+  var refActive = -1;
+  /* 지금 렌더된 후보 목록 서명. 서명이 바뀔 때만 활성 인덱스를 처음으로 되돌린다(입력마다 리셋 금지). */
+  var refSignature = "";
+  function refOptions() {
+    var menu = $("ref-menu");
+    return menu ? [].slice.call(menu.querySelectorAll("[data-ref]")) : [];
+  }
+  function refIsCreate(option) { return option.getAttribute("data-create") === "1"; }
+  /* 기본 활성 항목 = 첫 '실제 후보'. 만들기 행만 있으면 활성 항목이 없다(-1). */
+  function refDefaultIndex() {
+    var opts = refOptions();
+    for (var i = 0; i < opts.length; i += 1) if (!refIsCreate(opts[i])) return i;
+    return -1;
+  }
+  function hideRefMenu() {
+    var menu = $("ref-menu"), input = $("chat-input");
+    if (menu) menu.classList.add("hidden");
+    if (input) { input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
+    refActive = -1;
+    refSignature = "";
+  }
+  function setRefActive(index) {
+    var input = $("chat-input"), opts = refOptions();
+    if (!opts.length || index < 0 || index >= opts.length) {
+      refActive = -1;
+      opts.forEach(function (b) { b.setAttribute("aria-selected", "false"); });
+      if (input) input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    refActive = index;
+    opts.forEach(function (b, i) { b.setAttribute("aria-selected", i === refActive ? "true" : "false"); });
+    if (input) input.setAttribute("aria-activedescendant", opts[refActive].id);
+    if (opts[refActive].scrollIntoView) opts[refActive].scrollIntoView({ block: "nearest" });
+  }
   function showRefMenu() {
     var input = $("chat-input"), menu = $("ref-menu");
     if (!input || !menu) return;
     var t = refToken(input.value);
-    if (!t) { menu.classList.add("hidden"); return; }
+    if (!t) { hideRefMenu(); return; }
     var p = refProject(t.handle);
     var items = [];
     if (!p && !t.handle) {
@@ -1027,25 +1064,39 @@
       if (!rest) items.push({ ref: "@" + p.handle, title: p.label + " · 프로젝트", desc: p.repo + " · " + p.branches.length + "개 브랜치", kind: "project" });
       p.branches.forEach(function (b) {
         if (rest && b.indexOf(rest) !== 0 && rest.indexOf(b) !== 0) return;
-        items.push({ ref: "@" + p.handle + "/" + b, title: "@" + p.handle + "/" + b, desc: "브랜치" + (p.worktree && b === p.branches[0] ? " · 워크트리 " + p.worktree : " · 워크트리 없음 (생성 확인)"), kind: "branch" });
+        items.push({ ref: "@" + p.handle + "/" + b, title: "@" + p.handle + "/" + b, desc: "브랜치" + (p.worktree && b === p.branches[0] ? " · 워크트리 " + p.worktree : " · 워크트리 없음 (생성 확인)"), kind: "branch", create: !(p.worktree && p.worktree === b) });
       });
       p.files.forEach(function (f) {
         if (rest && f.indexOf(rest) !== 0) return;
         items.push({ ref: "@" + p.handle + "/" + f, title: "@" + p.handle + "/" + f, desc: "파일 참조", kind: "file" });
       });
     }
-    setHTML(menu, items.map(function (x) {
-      if (typeof x === "string") return x;
-      return '<button type="button" class="ref-item" data-ref="' + esc(x.ref) + '" data-kind="' + x.kind + '"><span class="ri-t">' + esc(x.title) + '</span><span class="ri-d">' + esc(x.desc) + '</span></button>';
+    setHTML(menu, items.map(function (x, i) {
+      var attrs = ' role="option" tabindex="-1" id="ref-opt-' + i + '"';
+      if (typeof x !== "string") {
+        // 만드는 중인 행(생성 확인)은 `data-create` 로 표시한다 — 기본 활성 후보가 아니고 Tab 이 실행하지 않는다.
+        var create = x.create ? ' data-create="1"' : "";
+        return '<button type="button" class="ref-item"' + attrs + ' aria-selected="false"' + create + ' data-ref="' + esc(x.ref) + '" data-kind="' + x.kind + '"><span class="ri-t">' + esc(x.title) + '</span><span class="ri-d">' + esc(x.desc) + '</span></button>';
+      }
+      // 안내 행(예: '일치하는 프로젝트 없음')은 고를 수 없는 option 이다 — listbox 의미를 유지하고 키보드 이동에서 빠진다.
+      return x.indexOf("data-ref=") === -1
+        ? x.replace('class="ref-item"', 'class="ref-item"' + attrs + ' aria-disabled="true"')
+        : x.replace('class="ref-item"', 'class="ref-item"' + attrs + ' aria-selected="false"');
     }).join(""));
     menu.classList.remove("hidden");
+    input.setAttribute("aria-expanded", "true");
+    var signature = refOptions().map(function (b) {
+      return b.getAttribute("data-ref") + "|" + (b.getAttribute("data-create") || "") + "|" + (b.getAttribute("aria-disabled") || "");
+    }).join(",");
+    if (signature !== refSignature) { refSignature = signature; refActive = refDefaultIndex(); }
+    setRefActive(refActive);
   }
   function insertRef(ref) {
-    var input = $("chat-input"), menu = $("ref-menu");
+    var input = $("chat-input");
     if (!input) return;
     var t = refToken(input.value);
     if (t) input.value = input.value.slice(0, input.value.length - (t.handle.length + 1 + t.rest.length)) + ref + " ";
-    if (menu) menu.classList.add("hidden");
+    hideRefMenu();
     input.focus();
   }
   function refCreateDialog(p, branch) {
@@ -2914,19 +2965,60 @@
     input.value = "";
     sendPrompt(text);
   });
+  // AI-05: 메뉴의 역할 — 입력창은 combobox, 메뉴는 listbox. 포커스는 입력창에 그대로 둔다.
+  $("ref-menu").setAttribute("role", "listbox");
+  $("ref-menu").setAttribute("aria-label", "참조 후보");
+  $("chat-input").setAttribute("role", "combobox");
+  $("chat-input").setAttribute("aria-autocomplete", "list");
+  $("chat-input").setAttribute("aria-controls", "ref-menu");
+  $("chat-input").setAttribute("aria-expanded", "false");
   $("chat-input").addEventListener("keydown", function (e) {
+    // 한글 조합 중에는 아무 키도 가로채지 않는다(기존 Enter 규칙과 같다) — Escape 로 토큰을 닫지도 않는다.
+    if (e.isComposing || e.keyCode === 229) return;
+    var open = !$("ref-menu").classList.contains("hidden");
+    var opts = open ? refOptions() : [];
+    if (e.key === "Escape") {
+      if (open) { e.preventDefault(); hideRefMenu(); }
+      return;
+    }
+    // 메뉴가 열려 있고 고를 후보가 있을 때만 키를 가로챈다.
+    if (opts.length) {
+      if (e.key === "ArrowDown") { e.preventDefault(); setRefActive(refActive < 0 ? 0 : (refActive + 1) % opts.length); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); setRefActive(refActive < 0 ? opts.length - 1 : (refActive - 1 + opts.length) % opts.length); return; }
+      var active = refActive >= 0 && refActive < opts.length ? opts[refActive] : null;
+      // 활성 항목이 없으면(만들기 행만 있는 목록) Enter·Tab 을 가로채지 않는다.
+      if (active && e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        pickRef(active.getAttribute("data-ref"), active.getAttribute("data-kind"));
+        return;
+      }
+      // Tab 은 만들기 행을 실행하지 않는다 — 활성 항목이 만들기 행이면 Tab 을 가로채지 않는다. Shift+Tab 도 아니다.
+      if (active && e.key === "Tab" && !e.shiftKey && !refIsCreate(active)) {
+        e.preventDefault();
+        pickRef(active.getAttribute("data-ref"), active.getAttribute("data-kind"));
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       $("composer").dispatchEvent(new Event("submit", { cancelable: true }));
     }
   });
   $("chat-input").addEventListener("input", showRefMenu);
+  // 포커스가 입력창에서 빠지면 메뉴를 닫는다 — 앱 `Composer.tsx` 의 onBlur 와 같다.
+  // Tab 으로 포커스가 빠져도(전송 버튼으로 가도) listbox 와 aria-expanded="true" 가 남지 않는다.
+  $("chat-input").addEventListener("blur", hideRefMenu);
+  // 메뉴 항목 mousedown 은 기본 동작을 막아 입력창 포커스를 유지한다 — 앱의 `onMouseDown` 과 같다.
+  // 그렇지 않으면 blur 가 먼저 메뉴를 닫아 클릭 선택이 사라진다.
+  $("ref-menu").addEventListener("mousedown", function (e) {
+    if (e.target.closest("[data-ref]")) e.preventDefault();
+  });
   $("ref-menu").addEventListener("click", function (e) {
     var b = e.target.closest("[data-ref]");
     if (b) pickRef(b.getAttribute("data-ref"), b.getAttribute("data-kind"));
   });
   document.addEventListener("click", function (e) {
-    if (!e.target.closest("#composer")) $("ref-menu").classList.add("hidden");
+    if (!e.target.closest("#composer")) hideRefMenu();
   });
   $("search-btn").onclick = runSearch;
   $("search").addEventListener("keydown", function (e) { if (e.key === "Enter") runSearch(); });

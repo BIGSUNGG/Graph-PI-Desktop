@@ -3,6 +3,10 @@
  * mock/index.html:995-1025) 를 옮겼다. 전송 전 `refs:resolve` 로 참조를 검증하고,
  * 해석하지 못한 참조가 있으면 전송을 막는다(acceptance 29행). 없는 워크트리는 메뉴의 확인 항목을
  * 눌렀을 때만 `refs:create` 로 만든다(SPEC-hub-orchestration 587).
+ *
+ * 참조 메뉴 키보드는 WAI-ARIA APG Combobox(목록 자동완성) 패턴이다(AI-05). 포커스는 입력창에
+ * 그대로 두고 `aria-activedescendant` 로 활성 후보를 가리킨다. 어떤 키를 가로채고 무엇을 할지는
+ * 순수 함수 `refMenuKeyAction`(`refMenuKeys.ts`)이 정하고, 여기서는 그 결과만 적용한다.
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from '../../../shared/contract/index.ts';
@@ -10,6 +14,7 @@ import { tokenAtCursor, tokenizeRefs } from '../../../shared/refs/tokenize.ts';
 import { useSelectedGroup, useSessions, useVisibleWorktrees } from '../state/hooks.ts';
 import { isExternalSession } from '../state/selectors.ts';
 import { readApi } from './MessageStream.tsx';
+import { refMenuKeyAction } from './refMenuKeys.ts';
 
 /** 참조 종류의 한국어 표기. 목업 메뉴의 `프로젝트`·`브랜치`·`파일 참조` 어휘를 따른다. */
 const KIND_LABEL: Record<RefKind, string> = {
@@ -70,6 +75,11 @@ export function Composer(props: {
   const creatingRef = useRef(false);
   /** 지금 `candidates` 를 만든 head. `activeHead` 와 다르면 목록은 아직 이 head 의 것이 아니다. */
   const [candidateHead, setCandidateHead] = useState<string | null>(null);
+  /**
+   * 키보드로 옮긴 활성 후보. `key` 는 그 인덱스를 만든 목록 서명이다 — 서명이 달라지면
+   * (메뉴가 열리거나 후보 목록이 바뀌면) 첫 후보가 활성이다.
+   */
+  const [nav, setNav] = useState<{ key: string; index: number }>({ key: '', index: 0 });
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingCursor = useRef<number | null>(null);
 
@@ -266,6 +276,65 @@ export function Composer(props: {
     }
   };
 
+  /** 후보 id — `aria-activedescendant` 가 가리킨다. `#ref-menu` 안에서만 쓰므로 인덱스로 유일하다. */
+  const optionId = (index: number): string => `ref-menu-option-${index}`;
+  /**
+   * 후보 목록이 지금 토큰 head 의 것인가. 조회가 끝나기 전(이전 head 의 목록)에는 키보드 후보로 쓰지
+   * 않는다 — 다른 head 의 후보를 Enter 로 입력에 넣지 않기 위해서다(`aria-activedescendant` 에서도 뺀다).
+   */
+  const listReady = menuToken !== null && candidateHead === menuToken.head;
+  /**
+   * 키보드로 고를 수 있는 항목 — 후보들 뒤에 '만들기' 항목. '일치하는 참조 없음' 안내 행은
+   * 고를 수 없으므로 여기 넣지 않는다(키보드 이동에서 빠진다). `choose` 는 클릭과 같은 동작이다.
+   */
+  const choices: Array<{ id: string; kind: 'candidate' | 'create'; choose: () => void }> = [];
+  if (listReady && menuToken !== null) {
+    const token = menuToken;
+    candidates.forEach((candidate, index) => {
+      choices.push({
+        id: optionId(index),
+        kind: 'candidate',
+        choose: () => {
+          insertHandle(candidate.handle);
+        },
+      });
+    });
+    if (creatable !== null) {
+      choices.push({
+        id: optionId(candidates.length),
+        kind: 'create',
+        choose: () => {
+          void createWorktree(token);
+        },
+      });
+    }
+  }
+  /**
+   * 기본 활성 항목 = 첫 '실제 후보'. '워크트리 생성' 행은 기본 후보가 아니다 —
+   * 만들기 행만 있는 목록에는 활성 항목이 없다(-1, `aria-activedescendant` 없음).
+   */
+  const defaultChoice = choices.length > 0 && choices[0]?.kind === 'candidate' ? 0 : -1;
+  /**
+   * 후보 목록 서명 — 목업(`showRefMenu` 의 `refSignature`)과 같게 **옵션 목록**만 센다:
+   * 후보 id(`종류:handle`)와 '만들기' 행(`creatable`). 메뉴가 다시 열리면 처음으로 돌아가지만,
+   * 입력(head)만 바뀌고 목록이 같으면 활성 인덱스를 유지한다 — 입력마다 리셋하지 않는다.
+   * `listReady=false`(이전 head 의 목록) 구간에는 `choices` 가 비어 `activeChoice` 가 -1 이고,
+   * 새 목록이 도착해 서명이 달라질 때만 첫 후보로 돌아간다(`nav.index` 는 그 구간에 보존된다).
+   */
+  const listKey = `${menuOpen ? 'open' : 'closed'}|${candidates
+    .map((candidate) => `${candidate.kind}:${candidate.handle}`)
+    .join(',')}|${creatable ?? ''}`;
+  const navIndex = nav.key === listKey ? nav.index : defaultChoice;
+  const activeChoice = navIndex >= 0 && navIndex < choices.length ? navIndex : -1;
+  const activeChoiceId = activeChoice >= 0 ? choices[activeChoice]?.id : undefined;
+  const activeIsCreate = activeChoice >= 0 && choices[activeChoice]?.kind === 'create';
+
+  // 활성 후보가 바뀌면 목록 안에서만 스크롤한다(`nearest` — 페이지·포커스는 건드리지 않는다).
+  useEffect(() => {
+    if (activeChoiceId === undefined) return;
+    document.getElementById(activeChoiceId)?.scrollIntoView({ block: 'nearest' });
+  }, [activeChoiceId]);
+
   let placeholder = '프롬프트를 입력하세요 (Enter 전송 · Shift+Enter 줄바꿈 · @로 참조)';
   if (external) placeholder = '외부 세션에는 보낼 수 없습니다';
   else if (disabled) placeholder = '세션이 없습니다 — 프롬프트를 보낼 수 없습니다';
@@ -278,25 +347,33 @@ export function Composer(props: {
         void submit();
       }}
     >
-      <div id="ref-menu" className={menuOpen ? '' : 'hidden'}>
+      <div id="ref-menu" role="listbox" aria-label="참조 후보" className={menuOpen ? '' : 'hidden'}>
         {menuToken === null ? null : (
           <>
             {candidates.length === 0 && creatable === null ? (
-              <div className="ref-item">
+              // 고를 수 없는 안내 행 — listbox 안에 두되 `aria-disabled` 로 표시하고 키보드 이동에서 뺐다.
+              <div className="ref-item" role="option" aria-disabled="true" id="ref-menu-empty">
                 <span className="ri-t">일치하는 참조 없음</span>
                 <span className="ri-d">@{menuToken.head}</span>
               </div>
             ) : null}
-            {candidates.map((candidate) => (
+            {candidates.map((candidate, index) => (
               <button
                 key={`${candidate.kind}:${candidate.handle}`}
                 type="button"
+                role="option"
+                id={optionId(index)}
+                aria-selected={index === activeChoice}
+                tabIndex={-1}
                 className="ref-item"
                 // 클릭 전에 textarea 포커스를 잃으면 메뉴가 먼저 닫힌다. mousedown 기본 동작을 막는다.
                 onMouseDown={(event) => {
                   event.preventDefault();
                 }}
                 onClick={() => {
+                  // 목록이 아직 이 head 의 것이 아니면(listReady=false) 클릭도 무시한다 —
+                  // 키보드와 같은 규칙으로 낡은 후보를 현재 토큰에 넣지 않는다.
+                  if (!listReady) return;
                   insertHandle(candidate.handle);
                 }}
               >
@@ -312,8 +389,13 @@ export function Composer(props: {
             {creatable === null ? null : (
               <button
                 type="button"
+                role="option"
+                id={optionId(candidates.length)}
+                aria-selected={activeChoice === candidates.length}
+                tabIndex={-1}
                 className="ref-item"
-                disabled={creating}
+                // 만드는 중에도 ARIA 트리에서 빼지 않는다(`aria-activedescendant` 대상이므로). 실행만 막는다.
+                aria-disabled={creating}
                 // 후보 항목과 같은 이유로 mousedown 을 막는다 — 클릭 전에 메뉴가 닫히면 안 된다.
                 onMouseDown={(event) => {
                   event.preventDefault();
@@ -343,6 +425,12 @@ export function Composer(props: {
         value={text}
         disabled={disabled}
         placeholder={placeholder}
+        // WAI-ARIA APG Combobox — 포커스는 여기 두고 활성 후보만 `aria-activedescendant` 로 가리킨다.
+        role="combobox"
+        aria-autocomplete="list"
+        aria-controls="ref-menu"
+        aria-expanded={menuOpen ? 'true' : 'false'}
+        aria-activedescendant={menuOpen ? activeChoiceId : undefined}
         onChange={(event) => {
           setText(event.target.value);
           setCursor(event.target.selectionStart);
@@ -357,13 +445,53 @@ export function Composer(props: {
           setFocused(false);
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && activeToken !== null) {
-            setDismissedHead(activeToken.head);
+          // 한글 조합 중(`isComposing`/keyCode 229) 판정은 `refMenuKeyAction` 이 한다 — 그래야
+          // 단위 테스트가 생산 경로(조합 중 Escape·Enter 미가로채기)를 그대로 덮는다.
+          const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+          const action = refMenuKeyAction({
+            key: event.key,
+            shiftKey: event.shiftKey,
+            composing,
+            open: menuOpen,
+            activeIndex: activeChoice,
+            activeIsCreate,
+            count: choices.length,
+          });
+          if (action.type === 'move') {
+            // 활성 후보만 옮기고 포커스는 입력창에 그대로 둔다.
+            event.preventDefault();
+            setNav({ key: listKey, index: action.index });
+            return;
+          }
+          if (action.type === 'select') {
+            const choice = choices[action.index];
+            if (choice === undefined) return;
+            // 만드는 중인 '만들기' 항목은 실행하지 않는다. 키는 소비한다 — Enter 기본 동작
+            // (textarea 줄바꿈)이 끼어들어 입력에 `\n` 이 남으면 안 된다.
+            if (choice.kind === 'create' && creating) {
+              event.preventDefault();
+              return;
+            }
+            // Enter·Tab 은 클릭과 같은 동작이다 — 메시지를 보내지 않는다.
+            event.preventDefault();
+            choice.choose();
+            return;
+          }
+          if (action.type === 'close') {
+            // Escape 는 메뉴만 닫는다(입력 내용·다른 팝업은 그대로).
+            event.preventDefault();
+            if (activeToken !== null) setDismissedHead(activeToken.head);
+            return;
+          }
+          // 조합 중에는 여기서 끝낸다 — 판정 함수가 `none` 을 돌려줬어도 아래 기본 경로
+          // (Escape 로 토큰 닫기·Enter 로 전송)를 타면 조합 취소가 메뉴를 닫거나 전송이 나간다.
+          if (composing) return;
+          // 메뉴가 닫혀 있어도 Escape 는 지금 토큰을 닫는다(기존 동작).
+          if (event.key === 'Escape') {
+            if (activeToken !== null) setDismissedHead(activeToken.head);
             return;
           }
           if (event.key !== 'Enter' || event.shiftKey) return;
-          // 한글 조합 중의 Enter 는 전송이 아니다.
-          if (event.nativeEvent.isComposing) return;
           event.preventDefault();
           void submit();
         }}
