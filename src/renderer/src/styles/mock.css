@@ -322,7 +322,8 @@
   .chat-question .q-opt:hover{border-color:var(--amber)}
   #ref-menu{position:absolute;left:8px;right:8px;bottom:100%;margin-bottom:6px;max-height:220px;overflow:auto;padding:5px;border:1px solid var(--input-line);border-radius:9px;background:rgb(23 23 23 / .98);box-shadow:var(--shadow-pop);z-index:20}
   #ref-menu .ref-item{display:flex;flex-direction:column;gap:1px;width:100%;padding:5px 7px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
-  #ref-menu .ref-item:hover{background:rgb(255 255 255 / .07)}
+  #ref-menu .ref-item:hover,#ref-menu .ref-item[aria-selected="true"]{background:rgb(255 255 255 / .07)}
+  #ref-menu .ref-item[aria-disabled="true"]{cursor:default;opacity:.65}
   #ref-menu .ri-t{font-size:10.5px}
   #ref-menu .ri-d{font-size:9px;color:var(--dim)}
   .ref-tag{color:var(--accent)}
