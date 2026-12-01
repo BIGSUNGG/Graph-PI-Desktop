@@ -8,11 +8,12 @@ import { Composer } from '../chat/Composer.tsx';
 import { MessageStream } from '../chat/MessageStream.tsx';
 import { QuestionCards } from '../chat/QuestionCards.tsx';
 import { SessionList } from '../chat/SessionList.tsx';
+import { keepShownSession } from '../chat/live.ts';
 import { useApp, useDispatch, useSelectedGroup, useSessions } from '../state/hooks.ts';
 import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 
 export function ChatView(): ReactElement {
-  const { selection } = useApp();
+  const { selection, sessionsByGroup } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
   const sessions = useSessions(group?.id ?? null);
@@ -22,6 +23,8 @@ export function ChatView(): ReactElement {
   useEffect(() => {
     if (groupId !== null) actions.loadSessions(groupId);
   }, [groupId, actions]);
+  /** 이 그룹의 세션 목록이 이미 읽혔는지. 읽힌 뒤에야 '확정적으로 없음' 을 판단할 수 있다. */
+  const sessionsKnown = groupId !== null && sessionsByGroup[groupId] !== undefined;
 
   const selectedId =
     selection.kind === 'session'
@@ -29,7 +32,40 @@ export function ChatView(): ReactElement {
       : (sessions.find((session) => !session.isAudit)?.id ?? sessions[0]?.id ?? null);
   // 사이드바·인스펙터와 같은 스코프를 쓴다(수용기준 22 의 "그 세션 채팅 인라인").
   // 그룹 스코프에서는 허브 세션의 질문을 보여준다.
-  const inlineSessionId = selectedId ?? sessions.find((session) => session.isHub)?.id ?? null;
+  const resolvedId = selectedId ?? sessions.find((session) => session.isHub)?.id ?? null;
+  // 세션 목록 푸시가 잠깐 비면(스캔 지연·일시 실패) 선택이 null 이 된다. 그때 마지막으로 보던 세션을
+  // 유지해 대화 상태를 초기화하지 않는다 — AI-01: 공백 푸시가 로그를 비우고 로딩 표시·맨 아래로
+  // 되돌려놓지 않게. 다만 그룹의 세션 목록이 읽혔는데 비었으면 세션이 정말 사라진 것이므로 기억을
+  // 버린다 — 헤더(`세션 없음`)와 로그가 서로 다른 상태를 보이지 않게(최종 리뷰 MINOR 4).
+  // 렌더 중에는 state 를 쓰지 않는다(폐기된 concurrent 렌더의 쓰기가 남는 결함). 기억값 갱신은 아래
+  // effect 로만 하고, 렌더는 같은 규칙(`keepShownSession`)으로 지금 유효한지 다시 판정한다.
+  const [lastShown, setLastShown] = useState<{ groupId: string | null; sessionId: string | null }>({
+    groupId,
+    sessionId: null,
+  });
+  useEffect(() => {
+    setLastShown((previous) => {
+      const next =
+        resolvedId !== null
+          ? { groupId, sessionId: resolvedId }
+          : keepShownSession({
+              sameGroup: previous.groupId === groupId,
+              sessionsKnown,
+              sessionCount: sessions.length,
+            })
+            ? previous
+            : { groupId, sessionId: null };
+      // 값이 같으면 같은 객체를 돌려줘 다시 그리지 않는다.
+      if (previous.groupId === next.groupId && previous.sessionId === next.sessionId) return previous;
+      return next;
+    });
+  }, [groupId, resolvedId, sessionsKnown, sessions.length]);
+  const keepLastShown = keepShownSession({
+    sameGroup: lastShown.groupId === groupId,
+    sessionsKnown,
+    sessionCount: sessions.length,
+  });
+  const inlineSessionId = resolvedId ?? (keepLastShown ? lastShown.sessionId : null);
   // 목업 `.chat-head`(mock/index.html:647) — 선택한 세션의 제목·상태·모델/시각/토큰.
   const current = sessions.find((session) => session.id === selectedId) ?? null;
 
