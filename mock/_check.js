@@ -11,7 +11,7 @@ const ids = [...js.matchAll(/\$\("([a-z0-9-]+)"\)/g)].map((m) => m[1]);
 const all = (html + js).replace(/\\"/g, '"');
 const declared = new Set([...all.matchAll(/id="([a-z0-9-]+)"/g)].map((m) => m[1]));
 for (const id of new Set(ids)) if (!declared.has(id)) errs.push('missing id: ' + id);
-for (const v of ['board', 'chat', 'orch', 'history']) {
+for (const v of ['bots', 'board', 'chat', 'orch', 'history']) {
   if (!declared.has('view-' + v)) errs.push('missing view-' + v);
   if (!html.includes('data-view="' + v + '"')) errs.push('missing nav ' + v);
 }
@@ -106,7 +106,7 @@ if (html.includes('.msg.user .head b')) errs.push('user label style still presen
 for (const f of ['function turnsOf', 'function thinkHTML', 'function turnHTML', 'function toolParts', 'function toolIcon', 'Thought for ', 'Thinking...', 'class="think"', 'msg user']) if (!js.includes(f)) errs.push('missing ' + f);
 if (!M.sessions.some((s) => (M.messages[s.id] || []).some((m) => m.role === 'assistant' && m.think))) errs.push('no assistant think text');
 if (!M.sessions.some((s) => (M.messages[s.id] || []).some((m) => m.role === 'assistant' && m.thinkFor > 0))) errs.push('no thinkFor data');
-for (const f of ["function dfield", "function dopts", "size: 'dialog-xl'", "size: 'dialog-wide'", 'id="dlg-gdup"', 'id="dlg-gprompt"', 'id="dlg-wtbase"', 'id="dlg-wtmodel"', 'id="dlg-wtprompt"', 'data-loop-act="start"']) if (!js.includes(f)) errs.push('missing ' + f);
+for (const f of ["function dfield", "function dopts", "size: 'dialog-xl'", "size: 'dialog-wide'", 'id="dlg-wtbase"', 'id="dlg-wtmodel"', 'id="dlg-wtprompt"', 'data-loop-act="start"']) if (!js.includes(f)) errs.push('missing ' + f);
 
 // 워크트리 추가 팝업의 레포지토리 선택
 const REPOS = M.repos || [];
@@ -142,11 +142,59 @@ for (const w of M.worktrees) {
   else if (w.path !== want) errs.push('worktree path mismatch: ' + w.id + ' = ' + w.path);
 }
 if (/M\.repo(?!s)/.test(js)) errs.push('M.repo still referenced');
-if (!js.includes('id="dlg-grepo"')) errs.push('missing id="dlg-grepo"');
 if (!js.includes('id="dlg-grepo-edit"')) errs.push('missing id="dlg-grepo-edit"');
-if (!/dfield\('부모 저장소'[\s\S]{0,240}?dfield\('모델'/.test(js)) errs.push('group create: model not on parent repo row');
-if (!js.includes('id="dlg-gprompt" rows="4"')) errs.push('group create: prompt rows != 4');
+// 사용자 그룹 생성 UI 는 없다(SPEC-bots 결정 7). 그룹은 봇이 만든다.
+for (const f of ['id="dlg-grepo"', 'id="dlg-gdup"', 'id="dlg-gprompt"', 'id="dlg-gname"', 'id="group-new"', 'groupCreateDialog', 'PRESET_INFO', 'data-preset="manual"']) {
+  if ((html + js).includes(f)) errs.push('removed group-create UI still present: ' + f);
+}
+if (/dfield\('부모 저장소'[\s\S]{0,240}?dfield\('모델'/.test(js)) errs.push('group create: model/parent repo row still present');
 if (!js.includes('id="dlg-wtprompt" rows="4"')) errs.push('worktree add: prompt rows != 4');
+
+// 프로젝트·봇 (SPEC-bots): 화면 전환 맨 위 Bots, 프로젝트 대화상자, 역할별 모델
+if (!/<nav class="nav" id="nav">\s*<button class="nav-item[^"]*" data-view="bots">/.test(html)) errs.push('Bots nav button must be first in the nav');
+for (const id of ['view-bots', 'n-bots', 'bots-log', 'bots-composer', 'bots-input', 'bots-menu', 'bots-list', 'bots-send', 'project-new', 'settings-open']) if (!declared.has(id)) errs.push('missing bots id: ' + id);
+for (const f of ['function renderBots', 'function projectCreateDialog', 'function projectEditDialog', 'function projectDeleteDialog', 'function settingsDialog', 'function parseRoomInput', 'function groupMoveError', 'id="dlg-pname"', 'id="dlg-prepo"', 'id="dlg-pdel-name"', 'id="dlg-gproject"', 'id="dlg-role-', '프로젝트 없음', '이 삭제는 되돌릴 수 없습니다', '병합되지 않은 브랜치', '비워 두면 pi 기본 모델을 씁니다', '받는 이름을 찾을 수 없습니다', 'from: "user", to: r.key']) if (!js.includes(f)) errs.push('missing bots hook ' + f);
+if (!Array.isArray(M.projects) || M.projects.length < 2) errs.push('projects missing');
+const roleKeys = Object.keys(M.roleLabels || {});
+if (roleKeys.join() !== 'bot,hub,planner,implementer,reviewer') errs.push('role slots must be bot,hub,planner,implementer,reviewer');
+if (roleKeys.some((r) => !M.roleModels || !M.roleModels[r] || !('model' in M.roleModels[r]) || !('thinking' in M.roleModels[r]))) errs.push('roleModels slot missing');
+if (!M.projects.every((p) => p.repos.length >= 1 && p.repos.every((r) => REPOS.includes(r)))) errs.push('project repo invalid');
+if (!M.groups.every((g) => g.project === null || M.projects.some((p) => p.id === g.project))) errs.push('group project orphan');
+if (!M.groups.some((g) => g.project === null)) errs.push('no group without project');
+// 그룹의 워크트리가 쓰는 저장소는 그 프로젝트의 저장소에 있어야 한다(결정 17의 불변식).
+for (const g of M.groups) {
+  const p = M.projects.filter((x) => x.id === g.project)[0];
+  if (p) for (const w of M.worktrees) if (w.group === g.id && !p.repos.includes(w.repo)) errs.push('worktree repo outside project: ' + w.id);
+}
+// 이동 오류 데모가 성립해야 한다: 프로젝트 없음 그룹 중 프로젝트 저장소에 없는 저장소를 쓰는 그룹이 있고, 옮길 수 있는 그룹도 있다.
+const canMove = (g, p) => M.worktrees.filter((w) => w.group === g.id).every((w) => p.repos.includes(w.repo));
+const loose = M.groups.filter((g) => g.project === null);
+if (!loose.some((g) => M.projects.some((p) => !canMove(g, p)))) errs.push('no blocked group move example');
+if (!loose.some((g) => M.projects.some((p) => canMove(g, p)))) errs.push('no allowed group move example');
+// 방: 기록은 시간순이고 보낸·받는 이름이 실제 참가자이며, 질문·메시지 참조가 맞는다. 도구 호출·사고 기록은 없다.
+const partKey = (k) => k === 'user' || k === 'bot' || M.sessions.some((s) => s.id === k);
+for (const pid of Object.keys(M.room)) {
+  if (!M.projects.some((p) => p.id === pid)) errs.push('room project orphan: ' + pid);
+  let last = '';
+  for (const e of M.room[pid]) {
+    if (e.at < last) errs.push('room not chronological: ' + pid + ' ' + e.at);
+    last = e.at;
+    if (e.msg && !M.agentMessages.some((m) => m.id === e.msg)) errs.push('room msg orphan: ' + e.msg);
+    if (e.q && !M.questions.concat(M.botQuestions).some((q) => q.id === e.q)) errs.push('room question orphan: ' + e.q);
+    if (e.q && !partKey(e.by)) errs.push('room question sender orphan: ' + e.q);
+    if (!e.msg && !e.q && (!partKey(e.from) || !partKey(e.to) || !e.text)) errs.push('room entry invalid at ' + e.at);
+    if (e.role || e.think || e.tool) errs.push('room entry carries tool/think data at ' + e.at);
+  }
+  const mine = M.groups.filter((g) => g.project === pid).map((g) => g.id);
+  for (const e of M.room[pid]) for (const k of [e.from, e.to, e.by]) {
+    const sess = M.sessions.filter((s) => s.id === k)[0];
+    if (sess && !mine.includes(sess.group)) errs.push('room entry outside project: ' + pid + ' ' + k);
+  }
+}
+if (!M.room[M.projects[0].id].some((e) => e.to === 'user' && e.from === 'bot')) errs.push('room: no @사용자 reply from bot');
+if (!M.room[M.projects[0].id].some((e) => e.from === 'user' && e.to === 'bot')) errs.push('room: no user -> bot message');
+if (!M.room[M.projects[0].id].some((e) => e.q && M.questions.concat(M.botQuestions).some((q) => q.id === e.q && q.status === 'pending'))) errs.push('room: no pending question card');
+if (!M.botQuestions.every((q) => q.project && M.projects.some((p) => p.id === q.project))) errs.push('bot question project orphan');
 if (!js.includes('function inspChatHTML')) errs.push('missing function inspChatHTML');
 for (const f of ['id="insp-thread"', 'id="insp-input"', 'id="insp-resize"', 'inspChatH']) if (!js.includes(f)) errs.push('missing ' + f);
 if (js.includes('data-act="open-chat"')) errs.push('inspector chat button still present');

@@ -42,22 +42,89 @@ const reload = async () => { await page.goto(url); await page.waitForTimeout(500
 await page.goto(url);
 await page.waitForTimeout(500);
 
-// 1. group create / preset required / manual / empty group
-await page.click('#group-new');
-await page.waitForTimeout(250);
-if (await page.locator('.preset').count() < 3) errs.push('preset cards < 3');
-await shot('planning-group-create.png');
-await page.fill('#dlg-gname', '빈 오케스트레이션');
-await page.click('#dlg-ok');
-await page.waitForTimeout(250);
-await shot('planning-group-required.png');
-await contains('#dialog', '이 프리셋은 첫 프롬프트가 필요합니다.', 'preset required error');
-await page.click('[data-preset="manual"]');
-await page.waitForTimeout(160);
+// 1. 프로젝트 ⊃ 그룹 사이드바 · 사용자 그룹 생성 UI 없음 · Manual 그룹
+if (await page.locator('#group-new').count() || await page.locator('[title="새 그룹"]').count()) errs.push('user group-create entry still present');
+await contains('.sidebar', '프로젝트 없음', 'sidebar 프로젝트 없음 section');
+await contains('.sidebar', 'Nimbus 웹', 'sidebar project list');
+await shot('planning-sidebar-projects.png', page.locator('.sidebar'));
+await group('g-manual');
 await shot('planning-manual.png');
+
+// 1b. Bots 방: 시간순 `<보낸> : @<받는> 본문` · @사용자 · @ 후보 · 자동 @Bot · 질문 카드 · 도구/사고 기록 없음
+await go('bots');
+await shot('planning-bots-room.png');
+await contains('#bots-log', '고객-온보딩/허브', 'room dash names');
+if (!/사용자\s*:\s*@Bot/.test(await page.locator('#bots-log').innerText())) errs.push('room user -> @Bot line missing');
+if (!/Bot\s*:\s*@사용자/.test(await page.locator('#bots-log').innerText())) errs.push('room @사용자 reply missing');
+if (await page.locator('#bots-log .tool-row, #bots-log .think').count()) errs.push('room shows tool/think rows');
+await page.focus('#bots-input');
+await page.keyboard.type('@');
+await page.waitForTimeout(160);
+if (await page.locator('#bots-menu [data-name]').count() < 5) errs.push('@ participant popup < 5 candidates');
+await shot('planning-bots-at-popup.png');
+await page.keyboard.press('Escape');
+await page.fill('#bots-input', '로그인 기능을 추가해줘');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(250);
+if (!/사용자\s*:\s*@Bot\s+로그인 기능을 추가해줘/.test(await page.locator('#bots-log').innerText())) errs.push('no-@ message did not get @Bot');
+await page.fill('#bots-input', '@없는이름 안녕');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(160);
+await contains('#bots-status', '받는 이름을 찾을 수 없습니다', 'unknown @ name error');
+await page.fill('#bots-input', '');
+const roomQ = await page.locator('#bots-log [data-act="ask-answer"]').count();
+if (!roomQ) errs.push('room pending question card missing');
+await shot('planning-bots-question.png');
+await page.locator('#bots-log [data-act="ask-answer"]').first().click();
+await page.waitForTimeout(250);
+if ((await page.locator('#bots-log [data-act="ask-answer"]').count()) >= roomQ) errs.push('room question not answered');
+await page.click('[data-proj]:has-text("인프라 운영")');
+await page.waitForTimeout(250);
+await shot('planning-bots-failed.png');
+await contains('#bots-banner', '봇을 시작하지 못했습니다', 'bot start failure banner');
+
+// 1c. 프로젝트 대화상자: 생성 · 편집(사용 중 저장소) · 삭제(이름 입력) · 그룹 이동 오류 · 역할별 모델
+await page.click('#project-new');
+await page.waitForTimeout(220);
 await page.click('#dlg-ok');
-await page.waitForTimeout(350);
-await shot('planning-group-created.png');
+await page.waitForTimeout(200);
+await contains('#dialog', '프로젝트 이름을 입력하세요.', 'project create name error');
+await contains('#dialog', '저장소를 하나 이상 추가하세요.', 'project create repo error');
+await page.fill('#dlg-prepo', 'C:\Users\DAESUNG\work\notes');
+await page.click('#dlg-prepo-add');
+await contains('#dialog', 'git 저장소가 아닙니다.', 'project create not-git error');
+await page.fill('#dlg-prepo', 'C:\Users\DAESUNG\work\docs');
+await page.click('#dlg-prepo-add');
+await page.fill('#dlg-pname', '문서 사이트');
+await shot('planning-project-create.png');
+await page.keyboard.press('Escape');
+await page.locator('[data-proj-edit]').first().click({ force: true });
+await page.waitForTimeout(220);
+await contains('#dialog', '사용 중이라 제거할 수 없습니다', 'project edit in-use repo');
+if (await page.locator('[data-repo-del][disabled]').count() < 1) errs.push('in-use repo remove button not disabled');
+await shot('planning-project-edit.png');
+await page.click('.dlg-extra');
+await page.waitForTimeout(220);
+await contains('#dialog', '이 삭제는 되돌릴 수 없습니다', 'project delete irreversible');
+await contains('#dialog', '병합되지 않은 브랜치', 'project delete unmerged list');
+if (!(await page.locator('#dlg-ok').isDisabled())) errs.push('project delete enabled without name');
+await shot('planning-project-delete.png');
+await page.fill('#dlg-pdel-name', 'Nimbus 웹');
+if (await page.locator('#dlg-ok').isDisabled()) errs.push('project delete not enabled by exact name');
+await page.keyboard.press('Escape');
+const manualGid = await page.evaluate(() => window.MOCK.groups.find(g => g.name === '보안 점검').id);
+await page.locator(`[data-grp-edit="${manualGid}"]`).click({ force: true });
+await page.waitForTimeout(220);
+await page.selectOption('#dlg-gproject', { label: 'Nimbus 웹' });
+await contains('#dlg-gproject-err', '이동할 수 없습니다', 'group move repo mismatch error');
+await shot('planning-group-move.png');
+await page.keyboard.press('Escape');
+await page.click('#settings-open');
+await page.waitForTimeout(220);
+if (await page.locator('#dialog select').count() !== 10) errs.push('role model slots != 5 x (model, thinking)');
+await contains('#dialog', '비워 두면 pi 기본 모델을 씁니다', 'role model blank note');
+await shot('planning-role-models.png');
+await page.keyboard.press('Escape');
 await reload();
 
 // 2. feature board / sessions / question
@@ -335,7 +402,7 @@ const rows = md.split('\n').filter(l => /^\|\s*\d+\s*\|/.test(l));
 if (rows.length < 44) errs.push('COVERAGE rows < 44: ' + rows.length);
 for (const r of rows) {
   if (!/`planning-[a-z-]+\.png`/.test(r)) errs.push('COVERAGE row missing screenshot: ' + r.slice(0, 60));
-  if (!/(SPEC-hub-orchestration|SPEC-graph-pi-ade|같은 문서)/.test(r)) errs.push('COVERAGE row missing SPEC ref: ' + r.slice(0, 60));
+  if (!/(SPEC-hub-orchestration|SPEC-graph-pi-ade|SPEC-bots|같은 문서)/.test(r)) errs.push('COVERAGE row missing SPEC ref: ' + r.slice(0, 60));
 }
 const refs = [...new Set([...md.matchAll(/`(planning-[a-z-]+\.png)`/g)].map(m => m[1]))];
 for (const f of refs) {

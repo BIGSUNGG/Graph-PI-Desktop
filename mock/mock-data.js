@@ -487,3 +487,103 @@ window.MOCK.worktrees.forEach(function (w) {
   var g = window.MOCK.groups.filter(function (x) { return x.id === w.group; })[0];
   if (g && !w.path) w.path = g.parentRepo + "\\" + w.name;
 });
+
+// ---------- 프로젝트·봇 (SPEC-bots) ----------
+// 프로젝트 = 사용자가 만든 git 저장소 묶음. 그룹은 프로젝트에 속하거나(project) 어느 프로젝트에도 없다(null).
+// 시드 그룹 6·워크트리 22·세션 35는 그대로 두고 소속만 붙인다.
+(function (M) {
+  var proj = { "g-feature": "p-nimbus", "g-billing": "p-nimbus", "g-loop": "p-nimbus", "g-infra": "p-ops", "g-manual": null, "g-fix": null };
+  M.groups.forEach(function (g) { g.project = proj[g.id] === undefined ? null : proj[g.id]; });
+
+  // 사용자가 저장소 경로로 입력할 수 있는 로컬 git 저장소(목업의 "git 저장소" 판정 근거).
+  M.localPaths = {
+    web: "C:\\Users\\DAESUNG\\work\\web", api: "C:\\Users\\DAESUNG\\work\\api", worker: "C:\\Users\\DAESUNG\\work\\worker",
+    infra: "C:\\Users\\DAESUNG\\work\\infra", shared: "C:\\Users\\DAESUNG\\work\\shared", docs: "C:\\Users\\DAESUNG\\work\\docs"
+  };
+
+  M.projects = [
+    {
+      id: "p-nimbus", name: "Nimbus 웹", repos: ["web", "api", "worker", "shared"], bot: "running",
+      unmerged: [
+        { repo: "web", branch: "feature/onboarding" }, { repo: "api", branch: "feature/onboarding" },
+        { repo: "web", branch: "feature/billing" }, { repo: "api", branch: "perf/query" }
+      ]
+    },
+    // 봇을 시작하지 못한 프로젝트: 사용자가 그룹(인프라 마이그레이션)을 옮겨 넣었다.
+    { id: "p-ops", name: "인프라 운영", repos: ["infra"], bot: "failed", botError: "pi 실행 파일을 찾을 수 없습니다", unmerged: [] }
+  ];
+  M.projects.forEach(function (p) { p.slug = M.slug(p.name); p.folder = M.workspacesRoot + "\\" + p.slug; });
+
+  M.roleLabels = { bot: "봇", hub: "허브", planner: "기획자", implementer: "구현자", reviewer: "리뷰어" };
+  M.thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+  // 앱 설정: 역할별 모델. 빈 문자열 = pi 기본값.
+  M.piModels = M.models.slice();
+  M.roleModels = {
+    bot: { model: "", thinking: "" },
+    hub: { model: "opencode-go/deepseek-v4.1-flash", thinking: "high" },
+    planner: { model: "", thinking: "" },
+    implementer: { model: "", thinking: "" },
+    reviewer: { model: "", thinking: "medium" }
+  };
+
+  // 세션 표시 이름: 역할과 번호는 세션을 만들 때 정해 저장한다(구현자2). 없으면 세션 제목으로 대신한다.
+  M.roomSessions = {
+    "s-onb-hub": { role: "hub" }, "s-onb-shared": { role: "planner", alias: "기획자" },
+    "s-onb-web": { role: "implementer", alias: "구현자" }, "s-onb-api": { role: "implementer", alias: "구현자2" },
+    "s-onb-worker": { role: "implementer", alias: "구현자3" }, "s-onb-review": { role: "reviewer", alias: "리뷰어" },
+    "s-bill-hub": { role: "hub" }, "s-bill-web": { role: "implementer", alias: "구현자" },
+    "s-bill-api": { role: "implementer", alias: "구현자2" }, "s-bill-worker": { role: "implementer", alias: "구현자3" },
+    "s-perf-hub": { role: "hub" }, "s-perf-query": { role: "implementer", alias: "구현자" },
+    "s-perf-cache": { role: "implementer", alias: "구현자2" },
+    "s-infra-hub": { role: "hub" }
+  };
+
+  // 봇 질문은 세션이 없어 M.questions 와 따로 둔다(M.questions 는 세션에 매인 질문만).
+  M.botQuestions = [
+    {
+      id: "bq-scope", project: "p-nimbus", status: "answered", createdAt: "09:31", answer: "위저드 + 메일 (권장)", answeredAt: "09:32",
+      questions: [{ header: "첫 릴리스 범위", question: "온보딩 첫 릴리스에 무엇을 넣을까요?", multiSelect: false, options: [
+        { label: "위저드 + 메일 (권장)", description: "단계 저장과 가입 확인 메일까지 만듭니다." },
+        { label: "위저드만", description: "메일은 다음 릴리스로 미룹니다." }] }]
+    },
+    {
+      id: "bq-merge", project: "p-nimbus", status: "pending", createdAt: "10:01", answer: null, answeredAt: null,
+      questions: [{ header: "병합 전 확인", question: "web·api 워크트리에 미커밋 변경이 있습니다. 허브가 커밋한 뒤 병합할까요?", multiSelect: false, options: [
+        { label: "커밋 후 병합 (권장)", description: "허브가 변경을 커밋한 다음 봇이 main 에 병합합니다." },
+        { label: "지금은 병합하지 않음", description: "워크트리를 그대로 둡니다." }] }]
+    }
+  ];
+
+  // 방: 하네스 기록(say·ask)을 시간순으로 합친 것. from/to 는 'user'·'bot'·세션 id.
+  // 도구 호출·사고 기록은 없다. q 는 질문 카드(M.questions 또는 M.botQuestions 의 id), by 는 질문을 보낸 쪽.
+  M.room = {
+    "p-nimbus": [
+      { at: "09:30", from: "user", to: "bot", text: "신규 고객 온보딩 기능을 만들어 줘. 가입 뒤 회사 정보를 단계별로 받는 위저드가 필요해." },
+      { at: "09:31", q: "bq-scope", by: "bot" },
+      { at: "09:33", from: "bot", to: "s-onb-hub", text: "신규 고객 온보딩을 구현해라. web·api·shared·worker 저장소를 쓰고 위저드와 가입 확인 메일까지 포함한다. Feature 방식으로 진행한다." },
+      { at: "09:34", from: "s-onb-hub", to: "s-onb-shared", text: "단계 정의와 공통 스키마를 먼저 정리해라." },
+      { at: "09:36", from: "s-onb-hub", to: "s-onb-web", text: "온보딩 위저드 UI를 구현해라. 계약은 기획자 문서를 따른다." },
+      { at: "09:37", from: "s-onb-hub", to: "s-onb-api", text: "단계 저장 API를 구현해라." },
+      { at: "09:44", msg: "am-1" },
+      { at: "09:45", msg: "am-2" },
+      { at: "09:46", q: "q-onb", by: "s-onb-api" },
+      { at: "09:47", msg: "am-5" },
+      { at: "09:58", from: "s-onb-hub", to: "bot", text: "구현과 리뷰가 끝났습니다. web·api 워크트리에 미커밋 변경이 있습니다." },
+      { at: "09:59", from: "bot", to: "user", text: "고객 온보딩 구현이 끝났습니다. 워크트리는 web, api, shared, worker 네 개입니다." },
+      { at: "10:00", from: "user", to: "bot", text: "온보딩 기능 워크트리를 main 에 병합해" },
+      { at: "10:01", q: "bq-merge", by: "bot" },
+      { at: "10:30", from: "user", to: "bot", text: "구독 결제 기능도 만들어 줘. 플랜 선택 화면과 웹훅 검증·재시도, 인보이스 워커가 필요해." },
+      { at: "10:31", from: "bot", to: "s-bill-hub", text: "구독 결제 기능을 구현해라. 플랜 선택 화면, 웹훅 검증·재시도, 인보이스 워커를 만든다." },
+      { at: "10:35", from: "user", to: "s-bill-hub", text: "PG는 토스페이먼츠로 해" },
+      { at: "10:36", from: "s-bill-hub", to: "s-bill-web", text: "결제 화면과 플랜 선택을 구현해라. PG는 토스페이먼츠다." },
+      { at: "10:58", from: "s-bill-hub", to: "bot", text: "웹훅 검증은 끝났고 결제 화면을 구현하는 중입니다." },
+      { at: "11:50", from: "user", to: "bot", text: "API 성능을 점검해서 p95를 250ms 아래로 낮춰 줘" },
+      { at: "11:51", from: "bot", to: "s-perf-hub", text: "API p95를 250ms 아래로 낮춰라. Loop 방식으로 검토 축을 나눠 진행한다." },
+      { at: "11:52", msg: "am-3" },
+      { at: "11:53", q: "q-perf", by: "s-perf-query" },
+      { at: "11:58", msg: "am-6" }
+    ],
+    // 봇을 시작하지 못한 프로젝트는 방이 비어 있다.
+    "p-ops": []
+  };
+})(window.MOCK);
