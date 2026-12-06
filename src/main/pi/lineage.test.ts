@@ -64,3 +64,42 @@ test('제외 목록이 없거나 비어 있으면 이전 동작 그대로다', (
   assert.deepEqual(groupSessions(FILES, { groupId: 'g', groupRoots: [HUB_A], primarySessionId: 'hub-a', excludeSessionIds: [] }), base);
   assert.deepEqual(base.map((s) => s.id), ['bot', 'hub-a']);
 });
+
+// ── 결정 32: 프로젝트 그룹의 허브는 기록된 세션 id 로만 판정한다 ─────────────
+
+test('hubByIdOnly: 프로젝트 폴더에서 사용자가 직접 띄운 세션은 어느 그룹에서도 허브가 되지 않고 계보에도 없다', () => {
+  const userInProject = file('user-direct', PROJECT);
+  for (const [hub, own] of [[HUB_A, 'hub-a'], [HUB_B, 'hub-b']] as const) {
+    const sessions = groupSessions([...FILES, userInProject], {
+      groupId: 'g',
+      groupRoots: [hub],
+      primarySessionId: own,
+      excludeSessionIds: ['bot'],
+      hubByIdOnly: true,
+    });
+    assert.deepEqual(sessions.map((s) => s.id), [own]);
+    assert.equal(sessions.every((s) => s.isHub === (s.id === own)), true);
+  }
+});
+
+test('hubByIdOnly: 허브는 primarySessionId 와 같은 세션만이고 그룹 폴더·워크트리 안 세션은 그대로 보인다', () => {
+  const worktree = 'C:/repos/web-wt-a';
+  const sessions = groupSessions([...FILES, file('in-hub-folder', HUB_A)], {
+    groupId: 'g',
+    groupRoots: [worktree, HUB_A],
+    primarySessionId: 'hub-a',
+    excludeSessionIds: ['bot'],
+    hubByIdOnly: true,
+  });
+  assert.deepEqual(sessions.map((s) => [s.id, s.isHub]).sort(), [['hub-a', true], ['impl-a', false], ['in-hub-folder', false]]);
+});
+
+test('hubByIdOnly: 기록된 허브 세션 파일이 없으면 같은 폴더의 다른 세션을 허브로 잡지 않는다(결정 35)', () => {
+  const sessions = groupSessions([file('someone-else', HUB_A)], { groupId: 'g', groupRoots: [HUB_A], primarySessionId: 'hub-a', hubByIdOnly: true });
+  assert.deepEqual(sessions.map((s) => [s.id, s.isHub]), [['someone-else', false]]);
+});
+
+test('hubByIdOnly 를 주지 않으면(프로젝트 없음 그룹) 기존 계보 규칙대로 상위 폴더 세션이 허브로 잡힌다', () => {
+  const sessions = groupSessions([file('user-direct', PROJECT)], { groupId: 'g', groupRoots: [HUB_A], primarySessionId: null });
+  assert.deepEqual(sessions.map((s) => [s.id, s.isHub]), [['user-direct', true]]);
+});

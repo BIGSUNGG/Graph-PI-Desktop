@@ -365,22 +365,23 @@ test('ensureBot: 봇 세션이 살아 있으면 아무것도 하지 않는다', 
   }
 });
 
-test('ensureBot: 프로젝트 폴더에서 돌던 세션은 채택하고, 없으면 새로 시작하되 1분 안에는 다시 시도하지 않는다', async () => {
+test('ensureBot: 프로젝트 폴더의 다른 세션은 채택하지 않고(결정 35) 기록된 id 로 새로 시작하되 1분 안에는 다시 시도하지 않는다', async () => {
   const h = harness();
   try {
     const { service, projectId } = await created(h);
     const folder = h.projects.get(projectId)?.folder ?? '';
-    await service.ensureBot(projectId, [session('adopted', folder)]);
-    assert.equal(h.projects.get(projectId)?.botSessionId, 'adopted');
-    assert.equal(h.launches.length, 0);
-
-    await service.ensureBot(projectId, []);
+    const recorded = h.projects.get(projectId)?.botSessionId ?? null;
+    assert.ok(recorded !== null);
+    // 사용자가 프로젝트 폴더에서 직접 띄운 세션이 있어도 기록된 봇 세션 id 를 바꾸지 않는다.
+    await service.ensureBot(projectId, [session('user-direct', folder)]);
+    assert.equal(h.projects.get(projectId)?.botSessionId, recorded);
     // create 가 방금 시도했으므로(같은 시각) 재시도 대기다.
     assert.equal(h.launches.length, 0);
     h.state.now += 61_000;
-    await service.ensureBot(projectId, []);
+    await service.ensureBot(projectId, [session('user-direct', folder)]);
     assert.equal(h.launches.length, 1);
-    assert.equal(h.launches[0]?.sessionId, 'adopted', '같은 세션 id 로 다시 시도한다');
+    assert.equal(h.launches[0]?.sessionId, recorded, '같은 세션 id 로 새로 시작한다');
+    assert.equal(h.projects.get(projectId)?.botSessionId, recorded);
     assert.deepEqual(h.closed, ['term-1'], '이전 터미널은 닫는다');
     h.state.now += 10_000;
     await service.ensureBot(projectId, []);

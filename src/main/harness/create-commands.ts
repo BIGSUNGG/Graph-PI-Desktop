@@ -147,6 +147,7 @@ export function planCreateSession(
 
   const displayName = nextDisplayName(base, existingNames);
   const nameSlug = slugify(displayName) || role;
+  const worktreeName = uniqueWorktreeName(`${slugify(group.name)}-${nameSlug}`, repo, context);
   return {
     ok: true,
     role,
@@ -155,8 +156,34 @@ export function planCreateSession(
     repo,
     prompt,
     target,
-    worktreeName: `${slugify(group.name)}-${nameSlug}`,
+    worktreeName,
   };
+}
+
+/** 이름에서 비교용 마지막 조각: 경로는 마지막 폴더, 브랜치는 마지막 `/` 뒤. 대소문자는 무시한다. */
+function lastSegment(value: string): string {
+  return (value.split(/[\\/]/).pop() ?? '').toLowerCase();
+}
+
+/**
+ * 결정 31: 같은 이름이 같은 저장소에 이미 있으면 `-2`, `-3`… 을 붙인다.
+ * 비교 대상은 워크트리의 표시 이름·브랜치 마지막 조각·폴더 이름이다. 저장소를 알 수 없는 행은 같은 저장소로 본다(겹침을 피하는 쪽).
+ */
+export function uniqueWorktreeName(base: string, repo: ProjectRepo, context: SessionPlanContext): string {
+  const repoKey = repoPathKey(repo.path);
+  const taken = new Set<string>();
+  for (const row of context.worktrees) {
+    const rowRepo = context.repoPathOf(row.repoId);
+    if (rowRepo !== null && repoPathKey(rowRepo) !== repoKey) continue;
+    taken.add(row.displayName.toLowerCase());
+    taken.add(lastSegment(row.branch));
+    taken.add(lastSegment(row.path));
+  }
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let number = 2; ; number += 1) {
+    const candidate = `${base}-${number}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
 }
 
 /** 플랜이 쓰는 입력을 명령 레코드에서 꺼낸다(`--value`·`--target` 은 기존 필드, 나머지는 `args`). */

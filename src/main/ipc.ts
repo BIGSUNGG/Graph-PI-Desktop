@@ -132,6 +132,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return group === null ? [] : excludedSessionIds(group, projects.list());
   };
 
+  /** 프로젝트 그룹은 허브를 기록된 세션 id 로만 판정한다. 프로젝트 폴더에서 사용자가 직접 띄운 세션을 허브로 잡지 않는다(결정 32). */
+  const hubByIdOnlyFor = (groupId: string): boolean => groups.get(groupId)?.projectId != null;
+
   const rootsOf = (groupId: string): string[] => {
     const group = groups.get(groupId);
     if (group === null) return [];
@@ -186,7 +189,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       const pending = snapshot.messages.filter((message) => message.status === 'pending');
       if (pending.length === 0) return;
 
-      const live = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
+      const live = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId), {
+        hubByIdOnly: hubByIdOnlyFor(groupId),
+      });
       // 같은 배치에서 같은 세션을 두 번 재개하면 Pi 프로세스가 중복된다 — 재개한 세션은 실행 중으로 본다.
       let known = live.sessions;
       let seq = nextSeq(snapshot);
@@ -431,6 +436,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       sessions: active,
       now: Date.now(),
       lastAttemptAt: hubAttempts.get(groupId) ?? null,
+      // 결정 35: 프로젝트 그룹의 허브는 기록된 세션 id 로만 판정한다(그룹 폴더의 다른 세션을 채택하지 않는다).
+      adoptByCwd: group.projectId === null,
     });
     if (plan.action === 'adopt') {
       await groups.setHubSession(groupId, plan.sessionId);
@@ -455,7 +462,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       rootsOf(groupId),
       groups.get(groupId)?.hubSessionId ?? null,
       excludedFor(groupId),
-      { reuseScan },
+      { reuseScan, hubByIdOnly: hubByIdOnlyFor(groupId) },
     );
     for (const session of result.sessions) {
       sessions.set(session.id, { groupId, worktreeId: session.worktreeId });
@@ -613,7 +620,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // ── Pi 세션 ───────────────────────────────────────────────────
   handle('pi:sessions', async ({ groupId }) => {
     await rememberSessions(groupId);
-    return pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
+    return pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId), {
+      hubByIdOnly: hubByIdOnlyFor(groupId),
+    });
   });
 
   handle('pi:messages', async ({ sessionId, limit }) => {
@@ -824,7 +833,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (question.sessionId === null) return;
     // 세션이 `show` 로 질문을 다시 찾지 않아도 되게, 기록된 답을 그대로 문장에 담는다(AX-08).
     const prompt = resumePrompt(question);
-    const live = await pi.sessions(groupId, rootsOf(groupId), null, excludedFor(groupId));
+    const live = await pi.sessions(groupId, rootsOf(groupId), null, excludedFor(groupId), { hubByIdOnly: hubByIdOnlyFor(groupId) });
     const session = live.sessions.find((entry) => entry.id === question.sessionId) ?? null;
     const terminalId = session === null ? null : terminalIdFor(groupId, session);
     if (session !== null && terminalId !== null) {

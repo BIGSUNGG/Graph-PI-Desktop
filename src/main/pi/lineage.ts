@@ -68,6 +68,12 @@ export type GroupSessionsOptions = {
    * 그것을 모든 그룹의 허브로 잡는다(검토 B2). 봇이 계보에 섞이지 않도록 호출자가 봇 세션 id 를 넘긴다.
    */
   excludeSessionIds?: readonly string[];
+  /**
+   * true 면 허브를 `primarySessionId` 로만 판정한다(결정 32). 프로젝트 그룹이 쓴다: 사용자가 프로젝트 폴더(모든 허브 폴더의 상위)에서
+   * 직접 띄운 세션이 `ancestorOfRoot` 로 어느 그룹의 허브로 잡히지 않게 한다. 상위 폴더에만 걸린 세션은 계보에서 뺀다.
+   * `프로젝트 없음` 그룹은 이 값을 주지 않아 기존 계보 규칙을 그대로 쓴다.
+   */
+  hubByIdOnly?: boolean;
 };
 
 /**
@@ -82,13 +88,14 @@ export function groupSessions(files: SessionFileInfo[], opts: GroupSessionsOptio
   const auditIds = new Set<string>(opts.auditSessionIds ?? []);
   const primary = opts.primarySessionId ?? null;
   const excluded = new Set<string>(opts.excludeSessionIds ?? []);
+  const hubByIdOnly = opts.hubByIdOnly === true;
   const sessions: PiSession[] = [];
 
   for (const file of files) {
     if (excluded.has(file.sessionId)) continue;
     const cwd = file.cwd === null ? null : normalizeComparePath(file.cwd);
     const matchedRoot = cwd === null ? null : (roots.find((root) => isUnder(cwd, root)) ?? null);
-    const ancestorOfRoot = cwd !== null && roots.some((root) => isStrictAncestor(cwd, root));
+    const ancestorOfRoot = !hubByIdOnly && cwd !== null && roots.some((root) => isStrictAncestor(cwd, root));
     const isPrimary = primary !== null && primary === file.sessionId;
     if (matchedRoot === null && !ancestorOfRoot && !isPrimary) continue;
 

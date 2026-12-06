@@ -158,6 +158,32 @@ test('planCreateSession: 번호는 만들 때 정해지고 지워진 세션의 �
   assert.equal(fourth.displayName, '구현자4');
 });
 
+test('planCreateSession: 같은 저장소에 같은 워크트리 이름이 있으면 -2, -3 을 붙인다(결정 31)', () => {
+  const taken = (overrides: Partial<OrcaWorktree>): OrcaWorktree => worktree({ repoId: 'r-web', ...overrides });
+  const plan = (worktrees: OrcaWorktree[]): string =>
+    expectOk(planCreateSession(SESSION_INPUT, GROUP, PROJECT, [], { ...CONTEXT, worktrees })).worktreeName;
+  assert.equal(plan([]), 'login-guhyeonja');
+  // 표시 이름·브랜치 마지막 조각·폴더 이름 어느 쪽이 같아도 겹친 것으로 본다(대소문자 무시).
+  assert.equal(plan([taken({ id: 'a', displayName: 'Login-Guhyeonja' })]), 'login-guhyeonja-2');
+  assert.equal(plan([taken({ id: 'a', branch: 'user/login-guhyeonja' })]), 'login-guhyeonja-2');
+  assert.equal(plan([taken({ id: 'a', path: join('C:', 'wt', 'login-guhyeonja') })]), 'login-guhyeonja-2');
+  assert.equal(
+    plan([taken({ id: 'a', displayName: 'login-guhyeonja' }), taken({ id: 'b', displayName: 'login-guhyeonja-2' })]),
+    'login-guhyeonja-3',
+  );
+  // 다른 저장소의 같은 이름은 겹치지 않는다. 저장소를 알 수 없는 행은 같은 저장소로 본다.
+  assert.equal(plan([worktree({ id: 'a', repoId: 'r-api', displayName: 'login-guhyeonja' })]), 'login-guhyeonja');
+  assert.equal(plan([worktree({ id: 'a', repoId: 'r-unknown', displayName: 'login-guhyeonja' })]), 'login-guhyeonja-2');
+});
+
+test('planCreateSession: 표시 이름이 달라도 슬러그가 같으면 워크트리 이름이 겹치지 않는다(검토 04c R-17)', () => {
+  const first = expectOk(planCreateSession({ ...SESSION_INPUT, value: '로그인 구현' }, GROUP, PROJECT, [], CONTEXT));
+  const clash = worktree({ id: 'a', repoId: 'r-web', displayName: first.worktreeName });
+  const second = expectOk(planCreateSession({ ...SESSION_INPUT, value: '로그인-구현' }, GROUP, PROJECT, [], { ...CONTEXT, worktrees: [clash] }));
+  assert.notEqual(second.worktreeName, first.worktreeName);
+  assert.equal(second.worktreeName, `${first.worktreeName}-2`);
+});
+
 test('planCreateSession: 번호는 그룹마다 따로 센다', () => {
   const other: GroupView = { ...GROUP, id: 'g2', name: 'Billing' };
   assert.equal(expectOk(planCreateSession(SESSION_INPUT, other, PROJECT, [], CONTEXT)).displayName, '구현자');

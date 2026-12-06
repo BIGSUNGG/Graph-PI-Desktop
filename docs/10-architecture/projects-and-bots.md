@@ -697,7 +697,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | L1 | 고침 | 봉투의 `groupId`가 빈 문자열이면 거부한다(`groupId 는 비어 있을 수 없습니다`, `projectId`와 같은 형태) |
 | L2 | 고침 | `project-view.ts` 오류 문구를 `프로젝트 정의를 읽을 수 없습니다`·`그룹 정의를 읽을 수 없습니다`로 고쳤다 |
 | L3 | 고침 | `GroupStore`의 세터가 비동기 `read()`를 거치며 같은 틱에 부른 두 변경이 서로 덮어쓰던 것을 동기 읽기로 바꿔 막았다. 동시 세터 테스트가 네 변경이 모두 남는지 본다 |
-| L4 | 반영 안 함 | 사용자가 프로젝트 폴더에서 직접 띄운 pi 세션이 `ancestorOfRoot` 때문에 모든 그룹 허브로 보이는 문제는 정책이 정해지지 않았다(보드에 사용자 직접 세션을 어떻게 보일지). 설계 변경이므로 조정자에게 올린다. 방 후보·삭제 범위는 계보를 쓰지 않으므로(결정 22) 안전 문제는 아니다 |
+| L4 | 고침(결정 32) | 프로젝트 그룹은 `groupSessions`의 `hubByIdOnly`로 허브를 기록된 세션 id로만 판정한다. 프로젝트 폴더(허브 폴더의 상위)에서 사용자가 직접 띄운 세션은 어느 그룹의 허브로도, 계보에도 잡히지 않는다. 처음에는 정책 미정이라 조정자에게 올렸고 결정 32로 정해졌다 |
 | L5 | 고침(단위 13) | `setBot`의 호출부가 없어 `excludedSessionIds`가 항상 빈 목록이었다. 단위 13의 봇 시작이 시작 전에 `setBot`을 부르고, `service.test.ts`가 저장된 id와 계보 제외를 함께 고정한다 |
 | L6 | 단위 15·16에서 | `terminalIdFor`가 `group.sessionTerminals`를 먼저 보게 하는 것은 `setSessionTerminal`을 부르는 단위 15·16에서 같이 고친다 |
 | L7 | 고침 | 하네스 `paths.ts`의 `groupStateFile`·`projectStateFile`이 `store.ts`의 같은 이름 함수를 부른다. 경로 규칙의 정의는 한 곳이다 |
@@ -723,7 +723,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 | 항목 | 정한 것 | 근거 |
 | --- | --- | --- |
-| 역할 세션 결과 보고의 `--to` | 허브의 **세션 id** | 그룹 범위 `say --to`는 세션 id를 받는다(`cli.ts`가 `toSessionId`로 저장하고 사람이 읽는 이름은 방에서 앱이 푼다). SPEC 문구의 "허브에게 say"는 같은 뜻이며, 허브 이름 해석은 프로젝트 범위 `say`(단위 16)의 일이다 |
+| 역할 세션 결과 보고의 `--to` | 허브의 **세션 id**(결정 34로 확정) | 그룹 범위 `say --to`는 세션 id를 받는다(`cli.ts`가 `toSessionId`로 저장하고 사람이 읽는 이름은 방에서 앱이 푼다). SPEC 문구의 "허브에게 say"는 같은 뜻이며, 허브 이름 해석은 프로젝트 범위 `say`(단위 16)의 일이다 |
 | 봇 `create-group --prompt` | `manual`도 비우지 않는다고 안내 | 하네스 CLI가 빈 `--prompt`를 거부한다(`ACTION_FLAGS`). 비어 있어도 되는 Manual은 앱의 "새 그룹" 흐름에 있었고, 봇 명령은 한 줄이라도 보낸다 |
 | 명령의 `--writer` | 프로젝트 지시문은 세션 id를 쓴다(허브·봇) | 프로젝트 범위 메시지의 보낸 이를 `<그룹>/허브`·`Bot` 이름으로 풀려면 세션 id가 필요하다. `프로젝트 없음` 허브는 이전처럼 `--writer hub` |
 
@@ -801,10 +801,10 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 항목 | 정한 것 | 근거 |
 | --- | --- | --- |
 | 판정 위치 | `planCommand`가 아니라 `create-commands.ts`의 `planCreateGroup`·`planCreateSession`을 `runCommands`가 `deps.create`로 부른다 | `planCommand`는 워크트리·세션 이름 맥락만 받는 순수 함수다. 프로젝트·그룹·Orca 목록이 필요한 판정을 같은 시그니처에 억지로 넣지 않았다. 기존 테스트와 동작은 그대로다 |
-| 워크트리 이름·브랜치 | 이름 `<그룹 슬러그>-<표시 이름 슬러그>`, 브랜치는 Orca 기본 접두 브랜치(이름과 같게 넘김), 기준은 저장소 본 체크아웃의 현재 브랜치, 모르면 `main` | 결정에 없는 값이라 기존 워크트리 만들기 대화상자의 기본값과 같은 방식으로 두었다. 이름 규칙을 정하는 결정이 생기면 바꾼다. **조정자 확인 필요** |
+| 워크트리 이름·브랜치 | 이름 `<그룹 슬러그>-<표시 이름 슬러그>`, 같은 저장소에 같은 이름(워크트리 표시 이름·브랜치 마지막 조각·폴더 이름, 대소문자 무시)이 있으면 `-2`, `-3`… (`uniqueWorktreeName`), 브랜치는 Orca 기본 접두 브랜치(이름과 같게 넘김), 기준은 저장소 본 체크아웃의 현재 브랜치, 모르면 `main` | **결정 31로 확정.** 사람이 읽을 수 있고 그룹·세션과 1:1로 대응하며 사용자가 작업 중인 브랜치에서 갈라지는 것이 기존 워크트리 만들기 대화상자의 기본값과 같다 |
 | 그룹 `parentRepo` | 프로젝트 그룹은 빈 문자열 | 결정 24: 프로젝트 그룹은 부모 저장소를 편집하지 않는다. 저장소는 프로젝트가 가진다 |
 | 허브 세션 id | 시작 전에 정해 그룹에 저장하고(`setHubSession`) 그다음 시작한다 | 시작이 늦어도 계보 제외·재시도가 같은 id를 본다 |
-| 허브 재시작 | 프로젝트 그룹은 `ensureHub`가 옛 방식으로 허브를 다시 띄우지 않는다(`ipc.ts`) | 세션 파일이 생기기 전에 옛 `orca agent launch` 허브가 하나 더 뜨는 것을 막는다. 프로젝트 허브를 세션 id로 다시 여는 일은 이어지는 단위에서 한다([미구현]) |
+| 허브 재시작 | 프로젝트 그룹은 `ensureHub`가 옛 방식으로 허브를 다시 띄우지 않는다(`ipc.ts`) | 세션 파일이 생기기 전에 옛 `orca agent launch` 허브가 하나 더 뜨는 것을 막는다. 프로젝트 허브를 세션 id로 다시 여는 일은 단위 16에서 한다(`### 단위 16`) |
 | 세션 시작 실패 | 만든 워크트리는 지우지 않고 오류에 id를 담아 `--target`으로 다시 시도하게 한다 | 데이터 보호. 미커밋 변경이 없더라도 앱이 허브 대신 워크트리를 지우지 않는다 |
 | 발신자 확인 | 기록의 `fromSessionId`(하네스 `--writer`)로 비교한다 | 하네스 CLI는 호출자를 증명하지 못한다. 에이전트가 틀린 `--writer`를 쓰면 이 검사는 약해진다([미실측]: PI_SESSION_ID 환경 변수가 pi에서 세션마다 다른지) |
 | `--repo` 비교 | 프로젝트 저장소 경로(끝 구분자·대소문자 정규화)와만 비교 | 저장소 이름만 쓰는 호출은 받지 않는다. 오류 `프로젝트에 없는 저장소입니다: <저장소>` |
@@ -813,6 +813,19 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 결과 문자열 | `create-group`: `group=<id> hub=<세션 id> name=<그룹 이름>`, `create-session`: `session=<id> name=<표시 이름> worktree=<id>` | 설계 하네스 CLI 표 |
 | Manual 첫 프롬프트 | 하네스 CLI가 `--prompt`를 필수로 받는다 | `ACTION_FLAGS`(단위 10). 실행기는 Manual이면 빈 값도 받는다 |
 | 방·메시지 합성 | 하지 않는다 | 완료된 명령을 방 항목으로 보여주는 일은 단위 16이다 |
+
+## 구현 단계 기록 (작업 04d, 단위 16~17)
+
+### 결정 31~38 반영 (단위 16 앞)
+
+| 결정 | 반영 |
+| --- | --- |
+| 31 워크트리 이름·기준 브랜치 | `planCreateSession`의 `worktreeName`이 `uniqueWorktreeName(base, repo, context)`를 거친다. 같은 저장소(`repoPathOf`로 비교, 저장소를 모르는 행은 같은 저장소로 본다)의 워크트리 표시 이름·브랜치 마지막 조각·폴더 이름 중 같은 것이 있으면 `-2`, `-3`…을 붙인다. 기준 브랜치는 이미 `create-wire.ts`의 `baseBranchOf`(본 체크아웃 현재 브랜치, 없으면 `main`)다. 표시 이름이 달라도 슬러그가 같은 경우(R-17)도 이 번호가 막는다. `create-commands.test.ts` |
+| 32 프로젝트 폴더 직접 세션 | `GroupSessionsOptions.hubByIdOnly`(`lineage.ts`)와 `PiService.sessions(..., { hubByIdOnly })`. `ipc.ts`가 프로젝트 그룹(`projectId !== null`)에만 켠다(`hubByIdOnlyFor`, 4곳). 켜면 `ancestorOfRoot`를 무시해 상위 폴더 세션을 계보에서 뺀다. `프로젝트 없음` 그룹은 기존 규칙. 봇 호출(`ipc.ts` 봇 세션 조회)은 그대로 `[project.folder]` 하나만 본다. `lineage.test.ts` |
+| 33 삭제 시 남겨 둘 항목 | `### 단위 14`의 해당 행을 바꿨다. `ProjectDeletePreview.kept`, `ProjectDeleteResult { ok: true; kept }`, 목업 `#dlg-pdel-kept`·`#dlg-pdel-result`. |
+| 34 `say --to` 표기 | 기록만. 그룹 범위는 세션 id, 방은 표시 이름으로 바꿔 보인다(`### 단위 12` 표 참고). |
+| 35 세션 채택 범위 | `planHub`에 `adoptByCwd`(기본 true)를 더했다. 프로젝트 봇(`ProjectService.ensureBot`)과 프로젝트 그룹 허브(`ipc.ts` `ensureHub`)는 `false`로 불러 같은 폴더의 다른 세션을 채택하지 않는다. 기록된 세션 파일이 없으면 봇은 같은 id로 새로 시작한다(`startBot`가 id를 먼저 저장한다). 프로젝트 허브의 재시작은 단위 16(`bots/service.ts`)이 같은 id로 한다. `hub.test.ts`, `service.test.ts` |
+| 36~38 | 배치 C 리뷰 반영에서 처리한다(`### 배치 C 검토 반영 (review-04c)`). |
 
 ## 관련 문서
 

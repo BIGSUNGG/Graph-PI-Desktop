@@ -104,3 +104,22 @@ test('경로 비교는 대소문자·구분자·끝 구분자를 무시한다', 
   assert.equal(samePath('C:/groups/alpha/wt-a', 'C:/groups/alpha'), false)
   assert.equal(samePath('', ''), false)
 })
+
+test('adoptByCwd: false 면 같은 폴더의 다른 세션을 채택하지 않고 재생성을 요청한다(결정 35)', () => {
+  const input = {
+    hubCwd: 'C:/groups/alpha',
+    hubSessionId: 'hub-1',
+    hubTerminalId: null,
+    sessions: [session('user-direct', 'C:/groups/alpha')],
+    now: NOW,
+    lastAttemptAt: null,
+  }
+  assert.deepEqual(planHub({ ...input, adoptByCwd: false }), { action: 'launch' })
+  // 기본값(프로젝트 없음 그룹)은 기존대로 채택한다.
+  assert.deepEqual(planHub(input), { action: 'adopt', sessionId: 'user-direct' })
+  // 기록된 허브가 살아 있으면 어느 쪽이든 그대로 둔다.
+  assert.deepEqual(
+    planHub({ ...input, sessions: [session('hub-1', 'C:/groups/alpha'), session('user-direct', 'C:/groups/alpha')], adoptByCwd: false }),
+    { action: 'none', reason: 'alive' },
+  )
+})

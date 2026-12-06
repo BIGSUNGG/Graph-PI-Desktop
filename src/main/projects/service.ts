@@ -259,11 +259,10 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         sessions: [...active],
         now: deps.now(),
         lastAttemptAt: attempts.get(projectId) ?? null,
+        // 결정 35: 봇은 기록된 세션 id 로만 판정한다. 프로젝트 폴더에서 사용자가 직접 띄운 세션을 봇으로 채택하지 않는다.
+        adoptByCwd: false,
       });
-      if (plan.action === 'adopt') {
-        await projects.setBot(projectId, { sessionId: plan.sessionId, terminalId: project.botTerminalId });
-        return;
-      }
+      if (plan.action === 'adopt') return;
       if (plan.action !== 'launch') return;
       if (project.botTerminalId !== null) await deps.closeTerminal(project.botTerminalId).catch(() => undefined);
       await startBot(project, false);
