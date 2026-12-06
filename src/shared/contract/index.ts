@@ -8,6 +8,7 @@ import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
 import type { HistoryEntry, HistoryListQuery, HistorySearchQuery, IndexProgress } from './history.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
+import type { PiModelsResult } from './bots.ts';
 
 export const CONTRACT_VERSION = 1;
 
@@ -108,6 +109,8 @@ export type IpcRequests = {
 
   /** Pi 설정(`~/.pi/agent/models-store.json`)에서 읽은 모델 목록. 읽지 못하면 빈 배열. */
   'models:list': { req: void; res: SelectOption[] };
+  /** `pi --list-models` 로 읽은 역할별 모델 후보(설정 대화상자). 첫 성공 결과는 캐시된다. 실패는 결과 객체. */
+  'models:pi': { req: void; res: PiModelsResult };
 
   'worktree:create': { req: CreateWorktreeRequest; res: MutationResult };
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };
@@ -186,3 +189,4 @@ export * from './pi.ts';
 export * from './harness.ts';
 export * from './history.ts';
 export * from './refs.ts';
+export * from './bots.ts';

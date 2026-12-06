@@ -21,6 +21,17 @@ export type RoleModelSetting = { model: string | null; thinking: ThinkingLevel |
 
 export type RoleModels = Record<RoleSlot, RoleModelSetting>;
 
+/** 모든 슬롯이 pi 기본값인 설정. 호출마다 새 객체를 돌려준다(공유 객체를 바꾸지 않게). */
+export function emptyRoleModels(): RoleModels {
+  return {
+    bot: { model: null, thinking: null },
+    hub: { model: null, thinking: null },
+    planner: { model: null, thinking: null },
+    implementer: { model: null, thinking: null },
+    reviewer: { model: null, thinking: null },
+  };
+}
+
 /** `pi --list-models` 한 줄. `id` 는 `--model` 에 그대로 넘기는 값(`provider/model[:suffix]`)이다. */
 export type PiModel = { id: string };
 

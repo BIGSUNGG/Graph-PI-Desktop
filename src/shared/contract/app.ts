@@ -2,6 +2,7 @@
  * 앱 전체에서 쓰는 화면·선택·그룹·설정 타입.
  * 렌더러는 이 파일과 다른 `@contract` 모듈만 import 한다 (ADR-0006).
  */
+import { emptyRoleModels, type RoleModels } from './bots.ts';
 
 export type ViewId = 'board' | 'chat' | 'orchestration' | 'history';
 
@@ -88,6 +89,8 @@ export type Settings = {
   inspectorHeight: number;
   /** 보드 캔버스 배경 그라디언트. 켜면 `.graph-wrap.has-bg` 가 칠해진다. */
   background: boolean;
+  /** 봇·허브·기획자·구현자·리뷰어 슬롯별 모델·사고 수준(결정 12). 비어 있으면(null) pi 기본값이다. 새로 시작하는 세션부터 적용된다. */
+  roleModels: RoleModels;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -97,6 +100,7 @@ export const DEFAULT_SETTINGS: Settings = {
   inspectorTab: 'goal',
   inspectorHeight: 260,
   background: true,
+  roleModels: emptyRoleModels(),
 };
 
 /** 목업 `MOCK.presets`(:15-19). 그룹 생성 다이얼로그의 3분기. */

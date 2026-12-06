@@ -43,7 +43,7 @@ import { planHub, samePath } from './pi/hub.ts';
 import { runCommands } from './harness/commands.ts';
 import { resumePrompt, resumeSession } from './harness/resume.ts';
 import { deliveryInputFor, deliveryText, planDelivery } from './pi/messages.ts';
-import { readModelOptions } from './pi/models.ts';
+import { listPiModels, readModelOptions } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
 import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
@@ -550,6 +550,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   handle('history:search', async (query: HistorySearchQuery): Promise<HistorySearchResult> => index.search(query));
   /** 모델 선택지 — Pi 설정에서 읽는다(없으면 빈 배열, 렌더러는 그대로 빈 목록을 보여준다). */
   handle('models:list', () => readModelOptions());
+  handle('models:pi', () => listPiModels());
 
   handle('history:index', (): IndexProgress => index.progress());
 
@@ -762,4 +763,5 @@ const ipcChannels = [
   'group:delete',
   'worktree:create',
   'worktree:remove',
+  'models:pi',
 ] as const;

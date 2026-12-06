@@ -610,6 +610,13 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - 오류는 던지지 않고 `{ ok: false, error }`로 돌려준다(인용이 거부한 값·잘못된 id·터미널 생성 실패). 이 경우 터미널을 만들지 않는다.
 - 실행 파일 이름은 `pi`다. 실행 정책이 Restricted인 PC에서는 막힌다(실측 — 단위 6). 지원 범위 결정은 조정자에게 올렸다.
 
+### 단위 7 — 모델 목록·설정
+- `listPiModels`는 `pi --list-models` 표의 머리글(`provider model …`) 아래 줄에서 앞 두 칸을 `provider/model`로 잇는다(`:free` 접미사 유지). 머리글이 없는 출력(오류 문구)은 빈 목록이다. 실제 pi 1.6.1로 읽으면 161개(실측 7.C 7번과 같음), 첫 읽기 약 15초(Node 직접 실행), 두 번째부터 캐시라 즉시다.
+- 첫 성공만 캐시하고 실패는 캐시하지 않는다(다음 호출이 다시 시도한다). 동시에 부르면 한 번만 실행한다. 어떤 실패도 던지지 않고 `{ ok: false, error }`다.
+- `GP_PI_BIN`은 `pi` 실행 파일이 아니라 `cli.js` 파일 경로다(`pi`·`pi.cmd`는 `execFile`이 못 띄운다, 실측 7.C 7번). 파일이 없으면 다음 후보(`%APPDATA%\npm\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`)로 넘어간다.
+- `Settings.roleModels`는 `app:settings:set`에서 통째로 바뀐다(슬롯 단위 병합 없음, 설정 대화상자가 5칸을 한 번에 보낸다). `roleModels`를 안 보낸 patch는 저장값을 지우지 않는다. `store`는 읽기·쓰기에서 `roleModels`를 복사해 돌려준다(기본값 객체와 호출자가 같은 객체를 쓰지 않게).
+- `Settings.lastProjectId`와 `ViewId`의 `'bots'`는 이 단위에서 더하지 않았다(프로젝트·방 화면 단위에서 더한다).
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]
