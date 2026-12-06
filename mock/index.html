@@ -658,7 +658,7 @@
   </header>
   <div class="workspace">
   <aside class="sidebar">
-    <button class="nav-search" type="button" id="nav-search" aria-keyshortcuts="Control+K"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>검색<span class="kbd"><i>Ctrl</i><i>K</i></span></button>
+    <button class="nav-search" type="button" id="nav-search" aria-keyshortcuts="Control+K Meta+K"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>검색<span class="kbd"><i>Ctrl</i><i>K</i></span></button>
     <nav class="nav" id="nav">
       <button class="nav-item" data-view="bots"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4" y="8" width="16" height="11" rx="3"></rect><path d="M12 8V4M9 13h.01M15 13h.01"></path></svg>Bots<b id="n-bots">0</b></button>
       <button class="nav-item is-active" data-view="board"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>상태 보드<b id="n-board">9</b></button>
@@ -3569,6 +3569,17 @@
     input.select();
   }
   $("nav-search").onclick = openHistorySearch;
+  /* UX-07: 단축키 판정은 앱의 shortcuts.ts 와 같다. key 가 ASCII 영문자면 key 만, 아니면(한글 입력 상태의 "ㅏ" 등) 물리 키 code 를 본다. */
+  function isSearchKey(e) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+    return /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === "k" : e.code === "KeyK";
+  }
+  /* 글을 쓰는 중인 요소. 화면이 바뀌면 작성 중인 글이 사라지므로 단축키를 무시한다. 히스토리 검색 입력은 예외다(거기서는 전체 선택). */
+  function isTextTarget(t) {
+    if (!t || t.id === "history-search") return false;
+    if (t.isContentEditable || t.tagName === "TEXTAREA") return true;
+    return t.tagName === "INPUT" && /^(text|search|url|tel|email|password|number)$/.test(t.type);
+  }
   window.addEventListener("hashchange", function () { state.harnessMissing = location.hash === "#harness-missing"; banner(); setView(state.view); });
   [].forEach.call(document.querySelectorAll(".nav-item"), function (b) {
     b.onclick = function () { setView(b.getAttribute("data-view")); };
@@ -3710,8 +3721,9 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && !$("dialog").classList.contains("hidden")) closeDialog();
-    /* code 도 본다: 한글 입력 상태에서는 key 가 "ㅏ" 로 온다. */
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyK" || e.key.toLowerCase() === "k")) {
+    if (isSearchKey(e)) {
+      /* 앱과 같은 무시 조건: 이미 처리된 키, 조합 중, 키 반복, 글 쓰는 중. 다이얼로그가 열려 있으면 openHistorySearch 가 무시한다. */
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || isTextTarget(e.target)) return;
       e.preventDefault();
       openHistorySearch();
       return;

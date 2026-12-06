@@ -319,9 +319,11 @@ for (const id of ['banner', 'harness-banner']) {
 for (const f of ['function dismissBanner', 'dismissed: {}', 'delete state.dismissed[keys.orca]', 'delete state.dismissed[keys.harness]', 'return { orca: "orca-off", harness: "harness-missing:" + state.group }']) if (!js.includes(f)) errs.push('missing UX-02 hook ' + f);
 // UX-07: 검색 버튼과 Ctrl/⌘+K 는 같은 동작(히스토리 검색 입력 포커스·전체 선택)이다. 옛 토스트는 없다. 입력 id 는 history-search.
 if (html.includes('검색 팔레트는 목업 범위 밖입니다')) errs.push('UX-07: nav-search must not toast the palette notice');
-if (!/<button[^>]*id="nav-search"[^>]*aria-keyshortcuts="Control\+K"/.test(html)) errs.push('UX-07: #nav-search needs aria-keyshortcuts="Control+K"');
+if (!/<button[^>]*id="nav-search"[^>]*aria-keyshortcuts="Control\+K Meta\+K"/.test(html)) errs.push('UX-07: #nav-search needs aria-keyshortcuts="Control+K Meta+K"');
 if (!/<input id="history-search" type="search"/.test(html)) errs.push('UX-07: the history search input needs id="history-search"');
 for (const f of ['function openHistorySearch', '$("nav-search").onclick = openHistorySearch', 'e.code === "KeyK"', 'input.select()', 'if (!$("dialog").classList.contains("hidden")) return;']) if (!js.includes(f)) errs.push('missing UX-07 hook ' + f);
+// UX-07 후속: 앱과 같은 무시 조건(입력 중 초안 보호). 조합 중·키 반복·이미 처리된 키·글 쓰는 요소는 무시하되 히스토리 검색 입력은 예외, 배열 판정은 key 가 ASCII 영문자면 key 만 본다.
+for (const f of ['function isSearchKey', 'function isTextTarget', '/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === "k" : e.code === "KeyK"', 't.id === "history-search"', 't.isContentEditable || t.tagName === "TEXTAREA"', 'e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || isTextTarget(e.target)']) if (!js.includes(f)) errs.push('missing UX-07 follow-up hook ' + f);
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
