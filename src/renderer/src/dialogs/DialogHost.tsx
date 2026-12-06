@@ -37,10 +37,11 @@ import { watchDetachedTarget } from './returnFocusWatch.ts';
 import { DeleteWorktreeDialog } from './DeleteWorktreeDialog.tsx';
 import { GroupCreateDialog } from './GroupCreateDialog.tsx';
 import { SessionDialog } from './SessionDialog.tsx';
+import { SettingsDialog } from './SettingsDialog.tsx';
 import { WorktreeDialog } from './WorktreeDialog.tsx';
 
 /** 추가 인자 없이 여는 다이얼로그 종류. */
-export type PlainDialogKind = 'group' | 'worktree' | 'session';
+export type PlainDialogKind = 'group' | 'worktree' | 'session' | 'settings';
 
 /** 열 수 있는 다이얼로그 종류 전부. */
 export type DialogKind = PlainDialogKind | 'worktree-delete';
@@ -72,6 +73,7 @@ const DIALOG_META: Record<DialogKind, { title: string; size: string }> = {
   group: { title: '새 그룹', size: 'dialog-xl' },
   worktree: { title: '워크트리 추가', size: 'dialog-wide' },
   session: { title: '새 Pi 세션', size: '' },
+  settings: { title: '앱 설정', size: 'dialog-wide' },
   'worktree-delete': { title: '워크트리 삭제', size: '' },
 };
 
@@ -143,7 +145,7 @@ function cycleFocus(card: HTMLElement, backwards: boolean): boolean {
 }
 
 function isPlainDialogKind(value: unknown): value is PlainDialogKind {
-  return value === 'group' || value === 'worktree' || value === 'session';
+  return value === 'group' || value === 'worktree' || value === 'session' || value === 'settings';
 }
 
 /**
@@ -328,6 +330,7 @@ export function DialogHost(): ReactElement {
         {open.kind === 'group' ? <GroupCreateDialog onClose={close} /> : null}
         {open.kind === 'worktree' ? <WorktreeDialog onClose={close} /> : null}
         {open.kind === 'session' ? <SessionDialog onClose={close} /> : null}
+        {open.kind === 'settings' ? <SettingsDialog onClose={close} /> : null}
         {open.kind === 'worktree-delete' ? (
           <DeleteWorktreeDialog worktreeId={open.worktreeId} onClose={close} />
         ) : null}

@@ -617,6 +617,13 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - `Settings.roleModels`는 `app:settings:set`에서 통째로 바뀐다(슬롯 단위 병합 없음, 설정 대화상자가 5칸을 한 번에 보낸다). `roleModels`를 안 보낸 patch는 저장값을 지우지 않는다. `store`는 읽기·쓰기에서 `roleModels`를 복사해 돌려준다(기본값 객체와 호출자가 같은 객체를 쓰지 않게).
 - `Settings.lastProjectId`와 `ViewId`의 `'bots'`는 이 단위에서 더하지 않았다(프로젝트·방 화면 단위에서 더한다).
 
+### 단위 8 — 설정 대화상자
+- 진입점은 상단 헤더 오른쪽 `설정` 버튼(`#settings-open`, `btn ghost`)이다. 기존 `배경` 토글은 그대로 두고 그 뒤에 둔다(목업에는 `배경` 토글이 없다). `DialogHost`에 종류 `settings`(제목 `앱 설정`, `dialog-wide`)를 더했다.
+- `SettingsDialog`는 목업과 같은 네이티브 `<select>` 10칸(`#dlg-role-<slot>-model`/`-thinking`, `aria-label` `<라벨> 모델`·`<라벨> 사고 수준`)과 `취소`·`저장`이다. 열 때 `models:pi`를 부른다(메인이 첫 성공을 캐시하므로 다시 열면 바로 나온다). 읽는 동안 `모델 목록을 읽는 중입니다…`(`role="status"`), 실패하면 `모델 목록을 불러오지 못했습니다: <사유>`(`role="alert"`)를 보이고, 이미 저장한 모델 값은 선택지에 남긴다. 대화상자는 로딩 중에도 막히지 않는다.
+- `저장`은 `AppActions.setRoleModels(models)`로 5칸을 통째로 보낸다(`app:settings:set`). 화면의 `settings` 상태는 즉시 바뀔다. 취소는 초안(draft)을 버린다.
+- 목업과 다른 점: (1) 목업의 데모 버튼(`목록 읽는 중 예시`·`목록 실패 예시`)은 화면에 상태를 보여 주려는 장치라 실제 앱에 없다. (2) 목업의 저장 토스트 `역할별 모델 저장 — 새로 시작하는 세션부터 적용됩니다`는 실제 앱에 토스트 구성요소가 없어 넣지 않았다(저장하면 대화상자가 닫히고, 적용 시점은 대화상자 안내 문구가 알린다). 토스트를 넣을지는 사용자 결정이 필요하다. (3) `.role-grid`·`.rg-h`·`.move-err` CSS를 목업에서 `src/renderer/src/styles/mock.css`로 옮겼다.
+- e2e `e2e/role-models.spec.ts`는 `GP_PI_BIN`이 가짜 `cli.js`(2초 뒤 표 출력)를 가리켜 pi 없이 돌린다. 실패 시나리오는 없는 파일 + 빈 `APPDATA`로 경로를 못 찾게 한다.
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]

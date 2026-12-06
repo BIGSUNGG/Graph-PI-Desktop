@@ -514,6 +514,10 @@
   #dialog .notice{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:rgb(255 255 255 / .03);font-size:11px;color:var(--muted);line-height:1.55}
   #dialog .side-actions{display:flex;flex-direction:column;gap:6px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
   #dialog .hintx{font-size:10.5px;color:var(--dim);line-height:1.55;margin:8px 0 0}
+  #dialog .move-err{margin:8px 0 0;font-size:10.5px;color:var(--red)}
+  #dialog .move-err:empty{display:none}
+  #dialog .role-grid{display:grid;grid-template-columns:64px minmax(0,1fr) 120px;align-items:center;gap:8px;font-size:11.5px}
+  #dialog .role-grid .rg-h{font-size:10px;color:var(--dim)}
   #dialog .kv{margin:0}
   #dialog .del-list{display:flex;flex-direction:column;gap:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:rgb(255 255 255 / .03)}
   #dialog .del-item{display:flex;align-items:center;gap:6px;font-size:11.5px;flex-wrap:wrap}

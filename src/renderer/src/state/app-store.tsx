@@ -29,6 +29,7 @@ import type {
   ViewId,
 } from '../../../shared/contract/index.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
+import type { RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
 
@@ -55,6 +56,8 @@ export type AppActions = {
   setListFilter(filter: ListFilter): void;
   setInspectorHeight(px: number): void;
   setBackground(on: boolean): void;
+  /** 역할별 모델 5칸을 통째로 바꾼다(결정 12). 새로 시작하는 세션부터 적용된다. */
+  setRoleModels(models: RoleModels): void;
   dismissBanner(): void;
   refreshOrca(): void;
   loadSessions(groupId: string): void;
@@ -249,6 +252,10 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       setBackground: (on) => {
         dispatch({ type: 'patchSettings', patch: { background: on } });
         persistSettings({ background: on });
+      },
+      setRoleModels: (roleModels) => {
+        dispatch({ type: 'patchSettings', patch: { roleModels } });
+        persistSettings({ roleModels });
       },
       dismissBanner: () => {
         dispatch({ type: 'banner', banner: null });

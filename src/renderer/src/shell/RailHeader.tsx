@@ -10,6 +10,7 @@
  */
 import type { CSSProperties, ReactElement } from 'react';
 import type { AppStatus } from '../../../shared/contract/index.ts';
+import { openDialog } from '../dialogs/DialogHost.tsx';
 import { useApp, useDispatch, useSelectedGroup } from '../state/hooks.ts';
 
 // SAFETY: -webkit-app-region 은 표준 CSS 속성이 아니라 CSSProperties 에 없다. 값은 문자열 리터럴 하나뿐이다.
@@ -40,6 +41,17 @@ export function RailHeader(): ReactElement {
           }}
         >
           배경
+        </button>
+        <button
+          className="btn ghost"
+          id="settings-open"
+          type="button"
+          title="앱 설정"
+          onClick={() => {
+            openDialog('settings');
+          }}
+        >
+          설정
         </button>
         <span className={pillClass(orca)} title={status === null ? undefined : status.orcaBin}>
           <span className="d" />
