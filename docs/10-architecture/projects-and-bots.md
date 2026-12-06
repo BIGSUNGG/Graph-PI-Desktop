@@ -95,8 +95,8 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | `project:create` | `{ name, repos: string[] }` → `{ ok, projectId, error?, botError? }` | 검증 실패는 `error`. 봇 시작 실패는 프로젝트를 남기고 `botError` |
 | `project:update` | `{ projectId, name, repos: string[] }` → `MutationResult` | 사용 중 저장소 제거는 오류 |
 | `project:restart-bot` | `{ projectId }` → `MutationResult` | `봇 다시 시작` |
-| `project:delete-preview` | `{ projectId }` → `ProjectDeletePreview` — `{ groups, worktrees, dirty: { name, branch, path }[], unmerged: { repo, branch }[], excluded: { kind: 'main-worktree' \| 'main-branch'; name: string }[], runningSessions }` | 미커밋은 `git -C <path> status --porcelain`(짧은 시간 제한), 경로가 없으면 없음으로 센다. `excluded`는 지우지 않는 항목(프로젝트 저장소의 메인 워크트리·그 현재 브랜치) |
-| `project:delete` | `{ projectId, confirmName, confirmedPreview }` → `MutationResult \| { ok: false; changed: true; preview: ProjectDeletePreview; error }` | 앱이 이름 일치를 다시 검사하고, 멈춘 뒤 미리보기를 다시 계산해 `confirmedPreview`와 `samePreview`로 비교한다(결정 21). 다르면 아무것도 지우지 않고 `changed`와 새 미리보기를 돌려준다 |
+| `project:delete-preview` | `{ projectId }` → `ProjectDeletePreview` — `{ groups, worktrees, dirty: { name, branch, path }[], unmerged: { repo, branch }[], excluded: { kind: 'main-worktree' \| 'main-branch'; name: string }[], kept: string[], runningSessions }` | 미커밋은 `git -C <path> status --porcelain`(짧은 시간 제한), 경로가 없으면 없음으로 센다. `excluded`는 지우지 않는 항목(프로젝트 저장소의 메인 워크트리·그 현재 브랜치) |
+| `project:delete` | `{ projectId, confirmName, confirmedPreview }` → `{ ok: true; error: null; kept: string[] } \| { ok: false; error } \| { ok: false; changed: true; preview: ProjectDeletePreview; error }` | 앱이 이름 일치를 다시 검사하고, 멈춘 뒤 미리보기를 다시 계산해 `confirmedPreview`와 `samePreview`로 비교한다(결정 21). 다르면 아무것도 지우지 않고 `changed`와 새 미리보기를 돌려준다 |
 | `group:move` | `{ groupId, projectId: string \| null }` → `MutationResult` | 저장소 불일치·이름 중복은 오류 문구 반환 |
 | `group:update` | `{ groupId, name, note, parentRepo? }` → `MutationResult` | 결정 24. `name`은 `validateGroupName`(같은 프로젝트 안 유일, 예약어·`/`·`"`·제어 문자 거부). `parentRepo`는 `프로젝트 없음` 그룹에서만 받는다. 프로젝트 그룹의 이름을 바꿔도 그룹 폴더(`<프로젝트 폴더>/<그룹 슬러그>`)는 옮기지 않는다(프로젝트 이름 변경과 같은 패턴, SPEC 결정 13 세부) |
 | 유지 | `group:delete` | 결정 24. 동작은 기존 그룹 삭제 기획을 따른다 |
@@ -158,9 +158,10 @@ type ProjectDeletePreview = {
   dirty: { name: string; branch: string; path: string }[];
   unmerged: { repo: string; branch: string }[];
   excluded: { kind: 'main-worktree' | 'main-branch'; name: string }[];
+  kept: string[];                                          // 남겨 둘 항목(앱이 만들지 않은 것, 전체 경로, 결정 33). samePreview 가 비교한다
   runningSessions: number;                                 // 비교(samePreview)에서 제외한다: 멈춘 뒤 줄어드는 값
 };
-function samePreview(a: ProjectDeletePreview, b: ProjectDeletePreview): boolean; // 그룹·워크트리 id, 미커밋 경로, 미병합 repo|branch 비교
+function samePreview(a: ProjectDeletePreview, b: ProjectDeletePreview): boolean; // 그룹·워크트리 id, 미커밋 경로, 미병합 repo|branch, 남겨 둘 항목 비교
 ```
 
 ## 데이터 모델
@@ -286,7 +287,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 세션 파일 | `recordedSessions`의 `PiSession.filePath`. 각 경로가 pi 세션 폴더(`PI_SESSIONS_DIR` 또는 `~/.pi/agent/sessions`) 안인지 확인한 뒤에만 | 그룹 폴더의 상위 폴더나 그룹 워크트리 폴더 안에서 사용자가 직접 실행한 세션 등 앱이 기록하지 않은 세션(검토 B2, 결정 22) |
 | 상태 폴더 | `<dataDir>/groups/<groupId>/`, `<dataDir>/projects/<projectId>/`, `<dataDir>/launch/<sessionId>/` | |
 | 레코드·등록 | 그룹 레코드, `orca repo hide`(프로젝트 폴더·허브 폴더 작업공간) | 사용자 저장소 등록 |
-| 폴더 | 앱이 만든 그룹·허브 폴더(그룹 레코드의 `hubCwd`). 그 뒤 프로젝트 작업 폴더가 **비어 있으면** 삭제 | 앱이 만들지 않은 항목이 남은 프로젝트 폴더(그대로 두고 알린다). 폴더의 부모가 `workspacesDir()`가 아니면 지우지 않는다(검토 B3) |
+| 폴더 | 앱이 만든 그룹·허브 폴더(그룹 레코드의 `hubCwd`). 그 뒤 프로젝트 작업 폴더가 **비어 있으면** 삭제 | 앱이 만들지 않은 항목(결정 33: 미리보기 `kept`·`남겨 둘 항목`으로 미리 보이고, 그 항목과 그것을 담은 폴더(그룹 폴더 포함)만 남긴 채 **성공**으로 끝나며 결과에 남긴 경로를 싣는다). 폴더의 부모가 `workspacesDir()`가 아니면 지우지 않는다(검토 B3) |
 
 실행 순서:
 
@@ -331,7 +332,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `src/main/bots/room.test.ts` | 프로젝트·그룹 메시지 시간순 합성, 질문 줄, `say --to 사용자`만 사용자 답, 다른 프로젝트 그룹 제외, 삭제된 세션 이름 유지, **`create-group`·`create-session`의 `--prompt`가 `Bot : @<그룹>/허브 …`·`<그룹>/허브 : @<그룹>/<이름> …` 줄로 합성(그 밖의 `command`는 없음, `done`만)**, **그룹 폴더의 상위 폴더에서 실행된 세션은 참가자에 없음** |
 | `src/main/pi/lineage.test.ts` | 봇 세션이 그룹 허브로 잡히지 않음(`excludeSessionIds`) |
 | `src/main/projects/service.test.ts` | 생성 순서(`registerFolder` → 레코드 → 봇 시작), 봇 시작 실패해도 레코드 유지, 편집(사용 중 저장소 제거 거부, 이름 변경은 슬러그·폴더 유지), `restartBot`, `moveGroup`(저장소 불일치·같은 이름·`null`로 빼기) |
-| `src/main/projects/delete.test.ts` | 계획: 메인 워크트리·본 체크아웃 현재 브랜치 제외, 앱이 기록한 세션만(**상위 cwd 세션과 그룹 워크트리 폴더 안 사용자 세션은 지우지 않음**, 결정 22), 세션 폴더 밖 경로 거부, 폴더의 부모가 `workspacesDir`가 아니면 거부, 앱이 만들지 않은 항목이 남으면 프로젝트 폴더를 남기고 사유 보고. 실행: 단계 순서, 이미 없는 항목은 성공(멱등), 일부 실패 뒤 재시도 성공, 실패 시 `deleting.lastError`. `deleteProject`: **멈춘 뒤 다시 계산한 목록이 같으면 진행, 다르면 아무것도 지우지 않고 `changed`와 새 목록을 돌려주며 `deleting`을 끈다**, 삭제 중 보내기·실행 거부 |
+| `src/main/projects/delete.test.ts` | 계획: 메인 워크트리·본 체크아웃 현재 브랜치 제외, 앱이 기록한 세션만(**상위 cwd 세션과 그룹 워크트리 폴더 안 사용자 세션은 지우지 않음**, 결정 22), 세션 폴더 밖 경로 거부, 폴더의 부모가 `workspacesDir`가 아니면 거부, 앱이 만들지 않은 항목이 있으면 `kept` 로 미리 보이고 삭제는 그 항목과 그것을 담은 폴더만 남긴 채 성공으로 끝난다(결정 33). 실행: 단계 순서, 이미 없는 항목은 성공(멱등), 일부 실패 뒤 재시도 성공, 실패 시 `deleting.lastError`. `deleteProject`: **멈춘 뒤 다시 계산한 목록이 같으면 진행, 다르면 아무것도 지우지 않고 `changed`와 새 목록을 돌려주며 `deleting`을 끈다**, 삭제 중 보내기·실행 거부 |
 | `src/main/preset.test.ts` | 봇·허브 지시문이 [[30-specs/SPEC-bots#지시문 요건]]을 모두 포함(`say --to 사용자`, `--exclude-tools` 규칙 문장 등). **프로젝트 그룹의 허브 지시문에 `create-session`이 있고 `orca worktree create`가 없다**, `프로젝트 없음` 그룹의 허브 지시문은 기존과 같다 |
 | `packages/harness/src/cli-project.test.ts`, `cli-help.test.ts` | `--project`와 `--group` 동시 → exit 2·무기록, 새 액션 플래그 검증, 프로젝트 상태 경로, 프로젝트 기록에 빈 `groupId`가 없음, `show --project`에 저장소 경로와 그룹별 워크트리 id·경로·브랜치, 도움말 예시 실행 |
 
@@ -769,7 +770,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | --- | --- | --- |
 | 미리보기에 id 목록 | `ProjectDeletePreview`에 `groupIds`·`worktreeIds` 추가 | 결정 21의 비교가 개수만으로는 "하나 지우고 하나 만든" 변화를 잡지 못한다 |
 | 지우는 브랜치 | 지우는 워크트리의 브랜치 전부(본 체크아웃의 현재 브랜치 제외). 병합 안 된 것은 그중 일부로 미리보기에 알림 | 결정 16 "워크트리 git 브랜치 삭제". 설계 문장은 병합 안 된 것만 지우는 것처럼 읽히지만 결정 16 원문을 따랐다. 미리보기가 병합 안 된 목록을 보여 주고 사용자가 이름을 입력해 확인한다 |
-| 작업 폴더에 남은 항목 | 폴더를 지우지 않고 `삭제하지 못했습니다: 작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: <이름>`으로 **실패** 처리, 프로젝트 기록은 남긴다 | SPEC 오류 표. 그 전 단계(그룹 기록 삭제)는 이미 끝나 있어 다시 시도하면 이 단계부터 이어진다 |
+| 작업 폴더에 남은 항목 | **(결정 33으로 바뀜)** 앱이 만들지 않은 항목은 미리보기 `kept`(`남겨 둘 항목`)로 미리 보이고, 삭제는 그 항목과 그것을 담은 폴더만 남기고 **성공**으로 끝난다. `deleteProject` 결과는 `{ ok: true, error: null, kept }`, 프로젝트 기록은 지운다. 실행 시점에 폴더를 다시 읽어 그 사이 생긴 항목도 남긴다 | SPEC 결정 33. 단위 14 에서는 실패 처리했으나 코디네이터가 성공으로 정했다 |
 | 집행 순서 | 워크트리 오류가 있으면 브랜치 단계를 건너뛴다 | 체크아웃 중인 브랜치는 git이 지우지 않는다. 워크트리가 남아 있을 때 브랜치를 지우려 하지 않는다 |
 | `runningSessions` | 터미널 핸들 수 | 세션이 실제로 살아 있는지는 측정하지 않았다([미실측]). 핸들이 기록된 세션을 "실행 중일 수 있는 것"으로 센다 |
 | 프로젝트 범위 대기 명령 | 상태 폴더(`projects/<id>/`)와 함께 사라진다 | 프로젝트 범위 상태를 읽는 앱 쪽 실행기가 아직 없다(단위 15·16). 실행기는 삭제 중인 프로젝트를 건너뛰어야 한다 |

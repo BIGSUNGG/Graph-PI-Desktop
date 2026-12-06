@@ -96,6 +96,8 @@ export type ProjectDeletePreview = {
   dirty: { name: string; branch: string; path: string }[];
   unmerged: { repo: string; branch: string }[];
   excluded: { kind: 'main-worktree' | 'main-branch'; name: string }[];
+  /** 남겨 둘 항목(결정 33): 프로젝트 작업 폴더 안에 있지만 앱이 만들지 않은 파일·폴더의 전체 경로. 삭제는 이것과 이것을 담은 폴더를 지우지 않는다. */
+  kept: string[];
   runningSessions: number;
 };
 
@@ -107,7 +109,9 @@ export type ProjectDeleteRequest = { projectId: string; confirmName: string; con
 
 /** 목록이 바뀌었으면 아무것도 지우지 않고 `changed` 와 새 미리보기를 돌려준다. */
 export type ProjectDeleteResult =
-  | { ok: boolean; error: string | null }
+  /** `kept` 는 지우지 않고 남긴 경로(결정 33). 남긴 것이 있어도 삭제는 성공이다. */
+  | { ok: true; error: null; kept: string[] }
+  | { ok: false; error: string }
   | { ok: false; changed: true; preview: ProjectDeletePreview; error: string };
 
 /** `group:move`. `projectId` 가 `null` 이면 `프로젝트 없음` 으로 뺀다(결정 17). */

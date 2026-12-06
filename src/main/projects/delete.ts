@@ -5,7 +5,7 @@
  * - `deleteProject`: 삭제 중 표시 → 터미널 정지 → 목록 다시 계산·비교(결정 21) → 집행 → 기록 제거.
  * 지우는 대상은 앱이 만들거나 기록한 것뿐이다. 모든 경로는 고정된 루트 안인지 확인한 뒤에만 지운다.
  */
-import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import type { Project, ProjectDeletePreview, ProjectDeleteRequest, ProjectDeleteResult } from '../../shared/contract/bots.ts';
@@ -44,6 +44,10 @@ export type DeleteFacts = {
   sessionsRoot: string;
   workspacesRoot: string;
   dataDir: string;
+  /** 프로젝트 작업 폴더 바로 아래 항목 이름. 폴더가 없으면 null. 앱이 만들지 않은 항목을 남겨 둘 목록으로 가려내는 데 쓴다(결정 33). */
+  projectFolderEntries: readonly string[] | null;
+  /** 그룹 폴더(`hubCwd`) 바로 아래 항목 이름. 그룹 id 로 찾는다. 폴더가 없으면 null. */
+  groupFolderEntries: Readonly<Record<string, readonly string[] | null>>;
 };
 
 export type PlannedWorktree = { id: string; name: string; branch: string; path: string; repoPath: string | null };
@@ -84,6 +88,24 @@ export function isStrictlyInside(root: string, child: string): boolean {
   const rel = relative(pathKey(root), pathKey(child));
   // 다른 드라이브면 relative 가 절대 경로를 돌려준다. `..` 로 시작하면 바깥이다.
   return rel !== '' && rel !== '..' && !rel.startsWith('..' + '/') && !rel.startsWith('..' + String.fromCharCode(92)) && !isAbsolute(rel);
+}
+
+/**
+ * 남겨 둘 항목(결정 33): 앱이 만든 것은 그룹 폴더뿐이다. 프로젝트 폴더의 그 밖의 항목과 그룹 폴더 안의 항목은 지우지 않는다.
+ * 프로젝트 폴더를 지우지 않는 경우(`folderOk` 가 false)에는 그 폴더의 항목을 알리지 않는다 — 건드리지 않기 때문이다.
+ */
+function plannedKept(facts: DeleteFacts, groupFolders: ProjectDeletePlan['groupFolders'], folderOk: boolean): string[] {
+  const kept: string[] = [];
+  const groupFolderKeys = new Set(groupFolders.map((entry) => pathKey(entry.folder)));
+  for (const entry of groupFolders) {
+    for (const name of facts.groupFolderEntries[entry.groupId] ?? []) kept.push(join(entry.folder, name));
+  }
+  if (!folderOk) return kept;
+  for (const name of facts.projectFolderEntries ?? []) {
+    const path = join(facts.project.folder, name);
+    if (!groupFolderKeys.has(pathKey(path))) kept.push(path);
+  }
+  return kept;
 }
 
 export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
@@ -181,6 +203,8 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
 
   const folderOk = pathKey(dirname(resolve(project.folder))) === pathKey(facts.workspacesRoot) && isStrictlyInside(facts.workspacesRoot, project.folder);
 
+  const kept = plannedKept(facts, groupFolders, folderOk);
+
   return {
     projectId: project.id,
     groupIds: groups.map((group) => group.id),
@@ -202,6 +226,7 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
       dirty,
       unmerged,
       excluded,
+      kept: [...kept].sort(),
       // 정지 전에 센 값. 비교에서는 뺀다(멈춘 뒤 줄어든다).
       runningSessions: terminals.size,
     },
@@ -215,7 +240,8 @@ export function samePreview(a: ProjectDeletePreview, b: ProjectDeletePreview): b
     list(a.groupIds) === list(b.groupIds) &&
     list(a.worktreeIds) === list(b.worktreeIds) &&
     list(a.dirty.map((item) => item.path)) === list(b.dirty.map((item) => item.path)) &&
-    list(a.unmerged.map((item) => `${item.repo}|${item.branch}`)) === list(b.unmerged.map((item) => `${item.repo}|${item.branch}`))
+    list(a.unmerged.map((item) => `${item.repo}|${item.branch}`)) === list(b.unmerged.map((item) => `${item.repo}|${item.branch}`)) &&
+    list(a.kept) === list(b.kept)
   );
 }
 
@@ -237,11 +263,13 @@ export type DeleteExecDeps = {
   removeProject(projectId: string): Promise<void>;
 };
 
-export type ExecuteResult = { ok: boolean; errors: string[] };
+/** `kept`: 집행 때 폴더를 다시 읽어 확인한, 지우지 않고 남긴 경로(결정 33). 성공이어도 있을 수 있다. */
+export type ExecuteResult = { ok: boolean; errors: string[]; kept: string[] };
 
 /** 계획을 순서대로 집행한다(설계 5~9단계). 모든 항목을 시도하고, 한 단계라도 실패하면 그룹·프로젝트 기록은 남긴다. */
 export async function executeProjectDelete(deps: DeleteExecDeps, plan: ProjectDeletePlan): Promise<ExecuteResult> {
   const errors: string[] = [];
+  const kept: string[] = [];
   const note = (label: string, result: OrcaRunResult<void>): void => {
     if (!result.ok) errors.push(`${label}: ${result.error}`);
   };
@@ -262,30 +290,42 @@ export async function executeProjectDelete(deps: DeleteExecDeps, plan: ProjectDe
   for (const file of plan.sessionFiles) note(`세션 파일 ${basename(file)}`, await deps.removePath(file));
   // 7. 상태 폴더
   for (const dir of plan.stateDirs) note(`상태 폴더 ${basename(dir)}`, await deps.removePath(dir));
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0) return { ok: false, errors, kept };
 
   // 8. 그룹 폴더(작업공간 숨김 → 폴더 삭제) → 그룹 기록. 폴더를 먼저 지워야 실패했을 때 다시 시도할 정보(기록)가 남는다.
+  // 폴더를 지우기 직전에 다시 읽는다(결정 33): 앱이 만들지 않은 항목이 들어 있으면 폴더째 남긴다. 사용자 파일을 재귀 삭제로 지우지 않는다.
+  const keptGroupFolders = new Set<string>();
   for (const folder of plan.groupFolders) {
     if (folder.repoId !== null) note(`작업공간 ${basename(folder.folder)}`, await hideMissingOk(deps, folder.repoId));
+    const inside = await deps.listDir(folder.folder);
+    if (inside !== null && inside.length > 0) {
+      keptGroupFolders.add(pathKey(folder.folder));
+      kept.push(...inside.map((name) => join(folder.folder, name)));
+      continue;
+    }
     note(`폴더 ${basename(folder.folder)}`, await deps.removePath(folder.folder));
   }
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0) return { ok: false, errors, kept };
   for (const groupId of plan.groupIds) await deps.removeGroup(groupId);
 
   if (plan.folderRepoId !== null) note('프로젝트 작업공간', await hideMissingOk(deps, plan.folderRepoId));
   if (plan.projectFolder !== null) {
+    // 남은 항목이 있으면 프로젝트 폴더도 그대로 둔다. 남긴 항목은 실패가 아니라 결과로 알린다(결정 33).
     const left = await deps.listDir(plan.projectFolder);
     if (left !== null && left.length > 0) {
-      errors.push(`작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: ${left.join(', ')}`);
+      for (const name of left) {
+        const path = join(plan.projectFolder, name);
+        if (!keptGroupFolders.has(pathKey(path))) kept.push(path);
+      }
     } else if (left !== null) {
       note('프로젝트 폴더', await deps.removePath(plan.projectFolder));
     }
   }
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0) return { ok: false, errors, kept };
 
   // 9. 프로젝트 기록(마지막).
   await deps.removeProject(plan.projectId);
-  return { ok: true, errors: [] };
+  return { ok: true, errors: [], kept: [...new Set(kept)].sort() };
 }
 
 /** `orca repo hide` 는 이미 숨겼거나 없는 저장소에도 부를 수 있다. `repo_not_found` 는 성공으로 본다. */
@@ -338,7 +378,7 @@ export async function deleteProject(deps: DeleteProjectDeps, request: ProjectDel
     }
 
     const result = await executeProjectDelete(deps, after);
-    if (result.ok) return { ok: true, error: null };
+    if (result.ok) return { ok: true, error: null, kept: result.kept };
     const error = `${DELETE_FAILED_PREFIX}${result.errors.join(' / ')}`;
     await deps.setDeleting(project.id, { startedAt, lastError: error });
     return { ok: false, error };

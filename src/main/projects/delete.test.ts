@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import test from 'node:test';
 import type { Project, ProjectDeletePreview } from '../../shared/contract/bots.ts';
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
@@ -83,6 +84,8 @@ function facts(overrides: Partial<DeleteFacts> = {}): DeleteFacts {
     sessionsRoot: SESSIONS,
     workspacesRoot: ROOT,
     dataDir: DATA,
+    projectFolderEntries: ['feature'],
+    groupFolderEntries: { g1: [] },
     ...overrides,
   };
 }
@@ -226,7 +229,7 @@ test('삭제: 순서는 삭제 중 표시 → 명령 실패 처리 → 터미널
   const calls: Call[] = [];
   const deps = execDeps(calls);
   const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
-  assert.deepEqual(result, { ok: true, error: null });
+  assert.deepEqual(result, { ok: true, error: null, kept: [] });
   const norm = calls.map((call) => call.replaceAll('C:/', '/'));
   assert.deepEqual(norm.slice(0, 5), ['deleting on ', 'fail-pending g1', 'close term-bot', 'close term-hub', 'close term-impl']);
   const index = (prefix: string): number => norm.findIndex((call) => call.startsWith(prefix));
@@ -304,7 +307,7 @@ test('삭제: 한 단계가 실패하면 그룹·프로젝트 기록을 남기�
 
   failSession = false;
   const second = await deleteProject(deps, request(planProjectDelete(facts()).preview));
-  assert.deepEqual(second, { ok: true, error: null });
+  assert.deepEqual(second, { ok: true, error: null, kept: [] });
   assert.deepEqual(deps.removedProjects, ['p1']);
 });
 
@@ -320,16 +323,73 @@ test('삭제: 워크트리가 남아 있으면 브랜치는 건드리지 않고 
   assert.deepEqual(deps.removedProjects, []);
 });
 
-test('삭제: 작업 폴더에 앱이 만들지 않은 항목이 남아 있으면 폴더를 지우지 않고 항목 이름을 알리며 프로젝트 기록은 남긴다', async () => {
+test('삭제(결정 33): 작업 폴더에 앱이 만들지 않은 항목이 있으면 그것과 폴더만 남기고 성공으로 끝나며 남긴 경로를 알린다', async () => {
   const calls: Call[] = [];
-  const deps = execDeps(calls, { listDir: async () => ['notes.txt', 'scratch'] });
+  const deps = execDeps(calls, {
+    listDir: async (path) => (path.replaceAll('\\', '/') === PROJECT_FOLDER ? ['notes.txt', 'scratch'] : []),
+  });
   const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
-  assert.equal(result.ok, false);
-  assert.equal(result.error, '삭제하지 못했습니다: 작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: notes.txt, scratch');
+  assert.deepEqual(result, { ok: true, error: null, kept: [join(PROJECT_FOLDER, 'notes.txt'), join(PROJECT_FOLDER, 'scratch')].sort() });
   assert.ok(!calls.some((call) => call === 'rm /ws/nimbus' || call === 'rm C:/ws/nimbus'));
-  assert.deepEqual(deps.removedProjects, []);
-  // 그룹 기록은 이미 지워졌다: 폴더 안 앱 항목은 모두 정리된 뒤의 실패다.
+  // 앱이 만든 것(그룹 폴더·그룹·프로젝트 기록)은 지웠다. `삭제 실패 · 다시 시도` 상태로 갇히지 않는다.
   assert.deepEqual(deps.removedGroups, ['g1']);
+  assert.deepEqual(deps.removedProjects, ['p1']);
+  assert.ok(!calls.some((call) => call.startsWith('deleting on ') && call !== 'deleting on '));
+});
+
+test('삭제(결정 33): 그룹 폴더 안에 앱이 만들지 않은 항목이 있으면 그 그룹 폴더와 프로젝트 폴더를 지우지 않고 항목 경로만 알린다', async () => {
+  const calls: Call[] = [];
+  const groupFolder = `${PROJECT_FOLDER}/feature`;
+  const deps = execDeps(calls, {
+    listDir: async (path) => {
+      const key = path.replaceAll('\\', '/');
+      if (key === groupFolder) return ['.pi-glla'];
+      if (key === PROJECT_FOLDER) return ['feature'];
+      return [];
+    },
+  });
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  // 그룹 폴더 자체는 알리지 않는다: 그 안의 항목이 남기는 대상이고 폴더는 그것을 담아 남는다.
+  assert.deepEqual(result, { ok: true, error: null, kept: [join(groupFolder, '.pi-glla')] });
+  assert.ok(!calls.some((call) => call === 'rm /ws/nimbus/feature' || call === 'rm C:/ws/nimbus/feature' || call === 'rm C:/ws/nimbus'));
+  assert.deepEqual(deps.removedProjects, ['p1']);
+});
+
+test('삭제(결정 33): 집행은 계획 뒤에 새로 생긴 항목도 폴더를 지우기 직전에 다시 읽어 남긴다', async () => {
+  const calls: Call[] = [];
+  // 계획 때는 비어 있었다(미리보기 kept 없음). 집행 직전에 사용자가 파일을 넣었다.
+  const deps = execDeps(calls, { listDir: async (path) => (path.replaceAll('\\', '/') === PROJECT_FOLDER ? ['late.txt'] : []) });
+  const preview = planProjectDelete(facts()).preview;
+  assert.deepEqual(preview.kept, []);
+  const result = await executeProjectDelete(deps, planProjectDelete(facts()));
+  assert.deepEqual(result, { ok: true, errors: [], kept: [join(PROJECT_FOLDER, 'late.txt')] });
+  assert.ok(!calls.some((call) => call === 'rm /ws/nimbus' || call === 'rm C:/ws/nimbus'));
+});
+
+test('계획(결정 33): 남겨 둘 항목 = 프로젝트 폴더의 그룹 폴더가 아닌 항목 + 그룹 폴더 안의 항목', () => {
+  const plan = planProjectDelete(
+    facts({
+      projectFolderEntries: ['feature', 'notes.txt', 'scratch'],
+      groupFolderEntries: { g1: ['.pi-glla'] },
+    }),
+  );
+  assert.deepEqual(plan.preview.kept, [join(PROJECT_FOLDER, 'feature', '.pi-glla'), join(PROJECT_FOLDER, 'notes.txt'), join(PROJECT_FOLDER, 'scratch')].sort());
+  // 그룹 폴더 이름은 앱이 만든 것이라 남겨 둘 항목이 아니다(대소문자 무시 비교).
+  const upper = planProjectDelete(facts({ projectFolderEntries: ['FEATURE'], groupFolderEntries: { g1: [] } }));
+  assert.deepEqual(upper.preview.kept, process.platform === 'win32' ? [] : [join(PROJECT_FOLDER, 'FEATURE')]);
+});
+
+test('계획(결정 33): 폴더가 없으면(null) 남겨 둘 항목이 없고, 프로젝트 폴더를 지우지 않는 경우는 그 폴더 항목을 알리지 않는다', () => {
+  assert.deepEqual(planProjectDelete(facts({ projectFolderEntries: null, groupFolderEntries: { g1: null } })).preview.kept, []);
+  const outside = planProjectDelete(facts({ project: project({ folder: 'C:/elsewhere/nimbus' }), projectFolderEntries: ['mine.txt'] }));
+  assert.equal(outside.projectFolder, null);
+  assert.deepEqual(outside.preview.kept, []);
+});
+
+test('비교(결정 21·33): 남겨 둘 항목이 달라지면 목록이 바뀐 것이다', () => {
+  const base = planProjectDelete(facts({ projectFolderEntries: ['feature', 'notes.txt'] })).preview;
+  assert.equal(samePreview(base, { ...base }), true);
+  assert.equal(samePreview(base, { ...base, kept: [...base.kept, join(PROJECT_FOLDER, 'new.txt')] }), false);
 });
 
 test('삭제: 작업 폴더가 이미 없으면(listDir null) 폴더 삭제는 건너뛰고 기록을 지운다', async () => {
@@ -383,9 +443,9 @@ test('집행: 계획에 없는 것은 어떤 의존성도 부르지 않는다(�
     rejectedFolders: [],
     folderRepoId: null,
     projectFolder: null,
-    preview: { groups: 0, worktrees: 0, groupIds: [], worktreeIds: [], dirty: [], unmerged: [], excluded: [], runningSessions: 0 },
+    preview: { groups: 0, worktrees: 0, groupIds: [], worktreeIds: [], dirty: [], unmerged: [], excluded: [], kept: [], runningSessions: 0 },
   };
   const result = await executeProjectDelete(execDeps(calls), empty);
-  assert.deepEqual(result, { ok: true, errors: [] });
+  assert.deepEqual(result, { ok: true, errors: [], kept: [] });
   assert.deepEqual(calls, ['project p1']);
 });

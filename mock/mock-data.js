@@ -516,9 +516,11 @@ window.MOCK.worktrees.forEach(function (w) {
     { id: "p-ops", name: "인프라 운영", repos: ["infra"], bot: "failed", botError: "pi 실행 파일을 찾을 수 없습니다", unmerged: [] },
     // 삭제가 일부만 되고 멈춘 프로젝트(결정 21 뒤의 재시도 상태): 봇을 시작하지 않고 메시지를 받지 않는다.
     { id: "p-tmp", name: "임시 실험", repos: ["docs"], bot: "idle", unmerged: [],
-      deleting: { lastError: "삭제하지 못했습니다: 작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: notes.txt" } }
+      deleting: { lastError: "삭제하지 못했습니다: 세션 파일 s-tmp-hub.jsonl: 다른 프로그램이 파일을 쓰고 있습니다(EBUSY)" } }
   ];
   M.projects.forEach(function (p) { p.slug = M.slug(p.name); p.folder = M.workspacesRoot + "\\" + p.slug; });
+  // 결정 33: 프로젝트 폴더 안에 앱이 만들지 않은 파일·폴더(kept)가 있으면 삭제 미리보기가 "남겨 둘 항목"으로 보이고, 삭제는 그것만 남기고 성공으로 끝난다.
+  M.projects.forEach(function (p) { p.kept = p.id === "p-nimbus" ? [p.folder + "\\notes.txt"] : []; });
   // 그룹 폴더(결정 9): 봇이 만든 그룹은 <프로젝트 폴더>\<그룹 슬러그>(hubCwd). 위 groups 의 parentRepo 는 프로젝트가 생기기 전 사용자가 만든 그룹의 옛 부모 저장소 값이고
   // 프로젝트 없음 그룹의 `부모 저장소` 입력만 이 값을 쓴다(결정 24). g-infra 는 옮겨 온 옛 그룹이라 폴더를 옮기지 않아 hubCwd 가 없다.
   M.groups.forEach(function (g) {

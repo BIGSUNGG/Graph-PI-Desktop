@@ -111,6 +111,8 @@ await contains('#dialog', '이 삭제는 되돌릴 수 없습니다', 'project d
 await contains('#dialog', '병합되지 않은 브랜치', 'project delete unmerged list');
 await contains('#dlg-pdel-excluded', '제외한 항목', 'project delete excluded heading');
 await contains('#dialog', '메인 워크트리', 'project delete excluded main worktree');
+await contains('#dlg-pdel-kept', '남겨 둘 항목', 'project delete kept heading');
+await contains('#dialog', 'notes.txt', 'project delete kept path');
 if (!(await page.locator('#dlg-ok').isDisabled())) errs.push('project delete enabled without name');
 await shot('planning-project-delete.png');
 await page.fill('#dlg-pdel-name', 'Nimbus 웹');
@@ -172,6 +174,20 @@ await page.click('#dlg-ok');
 await contains('#dlg-settings-save-error', '설정을 저장하지 못했습니다', 'role model save failure stays in dialog');
 if (await page.locator('#dialog select').count() !== 10) errs.push('settings dialog closed after save failure');
 await shot('planning-role-models.png');
+await page.keyboard.press('Escape');
+// 결정 33: 앱이 만들지 않은 항목이 있어도 삭제는 성공으로 끝나고 남긴 경로를 대화상자 안 문구로 알린다. 이 프로젝트는 여기서 사라진다.
+await page.locator('[data-proj-edit]').first().click({ force: true });
+await page.waitForTimeout(220);
+await page.click('.dlg-extra');
+await page.waitForTimeout(220);
+await page.fill('#dlg-pdel-name', 'Nimbus 웹');
+await page.click('#dlg-ok');
+await page.waitForTimeout(220);
+await contains('#dlg-pdel-result', 'notes.txt', 'project delete kept result path');
+if ((await page.locator('#dlg-pdel-result').getAttribute('role')) !== 'status') errs.push('delete result is not role=status');
+if (await page.locator('#dlg-ok').isVisible()) errs.push('delete result dialog must offer only the close button');
+if (await page.evaluate(() => window.MOCK.projects.some(p => p.id === 'p-nimbus'))) errs.push('project not deleted when only kept items remain');
+await shot('planning-project-delete-kept.png');
 await page.keyboard.press('Escape');
 await reload();
 

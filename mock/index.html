@@ -2394,6 +2394,8 @@
     var ok = $("dlg-ok");
     ok.textContent = opts.okLabel || "확인";
     ok.disabled = false;
+    ok.style.display = "";
+    $("dlg-cancel").textContent = "취소";
     ok.className = "btn " + (opts.danger ? "danger" : "primary");
     [].forEach.call($("dlg-ok").parentNode.querySelectorAll(".dlg-extra"), function (x) { x.remove(); });
     $("dialog").classList.remove("hidden");
@@ -3281,11 +3283,12 @@
       // 지우지 않는 항목(H7): 저장소의 메인 워크트리와 본 체크아웃의 현재 브랜치(미리보기 excluded: main-worktree·main-branch).
       var excluded = [];
       p.repos.forEach(function (r) { excluded.push({ kind: "main-worktree", name: r }); excluded.push({ kind: "main-branch", name: r + " · main" }); });
-      return { gs: gs, gids: gids, wtIds: wtIds, names: names, count: count, excluded: excluded, running: sess.filter(function (s) { return s.state === "running"; }).length, dirty: dirty, unmerged: unmerged };
+      // 남겨 둘 항목(결정 33): 앱이 만들지 않은 항목. 삭제는 이것과 이것을 담은 폴더만 남기고 나머지를 지운다.
+      return { gs: gs, gids: gids, wtIds: wtIds, names: names, count: count, excluded: excluded, kept: (p.kept || []).slice(), running: sess.filter(function (s) { return s.state === "running"; }).length, dirty: dirty, unmerged: unmerged };
     }
     // 비교에는 그룹·워크트리·미커밋·미병합 목록을 쓰고 실행 중 세션 수는 뺀다(멈춘 뒤 줄어드는 값이다).
     function sig(pl) {
-      return JSON.stringify([pl.gs.map(function (g) { return g.id; }), Object.keys(pl.wtIds), pl.count, pl.dirty.map(function (w) { return w.name; }), pl.unmerged.map(function (b) { return b.repo + "|" + b.branch; })]);
+      return JSON.stringify([pl.gs.map(function (g) { return g.id; }), Object.keys(pl.wtIds), pl.count, pl.dirty.map(function (w) { return w.name; }), pl.unmerged.map(function (b) { return b.repo + "|" + b.branch; }), pl.kept]);
     }
     var shown = plan();
     function body(pl, alertText) {
@@ -3299,6 +3302,9 @@
       var excludedRows = pl.excluded.map(function (x) {
         return '<div class="del-item"><span class="d"></span><b>' + esc(x.name) + '</b><span class="mono muted">' + (x.kind === "main-worktree" ? "메인 워크트리" : "현재 브랜치") + "</span></div>";
       }).join("");
+      var keptRows = pl.kept.map(function (path) {
+        return '<div class="del-item"><span class="d"></span><b>' + esc(path.split("\\").pop()) + '</b><span class="mono muted">' + esc(path) + "</span></div>";
+      }).join("");
       return (alertText ? '<div class="warn" role="alert" id="dlg-pdel-changed">' + esc(alertText) + "</div>" : "")
         + (p.deleting && p.deleting.lastError ? '<div class="warn" id="dlg-pdel-last">' + esc(p.deleting.lastError) + " 남은 항목만 다시 지웁니다.</div>" : "")
         + "<p><b>" + esc(p.name) + "</b> 프로젝트를 삭제할까요?</p>"
@@ -3309,6 +3315,7 @@
         + '<p class="del-sub">미커밋 변경이 있는 워크트리</p><div class="del-list">' + (dirtyRows || '<span class="muted">없음</span>') + "</div>"
         + '<p class="del-sub">병합되지 않은 브랜치</p><div class="del-list">' + (branchRows || '<span class="muted">없음</span>') + "</div>"
         + '<p class="del-sub" id="dlg-pdel-excluded">제외한 항목 (지우지 않습니다)</p><div class="del-list">' + excludedRows + "</div>"
+        + '<p class="del-sub" id="dlg-pdel-kept">남겨 둘 항목 (앱이 만들지 않아 지우지 않습니다)</p><div class="del-list">' + (keptRows || '<span class="muted">없음</span>') + "</div>"
         + (pl.dirty.length ? '<div class="warn">미커밋 변경이 있는 워크트리 ' + pl.dirty.length + "개. 삭제하면 변경 내용이 사라집니다.</div>" : "")
         + (pl.unmerged.length ? '<div class="warn">병합되지 않은 브랜치 ' + pl.unmerged.length + "개가 삭제됩니다. 변경 내용이 사라집니다.</div>" : "")
         + '<div class="warn">이 삭제는 되돌릴 수 없습니다. 세션 기록(JSONL)·하네스 상태 파일·프로젝트 작업 폴더·워크트리 브랜치가 함께 지워집니다.</div>'
@@ -3357,6 +3364,15 @@
         state.selected = { type: "session", id: state.chat };
         state.syncedGroup = null;
         refreshAll();
+        if (again.kept.length) {
+          // 남긴 항목이 있으면 결과를 대화상자 안에 보인다(결정 33). 삭제 자체는 성공이라 `삭제 실패 · 다시 시도` 상태가 아니다.
+          $("dlg-title").textContent = "프로젝트 삭제 완료";
+          setHTML($("dlg-body"), '<div class="warn" id="dlg-pdel-result" role="status">' + esc(p.name) + " 프로젝트를 삭제했습니다. 앱이 만들지 않은 항목은 지우지 않고 남겼습니다:"
+            + '<ul class="mono">' + again.kept.map(function (path) { return "<li>" + esc(path) + "</li>"; }).join("") + "</ul></div>");
+          $("dlg-ok").style.display = "none";
+          $("dlg-cancel").textContent = "닫기";
+          return false;
+        }
         toast("프로젝트 삭제 — " + p.name);
       }
     });

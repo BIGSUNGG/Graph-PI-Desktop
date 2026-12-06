@@ -220,6 +220,10 @@ for (const f of ['data-via=', 'function projectDeleteDialog', 'id="dlg-pdel-chan
 }
 // 결정 21: 이름 입력칸을 비우고 목록을 다시 그린다 — 다시 그린 본문에 입력칸이 새로 들어간다.
 if (!/setHTML\(\$\("dlg-body"\), body\(shown, "삭제 대상이 바뀌었습니다/.test(js)) errs.push('delete dialog must redraw the body with the new list');
+// 결정 33: 앱이 만들지 않은 항목은 `남겨 둘 항목`으로 미리 보이고 삭제는 그것만 남기고 성공으로 끝난다(결과는 대화상자 안 문구).
+for (const f of ['dlg-pdel-kept', 'dlg-pdel-result', '남겨 둘 항목']) if (!(html + js).includes(f)) errs.push('missing decision-33 hook: ' + f);
+if (!M.projects.some((p) => (p.kept || []).length > 0)) errs.push('no project with kept items example');
+if (M.projects.some((p) => p.deleting && /앱이 만들지 않은 항목/.test(p.deleting.lastError))) errs.push('kept items must not be a delete failure (decision 33)');
 // 삭제 실패로 멈춘 프로젝트: 봇을 시작하지 않고 메시지를 받지 않는다(M7).
 const stuck = M.projects.filter((p) => p.deleting);
 if (!stuck.length) errs.push('no deleting-failed project example');
