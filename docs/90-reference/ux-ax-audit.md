@@ -246,7 +246,7 @@ tags: [ux, ax, a11y, audit]
 | ID | 커밋 | 증거 | 리뷰 |
 | --- | --- | --- | --- |
 | UX-11 | `64fe8bf` | `e2e/chat-send.spec.ts` 3건(워크트리 세션·역할 세션·허브 세션에 대화 화면에서 보내면 가짜 Orca 가 `terminal send --terminal <기록한 핸들> --text <보낸 글> --enter` 를 받고 상태가 `전달됨 · 터미널 입력 대기`), `src/main/state/groups.test.ts` 의 `sessionTerminalOf` 단위 테스트 5건. 고치기 전 코드에서 e2e 3건 모두 `터미널을 찾을 수 없습니다` 로 실패함을 확인했다 | PASS — 코드 리뷰(Haiku, 읽기 전용, 고치기 전 코드 복사본에서 e2e 3건 실패 재현). 차단 없음. 중간·낮음 지적은 아래 `리뷰 후속 관측` |
-| AI-02 | `f235bba` | `packages/harness/src/cli-validate.test.ts` 의 `AI-02` 단위 테스트(`ask --group`·`ask --project` 의 `--option` 없음·값 없음·`""`·`"  "` 가 종료 코드 2·stderr `--option 값이 필요합니다 (선택지가 없는 질문은 사용자가 답할 수 없습니다)`·도움말 줄을 내고 `groups`·`projects` 폴더조차 만들지 않으며, 공백 라벨은 버튼이 되지 않음), `e2e/bots-room.spec.ts` 2건(설명 `''`·`'   '` 인 선택지의 접근 이름이 라벨뿐이고 `web — 프런트엔드` 는 그대로. 방·인스펙터·채팅 인라인 카드 모두). 고치기 전 코드에서 단위 테스트가 `명령이 실패하지 않았습니다: ask --group g1 --question q` 로, e2e 2건이 접근 이름 `공통` 버튼을 찾지 못해(`공통 —` 이었다) 실패함을 확인했다 | 대기 |
+| AI-02 | `f235bba` | `packages/harness/src/cli-validate.test.ts` 의 `AI-02` 단위 테스트(`ask --group`·`ask --project` 의 `--option` 없음·값 없음·`""`·`"  "` 가 종료 코드 2·stderr `--option 값이 필요합니다 (선택지가 없는 질문은 사용자가 답할 수 없습니다)`·도움말 줄을 내고 `groups`·`projects` 폴더조차 만들지 않으며, 공백 라벨은 버튼이 되지 않음), `e2e/bots-room.spec.ts` 2건(설명 `''`·`'   '` 인 선택지의 접근 이름이 라벨뿐이고 `web — 프런트엔드` 는 그대로. 방·인스펙터·채팅 인라인 카드 모두). 고치기 전 코드에서 단위 테스트가 `명령이 실패하지 않았습니다: ask --group g1 --question q` 로, e2e 2건이 접근 이름 `공통` 버튼을 찾지 못해(`공통 —` 이었다) 실패함을 확인했다. 리뷰 후속 `39b6a06`: `description` 필드 없는 선택지도 라벨만(렌더 예외 방지), 목업 같은 규칙 | PASS — 코드 리뷰(Haiku, 읽기 전용, 고치기 전 `f263e31` 에서 단위 1건·e2e 2건 실패 재현). 높음·중간 없음. 낮음 4건은 `39b6a06` 에서 정리(작업일지 `리뷰 후속 정리`) |
 
 #### 리뷰 후속 관측 (UX-11)
 
