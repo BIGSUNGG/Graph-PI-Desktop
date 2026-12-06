@@ -203,9 +203,10 @@ window.MOCK = {
 
   messages: {
     "s-onb-hub": [
-      { role: "user", at: "09:02", text: "Nimbus 온보딩을 web, api, shared, worker 네 레포에 한 번에 붙여줘. 공통 단계 정의는 이 세션에서 관리해." },
-      { role: "assistant", at: "09:04", thinkFor: 3, think: "네 레포가 같은 단계 정의를 봐야 하니 shared를 기준으로 두고, 각 레포는 참조만 하게 한다.", text: "레포별 워크트리 4개와 자식 세션을 만들었습니다. 단계 정의는 shared에 두고 나머지는 참조만 하게 했습니다." },
-      { role: "tool", at: "09:11", text: "orca worktree create --json × 4\n→ onb-web, onb-api, onb-shared, onb-worker 준비 완료" },
+      // 봇이 만든 그룹의 허브(방의 create-group 09:33 뒤)다. 첫 메시지는 봇이 넘긴 --prompt 이고 워크트리·세션은 create-session 으로 만든다(항상 하네스 명령, orca worktree create 직접 호출 없음).
+      { role: "user", at: "09:33", text: "신규 고객 온보딩을 구현해라. web·api·shared·worker 저장소를 쓰고 위저드와 가입 확인 메일까지 포함한다. Feature 방식으로 진행한다." },
+      { role: "assistant", at: "09:35", thinkFor: 3, think: "네 레포가 같은 단계 정의를 봐야 하니 shared를 기준으로 두고, 각 레포는 참조만 하게 한다.", text: "레포별 워크트리 4개와 자식 세션을 만들었습니다. 단계 정의는 shared에 두고 나머지는 참조만 하게 했습니다." },
+      { role: "tool", at: "09:38", text: "pi-harness create-session × 4\n→ onb-web, onb-api, onb-shared, onb-worker 준비 완료" },
       { role: "assistant", at: "09:58", text: "web은 위저드 3단계까지, api는 단계 저장까지 통과했습니다. worker는 메일 템플릿 확인 중입니다." }
     ],
     "s-onb-web": [
@@ -247,9 +248,10 @@ window.MOCK = {
     ],
 
     "s-bill-hub": [
-      { role: "user", at: "10:02", text: "구독 결제를 web, api, worker에 붙여줘. 웹훅 검증은 api에서만." },
-      { role: "assistant", at: "10:04", thinkFor: 7, think: "웹훅 검증은 api 한 곳에 모으고, web과 worker는 각자의 책임만 갖게 나눈다.", text: "결제 웹훅은 api의 단일 엔드포인트로 모으고, web은 플랜 선택만, worker는 인보이스만 담당하게 나눴습니다." },
-      { role: "tool", at: "10:11", text: "orca worktree create --json × 3\n→ bill-web, bill-api, bill-worker 준비 완료" },
+      // 봇이 만든 그룹의 허브(방의 create-group 10:31 뒤). 워크트리·세션은 create-session 으로 만든다.
+      { role: "user", at: "10:31", text: "구독 결제 기능을 구현해라. 플랜 선택 화면, 웹훅 검증·재시도, 인보이스 워커를 만든다." },
+      { role: "assistant", at: "10:33", thinkFor: 7, think: "웹훅 검증은 api 한 곳에 모으고, web과 worker는 각자의 책임만 갖게 나눈다.", text: "결제 웹훅은 api의 단일 엔드포인트로 모으고, web은 플랜 선택만, worker는 인보이스만 담당하게 나눴습니다." },
+      { role: "tool", at: "10:37", text: "pi-harness create-session × 3\n→ bill-web, bill-api, bill-worker 준비 완료" },
       { role: "assistant", at: "10:58", text: "웹훅 재시도 큐까지 연결했습니다. worker는 Orca에서 사라져 보드에 없음으로 표시됩니다." }
     ],
     "s-bill-web": [
@@ -318,6 +320,7 @@ window.MOCK = {
     "s-infra-hub": [
       { role: "user", at: "14:02", text: "인프라 마이그레이션을 core, k8s, db, obs 네 워크트리로 나눠서 진행해." },
       { role: "assistant", at: "14:04", text: "core를 허브로 두고 나머지 세 워크트리에 자식 세션을 붙였습니다. 컷오버는 db 리허설 이후로 잡았습니다." },
+      // 프로젝트가 생기기 전의 그룹(프로젝트 없음에서 옮겨 온 것)이라 사용자가 만든 옛 흐름의 기록이다. 프로젝트 그룹의 허브는 이 경로를 쓰지 않는다.
       { role: "tool", at: "14:11", text: "orca worktree create --json × 4\n→ infra-core, infra-k8s, infra-db, infra-obs 준비 완료" },
       { role: "assistant", at: "14:58", text: "K8s 매니페스트는 80% 이전했습니다. db 리허설은 통과, obs는 대기 중입니다." }
     ],
@@ -516,6 +519,11 @@ window.MOCK.worktrees.forEach(function (w) {
       deleting: { lastError: "삭제하지 못했습니다: 작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: notes.txt" } }
   ];
   M.projects.forEach(function (p) { p.slug = M.slug(p.name); p.folder = M.workspacesRoot + "\\" + p.slug; });
+  // 그룹 폴더(결정 9): 봇이 만든 그룹은 <프로젝트 폴더>\<그룹 슬러그>(hubCwd). 위 groups 의 parentRepo 는 프로젝트가 생기기 전 사용자가 만든 그룹의 옛 부모 저장소 값이고
+  // 프로젝트 없음 그룹의 `부모 저장소` 입력만 이 값을 쓴다(결정 24). g-infra 는 옮겨 온 옛 그룹이라 폴더를 옮기지 않아 hubCwd 가 없다.
+  M.groups.forEach(function (g) {
+    if (g.project === "p-nimbus") g.hubCwd = M.workspacesRoot + "\\" + M.slug("Nimbus 웹") + "\\" + M.slug(g.name);
+  });
 
   M.roleLabels = { bot: "봇", hub: "허브", planner: "기획자", implementer: "구현자", reviewer: "리뷰어" };
   M.thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];

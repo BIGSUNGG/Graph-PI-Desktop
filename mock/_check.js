@@ -134,6 +134,12 @@ for (const [name, want] of [
   if (got !== want) errs.push('slug(' + name + '): ' + got);
 }
 for (const g of M.groups) if (g.parentRepo !== M.workspacesRoot + '\\' + M.slug(g.name)) errs.push('group parentRepo: ' + g.id + ' = ' + g.parentRepo);
+// R14(결정 9): 봇이 만든 프로젝트 그룹의 폴더(hubCwd)는 <프로젝트 폴더>\<그룹 슬러그>이고 parentRepo 는 프로젝트 없음 그룹의 옛 값이다.
+for (const g of M.groups) {
+  const p = M.projects.filter((x) => x.id === g.project)[0];
+  if (p && p.id === 'p-nimbus' && g.hubCwd !== p.folder + '\\' + M.slug(g.name)) errs.push('project group hubCwd: ' + g.id + ' = ' + g.hubCwd);
+  if (!p && g.hubCwd) errs.push('no-project group must not have hubCwd: ' + g.id);
+}
 for (const w of M.worktrees) {
   const g = M.groups.filter((x) => x.id === w.group)[0];
   if (!g) continue;
@@ -143,6 +149,8 @@ for (const w of M.worktrees) {
 }
 if (/M\.repo(?!s)/.test(js)) errs.push('M.repo still referenced');
 if (!js.includes('id="dlg-grepo-edit"')) errs.push('missing id="dlg-grepo-edit"');
+for (const f of ['dlg-gname-err', 'dlg-grepo-wrap', 'function groupNameError', 'dlg-pdel-excluded', 'dlg-models-loading', 'M.roomSessions[s.id] && s.id !== g.hubSessionId']) if (!js.includes(f)) errs.push('missing ' + f);
+if (M.sessions.some((s) => s.id === 's-infra-qa') && M.roomSessions['s-infra-qa']) errs.push('user-launched session must not be a room participant');
 // 사용자 그룹 생성 UI 는 없다(SPEC-bots 결정 7). 그룹은 봇이 만든다.
 for (const f of ['id="dlg-grepo"', 'id="dlg-gdup"', 'id="dlg-gprompt"', 'id="dlg-gname"', 'id="group-new"', 'groupCreateDialog', 'PRESET_INFO', 'data-preset="manual"']) {
   if ((html + js).includes(f)) errs.push('removed group-create UI still present: ' + f);

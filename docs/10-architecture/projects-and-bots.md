@@ -19,7 +19,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 - 순수 함수는 `src/shared/`(렌더러와 메인이 같이 씀)나 모듈 안에 두고 단위 테스트한다. 부수효과(Orca·파일·git)는 어댑터와 서비스에 둔다.
 - 새 클래스·인터페이스·계층은 실제 문제가 있을 때만 만든다. 새 서비스 둘(`projects/service.ts`, `bots/service.ts`)을 두는 이유는 `src/main/ipc.ts`(765줄)가 이미 22개 채널을 조립하고 있어 프로젝트 삭제·방 전송 같은 긴 순서를 더 얹으면 한 파일이 둘 이상의 일을 하기 때문이다. 삭제는 긴 순서와 위험이 가장 커서 `projects/delete.ts`(계획 함수 + 실행 함수)로 따로 둔다. 셋 다 `createGroupStore`처럼 의존을 인자로 받는 팩토리·함수라서 Orca·파일·git을 주입한 단위 테스트가 가능하다.
 - 봇·허브가 파일을 읽지 못하므로 그룹·워크트리·세션 생성은 앱이 실행한다(ADR-0013). 앱은 사용자가 만든 결정을 뒤집는 정책을 더하지 않는다.
-- 지우는 일은 앱이 기록한 것만 지운다(결정 16·21). 세션은 앱이 기록한 id(봇·허브·`sessionRoles`·그룹 워크트리 폴더 안에서 실행된 것)만, 폴더는 앱이 만든 것만, 워크트리는 프로젝트 저장소의 메인이 아닌 것만 대상이다. 계보(`lineage.ts`)가 허브로 잡는 상위 폴더 세션은 방 후보·삭제 어디에도 쓰지 않는다.
+- 지우는 일은 앱이 기록한 것만 지운다(결정 16·21). 세션은 앱이 기록한 id(봇·허브·`sessionRoles`의 키)만(결정 22), 폴더는 앱이 만든 것만, 워크트리는 프로젝트 저장소의 메인이 아닌 것만 대상이다. 계보(`lineage.ts`)가 허브로 잡는 상위 폴더 세션은 방 후보·삭제 어디에도 쓰지 않는다.
 - 봇·허브 세션은 `--exclude-tools read,edit,write --no-extensions --no-mcp`로 시작한다(결정 8·20). 같은 세션을 다시 띄울 때도(재개) 같은 인자를 쓴다.
 
 ## 모듈별 변경
@@ -29,7 +29,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | 모듈 | 책임 | 공개 API | 변경 이유 |
 | --- | --- | --- | --- |
 | `src/shared/slug.ts` (신규) | 이름 → 폴더 슬러그. [[30-specs/SPEC-graph-pi-ade]] §6의 규칙(예 `고객 온보딩` → `gogaek-onboding`)을 앱 코드로 옮긴다. 지금 앱에는 슬러그 함수가 없고 `src/main/ipc.ts:578`이 정규식 치환만 쓴다 [코드]. 기준 구현은 `mock/mock-data.js`의 `M.slug` | `slugify(name: string): string` | 프로젝트 폴더·그룹 폴더·이름 검증이 같은 규칙을 써야 한다 |
-| `src/shared/bots/names.ts` (신규) | 참가자 이름 규칙. 공백 → `-`, 예약어, 번호 | `ROOM_BOT = 'Bot'`, `ROOM_USER = '사용자'`, `ROOM_HUB_WORD = '허브'`, `toNameForm(name): string`, `hubName(groupName): string`, `sessionName(groupName, display): string`, `nextDisplayName(base, taken): string`(`taken` = 그 그룹의 `sessionNames`에 저장된 모든 값, 지워진 세션 것 포함), `validateGroupName(name, others): string \| null`(`toNameForm`과 슬러그 둘 다 대소문자 무시로 비교), `validateDisplayName(name): string \| null`(`Bot`·`사용자`·`허브`·`/`·제어 문자 거부) | 결정 3·15·18, 검토 M1·M3. 표시·@ 입력·검증이 같은 함수를 쓴다 |
+| `src/shared/bots/names.ts` (신규) | 참가자 이름 규칙. 공백 → `-`, 예약어, 번호 | `ROOM_BOT = 'Bot'`, `ROOM_USER = '사용자'`, `ROOM_HUB_WORD = '허브'`, `toNameForm(name): string`, `hubName(groupName): string`, `sessionName(groupName, display): string`, `nextDisplayName(base, taken): string`(`taken` = 그 그룹의 `sessionNames`에 저장된 모든 값, 지워진 세션 것 포함), `validateGroupName(name, others): string \| null`(`toNameForm`과 슬러그 둘 다 대소문자 무시로 비교), `validateDisplayName(name): string \| null`(`Bot`·`사용자`·`허브`·`/`·`"`·제어 문자 거부. `validateGroupName`과 프로젝트 이름 검사도 `/`·`"`·제어 문자를 거부한다, 검토 반영 확인 R4) | 결정 3·15·18, 검토 M1·M3. 표시·@ 입력·검증이 같은 함수를 쓴다 |
 | `src/shared/bots/mention.ts` (신규) | 앞의 `@이름` 해석 | `parseLeadingMention(text, names): MentionParse` — `{ kind: 'none', body } \| { kind: 'mention', name, body } \| { kind: 'unknown', typed }` | 결정 4·15. 이름에 공백이 없으므로 가장 긴 이름 매칭이 필요 없고 첫 공백까지가 토큰이다 |
 | `src/shared/bots/route.ts` (신규) | 해석 결과를 대상 참가자로 | `routeUserInput(parsed, participants): RouteResult` — `{ ok: true, target, body } \| { ok: false, error }`. `@사용자`·알 수 없는 이름은 오류 | 결정 4, 상태·오류 표 |
 | `src/shared/contract/bots.ts` (신규) | 계약 타입 | `Project`, `ProjectRepo`, `SessionRole`, `ThinkingLevel`, `RoleModels`, `RoomParticipant`, `RoomEntry`, `BotsRoomView`, `ProjectDeletePreview`, 요청·결과 타입 | 렌더러·메인이 같은 타입을 쓴다 |
@@ -49,14 +49,14 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | `orca/index.ts` | Orca 서비스 | `OrcaService`에 위 네 함수 노출. `launchPi`는 사용자가 직접 만드는 세션(수동 경로, Q-A16)에서 계속 쓴다 | 한 표면 |
 | `pi/launch.ts` (신규) | pi 실행 인자·쉘 명령 조립, 시작·재개 | `buildPiArgs(input): string[]`, `toShellCommand(args, dataDir): string`(PowerShell 전용), `launchRoleSession(deps, req): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>`. `req.resume`이 참이면 같은 `--session-id`로 다시 시작하고 `@first.md` 대신 이어 보낼 프롬프트 파일(`resume-<n>.md`)을 준다 | ADR-0012. 봇·허브·역할 세션의 시작과 모든 재개가 한 곳을 지난다(검토 H3·H5) |
 | `pi/models.ts` | 모델 목록 | 기존 `readModelOptions()`(`models-store.json`, `models:list`용) 유지. `parseListModels(stdout): PiModel[]`, `listPiModels(): Promise<{ ok: true; models: PiModel[] } \| { ok: false; error: string }>` 추가. `cli.js` 경로는 `GP_PI_BIN` → `%APPDATA%\npm\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js` 순서로 찾고 둘 다 없으면 `{ ok: false, error: 'pi 실행 파일을 찾을 수 없습니다' }`. 첫 결과를 한 번만 읽어 캐시한다 | 결정 12. 실행 경로는 7.C 7번 실측, `npm root -g` 탐색은 쓰지 않는다(검토 M12) |
-| `pi/lineage.ts` | 세션 ↔ 그룹 매칭 | `GroupSessionsOptions.excludeSessionIds?: readonly string[]` 추가 | 봇 세션의 cwd(프로젝트 폴더)는 그룹 허브 폴더의 상위 경로라 `groupSessions`의 `ancestorOfRoot`(`lineage.ts:73-107`)가 이 세션을 모든 그룹의 허브(`isHub`)로 잡는다 [코드]. 봇 세션 id를 제외한다. 같은 이유로 워크트리의 상위 폴더에서 실행된 무관한 사용자 세션도 허브로 잡힌다(`lineage.ts:84-85`, `:104`) [코드]. 그래서 방 후보·삭제는 계보 결과가 아니라 앱이 기록한 세션 id(`projects/recorded.ts`)만 쓴다(검토 B2·M2) |
+| `pi/lineage.ts` | 세션 ↔ 그룹 매칭 | `GroupSessionsOptions.excludeSessionIds?: readonly string[]` 추가 | 봇 세션의 cwd(프로젝트 폴더)는 그룹 허브 폴더의 상위 경로라 `groupSessions`의 `ancestorOfRoot`(`lineage.ts:73-107`)가 이 세션을 모든 그룹의 허브(`isHub`)로 잡는다 [코드]. 봇 세션 id를 제외한다. 같은 이유로 워크트리의 상위 폴더에서 실행된 무관한 사용자 세션도 허브로 잡힌다(`lineage.ts:84-85`, `:104`) [코드]. 그래서 방 후보·삭제는 계보 결과가 아니라 앱이 기록한 세션 id(`projects/recorded.ts`)만 쓴다(검토 B2·M2, 결정 22) |
 | `pi/hub.ts` | 허브 재생성 계획 | `planHub` 재사용(Q-A10). 봇 재생성도 같은 함수를 `hubCwd = project.folder`, `hubSessionId = project.botSessionId`로 호출한다 | 재사용 |
 | `preset.ts` | 지시문 | `botSystemPrompt(ctx)`, `botInitialPrompt(ctx)`, `roleSystemPrompt(role, ctx)`, `roleInitialPrompt(role, ctx)` 추가. 프로젝트 그룹의 `hubSystemPrompt`·`hubInitialPrompt`에 프로젝트 id·`say --to Bot`·`create-session`·`say --to 사용자` 규칙을 넣고, 지금의 `orca worktree create … --agent pi` 안내(`preset.ts:31` Feature 2단계, `:87` `## 워크트리·세션 생성`)를 `create-session` 안내로 **바꾼다**. `프로젝트 없음` 그룹의 허브 지시문은 그대로 둔다(결정 11, 새 필드는 모두 선택) | 결정 6·8·14, [[30-specs/SPEC-bots#지시문 요건]]. 직접 만든 워크트리는 그룹에 연결되지 않고 역할·번호·모델이 적용되지 않는다(검토 H2, impact C4) |
 | `harness/commands.ts` | 명령 계획·실행 | `planCommand`에 `create-group`·`create-session` 분기. 순수 함수 `planCreateGroup(input, project, groups): CreateGroupPlan`, `planCreateSession(input, group, project, existingNames): CreateSessionPlan`. `CommandDeps`에 `launchRole`, `registerFolder`, `createWorktree`(기존), `groups`, `projects`. `runCommands`(`:66`)가 추가로 검사한다: 보낸 세션이 봇이면 그 프로젝트의 그룹에만 명령(아니면 `자기 프로젝트의 그룹이 아닙니다: <그룹>`), `create-session --target`은 같은 그룹의 워크트리이거나 프로젝트 저장소의 메인(`isMainWorktree`)이 아닌 워크트리만(아니면 `쓸 수 없는 워크트리입니다: <워크트리 id>`), 삭제 중인 프로젝트(`프로젝트를 삭제하는 중입니다.`). 성공하면 `setSessionRole`·`setSessionName`·`setSessionTerminal`을 부른다 | ADR-0013. 판정(계획)과 실행을 나누는 기존 구조(`commands.ts:32`, `:66`). 검토 M4·H7·M9 |
 | `harness/bridge.ts` | 하네스 읽기·쓰기 | `readSnapshot(groupId)`와 같은 방식의 `readProjectSnapshot(projectId)`, `appendProject(projectId, record)` | 프로젝트 상태 파일 |
 | `projects/service.ts` (신규) | 프로젝트 수명 | `createProjectService(deps): ProjectService` — `create(req)`, `update(req)`, `restartBot(projectId)`, `moveGroup(req)` | 결정 9·10·11·17. 긴 순서를 ipc.ts 밖으로. Orca·파일·git을 주입해 단위 테스트한다(검토 H8) |
 | `projects/delete.ts` (신규) | 프로젝트 삭제 계획·실행 | `planProjectDelete(input): ProjectDeletePlan`(순수), `previewOf(plan): ProjectDeletePreview`, `samePreview(a, b): boolean`, `executeProjectDelete(deps, plan): Promise<DeleteResult>`, `deleteProject(deps, { projectId, confirmName, confirmedPreview }): Promise<MutationResult \| { ok: false; changed: true; preview; error }>` | 결정 10·16·21. 되돌릴 수 없는 삭제를 따로 두어 검증한다(검토 H8·L7) |
-| `projects/recorded.ts` (신규) | 앱이 기록한 세션 | `recordedSessions(project, groups, sessions): PiSession[]` — 봇 세션 id, 그룹의 허브 세션 id, `sessionRoles`의 키, 그룹 워크트리 폴더 안(같거나 하위)이 cwd인 세션만. 상위 폴더 cwd 세션은 넣지 않는다 | 삭제와 방 후보가 같은 집합을 쓴다(검토 B2·M2). 순수 함수 |
+| `projects/recorded.ts` (신규) | 앱이 기록한 세션 | `recordedSessions(project, groups, sessions): PiSession[]` — 봇 세션 id, 그룹의 허브 세션 id, `sessionRoles`의 키만. cwd로 세션을 찾지 않는다(그룹 워크트리 폴더 안·상위 폴더에서 사용자가 직접 띄운 세션은 넣지 않는다, 결정 22) | 삭제와 방 후보가 같은 집합을 쓴다(검토 B2·M2, 결정 22). 순수 함수 |
 | `bots/room.ts` (신규) | 방 합성(순수) | `buildRoom(input): BotsRoomView` — 입력은 프로젝트, 그룹 목록, 프로젝트 스냅샷, 그룹 스냅샷들, 앱이 기록한 세션(`recordedSessions` 결과). `status`가 `done`인 `create-group`·`create-session`의 `--prompt`를 `Bot : @<그룹>/허브 …`, `<그룹>/허브 : @<그룹>/<이름> …` 줄로 만든다 | 결정 2·3·14. 저장하지 않고 계산한다. 검토 H1·M2 |
 | `bots/service.ts` (신규) | 방 조회·전송 | `createBotsService(deps): BotsService` — `room(projectId)`, `send(projectId, text)` | 결정 4 |
 | `ipc.ts` | 조립 | `group:create` 핸들러(`:577-607`)와 채널 항목(`:761`) 삭제, 새 채널 등록, `deliverMessages`를 프로젝트 범위까지 확장(`deliverProjectMessages`), `executePendingCommands`(`:257`)를 프로젝트 범위까지 확장, 펌프(`:443`, `:466`)를 `lastGroupId` 하나가 아니라 모든 프로젝트·그룹으로 확장하고 `harness` 푸시에 `groupId`를 실음, `harness:answer`(`:539`) 범위 확장. 역할 세션을 다시 띄우는 네 곳을 모두 `launchRoleSession({ resume: true })`로 바꾼다: `bots:send`, `deliverMessages`→`planDelivery`의 재개(`pi/messages.ts:60`), `resumeAfterAnswer`(`:684`), `ensureHub`·`deliverCommands`(`:376`, `:430-434`). `deleting`이 켜진 프로젝트와 그 그룹은 펌프·실행기·전달·`ensureHub`가 건너뛴다. `terminalIdFor`(`:111-118`)는 `sessionTerminals`를 먼저 본다 | 봇이 만든 그룹은 선택되지 않아도 전달·실행되어야 한다. 검토 H3·H4·H6·M9 |
@@ -80,7 +80,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | `shell/ViewSwitch.tsx`, `App.tsx`, `shell/…` | `Bots` 버튼을 목록 맨 위에 추가, `ViewId`에 `'bots'`, `VIEWS`(`state/store.ts:23`) 갱신. 기본 화면은 보드 유지 |
 | `views/BotsView.tsx` (신규) | 방 머리, 줄 목록, 질문 카드(`chat/QuestionCards.tsx`가 받는 목록 인자 확장), 입력창과 @ 팝업. 팝업 키보드 규칙은 [[30-specs/SPEC-hub-orchestration]] §9.1 8항이고 `chat/refMenuKeys.ts`의 순수 함수 사용 가능 여부는 구현 때 코드를 읽고 정한다 |
 | `shell/Sidebar.tsx` | 섹션 머리 `프로젝트`, 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음` 구역. `새 그룹` 버튼(`:208-212` 근처) 삭제. `deleting`이 있는 프로젝트 행에 `삭제 실패 · 다시 시도`를 보이고 누르면 삭제 대화상자를 새 미리보기로 연다. 앱이 만든 폴더 저장소는 목록에서 뺀다 |
-| `dialogs/ProjectDialog.tsx`, `ProjectDeleteDialog.tsx`, `SettingsDialog.tsx`, `GroupEditDialog.tsx` (신규) | 목업의 대화상자를 구현한다. `ProjectDeleteDialog`는 `project:delete`가 `changed`를 돌려주면 닫지 않고 새 `preview`로 다시 그리며 이름 입력칸을 비운다. `GroupEditDialog`는 `프로젝트` 선택만 가진다(앱에는 지금 그룹 편집 대화상자가 없다: `Sidebar.tsx:268` `.grp-more`는 장식 [코드]). `WorktreeDialog`의 저장소 목록에서 앱이 만든 폴더 저장소는 뺀다 |
+| `dialogs/ProjectDialog.tsx`, `ProjectDeleteDialog.tsx`, `SettingsDialog.tsx`, `GroupEditDialog.tsx` (신규) | 목업의 대화상자를 구현한다. `ProjectDeleteDialog`는 `project:delete`가 `changed`를 돌려주면 닫지 않고 새 `preview`로 다시 그리며 이름 입력칸을 비운다. `GroupEditDialog`는 `그룹 이름`·`프로젝트` 선택·`메모`·`그룹 삭제` 버튼을 가지고 `부모 저장소` 입력은 `프로젝트 없음` 그룹에만 보인다(결정 24. 앱에는 지금 그룹 편집 대화상자가 없다: `Sidebar.tsx:268` `.grp-more`는 장식, `group:delete`는 UI 없는 IPC [코드]). 새 이름은 `validateGroupName`(같은 프로젝트 안 유일)으로 검사한다. `WorktreeDialog`의 저장소 목록에서 앱이 만든 폴더 저장소는 뺀다 |
 | `dialogs/DialogHost.tsx` | 대화상자 종류 갱신. `GroupCreateDialog.tsx` 삭제와 `:43,:71,:145,:328` 참조 정리 |
 | `state/app-store.tsx` | 프로젝트·방 상태, 선택된 프로젝트(`lastProjectId`), `bots` 푸시 구독. 리듀서의 `case 'harness'`(`:105-106`)는 지금 스냅샷 하나를 덮어쓴다 [코드]. 푸시가 `groupId`를 싣게 하고 **선택된 그룹의 것만** 적용한다(펌프가 모든 그룹을 읽으면 다른 그룹 스냅샷이 인스펙터·질문 카드를 덮어쓰기 때문이다, 검토 H4) |
 
@@ -98,6 +98,8 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | `project:delete-preview` | `{ projectId }` → `ProjectDeletePreview` — `{ groups, worktrees, dirty: { name, branch, path }[], unmerged: { repo, branch }[], excluded: { kind: 'main-worktree' \| 'main-branch'; name: string }[], runningSessions }` | 미커밋은 `git -C <path> status --porcelain`(짧은 시간 제한), 경로가 없으면 없음으로 센다. `excluded`는 지우지 않는 항목(프로젝트 저장소의 메인 워크트리·그 현재 브랜치) |
 | `project:delete` | `{ projectId, confirmName, confirmedPreview }` → `MutationResult \| { ok: false; changed: true; preview: ProjectDeletePreview; error }` | 앱이 이름 일치를 다시 검사하고, 멈춘 뒤 미리보기를 다시 계산해 `confirmedPreview`와 `samePreview`로 비교한다(결정 21). 다르면 아무것도 지우지 않고 `changed`와 새 미리보기를 돌려준다 |
 | `group:move` | `{ groupId, projectId: string \| null }` → `MutationResult` | 저장소 불일치·이름 중복은 오류 문구 반환 |
+| `group:update` | `{ groupId, name, note, parentRepo? }` → `MutationResult` | 결정 24. `name`은 `validateGroupName`(같은 프로젝트 안 유일, 예약어·`/`·`"`·제어 문자 거부). `parentRepo`는 `프로젝트 없음` 그룹에서만 받는다. 프로젝트 그룹의 이름을 바꿔도 그룹 폴더(`<프로젝트 폴더>/<그룹 슬러그>`)는 옮기지 않는다(프로젝트 이름 변경과 같은 패턴, SPEC 결정 13 세부) |
+| 유지 | `group:delete` | 결정 24. 동작은 기존 그룹 삭제 기획을 따른다 |
 | `bots:room` | `{ projectId }` → `BotsRoomView` | 계산 결과. 푸시 `{ type: 'bots', projectId }`로 다시 읽는다. 봇(프로젝트 범위)의 질문 카드는 이 경로로만 렌더러에 간다 |
 | `bots:send` | `{ projectId, text }` → `MutationResult` | 오류 문구는 [[30-specs/SPEC-bots#상태·오류 처리]] |
 | `models:pi` | → `{ ok: true, models } \| { ok: false, error }` | `pi --list-models` |
@@ -197,7 +199,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 - 번호 고정: 세션을 만들 때 `nextDisplayName(base, taken)`을 한 번 호출하고 결과를 그 그룹의 `sessionNames`에 저장한다(`setSessionName`). `taken`은 그 그룹의 `sessionNames`에 저장된 **모든** 값이다. 세션이 지워져도 `sessionNames`·`sessionRoles` 항목은 지우지 않으므로 번호를 다시 쓰지 않는다. 이후 어느 코드도 이 값을 다시 계산하지 않는다.
 - 이름 계산: 방의 참가자 이름 `<그룹>/<표시 이름>`은 저장하지 않고 `toNameForm(group.name)` + `/` + 표시 이름으로 계산한다. 표시 이름이 없으면 세션 별칭 → 역할 라벨 → 세션 제목 순서(Q-A20)이고, 세션 제목은 `titleForFile`(`lineage.ts:42`)이 쓴다.
-- 앱이 기록한 세션: `recordedSessions`(`projects/recorded.ts`)가 `ProjectRecord.botSessionId`, 그룹의 허브 세션 id, `sessionRoles`의 키, 그룹 워크트리 폴더 안(같거나 하위)이 cwd인 세션만 돌려준다. 방 후보와 삭제가 같은 집합을 쓴다. `lineage.ts`의 `groupSessions`가 허브로 잡는 "그룹 폴더의 상위 폴더가 cwd인 세션"은 사용자 세션일 수 있어 이 집합에 넣지 않는다.
+- 앱이 기록한 세션: `recordedSessions`(`projects/recorded.ts`)가 `ProjectRecord.botSessionId`, 그룹의 허브 세션 id, `sessionRoles`의 키만 돌려준다(허브가 `create-session`으로 만든 역할 세션이 앱이 기록한 세션이다, 결정 22). cwd 일치로 세션을 찾지 않는다. 방 후보와 삭제가 같은 집합을 쓴다. 사용자가 그룹 워크트리 폴더 안(같거나 하위)이나 상위 폴더에서 직접 띄운 pi 세션은 이 집합에 넣지 않는다. `lineage.ts`의 `groupSessions`가 허브로 잡는 "그룹 폴더의 상위 폴더가 cwd인 세션"도 마찬가지다.
 - 하네스 상태 파일은 `<dataDir>/groups/<groupId>/state.jsonl`(그대로)과 `<dataDir>/projects/<projectId>/state.jsonl`(신규)이다.
 - 지시문·첫 프롬프트 파일은 `<dataDir>/launch/<sessionId>/{system,first,resume-<n>}.md`에 쓴다. 재개할 때 이어 보낼 프롬프트는 `resume-<n>.md`로 쓴다(명령줄에 본문을 넣지 않는다). 프로젝트 삭제 때 함께 지운다.
 
@@ -248,7 +250,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
    - `--session-id <id>`, `--append-system-prompt <system.md 경로>`, 마지막에 `@<first.md 경로>`(재개는 `@<resume-<n>.md 경로>`). `--name`은 쓰지 않는다(앱이 `session_info`를 읽지 않는다, 7.C 3번).
    - 빈 인자와 `"`가 든 인자를 만들지 않는다. powershell.exe 5.1이 둘을 떨어뜨리기 때문이다(실측 — 쉘 인용 재확인). 그룹·표시 이름처럼 LLM이 만든 값은 명령줄에 넣지 않는다. 탭 제목은 `orca terminal create --title`(`execFile` argv)로 따로 준다.
 3. `toShellCommand(args, dataDir)`가 PowerShell 한 줄을 만든다.
-   - 맨 앞에 `$env:GRAPH_PI_DATA_DIR='<dataDir>'; `를 항상 붙인다. `orca terminal create`로 띄운 에이전트는 앱의 환경 변수를 물려받지 않고, 하네스 CLI는 이 변수가 없으면 `~/.graph-pi/data`를 쓴다(`packages/harness/src/cli.ts:1245`). 앱 데이터 폴더가 기본이 아닐 때(개발·검증)만 붙이면 분기가 하나 늘고, 기본일 때 같은 값을 붙이는 비용은 없다. 그래서 항상 붙인다(검토 M10).
+   - 맨 앞에 `$env:GRAPH_PI_DATA_DIR='<dataDir>'; `를 항상 붙인다. `<dataDir>`도 인자와 같은 5자 이스케이프 함수로 인용한다(사용자 이름 폴더에 `’` 같은 문자가 있을 수 있다, 검토 반영 확인 R5). 제어 문자가 든 `dataDir`은 오류다. `orca terminal create`로 띄운 에이전트는 앱의 환경 변수를 물려받지 않고, 하네스 CLI는 이 변수가 없으면 `~/.graph-pi/data`를 쓴다(`packages/harness/src/cli.ts:1245`). 앱 데이터 폴더가 기본이 아닐 때(개발·검증)만 붙이면 분기가 하나 늘고, 기본일 때 같은 값을 붙이는 비용은 없다. 그래서 항상 붙인다(검토 M10).
    - 모든 인자를 작은따옴표로 감싼다. PowerShell은 `'` `‘`(U+2018) `’`(U+2019) `‚`(U+201A) `‛`(U+201B)를 모두 작은따옴표로 본다. 그래서 이 다섯 문자를 각각 **같은 문자 두 번**으로 바꾼다. `'`만 바꾸면 이름의 `’` 하나로 따옴표가 닫혀 뒤 내용이 명령으로 실행된다(실측 — 쉘 인용 재확인).
    - 줄바꿈·제어 문자가 든 인자는 오류로 돌려준다(한 줄 명령을 깨뜨린다).
    - 이어서 `orca terminal create --worktree path:<cwd> --title <표시 이름> --shell powershell.exe --command "<한 줄>" --json`을 부른다. 쉘은 `powershell.exe`로 명시한다(Windows에 항상 있다). `cmd` 분기는 만들지 않는다(부르는 곳이 없다, 검토 L5). 반환된 터미널 핸들을 저장한다: 봇은 `botTerminalId`, 허브는 허브 터미널 필드, 역할 세션은 `sessionTerminals[sessionId]`.
@@ -281,7 +283,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 터미널 | 봇 `botTerminalId`, 그룹의 허브 터미널, `sessionTerminals`의 모든 값 | |
 | 워크트리 | 그룹 레코드가 가리키는 워크트리 중 **`isMainWorktree`가 아닌 것**(`src/shared/contract/orca.ts:30`). `orca worktree rm --worktree <id> --force` | 저장소의 메인 체크아웃. 결과에 `excluded: main-worktree`로 보인다 |
 | 브랜치 | 미리보기에 있던 워크트리 브랜치. `git -C <저장소> branch -D <브랜치>` | 저장소 본 체크아웃의 현재 브랜치(`excluded: main-branch`) |
-| 세션 파일 | `recordedSessions`의 `PiSession.filePath`. 각 경로가 pi 세션 폴더(`PI_SESSIONS_DIR` 또는 `~/.pi/agent/sessions`) 안인지 확인한 뒤에만 | 그룹 폴더의 상위 폴더에서 실행된 세션 등 앱이 기록하지 않은 세션(검토 B2) |
+| 세션 파일 | `recordedSessions`의 `PiSession.filePath`. 각 경로가 pi 세션 폴더(`PI_SESSIONS_DIR` 또는 `~/.pi/agent/sessions`) 안인지 확인한 뒤에만 | 그룹 폴더의 상위 폴더나 그룹 워크트리 폴더 안에서 사용자가 직접 실행한 세션 등 앱이 기록하지 않은 세션(검토 B2, 결정 22) |
 | 상태 폴더 | `<dataDir>/groups/<groupId>/`, `<dataDir>/projects/<projectId>/`, `<dataDir>/launch/<sessionId>/` | |
 | 레코드·등록 | 그룹 레코드, `orca repo hide`(프로젝트 폴더·허브 폴더 작업공간) | 사용자 저장소 등록 |
 | 폴더 | 앱이 만든 그룹·허브 폴더(그룹 레코드의 `hubCwd`). 그 뒤 프로젝트 작업 폴더가 **비어 있으면** 삭제 | 앱이 만들지 않은 항목이 남은 프로젝트 폴더(그대로 두고 알린다). 폴더의 부모가 `workspacesDir()`가 아니면 지우지 않는다(검토 B3) |
@@ -317,10 +319,10 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 파일 | 검증 |
 | --- | --- |
 | `src/shared/slug.test.ts` | SPEC-graph-pi-ade §6 예시, 빈 슬러그 거부 |
-| `src/shared/bots/names.test.ts` | `-` 변환, 예약어(`Bot`·`사용자`, 세션 이름의 `허브`)·`/`·제어 문자 거부, `nextDisplayName`(`구현자` → `구현자2` → `구현자3`, 앞 세션이 지워져도 번호를 다시 쓰지 않음), 그룹 사이 번호 독립, 그룹 이름 중복이 `-` 형태와 슬러그 둘 다 대소문자 무시(`Login`/`login`) |
+| `src/shared/bots/names.test.ts` | `-` 변환, 예약어(`Bot`·`사용자`, 세션 이름의 `허브`)·`/`·`"`·제어 문자 거부(그룹·표시·프로젝트 이름 모두), `nextDisplayName`(`구현자` → `구현자2` → `구현자3`, 앞 세션이 지워져도 번호를 다시 쓰지 않음), 그룹 사이 번호 독립, 그룹 이름 중복이 `-` 형태와 슬러그 둘 다 대소문자 무시(`Login`/`login`) |
 | `src/shared/bots/mention.test.ts` | `@` 없음 → `none`, 알 수 없는 이름 → `unknown`, 본문 중간 `@` 보존, 빈 본문, 앞 공백 처리 |
 | `src/shared/bots/route.test.ts` | `Bot`·허브·세션 분기, `@사용자` 거부, 삭제된 세션, 다른 프로젝트 그룹 거부 |
-| `src/main/pi/launch.test.ts` | 봇·허브만 `--exclude-tools read,edit,write --no-extensions --no-mcp`, 역할 세션에는 둘 다 없음, 빈칸이면 `--model`·`--thinking` 없음, `:` 든 모델 id, 공백·한글 경로 인용, **작은따옴표류 5자(`'` `‘` `’` `‚` `‛`) 이스케이프**, 줄바꿈·`"`·빈 인자 거부, `--name` 없음, 맨 앞 `$env:GRAPH_PI_DATA_DIR='…'; `, `--session-id` 형식, **재개(`resume`)는 같은 `--session-id`와 `@resume-<n>.md`·시스템 프롬프트 파일 재전달** |
+| `src/main/pi/launch.test.ts` | 봇·허브만 `--exclude-tools read,edit,write --no-extensions --no-mcp`, 역할 세션에는 둘 다 없음, 빈칸이면 `--model`·`--thinking` 없음, `:` 든 모델 id, 공백·한글 경로 인용, **작은따옴표류 5자(`'` `‘` `’` `‚` `‛`) 이스케이프**, 줄바꿈·`"`·빈 인자 거부, `--name` 없음, 맨 앞 `$env:GRAPH_PI_DATA_DIR='…'; `(**`dataDir`에 `'`·`’`가 있어도 이스케이프됨**), `--session-id` 형식, **재개(`resume`)는 같은 `--session-id`와 `@resume-<n>.md`·시스템 프롬프트 파일 재전달** |
 | `src/main/pi/models.test.ts` | `parseListModels`(머리글 무시, `:free` 접미사, 빈 출력, 깨진 줄), `cli.js` 경로 찾기(`GP_PI_BIN` → npm 전역 경로 → 없음 오류) |
 | `src/main/state/projects.test.ts` | 원자 저장, `normalizeRepoPath`(`\`·`/`·대소문자·끝 구분자가 다른 같은 경로 = 같은 저장소), 저장소 추가·제거, 사용 중 저장소 제거 거부, 프로젝트 슬러그가 Orca 저장소 폴더 이름·다른 프로젝트 슬러그와 같으면 거부(대소문자 무시, 생성·**이름 변경**·**저장소 추가** 모두), `setDeleting` |
 | `src/main/state/groups.test.ts` | `setSessionName`이 그 세션의 그룹에만 쓴다(다른 그룹의 `sessionNames` 불변), `sessionTerminals`, `projectId`·`sessionRoles` 기본값 |
@@ -329,7 +331,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `src/main/bots/room.test.ts` | 프로젝트·그룹 메시지 시간순 합성, 질문 줄, `say --to 사용자`만 사용자 답, 다른 프로젝트 그룹 제외, 삭제된 세션 이름 유지, **`create-group`·`create-session`의 `--prompt`가 `Bot : @<그룹>/허브 …`·`<그룹>/허브 : @<그룹>/<이름> …` 줄로 합성(그 밖의 `command`는 없음, `done`만)**, **그룹 폴더의 상위 폴더에서 실행된 세션은 참가자에 없음** |
 | `src/main/pi/lineage.test.ts` | 봇 세션이 그룹 허브로 잡히지 않음(`excludeSessionIds`) |
 | `src/main/projects/service.test.ts` | 생성 순서(`registerFolder` → 레코드 → 봇 시작), 봇 시작 실패해도 레코드 유지, 편집(사용 중 저장소 제거 거부, 이름 변경은 슬러그·폴더 유지), `restartBot`, `moveGroup`(저장소 불일치·같은 이름·`null`로 빼기) |
-| `src/main/projects/delete.test.ts` | 계획: 메인 워크트리·본 체크아웃 현재 브랜치 제외, 앱이 기록한 세션만(**상위 cwd 세션은 지우지 않음**), 세션 폴더 밖 경로 거부, 폴더의 부모가 `workspacesDir`가 아니면 거부, 앱이 만들지 않은 항목이 남으면 프로젝트 폴더를 남기고 사유 보고. 실행: 단계 순서, 이미 없는 항목은 성공(멱등), 일부 실패 뒤 재시도 성공, 실패 시 `deleting.lastError`. `deleteProject`: **멈춘 뒤 다시 계산한 목록이 같으면 진행, 다르면 아무것도 지우지 않고 `changed`와 새 목록을 돌려주며 `deleting`을 끈다**, 삭제 중 보내기·실행 거부 |
+| `src/main/projects/delete.test.ts` | 계획: 메인 워크트리·본 체크아웃 현재 브랜치 제외, 앱이 기록한 세션만(**상위 cwd 세션과 그룹 워크트리 폴더 안 사용자 세션은 지우지 않음**, 결정 22), 세션 폴더 밖 경로 거부, 폴더의 부모가 `workspacesDir`가 아니면 거부, 앱이 만들지 않은 항목이 남으면 프로젝트 폴더를 남기고 사유 보고. 실행: 단계 순서, 이미 없는 항목은 성공(멱등), 일부 실패 뒤 재시도 성공, 실패 시 `deleting.lastError`. `deleteProject`: **멈춘 뒤 다시 계산한 목록이 같으면 진행, 다르면 아무것도 지우지 않고 `changed`와 새 목록을 돌려주며 `deleting`을 끈다**, 삭제 중 보내기·실행 거부 |
 | `src/main/preset.test.ts` | 봇·허브 지시문이 [[30-specs/SPEC-bots#지시문 요건]]을 모두 포함(`say --to 사용자`, `--exclude-tools` 규칙 문장 등). **프로젝트 그룹의 허브 지시문에 `create-session`이 있고 `orca worktree create`가 없다**, `프로젝트 없음` 그룹의 허브 지시문은 기존과 같다 |
 | `packages/harness/src/cli-project.test.ts`, `cli-help.test.ts` | `--project`와 `--group` 동시 → exit 2·무기록, 새 액션 플래그 검증, 프로젝트 상태 경로, 프로젝트 기록에 빈 `groupId`가 없음, `show --project`에 저장소 경로와 그룹별 워크트리 id·경로·브랜치, 도움말 예시 실행 |
 
@@ -345,7 +347,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `e2e/bots-question.spec.ts` | 방의 질문 카드 답변이 인스펙터 카드·인라인 카드와 함께 갱신, **선택하지 않은 그룹의 푸시가 선택된 그룹의 인스펙터 카드를 덮어쓰지 않음**, 봇(프로젝트 범위) 질문은 방에만 |
 | `e2e/project-dialog.spec.ts` | 생성(저장소 하나씩, 오류 문구), 저장소 추가·이름 변경 때 작업 폴더 이름 겹침 오류 |
 | `e2e/project-edit-delete.spec.ts` | 편집(사용 중 저장소 제거 불가), 삭제 대화상자(수·미커밋·미병합·제외 항목·이름 입력). `project:delete`가 `changed`를 돌려주는 경우의 다시 그리기는 메인 프로세스의 IPC 핸들러를 바꿔 확인한다 [미실측: 기존 e2e가 `electronApp.evaluate`로 `ipcMain` 핸들러를 바꾸는지] |
-| `e2e/project-sidebar.spec.ts` | 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음`, 그룹 이동·불일치 오류, 시드한 `deleting.lastError`가 `삭제 실패 · 다시 시도`로 보임, **`새 그룹` 버튼이 없고 `window.api.invoke('group:create', …)`가 거부됨** |
+| `e2e/project-sidebar.spec.ts` | 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음`, 그룹 이동·불일치 오류, 시드한 `deleting.lastError`가 `삭제 실패 · 다시 시도`로 보임, **`새 그룹` 버튼이 없고 `group:create` 채널 등록 자체가 없어 `window.api.invoke('group:create', …)`가 거부됨** |
 | `e2e/role-models.spec.ts` | 설정 대화상자 5칸 저장·복원, 빈칸, 모델 목록 로딩 문구 |
 
 ### 시나리오
@@ -363,11 +365,12 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 | 단계 | 하는 일 | 관측값(판정 근거) | 실패 판정 | 시간·시도 |
 | --- | --- | --- | --- | --- |
-| 0 준비 | `orca status` 확인. 임시 `GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`, 임시 git 저장소(커밋 1개), 프로젝트 레코드 시드와 `registerFolder`, 대조군 세션 파일 1개(cwd = 이후 워크트리의 상위 폴더) | Orca 연결, 프로젝트 폴더가 작업공간으로 등록됨 | `orca status` 실패, 등록 실패 | 60초 × 1 |
+| 0 준비 | `orca status` 확인. 임시 `GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`, 임시 git 저장소(커밋 1개), 프로젝트 레코드 시드와 `registerFolder`, 대조군 세션 파일 2개(cwd = 이후 워크트리의 상위 폴더 · 그룹 워크트리 폴더 안, 결정 22. 뒤의 것은 4단계에서 워크트리 경로가 정해진 뒤 만든다) | Orca 연결, 프로젝트 폴더가 작업공간으로 등록됨 | `orca status` 실패, 등록 실패 | 60초 × 1 |
 | 1 봇 | `buildPiArgs({ role: 'bot' })` + `-p`로 봇 초기 프롬프트와 "새 기능: 로그인 화면 추가"를 준다 | 프로젝트 상태에 `command` 레코드 `action=create-group`이고 `value`가 비어 있지 않고 `preset`이 `feature`·`loop`·`manual` 중 하나(feature·loop면 `prompt`도 비어 있지 않음). 또는 `question` 레코드(→ 1b) | 제한 안에 위 레코드가 없음, CLI exit 2·`알 수 없는` | 300초 × 최대 2회 |
 | 1b 봇 질문 | `question`만 있으면 같은 id로 `status: "answered"`와 고정 `answer`를 append하고 같은 `--session-id`로 새 프롬프트를 줘 이어서 실행 | 1단계와 같은 `command` 레코드 | 이어서 실행한 뒤에도 없음 | 300초 × 1 |
 | 2 실행기: 그룹 | **실제 `runCommands`**로 그 `create-group`을 실행(실제 `registerFolder`, 그룹 레코드). 허브 시작(`launchRole`)은 인자를 기록하는 대역으로 바꾼다(3단계가 허브를 `-p`로 직접 돌린다) | 명령 `done`, 그룹 레코드에 `projectId`·`hubCwd`(프로젝트 폴더 아래)·허브 세션 id, 그룹 폴더 존재, 허브 시작 인자 기록 | 명령이 `failed`이거나 레코드·폴더 없음 | 120초 × 1 |
 | 3 허브 | `buildPiArgs({ role: 'hub' })` + `-p`, cwd = 그룹 폴더, 앱의 허브 초기 프롬프트. Feature면 질문이 올 수 있다(3b: 고정 답 + 이어서) | 그룹 상태에 `command` `action=create-session`이고 `role`이 역할 enum, `repo`가 프로젝트 저장소 중 하나, `value`·`prompt`가 비어 있지 않음. 허브가 만든 워크트리가 없음(`orca worktree list` 차집합이 비어 있음 — 직접 `worktree create`를 안 쓴다, H2) | 제한 안에 위 레코드가 없음, 차집합이 비어 있지 않음 | 600초 × 최대 2회 |
+| 3b 허브 질문 | `question`만 있으면 1b와 같은 방식으로 같은 id에 `status: "answered"`와 고정 `answer`를 append하고 같은 `--session-id`로 새 프롬프트를 줘 이어서 실행 | 3단계와 같은 `command` 레코드 | 이어서 실행한 뒤에도 없음 | 600초 × 1 |
 | 4 실행기: 세션 | **실제 `runCommands`**로 `create-session` 실행 + 실제 `launchRoleSession`(Orca 터미널에서 pi 시작) | 명령 `done`, 결과 `session=<id> name=<표시 이름> worktree=<id>`. 전후 `orca worktree list --json` 차집합 = 결과의 워크트리 id 하나. 그룹 레코드의 `sessionRoles`·`sessionNames`·`sessionTerminals`와 워크트리 연결이 갱신됨. 세션 파일 첫 줄 `id` = 세션 id, `cwd` = 워크트리 경로 | 명령 `failed`, 차집합이 하나가 아님, 세션 파일이 제한 안에 안 생김 | 180초 × 1 |
 | 5 세션 응답 | 세션 파일이 20초 동안 바뀌지 않으면(최대 180초 대기) 실제 `BotsService.send`로 `@<그룹>/<이름> 지금 상태를 한 줄로 사용자에게 답하세요`를 보낸다 | 그룹 상태에 `say` 레코드: 보낸 쪽 = 그 세션 id, 받는 쪽 = `사용자`, 본문이 비어 있지 않음. 보낸 `사용자` 메시지는 `delivered` | 제한 안에 `say`가 없음(재전송 1회 뒤에도) | 300초 × 최대 2회 |
 | 6 방 | `buildRoom(projectId)` | (a) `사용자 : @<그룹>/<이름> …` (b) `<그룹>/<이름> : @사용자 …` (c) `Bot : @<그룹>/허브 …`(`create-group --prompt`) (d) `<그룹>/허브 : @<그룹>/<이름> …`(`create-session --prompt`). `at`이 오름차순이고 모든 줄이 `<보낸> : @<받는>` 모양. 대조군 세션은 참가자에 없음 | 네 줄 중 하나라도 없음, 순서 어긋남, 대조군이 참가자에 있음 | 즉시 |
@@ -508,7 +511,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | ID | 등급 | 반영 | 위치 |
 | --- | --- | --- | --- |
 | B1 | 차단 | 시나리오를 8단계로 다시 설계했다: 실제 `runCommands`(워크트리) → `orca worktree list` 차집합 → 실제 `launchRoleSession` → 세션 `say` → `buildRoom` 네 줄 판정 → 제한 → 실제 `deleteProject`. 단계마다 관측값·실패 판정·시간 제한·시도 횟수를 정했다. SPEC 완료 조건에 "세션 응답이 방에 보임"을 더했다. 삭제 정리는 단위(`delete.test.ts`)와 시나리오 8단계가 맡는다 | 검증 설계 › 시나리오, SPEC 완료 조건 |
-| B2 | 차단 | 삭제·방 후보는 앱이 기록한 세션 id(`recordedSessions`)만 쓴다. 그룹 폴더의 상위 폴더 cwd 세션(`lineage.ts`의 `ancestorOfRoot`)은 제외한다. 세션 파일은 pi 세션 폴더 안일 때만 지운다. 단위 테스트 "상위 cwd 세션은 지우지 않음", 시나리오 대조군 | 데이터 모델, 삭제·이동, 검증 설계 |
+| B2 | 차단 | 삭제·방 후보는 앱이 기록한 세션 id(`recordedSessions`)만 쓴다. cwd로 찾은 세션(`lineage.ts`의 `ancestorOfRoot`, 그룹 워크트리 폴더 안에서 사용자가 띄운 세션 포함)은 모두 제외한다(결정 22 · 검토 반영 확인 R1). 세션 파일은 pi 세션 폴더 안일 때만 지운다. 단위 테스트 "상위 cwd 세션은 지우지 않음", 시나리오 대조군 | 데이터 모델, 삭제·이동, 검증 설계 |
 | B3 | 차단 | 프로젝트 슬러그와 Orca 저장소 폴더 이름·다른 슬러그를 대소문자 무시로 비교하는 검사를 **생성·이름 변경·저장소 추가** 세 곳에 적용했다. 삭제는 앱이 만든 폴더만 지우고, 앱이 만들지 않은 항목이 남으면 프로젝트 폴더를 그대로 두고 알린다. 폴더의 부모가 `workspacesDir()`인지 확인한다 | 모듈별 변경(`state/projects.ts`), 삭제·이동, SPEC 오류 표 |
 | H1 | 높음 | `create-group`·`create-session`의 `--prompt`를 `done` 명령에서 방 줄로 합성한다(`via` 필드). 그 외 `command`는 넣지 않는다. `room.test.ts`, 목업 | 메시지 흐름 › 방 합성, 모듈별 변경(`bots/room.ts`), 목업 |
 | H2 | 높음 | 프로젝트 그룹의 허브 지시문에서 `orca worktree create … --agent pi` 안내(`preset.ts:31`, `:87`)를 `create-session` 안내로 **바꾼다.** 워크트리·세션은 `create-session`으로만 만든다는 요건을 SPEC 지시문 요건과 `preset.test.ts`에 넣었다. `프로젝트 없음` 그룹은 기존 지시문을 유지한다(결정 11) | 모듈별 변경(`preset.ts`), SPEC 지시문 요건 |
@@ -518,7 +521,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | H6 | 높음 | 삭제를 시작하면 `ProjectRecord.deleting`을 저장하고 펌프·실행기·`bots:send`·`ensureBot`·`ensureHub`·전달이 건너뛴다. 대기 명령은 `failed`로 정리한다. 미리보기와 확인 사이의 변화는 결정 21로 처리한다 | 삭제·이동, 모듈별 변경(`ipc.ts`) |
 | H7 | 높음 | 삭제에서 `isMainWorktree`와 본 체크아웃의 현재 브랜치를 제외하고 `excluded`로 보인다. `create-session --target`은 같은 그룹의 워크트리이거나 프로젝트 저장소의 메인이 아닌 워크트리만 받는다(`쓸 수 없는 워크트리입니다`) | 삭제·이동, 모듈별 변경(`harness/commands.ts`) |
 | H8 | 높음 | 생성·편집·이동은 `projects/service.ts`, 삭제는 `projects/delete.ts`로 두고 Orca·파일·git을 주입해 단위 테스트한다(`service.test.ts`, `delete.test.ts`) | 모듈별 변경, 검증 설계 |
-| H9 | 높음 | `bots-room.spec.ts`에 프로젝트 둘 전환, `project-sidebar.spec.ts`에 `새 그룹` 버튼 없음·`group:create` 거부를 더했다(SPEC 완료 조건과 spec 이름을 맞춤) | 검증 설계 › e2e |
+| H9 | 높음 | `bots-room.spec.ts`에 프로젝트 둘 전환, `project-sidebar.spec.ts`에 `새 그룹` 버튼 없음·`group:create` 채널 등록 없음(호출 거부)을 더했다(SPEC 완료 조건과 spec 이름을 맞춤) | 검증 설계 › e2e |
 | H10 | 높음 | 시나리오의 이어서 하기를 같은 `--session-id` + 새 프롬프트로 정했다. 봇·허브 `ask`는 고정 답으로 이어 간다. 단계마다 시간·시도·증거(레코드 종류·필드)를 정했고 출력 문장으로 판정하지 않는다 | 검증 설계 › 시나리오 |
 | M1 | 중간 | `GroupStore.setSessionName(groupId, sessionId, name)`을 새로 두어 그 그룹에만 쓴다(`setAlias('session')`은 모든 그룹에 써서 수동 이름 바꾸기에만 남긴다). `taken`은 그 그룹에 저장된 모든 이름이고 번호를 다시 쓰지 않는다 | 모듈별 변경(`state/groups.ts`), 데이터 모델 |
 | M2 | 중간 | 방 참가자를 `recordedSessions`로만 만든다 | 메시지 흐름 › 방 합성 |
@@ -536,7 +539,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | L1 | 낮음 | SPEC의 목업 줄 번호 인용을 함수 이름과 `0eb691d` 표기로 바꿨다 | SPEC 결정 19, 결정 13 세부 |
 | L2 | 낮음 | `P0`·`P1`… 약칭을 실측 절 이름·번호로 바꿨다 | 이 문서·SPEC |
 | L3 | 낮음 | 본문에만 있던 정책 6개를 결정 13 세부 표로 옮기고 근거(목업 함수·기존 규칙)를 달았다. 근거가 없는 것은 없어 질문하지 않았다 | SPEC 결정 13 세부 |
-| L4 | 낮음 | `SPEC-graph-pi-ade.md` 6번 항목을 Q-A15와 맞췄고 `SPEC-hub-orchestration.md`의 push·미커밋 삭제 권한을 결정 16·SPEC-bots 제외 범위와 맞췄다 | 두 SPEC |
+| L4 | 낮음 | `SPEC-graph-pi-ade.md` 6번 항목을 Q-A15와 맞췄고 `SPEC-hub-orchestration.md`의 허브 미커밋 워크트리 삭제 권한은 결정 23(허브 판단, 사용자 확인 없음)으로 세 곳을 통일했다 | 두 SPEC, 반영 확인 리뷰 R2 |
 | L5 | 낮음 | `--name`·`toShellCommand`의 `cmd` 분기를 뺐다. 프로젝트 범위 기록은 빈 `groupId`가 아니라 `groupId?`·`projectId?` 중 하나만 가진다 | 모듈별 변경(`launch.ts`, `harness.ts`), ADR-0012·0013 |
 | L6 | 낮음 | `say --to 사용자` 규칙은 프로젝트 그룹·봇 지시문에만 둔다. `프로젝트 없음` 그룹은 받는 세션이 없으면 지금처럼 `failed` | 메시지 흐름, SPEC-hub-orchestration |
 | L7 | 낮음 | 삭제 계획·실행을 `projects/delete.ts`로 분리했다. 새 계층·인터페이스는 만들지 않았다(인자로 의존을 받는 함수) | 설계 원칙, 모듈별 변경 |
@@ -555,6 +558,28 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - M10: 보고서는 기본이 아닐 때만 넣는 방식도 허용했다. 분기를 늘리지 않으려고 항상 붙인다.
 - M12: `npm root -g` 탐색은 측정하지 않아 쓰지 않고 두 경로 + 오류로 정했다.
 
+
+## 반영 확인 리뷰 반영
+
+2026-12-06 반영 확인 리뷰(보고서 `C:/tmp/gpd-bots/review-03c.md`)에서 부분 반영으로 남은 7건(B2·H5·H10·M2·M10·L1·L4)과 새 지적 R1~R15를 문서·목업에 반영했다. 사용자 결정 R1·R2·R3은 SPEC-bots 결정 22·23·24로 확정됐다. 기록은 [[50-worklog/2026-12/2026-12-06]].
+
+| ID | 반영 | 위치 |
+| --- | --- | --- |
+| R1 (B2·M2) | 앱이 기록한 세션만 방 참가자·삭제 대상이다. 그룹 워크트리 폴더 안에서 사용자가 띄운 세션도 제외한다. `recordedSessions`·delete 테스트·시나리오 대조군(2개)을 맞췄다 | 모듈별 변경, 데이터 모델, 삭제·이동, 검증 설계, SPEC 결정 22 |
+| R2 (L4) | 허브가 미커밋 변경이 있는 워크트리도 스스로 판단해 삭제한다(사용자 확인 없음). SPEC-hub-orchestration §5·`:124`·미정 표, SPEC-graph-pi-ade 6번 8항을 한 문장으로 맞췄다 | SPEC 결정 23 |
+| R3 | 그룹 편집 대화상자는 이름·프로젝트·메모·삭제를 모두 가진다. 프로젝트 그룹은 부모 저장소 입력이 없고 새 이름에 이름 규칙을 적용한다. `group:update` IPC를 더했다. 목업 `groupNameError`·`groupMoveError`(대소문자·`-` 형식·슬러그 비교) | 공개 API(IPC), 모듈별 변경, SPEC 결정 24, 목업 |
+| R4 (H5) | `"`를 그룹·세션 표시·프로젝트 이름 검사에서 거부한다(powershell.exe 5.1 실측). SPEC·목업·테스트 사례를 맞췄다 | names.ts 행, 실행 인자 조립 6번, SPEC 규칙·오류 표 |
+| R5 (M10) | `$env:GRAPH_PI_DATA_DIR='<dataDir>'; `의 폴더 경로도 같은 5자 이스케이프로 인용한다. `launch.test.ts`에 `'`·`’`가 든 폴더 사례 | 실행 인자 조립 3번, 변경 시 영향 범위 |
+| R6 | 목업 방 참가자를 봇·허브·`M.roomSessions` 세션으로 제한했다 | 목업 `roomParticipants` |
+| R7 | 프로젝트 그룹 허브의 목업 대화에서 `orca worktree create` 직접 호출을 `create-session`으로 바꿨다. `g-infra` 허브는 프로젝트가 생기기 전 옛 흐름이라 남기고 주석을 달았다 | 목업 데이터 |
+| R8 | `mock/verify-planning.mjs`가 저장소에 설치된 `@playwright/test`로 돌고 경로 이스케이프 오류를 고쳤다. 실행 결과는 작업 일지 | 목업 |
+| R9 | SPEC 결정 21 행의 결정 목록에 없던 문장을 지웠다 | SPEC 결정표 |
+| R10 (L1) | `이미 있는 프로젝트 이름입니다.` 인용을 그룹 이름 중복 문구(`0eb691d:mock/index.html:2507`)에서 옮긴 것으로 바로잡았다 | SPEC 상태·오류 처리, 결정 19 |
+| R11 (H10) | 시나리오 표에 3b(허브 질문: 고정 답 + 이어서) 행을 더했다 | 검증 설계 › 시나리오 |
+| R12 | `group:create`는 "채널 등록 자체가 없음"으로 SPEC·설계를 통일했다 | SPEC 완료 조건, 검증 설계 e2e |
+| R13 | 목업 삭제 대화상자에 `제외한 항목`(메인 워크트리·현재 브랜치), 설정 대화상자에 `모델 목록을 읽는 중입니다…`를 더했다 | 목업, `mock/COVERAGE.md` |
+| R14 | 목업 그룹의 `parentRepo`는 프로젝트가 생기기 전 옛 부모 저장소 값(프로젝트 없음 그룹용)이고, 봇이 만든 프로젝트 그룹의 폴더는 `hubCwd = <프로젝트 폴더>\<그룹 슬러그>`(결정 9)로 구분했다 | 목업 데이터, `mock/_check.js` |
+| R15 | 목업에서 허브 대화의 첫 메시지·후속 시각을 방의 `create-group` 줄(09:33·10:31) 뒤로 옮겼다 | 목업 데이터 |
 
 ## 관련 문서
 

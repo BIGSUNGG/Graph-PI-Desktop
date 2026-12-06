@@ -29,8 +29,8 @@ tags: [adr, launch, pi, orca, terminal]
 
 봇·허브·기획자·구현자·리뷰어 세션은 `orca terminal create --worktree path:<cwd> --title <표시 이름> --command "<pi …>" --json`로 시작한다. 명령 줄은 `src/main/pi/launch.ts`가 조립한다.
 
-- 인자 조립(`buildPiArgs`): 봇·허브에만 `--exclude-tools read,edit,write --no-extensions --no-mcp`, 역할 모델이 있을 때만 `--model`·`--thinking`, 항상 `--session-id <새 id>`, `--append-system-prompt <지시문 파일>`, 첫 프롬프트는 `@<파일>`. 빈 인자와 `"`가 든 인자는 만들지 않고, 사용자·에이전트가 지은 이름은 명령줄에 넣지 않는다(탭 제목 `--title`은 쉘을 지나지 않는 argv다).
-- 쉘 인용(`toShellCommand`): PowerShell 전용이다. 모든 인자를 작은따옴표로 감싸고 `'`·`‘`·`’`·`‚`·`‛`(PowerShell은 이 다섯 문자를 모두 작은따옴표로 취급한다)를 두 번 겹쳐 쓴다. 줄바꿈·제어 문자가 든 인자는 시작 전에 오류로 돌려준다. 명령 앞에 `$env:GRAPH_PI_DATA_DIR='<앱 데이터 폴더>'; `를 붙여 하네스 CLI가 앱과 같은 폴더를 쓰게 한다. 쉘은 `--shell powershell.exe`로 명시한다. `cmd`·WSL·bash는 지원하지 않는다.
+- 인자 조립(`buildPiArgs`): 봇·허브에만 `--exclude-tools read,edit,write --no-extensions --no-mcp`, 역할 모델이 있을 때만 `--model`·`--thinking`, 항상 `--session-id <새 id>`, `--append-system-prompt <지시문 파일>`, 첫 프롬프트는 `@<파일>`. 빈 인자와 `"`가 든 인자는 만들지 않고(이름 검사도 `"`를 거부한다), 사용자·에이전트가 지은 이름은 명령줄에 넣지 않는다(탭 제목 `--title`은 쉘을 지나지 않는 argv다).
+- 쉘 인용(`toShellCommand`): PowerShell 전용이다. 모든 인자를 작은따옴표로 감싸고 `'`·`‘`·`’`·`‚`·`‛`(PowerShell은 이 다섯 문자를 모두 작은따옴표로 취급한다)를 두 번 겹쳐 쓴다. 줄바꿈·제어 문자가 든 인자는 시작 전에 오류로 돌려준다. 명령 앞에 `$env:GRAPH_PI_DATA_DIR='<앱 데이터 폴더>'; `를 붙여 하네스 CLI가 앱과 같은 폴더를 쓰게 한다(폴더 경로도 같은 5자 이스케이프로 인용한다). 쉘은 `--shell powershell.exe`로 명시한다. `cmd`·WSL·bash는 지원하지 않는다.
 - 지시문·첫 프롬프트는 `<dataDir>/launch/<sessionId>/`에 파일로 쓰고 경로만 인자로 준다(길이·특수문자 문제를 피한다).
 - 시작 전에 작업 폴더가 Orca 작업공간이어야 한다. 등록되지 않은 폴더는 `orca terminal create`도 `orca agent launch`도 `selector_not_found`로 거부했다. 프로젝트 폴더와 그룹 폴더는 시작 전에 `orca repo add --path <폴더> --kind folder`로 등록한다.
 - 같은 `--session-id`로 같은 폴더에서 다시 시작하면 같은 세션 파일을 이어 쓴다(재개). 앱이 세션 id를 안다.
