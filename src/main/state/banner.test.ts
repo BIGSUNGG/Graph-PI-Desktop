@@ -107,12 +107,15 @@ test('닫기 기억은 트래커마다 따로다: 새 트래커는 비어 있다
   assert.equal(kindOf(second.pick(input({}))), 'harness-missing');
 });
 
-test('렌더러가 보낸 kind 가 낯설면 아무것도 기억하지 않는다: error·모르는 문자열·키 모양·비문자열·undefined', () => {
+test('렌더러가 보낸 kind 가 낯설면 아무것도 기억하지 않는다: error·모르는 문자열·키 모양·비문자열·undefined·배열', () => {
   const tracker = createBannerTracker();
-  for (const kind of ['error', 'nope', 'harness-missing:g1', '__proto__', 'toString', '', 42, null, undefined, {}, ['orca-off']]) {
+  // 배열 `['harness-missing']` 은 키 템플릿에서 문자열 `harness-missing` 이 되어 `harness-missing:g1` 과 같아진다.
+  // 허용 목록(`isDismissibleKind`)이 없으면 하네스 배너가 숨으므로 이 값이 허용 목록을 지키는 단언이다.
+  for (const kind of ['error', 'nope', 'harness-missing:g1', '__proto__', 'toString', '', 42, null, undefined, {}, ['orca-off'], ['harness-missing']]) {
     tracker.dismiss(kind, 'g1');
     tracker.dismiss(kind, null);
   }
+  assert.equal(kindOf(tracker.pick(input({}))), 'harness-missing');
   // 낯선 kind 를 보낸 뒤에도 두 배너가 그대로 보이고, 하나씩 닫아야만 사라진다.
   assert.equal(kindOf(tracker.pick(input({ orcaReachable: false }))), 'orca-off');
   tracker.dismiss('orca-off', 'g1');

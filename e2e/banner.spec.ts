@@ -272,10 +272,11 @@ test('배너 닫기 요청의 kind 가 낯설거나 요청이 비면 아무것�
     // 렌더러가 보낸 값은 믿지 않는다. 낯선 요청도 오류 없이 현재 상태를 돌려주고 닫은 기록은 남기지 않는다.
     const kinds = await window.evaluate(async () => {
       const api = (globalThis as unknown as { api: { invoke: (channel: string, request: unknown) => Promise<{ banner: { kind: string } | null }> } }).api
-      const answers = await Promise.all([undefined, {}, { kind: 'error' }, { kind: 'nope' }, { kind: 42 }].map((request) => api.invoke('app:banner:dismiss', request)))
+      const answers = await Promise.all([undefined, {}, { kind: 'error' }, { kind: 'nope' }, { kind: 42 }, { kind: ['harness-missing'] }].map((request) => api.invoke('app:banner:dismiss', request)))
       return answers.map((status) => status.banner?.kind ?? null)
     })
-    expect(kinds).toEqual(Array(5).fill('harness-missing'))
+    // `{ kind: ['harness-missing'] }` 는 배열이 문자열 `harness-missing` 이 되어 허용 목록이 없으면 하네스 배너를 숨기는 값이다.
+    expect(kinds).toEqual(Array(6).fill('harness-missing'))
     await expect(live).toContainText('하네스 상태 파일이 없습니다')
   } finally {
     await app.close()
