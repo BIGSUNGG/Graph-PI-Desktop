@@ -8,7 +8,7 @@ import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { COMMANDS, invocationFor, suggest } from './cli-help.ts';
+import { COMMAND_HELP, COMMANDS, invocationFor, suggest } from './cli-help.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
 
@@ -84,6 +84,34 @@ test('help 뒤의 모르는 명령도 제안하고 exit 2 로 끝난다', () => 
   assert.match(failed.stderr, /알 수 없는 명령: gaol/);
   assert.match(failed.stderr, /혹시 'goal' 인가요\?/);
   assert.deepEqual(readdirSync(data), []);
+});
+
+/** 도움말 예시 한 줄을 argv 로 나눈다. 큰따옴표로 묶인 값만 지원한다(예시가 그 형식만 쓴다). */
+function splitExample(example: string): string[] {
+  const tokens: string[] = [];
+  for (const match of example.matchAll(/"([^"]*)"|(\S+)/gu)) tokens.push(match[1] ?? match[2] ?? '');
+  return tokens;
+}
+
+test('command 도움말이 프로젝트 범위·create-group·create-session 을 설명한다', () => {
+  const data = mkdtempSync(join(tmpdir(), 'harness-help-project-'));
+  const out = run(data, ['command', '--help']);
+  for (const word of ['--project', 'create-group', 'create-session', '--preset', '--prompt', '--role', '--repo']) {
+    assert.ok(out.includes(word), `${word} 설명이 없습니다: ${out}`);
+  }
+  assert.match(run(data, ['help']), /--project/);
+  assert.match(run(data, ['show', '--help']), /show --project <id>/);
+  assert.deepEqual(readdirSync(data), []);
+});
+
+test('command·say·ask 도움말 예시는 그대로 실행하면 성공한다(검증을 통과하고 기록된다)', () => {
+  const data = mkdtempSync(join(tmpdir(), 'harness-help-examples-'));
+  for (const name of ['command', 'say', 'ask'] as const) {
+    for (const example of COMMAND_HELP[name].examples) {
+      const out = run(data, splitExample(example));
+      assert.match(out, /^ok /u, `${example} → ${out}`);
+    }
+  }
 });
 
 test('suggest 는 편집거리 2 이내의 가장 가까운 후보만 돌려준다', () => {

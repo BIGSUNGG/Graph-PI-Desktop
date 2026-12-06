@@ -12,3 +12,9 @@ export function dataDir(): string {
 export function groupStateFile(groupId: string): string {
   return join(dataDir(), 'groups', groupId, 'state.jsonl');
 }
+
+/** 프로젝트 범위 상태 파일(ADR-0013). 앱의 `src/main/paths.ts` `projectStateFile` 과 같은 규칙이다. */
+export function projectStateFile(projectId: string): string {
+  return join(dataDir(), 'projects', projectId, 'state.jsonl');
+}
+

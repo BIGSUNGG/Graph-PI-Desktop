@@ -73,3 +73,11 @@ test('세션 이름 변경은 값이 있어야 한다', () => {
   })
   assert.equal(planCommand(record({ action: 'rename-session', target: 'sess-1', value: null }), CONTEXT).action, 'refuse')
 })
+
+test('새 그룹·새 세션 요청은 실행기가 생기기 전까지 성공 처리하지 않고 거부한다', () => {
+  for (const action of ['create-group', 'create-session'] as const) {
+    const plan = planCommand(record({ action, target: '', value: '로그인' }), CONTEXT)
+    assert.equal(plan.action, 'refuse')
+    assert.match(plan.action === 'refuse' ? plan.reason : '', new RegExp(`${action} 요청을 실행하는 기능이 아직 없습니다`))
+  }
+})

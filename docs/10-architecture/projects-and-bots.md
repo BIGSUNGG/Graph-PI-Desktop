@@ -637,6 +637,17 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - `paths.ts`: `workspacesDir()`(env `GRAPH_PI_WORKSPACES_DIR`, 없으면 `~/orca/workspaces`), `projectsFile()`, `projectsDir()`, `projectStateFile(projectId)`, `launchDir(sessionId)`를 더했다. `paths.test.ts`가 `launchDir`이 `launchDirOf`와 같은 경로인지 본다. `projectStateFile`이 하네스 패키지의 같은 규칙인지는 단위 10 테스트가 본다.
 - `registerIpc`는 `projects: ProjectStore`를 받고 `app:status`가 `projects`를 싣는다. 프로젝트를 만들고 지우는 IPC는 이후 단위(12~)에서 더한다.
 
+### 단위 10 — 하네스 프로젝트 범위
+- 봉투 타입: 설계 문구는 `groupId?`/`projectId?` 정확히 하나다. 계약 `HarnessEnvelope`는 둘 다 선택으로 두고(`groupId?`·`projectId?`), 둘 중 하나만 있어야 한다는 규칙은 쓰기(`makeEnvelope`)와 읽기(저장소 `isRecord`)가 런타임에 지킨다. 합 타입(둘 중 하나를 타입으로 강제)은 `{ ...record, status }` 같은 기존 스프레드를 수십 곳에서 깨뜨려 쓰지 않았다. 대신 그룹 범위에서만 쓰는 레코드(Goal·List·Loop·Audit·Todo)는 `GroupEnvelope`(`groupId: string` 필수)를 써서 기존 소비자의 타입을 그대로 둔다. 질문·메시지·보드 조작만 두 범위에서 쓴다(`AgentCommandRecord`가 `HarnessEnvelope`).
+- `makeEnvelope`는 오버로드 셋이다: `EnvelopeInput`(그룹) → `GroupEnvelope`, `ProjectEnvelopeInput`(프로젝트) → `ProjectEnvelope`, 합집합 → `HarnessEnvelope`. 둘 다·둘 다 없음은 `봉투에는 groupId 와 projectId 중 정확히 하나가 필요합니다`, 빈 `projectId`는 `projectId 는 비어 있을 수 없습니다`로 던진다(검토 L5). 읽기에서는 둘 다 있거나 없거나 `projectId`가 빈 줄을 깨진 줄로 세어 `warnings`에 올린다. `questionRecord`·`messageRecord`·`commandRecord` 빌더만 `ProjectEnvelopeInput`도 받는다.
+- 저장소: `createHarnessStore({ dataDir, scope: 'group' | 'project' })`. 메서드 첫 인자는 범위 id이고, 프로젝트 범위는 `<dataDir>/projects/<projectId>/state.jsonl`(`projectStateFile`)이다. 없는 파일의 스냅샷은 `availability: 'missing'`에 `projectId`만 채우고(`groupId`는 `''`), 앱 쪽 `src/main/paths.ts`의 `projectStateFile`과 같은 경로인지 `cli-project.test.ts`가 본다.
+- CLI 범위 플래그: `scopeFlagLines`가 `--group`·`--project` 중 정확히 하나를 요구한다(둘 다: `--group 과 --project 는 함께 쓸 수 없습니다`, 둘 다 없음: `--group 또는 --project 값이 필요합니다`, 빈 `--project`: `--project 값이 필요합니다`). `--project`에서는 `command`·`say`·`ask`·`show`만 허용하고 나머지는 `--project 범위에서는 <명령> 명령을 쓸 수 없습니다`(exit 2, 아무것도 쓰지 않음).
+- `command`의 action별 플래그 표(`ACTION_FLAGS`, `commandFlagLines`): 기존 네 action은 이전처럼 `--target` 필수이고 새 플래그(`--preset`·`--prompt`·`--role`·`--repo`)를 쓰지 않는다(조용히 버리지 않고 `--x 는 <action> 에서 쓰지 않습니다`로 거부). `create-group`(프로젝트 범위) `--value`·`--preset`·`--prompt` 필수, `create-session`(그룹 범위) `--role`·`--value`·`--repo`·`--prompt` 필수에 `--target` 선택. 범위가 다르면 `create-group 는 --project 범위 명령입니다`처럼 거부한다. 기록은 `target`(create-group은 `''`)·`value`와 추가 필드 `args: { preset?, prompt?, role?, repo? }`다.
+- 앱 실행기(`src/main/harness/commands.ts` `planCommand`)는 `create-group`·`create-session`을 아직 실행하지 않고 `<action> 요청을 실행하는 기능이 아직 없습니다`로 거부(`refuse`)한다. 조용히 성공 처리하지 않는다. 실행기는 단위 15·16에서 붙는다.
+- `show --project`는 새 파일 `packages/harness/src/project-view.ts`가 만든다(설계 표에 없던 파일). 앱이 쓰는 `projects.json`·`groups.json`을 읽기만 하고 JSON으로 `project`(id·이름·폴더·저장소 경로·봇 세션 id), `groups`(그 프로젝트 것만: id·이름·`<그룹>/허브`·프리셋·허브 폴더·워크트리 id/경로/현재 브랜치·그룹 범위 명령 결과), `snapshot`(프로젝트 범위 기록: create-group 결과·메시지·질문)을 낸다. 프로젝트 정의 파일이 없거나 프로젝트 id를 못 찾으면 상태 오류(exit 1)다. 그룹 정의 파일이 없으면 그룹이 없는 프로젝트로 본다. 브랜치는 `git -C <경로> branch --show-current`이고 못 읽으면 `null`이다.
+- `cli-help.ts`: 공통 플래그에 `--project`, `command`·`say`·`ask`·`show` 사용법·플래그·예시를 더했다. `cli-help.test.ts`가 `command`·`say`·`ask` 도움말 예시를 그대로 실행해 성공하는지 본다.
+- 이름 `--to`: 프로젝트 범위의 `say --to`는 방 이름(`Bot`·`<그룹>/허브`·`사용자`)을 그대로 저장한다. 이름을 세션 id로 푸는 일은 앱의 방 모듈(단위 13 이후)이 한다.
+
 ### 배치 A 검토 반영 (review-04a)
 
 `C:/tmp/gpd-bots/review-04a.md`(높음 0·중간 2·낮음 11)를 반영했다. 고친 것은 재현하는 단위 테스트를 먼저 두었다.

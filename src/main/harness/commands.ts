@@ -50,6 +50,10 @@ export function planCommand(record: AgentCommandRecord, context: CommandContext)
       return name === ''
         ? { action: 'refuse', reason: '새 이름이 비어 있습니다' }
         : { action: 'rename-session', sessionId: record.target, name };
+    // 새 그룹·새 세션 요청은 하네스 CLI 가 기록만 한다. 실행기(단위 15·16)가 생기기 전에는 조용히 성공시키지 않고 거부로 남긴다.
+    case 'create-group':
+    case 'create-session':
+      return { action: 'refuse', reason: `${record.action} 요청을 실행하는 기능이 아직 없습니다` };
   }
 }
 
