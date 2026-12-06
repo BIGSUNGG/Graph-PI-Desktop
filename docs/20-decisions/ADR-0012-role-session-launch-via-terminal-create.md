@@ -55,7 +55,7 @@ tags: [adr, launch, pi, orca, terminal]
 
 ## 후속 작업
 
-- 구현 단계 실측: 실제 모델로 같은 `--session-id` 재개, `pi:send`가 허브에 동작하는지, Windows PowerShell 5.1의 `Restricted` 실행 정책에서 명령이 도는지(모두 [미실측]). 확장·MCP 도구는 결정 20의 `--no-extensions --no-mcp`로 끈다.
+- 구현 단계 실측: 실제 모델로 같은 `--session-id` 재개, `pi:send`가 허브에 동작하는지(모두 [미실측]). Windows PowerShell 5.1은 `Restricted` 실행 정책에서 `pi.ps1`이 막히고 `pi.cmd`는 된다(실측). `pi.cmd`는 cmd.exe가 인자를 다시 해석해 인용 보장이 깨질 수 있어 `pi`를 그대로 쓰고 Restricted PC는 알려진 제한으로 둔다(SPEC-bots 결정 26). 확장·MCP 도구는 결정 20의 `--no-extensions --no-mcp`로 끈다.
 - Orca에 `repo rm`이 없다. 프로젝트 삭제 때 앱이 만든 폴더 작업공간은 `orca repo hide`로 숨긴다(폴더가 이미 지워진 상태에서의 동작은 [미실측]).
 
 ## 관련 문서

@@ -494,7 +494,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 - **M8 — 폴더 작업공간은 `orca worktree list`에 나온다.** 폴더 저장소(`kind: folder`)마다 `isMainWorktree: true`, `branch: ""`, `head: ""`인 행이 하나 있다(`id`는 `<repoId>::<경로>`). 사용자가 직접 등록한 폴더(`~/.pi`, `C:/Projects/DOD`)도 같은 모양이다. **`repo hide`로 숨긴 폴더 저장소(`hiddenAt` 있음)도 목록에 그대로 나온다.** 따라서 설계대로 `folderRepoId`·`hubRepoId`로 앱이 만든 폴더 저장소를 워크트리 수·차집합·`WorktreeDialog`에서 걸러야 한다(숨김 여부로는 걸러지지 않는다).
 - **`repo add --kind folder`는 멱등이다.** 이미 등록된 폴더를 다시 등록하면 같은 `repo.id`를 돌려주고, 숨김 상태(`hiddenAt`)를 풀지 않는다. 응답의 저장소 id는 `result.repo.id`다.
-- **실행 정책.** `Get-ExecutionPolicy -List`는 `CurrentUser: RemoteSigned`, 나머지 Undefined였다. `pi`는 `%APPDATA%/npm/pi.ps1`(`ExternalScript`)로 풀린다. `powershell.exe -ExecutionPolicy Restricted -Command "pi --version"`은 **`PSSecurityException`(UnauthorizedAccess)으로 실패**했고, `pi.cmd --version`은 1.6.1로 성공했다. 즉 정책이 Restricted인 PC에서는 설계의 `pi …` 명령이 시작하지 못한다. 구현은 `pi`를 그대로 쓰고(이 PC는 RemoteSigned, 지원 PC 정책은 정해진 것이 없다) `launch.ts`의 `PI_COMMAND`에 이 한계를 `shortcut:` 주석으로 남겼다. Restricted PC를 지원하기로 하면 이 상수를 `pi.cmd`로 바꾸면 된다(제품 결정이라 조정자에게 올린다).
+- **실행 정책.** `Get-ExecutionPolicy -List`는 `CurrentUser: RemoteSigned`, 나머지 Undefined였다. `pi`는 `%APPDATA%/npm/pi.ps1`(`ExternalScript`)로 풀린다. `powershell.exe -ExecutionPolicy Restricted -Command "pi --version"`은 **`PSSecurityException`(UnauthorizedAccess)으로 실패**했고, `pi.cmd --version`은 1.6.1로 성공했다. 즉 정책이 Restricted인 PC에서는 설계의 `pi …` 명령이 시작하지 못한다. 구현은 `pi`를 그대로 쓰고(이 PC는 RemoteSigned, 지원 PC 정책은 정해진 것이 없다) `launch.ts`의 `PI_COMMAND`에 이 한계를 `shortcut:` 주석으로 남겼다. 결정 26이 이 선택을 확정했다: `pi.cmd`는 cmd.exe가 인자를 다시 해석해(`%`·`^`·`&`) 인용 보장(결정 15·H5)이 깨질 위험이 있어 쓰지 않고, Restricted PC는 지원 범위 밖(알려진 제한, 3단계 후보)이다.
 - bash(Git Bash)에서 `powershell.exe`를 부르면 상속된 `PSModulePath` 때문에 5.1의 `Get-ExecutionPolicy` 같은 기본 cmdlet이 자동 로드되지 않는다(`CouldNotAutoloadMatchingModule`). 단위 테스트의 실제 PowerShell 왕복은 그래서 `PSModulePath`를 지우고 실행한다.
 - 앱 함수 왕복: `registerFolder` → `createTerminal(shell: powershell.exe, command: toShellCommand(['--version'], …))` → `closeTerminal`이 모두 `ok`였다(터미널 핸들은 `terminal.handle`). 터미널을 UI가 가져오지 않은 상태라 `readTerminal`의 출력은 20초 뒤에도 비어 있어 **pi가 실제로 시작해 `1.6.1`을 출력했는지는 읽지 못했다**[미실측]. 인자 전달 자체는 단위 테스트의 실제 powershell.exe 5.1 왕복(`argv`·`GRAPH_PI_DATA_DIR` 일치)으로 확인했다.
 - `orca terminal create --help`: "오케스트레이션 작업자에서 부르면 작업자가 닫힐 때 터미널도 닫힌다. 남기려면 `--keep-open`". 앱은 작업자가 아니므로 `createTerminal`은 `--keep-open`을 주지 않는다. 앱 프로세스에서의 수명은 [미실측]이다.
@@ -608,7 +608,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - 세션 id는 `^[A-Za-z0-9][A-Za-z0-9._-]*$`만 받는다(`launch/<id>/` 경로와 쉘 인자에 쓰이므로 경로 이탈·제어 문자를 막는다). 새 id는 `crypto.randomUUID()`다(Orca가 만드는 pi 세션 id도 uuid, 실측 7.C 4번).
 - 재개 파일 번호는 폴더에 있는 `resume-<n>.md` 중 가장 큰 번호 + 1이다. 새 시작이 아닌 재개에서 시스템 프롬프트를 새로 주지 않으면 이전 `system.md`를 다시 넘긴다. 정상 모델로의 재개 동작은 [미실측]이다.
 - 오류는 던지지 않고 `{ ok: false, error }`로 돌려준다(인용이 거부한 값·잘못된 id·터미널 생성 실패). 이 경우 터미널을 만들지 않는다.
-- 실행 파일 이름은 `pi`다. 실행 정책이 Restricted인 PC에서는 막힌다(실측 — 단위 6). 지원 범위 결정은 조정자에게 올렸다.
+- 실행 파일 이름은 `pi`다. 실행 정책이 Restricted인 PC에서는 막힌다(실측 — 단위 6). 지원 범위는 결정 26이 정했다(Restricted 지원 안 함, 알려진 제한).
 
 ### 단위 7 — 모델 목록·설정
 - `listPiModels`는 `pi --list-models` 표의 머리글(`provider model …`) 아래 줄에서 앞 두 칸을 `provider/model`로 잇는다(`:free` 접미사 유지). 머리글이 없는 출력(오류 문구)은 빈 목록이다. 실제 pi 1.6.1로 읽으면 161개(실측 7.C 7번과 같음), 첫 읽기 약 15초(Node 직접 실행), 두 번째부터 캐시라 즉시다.
@@ -621,7 +621,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - 진입점은 상단 헤더 오른쪽 `설정` 버튼(`#settings-open`, `btn ghost`)이다. 기존 `배경` 토글은 그대로 두고 그 뒤에 둔다(목업에는 `배경` 토글이 없다). `DialogHost`에 종류 `settings`(제목 `앱 설정`, `dialog-wide`)를 더했다.
 - `SettingsDialog`는 목업과 같은 네이티브 `<select>` 10칸(`#dlg-role-<slot>-model`/`-thinking`, `aria-label` `<라벨> 모델`·`<라벨> 사고 수준`)과 `취소`·`저장`이다. 열 때 `models:pi`를 부른다(메인이 첫 성공을 캐시하므로 다시 열면 바로 나온다). 읽는 동안 `모델 목록을 읽는 중입니다…`(`role="status"`), 실패하면 `모델 목록을 불러오지 못했습니다: <사유>`(`role="alert"`)를 보이고, 이미 저장한 모델 값은 선택지에 남긴다. 대화상자는 로딩 중에도 막히지 않는다.
 - `저장`은 `AppActions.setRoleModels(models)`로 5칸을 통째로 보낸다(`app:settings:set`). 화면의 `settings` 상태는 즉시 바뀐다. 취소는 초안(draft)을 버린다.
-- 목업과 다른 점: (1) 목업의 데모 버튼(`목록 읽는 중 예시`·`목록 실패 예시`)은 화면에 상태를 보여 주려는 장치라 실제 앱에 없다. (2) 목업의 저장 토스트 `역할별 모델 저장 — 새로 시작하는 세션부터 적용됩니다`는 실제 앱에 토스트 구성요소가 없어 넣지 않았다(저장하면 대화상자가 닫히고, 적용 시점은 대화상자 안내 문구가 알린다). 토스트를 넣을지는 사용자 결정이 필요하다. (3) `.role-grid`·`.rg-h`·`.move-err` CSS를 목업에서 `src/renderer/src/styles/mock.css`로 옮겼다.
+- 목업과 다른 점: (1) 목업의 데모 버튼(`목록 읽는 중 예시`·`목록 실패 예시`)은 화면에 상태를 보여 주려는 장치라 실제 앱에 없다. (2) 목업의 저장 토스트 `역할별 모델 저장 — 새로 시작하는 세션부터 적용됩니다`는 실제 앱에 토스트 구성요소가 없어 넣지 않았다(저장하면 대화상자가 닫히고, 적용 시점은 대화상자 안내 문구가 알린다). 토스트는 띄우지 않는 것으로 결정 25가 확정했다. (3) `.role-grid`·`.rg-h`·`.move-err` CSS를 목업에서 `src/renderer/src/styles/mock.css`로 옮겼다.
 - e2e `e2e/role-models.spec.ts`는 `GP_PI_BIN`이 가짜 `cli.js`(2초 뒤 표 출력)를 가리켜 pi 없이 돌린다. 실패 시나리오는 없는 파일 + 빈 `APPDATA`로 경로를 못 찾게 한다.
 
 ## 관련 문서

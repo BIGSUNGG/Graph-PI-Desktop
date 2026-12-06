@@ -18,7 +18,7 @@ const RESTRICTED_ARGS: readonly string[] = ['--exclude-tools', 'read,edit,write'
 
 /** 쉘은 항상 `powershell.exe` 로 명시한다(Windows 에 있고 `cmd` 분기를 만들 곳이 없다, 검토 L5). */
 export const LAUNCH_SHELL = 'powershell.exe';
-// shortcut: `pi` 는 PowerShell 에서 npm 이 만든 pi.ps1 로 풀린다. 실행 정책이 Restricted 이면 막히고 pi.cmd 는 통과한다(실측). 이 PC 는 RemoteSigned 라 `pi` 를 쓴다. Restricted 환경을 지원하게 되면 여기만 바꾼다.
+// shortcut: `pi` 는 PowerShell 에서 npm 이 만든 pi.ps1 로 풀린다. 실행 정책이 Restricted 인 PC 는 막혀 지원하지 않는다(알려진 제한, 3단계 후보). pi.cmd 는 통과하지만 cmd.exe 가 `%`·`^`·`&` 를 다시 해석해 인용 보장이 깨질 수 있어 쓰지 않는다(결정 26).
 const PI_COMMAND = 'pi';
 
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
