@@ -1,5 +1,6 @@
 /**
- * 좌측 레일 내비게이션. 목업 `nav.nav` + 4× `button.nav-item` + 개수 배지(mock/index.html:608-613).
+ * 좌측 레일 내비게이션. 목업 `nav.nav` + 5× `button.nav-item` + 개수 배지(mock/index.html:608-613).
+ * `Bots` 는 목업처럼 목록 맨 위다(프로젝트 봇과 대화하는 진입점). 배지는 지금 프로젝트의 답을 기다리는 질문 수다.
  *
  * - 탭 라벨은 e2e 계약대로 `보드`/`대화`/`오케스트레이션`/`히스토리` 를 유지한다
  *   (e2e/app.spec.ts:24-26, e2e/flows.spec.ts:11-16). 목업 문구(`상태 보드`/`채팅`) 대신 고정 라벨을 쓴다.
@@ -9,6 +10,7 @@
 import type { ReactElement } from 'react';
 import type { ViewId } from '../../../shared/contract/index.ts';
 import { useApp, useDispatch, useSelectedGroup, useSessions } from '../state/hooks.ts';
+import { selectedProjectId } from '../state/projects.ts';
 import { onTablistKeyDown } from './tablist.ts';
 
 type NavItem = {
@@ -21,6 +23,17 @@ type NavItem = {
 
 /** 목업 아이콘 path(mock/index.html:609-612). */
 const NAV_ITEMS: readonly NavItem[] = [
+  {
+    id: 'bots',
+    label: 'Bots',
+    countLabel: '대기 질문',
+    icon: (
+      <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round">
+        <rect x={4} y={8} width={16} height={11} rx={3} />
+        <path d="M12 8V4M9 13h.01M15 13h.01" />
+      </svg>
+    ),
+  },
   {
     id: 'board',
     label: '보드',
@@ -74,13 +87,15 @@ const NAV_ITEMS: readonly NavItem[] = [
 const NAV_IDS: readonly ViewId[] = NAV_ITEMS.map((item) => item.id);
 
 export function ViewSwitch(): ReactElement {
-  const { settings, index, orca } = useApp();
+  const { settings, index, orca, status, rooms } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
   const sessions = useSessions(group === null ? null : group.id);
 
   // 실데이터에서만 계산한다. 그룹·Orca·인덱스가 없으면 0 이다(목업처럼 0 을 표시).
+  const projectId = selectedProjectId(status?.projects ?? [], settings.lastProjectId);
   const counts: Record<ViewId, number> = {
+    bots: projectId === null ? 0 : (rooms[projectId]?.pendingQuestions ?? 0),
     board: sessions.length,
     chat: sessions.filter((session) => session.state === 'running').length,
     orchestration: orca.orchestration.runs.length,

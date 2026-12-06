@@ -1,5 +1,6 @@
 /**
- * 그룹 스코프 append-only JSONL 저장소. 앱은 같은 파일을 `src/main/harness/bridge.ts` 로 읽는다.
+ * 범위(그룹 또는 프로젝트) 단위 append-only JSONL 저장소. 앱은 같은 파일을 `src/main/harness/bridge.ts` 로 읽는다.
+ * 메서드의 첫 인자는 범위 id 다: `scope: 'group'` 이면 그룹 id, `'project'` 면 프로젝트 id(ADR-0013).
  */
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -8,11 +9,13 @@ import { EMPTY_HARNESS_SNAPSHOT } from '../../../src/shared/contract/harness.ts'
 import { nextSeq } from './envelope.ts';
 import { applyRecords } from './records.ts';
 
+export type HarnessScope = 'group' | 'project';
+
 export type HarnessStore = {
-  append(groupId: string, record: HarnessRecord): Promise<void>;
-  read(groupId: string): Promise<HarnessRecord[]>;
-  snapshot(groupId: string): Promise<HarnessSnapshot>;
-  nextSeqFor(groupId: string): Promise<number>;
+  append(scopeId: string, record: HarnessRecord): Promise<void>;
+  read(scopeId: string): Promise<HarnessRecord[]>;
+  snapshot(scopeId: string): Promise<HarnessSnapshot>;
+  nextSeqFor(scopeId: string): Promise<number>;
 };
 
 /** 앱의 `src/main/paths.ts` 와 같은 규칙이어야 앱이 이 파일을 읽는다. */
@@ -20,28 +23,40 @@ export function groupStateFile(dataDir: string, groupId: string): string {
   return join(dataDir, 'groups', groupId, 'state.jsonl');
 }
 
-export function createHarnessStore(input: { dataDir: string }): HarnessStore {
+/** 프로젝트 범위 상태 파일. 앱의 `src/main/paths.ts` `projectStateFile` 과 같은 규칙이어야 앱이 이 파일을 읽는다. */
+export function projectStateFile(dataDir: string, projectId: string): string {
+  return join(dataDir, 'projects', projectId, 'state.jsonl');
+}
+
+export function createHarnessStore(input: { dataDir: string; scope?: HarnessScope }): HarnessStore {
+  const scope = input.scope ?? 'group';
+  const fileOf = (scopeId: string): string =>
+    scope === 'project' ? projectStateFile(input.dataDir, scopeId) : groupStateFile(input.dataDir, scopeId);
   return {
-    async append(groupId, record) {
-      const file = groupStateFile(input.dataDir, groupId);
+    async append(scopeId, record) {
+      const file = fileOf(scopeId);
       await mkdir(dirname(file), { recursive: true });
       await appendFile(file, `${JSON.stringify(record)}\n`, 'utf8');
     },
-    async read(groupId) {
-      const { records } = await readRecords(groupStateFile(input.dataDir, groupId));
+    async read(scopeId) {
+      const { records } = await readRecords(fileOf(scopeId));
       return records;
     },
-    async snapshot(groupId) {
-      const { records, skipped, found } = await readRecords(groupStateFile(input.dataDir, groupId));
+    async snapshot(scopeId) {
+      const { records, skipped, found } = await readRecords(fileOf(scopeId));
       // 파일이 없으면 앱과 같이 `missing` 으로 알린다(#4 안내 표시 근거).
-      if (!found) return { ...EMPTY_HARNESS_SNAPSHOT, groupId };
+      if (!found) {
+        return scope === 'project'
+          ? { ...EMPTY_HARNESS_SNAPSHOT, projectId: scopeId }
+          : { ...EMPTY_HARNESS_SNAPSHOT, groupId: scopeId };
+      }
       const snapshot = applyRecords(records);
       // 깨진 줄 수는 재생 결과에만 담는다(읽기 자체는 조용히 계속한다).
       if (skipped > 0) snapshot.warnings.unshift(`${skipped}개 레코드를 읽지 못했습니다`);
       return snapshot;
     },
-    async nextSeqFor(groupId) {
-      const { records } = await readRecords(groupStateFile(input.dataDir, groupId));
+    async nextSeqFor(scopeId) {
+      const { records } = await readRecords(fileOf(scopeId));
       return nextSeq(records);
     },
   };
@@ -85,10 +100,13 @@ function parseRecord(line: string): HarnessRecord | null {
 function isRecord(value: unknown): value is HarnessRecord {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Record<string, unknown>;
+  // 봉투는 groupId 와 projectId 중 정확히 하나만 가진다(ADR-0013). 둘 다·둘 다 없음·빈 projectId 는 깨진 줄로 센다.
+  const hasGroup = typeof candidate['groupId'] === 'string';
+  const hasProject = typeof candidate['projectId'] === 'string' && candidate['projectId'] !== '';
   return (
     typeof candidate['id'] === 'string' &&
     typeof candidate['type'] === 'string' &&
-    typeof candidate['groupId'] === 'string' &&
+    hasGroup !== hasProject &&
     typeof candidate['seq'] === 'number' &&
     typeof candidate['schemaVersion'] === 'number'
   );

@@ -35,7 +35,8 @@ export function invocationFor(scriptPath: string): string {
 }
 
 export const COMMON_FLAGS: readonly (readonly [string, string])[] = [
-  ['--group <id>', '그룹 id (모든 명령 필수)'],
+  ['--group <id>', '그룹 범위 id (--project 와 둘 중 정확히 하나 필수)'],
+  ['--project <id>', '프로젝트 범위 id — command(create-group)·say·ask·show 만 (--group 과 함께 쓰지 않는다)'],
   ['--writer <id>', '기록자 세션 id (기본 PI_SESSION_ID, 그것도 없으면 cli)'],
   ['--session <id>', '기록할 세션 id (기본은 --writer 값)'],
   ['--id <id>', '레코드 id — 같은 id 로 다시 쓰면 마지막 레코드가 이긴다'],
@@ -207,7 +208,10 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
   },
   ask: {
     summary: '사용자 질문 남기기',
-    usage: [`ask --group <id> --question "<질문>" [--option <a> ...] [--multi]`],
+    usage: [
+      `ask --group <id> --question "<질문>" [--option <a> ...] [--multi]`,
+      `ask --project <id> --question "<질문>" [--option <a> ...] [--multi]`,
+    ],
     flags: [
       ['--question <text>', '질문 본문 (필수)'],
       ['--header <text>', '질문 제목 (기본 질문)'],
@@ -217,40 +221,60 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     ],
     examples: [
       `ask --group g1 --writer s1 --question "배포 시점?" --option 지금 --option 내일`,
+      `ask --project p1 --writer bot1 --question "새 그룹 이름은?" --option 로그인 --option 결제`,
     ],
   },
   say: {
     summary: '세션 사이 메시지 남기기',
     usage: [
       `say --group <id> --text "<본문>" [--from <sessionId>] [--to <sessionId>]`,
+      `say --project <id> --text "<본문>" --to <받는 이름>`,
     ],
     flags: [
       ['--text <text>', '메시지 본문 (필수)'],
       ['--from <sessionId>', '보내는 세션 id (기본 --session 값, 생략 시 기록자)'],
-      ['--to <sessionId>', '받는 세션 id (기본 --session 값, 생략 시 기록자)'],
+      [
+        '--to <받는 이>',
+        '받는 세션 id (기본 --session 값, 생략 시 기록자). --project 범위에서는 방의 이름: Bot · <그룹>/허브 · 사용자 (공백은 - 로)',
+      ],
     ],
-    examples: [`say --group g1 --from s1 --to s2 --text "API 스키마 확정했습니다"`],
+    examples: [
+      `say --group g1 --from s1 --to s2 --text "API 스키마 확정했습니다"`,
+      `say --group g1 --to 사용자 --text "구현을 마쳤습니다"`,
+      `say --project p1 --writer bot1 --to 로그인/허브 --text "로그인 그룹을 만들었습니다. 시작하세요"`,
+      `say --project p1 --writer hub1 --to Bot --text "그룹 준비가 끝났습니다"`,
+    ],
   },
   command: {
-    summary: '워크트리·세션 조작 요청',
-    usage: [`command --group <id> --action <action> --target <id> [--value "<새 이름>"]`],
+    summary: '워크트리·세션·그룹 조작 요청',
+    usage: [
+      `command --group <id> --action <action> --target <id> [--value "<새 이름>"]`,
+      `command --project <id> --action create-group --value "<그룹 이름>" --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
+      `command --group <id> --action create-session --role planner|implementer|reviewer --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
+    ],
     flags: [
       [
         '--action <action>',
-        'remove-worktree | rename-worktree | remove-session | rename-session (필수)',
+        'remove-worktree | rename-worktree | remove-session | rename-session | create-group | create-session (필수)',
       ],
-      ['--target <id>', '대상 워크트리 또는 세션 id (필수)'],
-      ['--value <text>', 'rename 일 때 새 이름'],
+      ['--target <id>', '대상 워크트리 또는 세션 id (create-group 에서는 쓰지 않고, create-session 에서는 기존 워크트리를 쓸 때만)'],
+      ['--value <text>', 'rename 일 때 새 이름, create-group 은 그룹 이름, create-session 은 세션 표시 이름'],
+      ['--preset <kind>', 'create-group 의 프리셋: feature | loop | manual (필수)'],
+      ['--prompt <text>', 'create-group 은 그룹 허브의 첫 프롬프트, create-session 은 세션에 줄 지시 (필수)'],
+      ['--role <role>', 'create-session 의 역할: planner | implementer | reviewer (필수)'],
+      ['--repo <path>', 'create-session 이 일할 프로젝트 저장소 경로 (필수)'],
     ],
     examples: [
       `command --group g1 --writer hub --action rename-worktree --target wt1 --value "로그인 API"`,
+      `command --project p1 --writer bot1 --action create-group --value "로그인" --preset feature --prompt "로그인 화면을 만든다"`,
+      `command --group g1 --writer hub1 --action create-session --role implementer --value "구현자" --repo "C:/work/web" --prompt "로그인 API 를 구현한다"`,
     ],
   },
   show: {
-    summary: '그룹 상태 스냅샷(JSON) 출력',
-    usage: [`show --group <id>`],
+    summary: '그룹·프로젝트 상태 스냅샷(JSON) 출력',
+    usage: [`show --group <id>`, `show --project <id>`],
     flags: [],
-    examples: [`show --group g1`],
+    examples: [`show --group g1`, `show --project p1`],
   },
   archive: {
     summary: '아카이브된 Goal 과 Audit 이력 출력',

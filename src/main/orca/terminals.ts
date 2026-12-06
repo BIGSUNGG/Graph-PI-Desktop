@@ -4,7 +4,7 @@
  */
 import type { OrcaTerminalOutput, OrcaTerminalState } from '../../shared/contract/orca.ts'
 import { orcaJson, type OrcaRunResult } from './cli.ts'
-import { isRecord, pickString, pickTerminalState } from './types.ts'
+import { isRecord, pickString, pickTerminalHandle, pickTerminalState } from './types.ts'
 
 const WAIT_GRACE_MS = 5_000
 const DEFAULT_WAIT_MS = 30_000
@@ -32,6 +32,33 @@ function normalizeTerminalOutput(raw: unknown, fallbackId: string): OrcaTerminal
     pickString(nested, ['output', 'text', 'buffer', 'content', 'screen']) ??
     ''
   return { terminalId, state, output }
+}
+
+const CREATE_TIMEOUT_MS = 60_000
+
+/**
+ * `orca terminal create --worktree path:<cwd> --title <제목> --shell <쉘> --command <한 줄>` — 실측 결과의 핸들은 `terminal.handle` 이다.
+ * 제목·명령은 execFile argv 로 가므로 쉘 인용은 명령 문자열 안에서만 필요하다(`pi/launch.ts`).
+ */
+export async function createTerminal(req: {
+  cwd: string
+  title: string
+  command: string
+  shell: string
+}): Promise<OrcaRunResult<{ terminalId: string }>> {
+  const args = ['terminal', 'create', '--worktree', `path:${req.cwd}`, '--title', req.title, '--shell', req.shell, '--command', req.command]
+  const res = await orcaJson<unknown>(args, { timeoutMs: CREATE_TIMEOUT_MS })
+  if (!res.ok) return res
+  const terminalId = pickTerminalHandle(res.result)
+  if (terminalId === null) return { ok: false, error: 'orca: terminal create 응답에 터미널 핸들이 없습니다' }
+  return { ok: true, result: { terminalId } }
+}
+
+/** `orca terminal close --terminal <handle>` — 터미널 하나(창 하나)만 닫는다. */
+export async function closeTerminal(terminalId: string): Promise<OrcaRunResult<void>> {
+  const res = await orcaJson<unknown>(['terminal', 'close', '--terminal', terminalId])
+  if (!res.ok) return res
+  return { ok: true, result: undefined }
 }
 
 export async function sendToTerminal(terminalId: string, text: string): Promise<OrcaRunResult<void>> {

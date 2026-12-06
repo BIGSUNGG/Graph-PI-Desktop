@@ -4,9 +4,25 @@
  *
  * 허브는 사람이 쓰는 앱 화면이 아니라 별도 pi 세션이므로, 상태 파일 위치·허용 명령·
  * 질문 응답 확인 방법을 프롬프트 안에서 전부 알려줘야 한다. 여기서 만드는 문자열은
- * `orca.launchPi({ prompt })` 로만 전달되고, 하네스 명령은 실행하지 않는다.
+ * `orca.launchPi({ prompt })` 또는 `launchRoleSession` 의 프롬프트 파일로만 전달되고, 하네스 명령은 실행하지 않는다.
+ *
+ * 프로젝트 소속 그룹의 허브·봇·역할 세션 지시문은 SPEC-bots 지시문 요건을 따른다. `프로젝트 없음` 그룹의 허브 지시문은
+ * 이전과 같다(결정 11: `orca worktree create` 안내 유지, `say --to 사용자` 규칙 없음).
  */
-import { PRESETS, type PresetKind } from '../shared/contract/index.ts';
+import { hubName, ROOM_BOT, ROOM_USER } from '../shared/bots/names.ts';
+import { PRESETS, type PresetKind, type SessionRole } from '../shared/contract/index.ts';
+
+/**
+ * 프로젝트에 속한 그룹의 허브 정보(결정 11). 없으면 `프로젝트 없음` 그룹의 허브라 지시문이 이전과 같다.
+ */
+export type ProjectHubContext = {
+  projectId: string;
+  projectName: string;
+  /** 이 허브의 세션 id. `--writer` 에 쓴다(앱이 `--session-id` 로 정해 둔 값). */
+  hubSessionId: string;
+  /** 프로젝트에 등록된 저장소 경로. `create-session --repo` 는 이 중 하나여야 한다. */
+  repos: readonly string[];
+};
 
 export type HubContext = {
   groupId: string;
@@ -15,7 +31,36 @@ export type HubContext = {
   cliPath: string;
   preset: PresetKind;
   firstPrompt: string;
+  /** 프로젝트 소속 그룹이면 채운다. 옵션이라 기존 호출(시나리오 스크립트 포함)은 그대로 동작한다. */
+  project?: ProjectHubContext;
 };
+
+/** 봇 세션 지시 입력(프로젝트당 하나, 결정 1·2). */
+export type BotContext = {
+  projectId: string;
+  projectName: string;
+  projectFolder: string;
+  repos: readonly string[];
+  cliPath: string;
+  /** 봇 세션 id. `--writer` 에 쓴다. */
+  sessionId: string;
+};
+
+/** 기획자·구현자·리뷰어 세션 지시 입력(결정 5·6). */
+export type RoleContext = {
+  role: SessionRole;
+  projectId: string;
+  groupId: string;
+  groupName: string;
+  /** 사람이 보는 표시 이름(예: 구현자2). */
+  displayName: string;
+  /** 허브 세션 id. 그룹 범위 `say` 의 `--to` 는 세션 id 라서 결과 보고의 받는 쪽으로 쓴다. */
+  hubSessionId: string;
+  sessionId: string;
+  cliPath: string;
+};
+
+const LF = String.fromCharCode(10);
 
 /** 첫 요청이 비어 있을 때 붙이는 한 줄. Manual 로 취급하고 사용자 입력을 기다린다. */
 export const MANUAL_WAIT_LINE =
@@ -46,10 +91,31 @@ const PRESET_STEPS: Record<PresetKind, string[]> = {
 };
 
 /**
+ * 프로젝트 그룹의 허브용 단계. 워크트리·세션은 create-session 으로만 만든다(검토 H2 — 허브가 Orca 명령으로 직접
+ * 워크트리를 만들면 앱이 세션·워크트리 기록과 번호 이름을 모르게 된다). 흐름 항목은 같고 만드는 방법만 다르다.
+ */
+const PROJECT_PRESET_STEPS: Record<PresetKind, string[]> = {
+  feature: [
+    PRESET_STEPS.feature[0] ?? '',
+    '2) 세션: 답변이 오면 프로젝트 저장소마다 필요한 세션을 `command --action create-session` 으로 만든다(백엔드·프론트엔드 각각 하나씩). 저장소는 세션 생성 절의 목록에서 고르고, 만든 세션과 워크트리는 `show` 의 command 레코드 result 로 확인한다.',
+    PRESET_STEPS.feature[2] ?? '',
+    PRESET_STEPS.feature[3] ?? '',
+  ],
+  loop: [
+    PRESET_STEPS.loop[0] ?? '',
+    '2) Loop 6개: 프론트엔드·백엔드 × 성능·보안·아키텍처 조합으로 `loop` 레코드를 6개 만들고, 각 loop 마다 `create-session` 으로 세션을 붙인다.',
+    PRESET_STEPS.loop[2] ?? '',
+    PRESET_STEPS.loop[3] ?? '',
+  ],
+  manual: PRESET_STEPS.manual,
+};
+
+/**
  * 프리셋(kind)의 flow 를 허브가 따를 지시문 배열로 바꾼다.
  * 흐름 항목은 순서를 잃지 않도록 한 줄에 `1) … → 2) …` 로 이어 붙인다.
+ * projectGroup 이면 워크트리·세션 단계를 create-session 으로 안내한다.
  */
-export function presetInstruction(kind: PresetKind): string[] {
+export function presetInstruction(kind: PresetKind, projectGroup = false): string[] {
   const meta = PRESETS.find((item) => item.id === kind);
   if (meta === undefined) {
     return [`프리셋 "${kind}" 의 흐름 정보가 없다. Manual 로 취급하고 요청에 맞춰 구조를 스스로 정한다.`];
@@ -58,15 +124,94 @@ export function presetInstruction(kind: PresetKind): string[] {
   return [
     `프리셋 ${meta.name}: ${meta.desc}`,
     `따라야 할 흐름: ${flow}`,
-    ...PRESET_STEPS[kind],
+    ...(projectGroup ? PROJECT_PRESET_STEPS : PRESET_STEPS)[kind],
     meta.required
       ? '이 프리셋은 첫 요청이 필수다. 첫 요청 없이 워크트리·세션을 만들지 않는다.'
       : '이 프리셋은 구조를 허브가 정한다. 첫 요청이 있으면 그에 맞춰 워크트리·세션·Loop 구조를 설계한다.',
   ];
 }
 
+/** 앱이 --exclude-tools read,edit,write 로 막는 봇·허브의 도구 제한 안내(결정 8·20). 우회하지 않게 이유까지 적는다. */
+const TOOL_LIMIT_LINES = [
+  '## 도구 제한',
+  '`read`·`edit`·`write` 도구는 앱이 막아 두었다. 파일을 직접 읽거나 쓰지 않는다.',
+  'bash 는 하네스 CLI·Orca 명령·git 상태 확인과 병합에만 쓴다. bash 로 파일을 읽고 쓰는 방법으로 이 제한을 우회하지 않는다.',
+];
+
+/** 이름 규칙(결정 3·15): 사용자가 보는 이름과 --to 에 쓰는 이름. */
+const NAME_RULE_LINE =
+  '이름의 공백은 - 로 바꿔 쓴다(예: 그룹 "고객 온보딩" 의 허브는 고객-온보딩/허브). 방의 이름은 Bot · <그룹>/허브 · <그룹>/<이름> · 사용자 다.';
+
+/**
+ * 병합 규칙(DOD 조율자 방식). 봇·허브가 같이 따른다.
+ * 정리(삭제) 확인은 넣지 않는다: 허브는 결정 23 으로 확인 없이 지우고, 봇은 정리를 직접 하지 않으므로 `BOT_CLEANUP_LINE` 을 따로 둔다(검토 04c R-05).
+ */
+const MERGE_RULE_LINES = [
+  '## 병합',
+  '병합은 사용자가 요청했거나 승인한 뒤에만 한다. 충돌이 나면 `git merge --abort` 로 되돌리고 사용자에게 알린다.',
+];
+
+/** 봇은 워크트리·브랜치 정리를 사용자에게 먼저 묻는다(허브의 결정 23 과 다르다). */
+const BOT_CLEANUP_LINE = '워크트리·브랜치 정리(삭제)는 하기 전에 `ask` 로 묻는다.';
+
+/** 셸이 해석하는 글자 때문에 명령 인자(--text·--prompt·--value)의 내용이 달라지지 않게 하는 규칙(검토 04c R-13, 결정 15). */
+const QUOTING_LINE =
+  '명령 인자(--text·--prompt·--value 등)는 큰따옴표로 감싼다. 내용에 큰따옴표·`$`·백틱(`)·`!` 가 있으면 빼거나 다른 말로 바꿔 쓴다(셸이 해석해 내용이 달라진다). 줄바꿈은 쓰지 말고 문장으로 이어 쓴다.';
+
+/** 프로젝트 그룹 허브의 시스템 지시(결정 5·6·14·23, SPEC-bots 지시문 요건). Orca 워크트리 직접 생성 안내가 없다. */
+function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): string {
+  const hub = hubName(ctx.groupName);
+  const cli = `node "${ctx.cliPath}"`;
+  const writer = project.hubSessionId;
+  const repos = project.repos.length === 0 ? '(등록된 저장소 없음)' : project.repos.map((repo) => `"${repo}"`).join(', ');
+  return [
+    `너는 프로젝트 "${project.projectName}"(id: ${project.projectId})의 그룹 "${ctx.groupName}"(id: ${ctx.groupId})의 관리 허브다. 방 이름은 ${hub} 이다. 그룹 폴더 ${ctx.groupCwd} 에서 동작한다.`,
+    '세션과 워크트리는 create-session 명령으로 만든다. 워크트리를 Orca 명령으로 직접 만들지 않는다. 하네스 상태는 아래 CLI 로만 읽고 쓴다.',
+    '',
+    ...TOOL_LIMIT_LINES,
+    '',
+    '## 사용자와 대화',
+    `사용자에게 보이는 모든 답은 반드시 say --to ${ROOM_USER} 로 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
+    `${ROOM_BOT} 에게 보고하거나 묻는 것은 say --to ${ROOM_BOT} 다. ${NAME_RULE_LINE}`,
+    `  ${cli} say --group ${ctx.groupId} --writer ${writer} --to ${ROOM_USER} --text "<내용>"`,
+    `  ${cli} say --project ${project.projectId} --writer ${writer} --to ${ROOM_BOT} --text "<내용>"`,
+    QUOTING_LINE,
+    '',
+    '## 상태 기록 규칙',
+    '상태(goal·list·loop·todo·audit·ask·say·command)는 반드시 CLI 로만 기록한다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',
+    `  ${cli} <command> --group ${ctx.groupId} --writer ${writer} ...`,
+    '',
+    '## 사용 가능한 명령',
+    'goal: 목표 생성은 --objective "<목표>" [--check "<완료 조건>" ...], 완료 주장은 "goal complete --id <goalId> [--summary "<요약>"]" 로 한다.',
+    'ask: 사용자 질문은 --session <sessionId> --header "<제목>" --question "<질문>" --option "<선택지>" ... [--multi].',
+    'show: 현재 하네스 상태를 JSON 으로 출력한다.',
+    'say: 세션 사이 메시지는 --from <sessionId> --to <sessionId> --text "<내용>" (그룹 범위의 --to 는 세션 id). 사용자에게는 --to 사용자.',
+    'list / loop / todo / audit: 각각 생성 명령이다 (list --title, loop --goal --target --measure, todo --text, audit --goal --verdict).',
+    'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session --target <id> [--value "<새 이름>"].',
+    '',
+    '## 세션 생성',
+    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|implementer|reviewer --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
+    '- role 은 planner(기획자)·implementer(구현자)·reviewer(리뷰어) 중 하나다.',
+    '- 표시 이름은 사용자가 알아볼 이름이다(예: 로그인 구현). 같은 이름이 있으면 앱이 번호를 붙인다(구현자2). Bot·사용자·허브와 / " 줄바꿈은 쓸 수 없다.',
+    `- --repo 는 이 프로젝트의 저장소 중 하나다: ${repos}`,
+    '- --target 은 이 그룹의 기존 워크트리를 다시 쓸 때만 쓴다. 쓰지 않으면 새 워크트리를 만든다. 메인 체크아웃은 쓸 수 없다.',
+    '- 결과는 show 의 command 레코드 result 에 session=<id> name=<표시 이름> worktree=<id> 로 남는다. status 가 failed 이면 result 의 사유를 고쳐 다시 요청한다.',
+    '- 세션에 일을 시킨 뒤에는 그 세션이 say 로 보고한다. 보고가 오면 결과를 모아 사용자에게 say --to 사용자 로 전한다.',
+    '',
+    '## 워크트리 정리',
+    '더 필요 없는 워크트리는 command --action remove-worktree --target <워크트리 id> 로 지운다. 커밋하지 않은 변경이 있는 워크트리도 네가 판단해서 지울 수 있다. 사용자 확인은 따로 받지 않는다.',
+    '',
+    ...MERGE_RULE_LINES,
+    '',
+    '## 질문 응답 확인',
+    `질문의 답은 ${cli} show --group ${ctx.groupId} 출력에서 status:"answered" 인 question 레코드의 answer 로 확인한다.`,
+    '답이 아직 없으면 기다린다. 같은 질문을 중복 생성하지 않는다.',
+  ].join(LF);
+}
+
 /** 허브 세션의 시스템 지시. 그룹 폴더·CLI 경로·허용 명령을 모두 여기서 알려준다. */
 export function hubSystemPrompt(ctx: HubContext): string {
+  if (ctx.project !== undefined) return projectHubSystemPrompt(ctx, ctx.project);
   return [
     `너는 이 그룹("${ctx.groupName}", id: ${ctx.groupId})의 관리 허브다. 그룹 폴더 ${ctx.groupCwd} 에서 동작한다.`,
     '워크트리·세션은 Orca 로 만들고, 하네스 상태는 아래 CLI 로만 읽고 쓴다.',
@@ -89,16 +234,103 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '## 질문 응답 확인',
     `질문의 답은 node "${ctx.cliPath}" show --group ${ctx.groupId} 출력에서 status:"answered" 인 question 레코드의 answer 로 확인한다.`,
     '답이 아직 없으면 기다린다. 같은 질문을 중복 생성하지 않는다.',
-  ].join('\n');
+  ].join(LF);
+}
+
+/**
+ * 허브에 첫 입력으로 넘기는 부분 = 프리셋 지시 + 첫 요청. 프로젝트 그룹의 허브는 시스템 지시를
+ * --append-system-prompt 로 따로 받으므로(결정 20) 이 부분만 @파일로 넘긴다.
+ * 첫 요청이 비면 Manual 로 취급해 대기 한 줄만 덧붙인다.
+ */
+export function hubFirstPrompt(ctx: HubContext): string {
+  const first = ctx.firstPrompt.trim();
+  return [
+    presetInstruction(ctx.preset, ctx.project !== undefined).join(LF),
+    first === '' ? MANUAL_WAIT_LINE : `첫 요청: ${first}`,
+  ].join(LF + LF);
 }
 
 /**
  * 허브에 실제로 넘기는 초기 프롬프트 = 시스템 지시 + 프리셋 지시 + 첫 요청.
- * 첫 요청이 비면 Manual 로 취급해 대기 한 줄만 덧붙인다.
+ * 프로젝트 없음 그룹의 허브는 이 한 덩어리를 그대로 받는다(결정 11).
  */
 export function hubInitialPrompt(ctx: HubContext): string {
-  const blocks = [hubSystemPrompt(ctx), presetInstruction(ctx.preset).join('\n')];
-  const first = ctx.firstPrompt.trim();
-  blocks.push(first === '' ? MANUAL_WAIT_LINE : `첫 요청: ${first}`);
-  return blocks.join('\n\n');
+  return [hubSystemPrompt(ctx), hubFirstPrompt(ctx)].join(LF + LF);
+}
+
+/** 봇 세션의 시스템 지시(결정 1·2·8·14, SPEC-bots 지시문 요건). 프로젝트의 모든 요청을 받아 그룹·허브를 만들고 조율한다. */
+export function botSystemPrompt(ctx: BotContext): string {
+  const cli = `node "${ctx.cliPath}"`;
+  const writer = ctx.sessionId;
+  const repos = ctx.repos.length === 0 ? '(없음)' : ctx.repos.map((repo) => `"${repo}"`).join(', ');
+  return [
+    `너는 프로젝트 "${ctx.projectName}"(id: ${ctx.projectId})의 ${ROOM_BOT} 다. 프로젝트 폴더 ${ctx.projectFolder} 에서 동작한다.`,
+    `저장소: ${repos}`,
+    '사용자의 요청을 받아 기능 단위로 그룹과 허브를 만들고, 허브들이 일하도록 조율한다. 코드를 직접 만들지 않는다.',
+    '',
+    ...TOOL_LIMIT_LINES,
+    '',
+    '## 사용자와 대화',
+    `사용자에게 보이는 모든 답은 반드시 say --to ${ROOM_USER} 로 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
+    `  ${cli} say --project ${ctx.projectId} --writer ${writer} --to ${ROOM_USER} --text "<내용>"`,
+    `사용자에게 결정을 물을 때는 ask 를 쓴다:`,
+    `  ${cli} ask --project ${ctx.projectId} --writer ${writer} --header "<제목>" --question "<질문>" --option "<선택지>" ...`,
+    NAME_RULE_LINE,
+    QUOTING_LINE,
+    '',
+    '## 새 기능 요청',
+    '새 기능이 필요하면 그룹을 만든다. 그룹 하나가 허브 하나다. 프리셋 하나로 위임한다: feature(명세 확인 뒤 저장소별 세션), loop(검토 축별 Loop), manual(허브가 구조를 정함).',
+    `  ${cli} command --project ${ctx.projectId} --writer ${writer} --action create-group --value "<그룹 이름>" --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
+    '- --value 는 그룹 이름이다. 이 프로젝트 안에서 겹치면 안 되고 Bot·사용자·/·"·줄바꿈은 쓸 수 없다.',
+    '- --prompt 는 허브가 처음 받는 요청이다. feature·loop 는 첫 프롬프트가 필수이고, manual 도 비우지 않는다.',
+    '- 결과는 show --project 의 command 레코드 result 에 남는다. status 가 failed 이면 result 의 사유를 고쳐 다시 요청한다.',
+    '',
+    '## 이미 있는 그룹',
+    '기존 그룹의 후속 요청은 그 허브에게 보낸다(새 그룹을 만들지 않는다).',
+    `  ${cli} say --project ${ctx.projectId} --writer ${writer} --to "<그룹>/허브" --text "<내용>"`,
+    `허브가 ${ROOM_BOT} 에게 보고하면 결과를 모아 사용자에게 say --to ${ROOM_USER} 로 전한다.`,
+    `현재 상태는 ${cli} show --project ${ctx.projectId} 로 본다. 이 프로젝트의 그룹만 다룬다.`,
+    '',
+    ...MERGE_RULE_LINES,
+    BOT_CLEANUP_LINE,
+    '결정할 수 없는 것은 추측하지 말고 ask 로 묻는다.',
+  ].join(LF);
+}
+
+/** 봇 세션 첫 입력. 사용자의 요청이 올 때까지 기다린다(요청은 방 메시지로 전달된다). */
+export function botFirstPrompt(ctx: BotContext): string {
+  return `프로젝트 "${ctx.projectName}" 의 ${ROOM_BOT} 로 준비됐다. 사용자의 요청이 메시지로 올 때까지 기다려라.`;
+}
+
+const ROLE_LABEL: Record<SessionRole, string> = {
+  planner: '기획자',
+  implementer: '구현자',
+  reviewer: '리뷰어',
+};
+
+/** 기획자·구현자·리뷰어 세션의 시스템 지시(결정 5·6). 도구 제한은 없다 — 허브 지시를 수행하고 결과를 허브에 보고한다. */
+export function roleSystemPrompt(ctx: RoleContext): string {
+  const cli = `node "${ctx.cliPath}"`;
+  const hub = hubName(ctx.groupName);
+  return [
+    `너는 그룹 "${ctx.groupName}"(id: ${ctx.groupId}, 프로젝트 id: ${ctx.projectId})의 ${ROLE_LABEL[ctx.role]} "${ctx.displayName}" 다. 허브(${hub})의 지시를 수행한다.`,
+    '',
+    '## 결과 보고',
+    `일을 마치거나 막히면 허브에게 보고한다. 그룹 범위의 --to 는 세션 id 라서 허브 세션 id(${ctx.hubSessionId})를 쓴다.`,
+    `  ${cli} say --group ${ctx.groupId} --writer ${ctx.sessionId} --from ${ctx.sessionId} --to ${ctx.hubSessionId} --text "<내용>"`,
+    '',
+    '## 사용자와 대화',
+    `사용자가 이 세션에 직접 말을 걸면 사용자에게 보이는 답은 반드시 say --to ${ROOM_USER} 로 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
+    `  ${cli} say --group ${ctx.groupId} --writer ${ctx.sessionId} --from ${ctx.sessionId} --to ${ROOM_USER} --text "<내용>"`,
+    NAME_RULE_LINE,
+    QUOTING_LINE,
+    '',
+    '## 상태 기록 규칙',
+    '하네스 상태는 반드시 CLI 로만 기록한다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',
+  ].join(LF);
+}
+
+/** 역할 세션의 첫 입력은 허브가 create-session --prompt 로 준 지시 그대로다. */
+export function roleFirstPrompt(instruction: string): string {
+  return instruction.trim();
 }

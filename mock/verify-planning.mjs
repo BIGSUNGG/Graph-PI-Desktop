@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,22 +42,154 @@ const reload = async () => { await page.goto(url); await page.waitForTimeout(500
 await page.goto(url);
 await page.waitForTimeout(500);
 
-// 1. group create / preset required / manual / empty group
-await page.click('#group-new');
-await page.waitForTimeout(250);
-if (await page.locator('.preset').count() < 3) errs.push('preset cards < 3');
-await shot('planning-group-create.png');
-await page.fill('#dlg-gname', '빈 오케스트레이션');
-await page.click('#dlg-ok');
-await page.waitForTimeout(250);
-await shot('planning-group-required.png');
-await contains('#dialog', '이 프리셋은 첫 프롬프트가 필요합니다.', 'preset required error');
-await page.click('[data-preset="manual"]');
-await page.waitForTimeout(160);
+// 1. 프로젝트 ⊃ 그룹 사이드바 · 사용자 그룹 생성 UI 없음 · Manual 그룹
+if (await page.locator('#group-new').count() || await page.locator('[title="새 그룹"]').count()) errs.push('user group-create entry still present');
+await contains('.sidebar', '프로젝트 없음', 'sidebar 프로젝트 없음 section');
+await contains('.sidebar', 'Nimbus 웹', 'sidebar project list');
+await shot('planning-sidebar-projects.png', page.locator('.sidebar'));
+await group('g-manual');
 await shot('planning-manual.png');
+
+// 1b. Bots 방: 시간순 `<보낸> : @<받는> 본문` · @사용자 · @ 후보 · 자동 @Bot · 질문 카드 · 도구/사고 기록 없음
+await go('bots');
+await shot('planning-bots-room.png');
+await contains('#bots-log', '고객-온보딩/허브', 'room dash names');
+if (!/사용자\s*:\s*@Bot/.test(await page.locator('#bots-log').innerText())) errs.push('room user -> @Bot line missing');
+if (!/Bot\s*:\s*@사용자/.test(await page.locator('#bots-log').innerText())) errs.push('room @사용자 reply missing');
+if (await page.locator('#bots-log .tool-row, #bots-log .think').count()) errs.push('room shows tool/think rows');
+// command 레코드(create-group·create-session)의 --prompt 는 방 줄로 합성된다(설계 검토 H1).
+if (await page.locator('#bots-log [data-via="create-group"]').count() < 1 || await page.locator('#bots-log [data-via="create-session"]').count() < 1) errs.push('room command-origin lines missing');
+await page.focus('#bots-input');
+await page.keyboard.type('@');
+await page.waitForTimeout(160);
+if (await page.locator('#bots-menu [data-name]').count() < 5) errs.push('@ participant popup < 5 candidates');
+await shot('planning-bots-at-popup.png');
+await page.keyboard.press('Escape');
+await page.fill('#bots-input', '로그인 기능을 추가해줘');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(250);
+if (!/사용자\s*:\s*@Bot\s+로그인 기능을 추가해줘/.test(await page.locator('#bots-log').innerText())) errs.push('no-@ message did not get @Bot');
+await page.fill('#bots-input', '@없는이름 안녕');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(160);
+await contains('#bots-status', '받는 이름을 찾을 수 없습니다', 'unknown @ name error');
+await page.fill('#bots-input', '');
+const roomQ = await page.locator('#bots-log [data-act="ask-answer"]').count();
+if (!roomQ) errs.push('room pending question card missing');
+await shot('planning-bots-question.png');
+await page.locator('#bots-log [data-act="ask-answer"]').first().click();
+await page.waitForTimeout(250);
+if ((await page.locator('#bots-log [data-act="ask-answer"]').count()) >= roomQ) errs.push('room question not answered');
+await page.click('[data-proj]:has-text("인프라 운영")');
+await page.waitForTimeout(250);
+await shot('planning-bots-failed.png');
+await contains('#bots-banner', '봇을 시작하지 못했습니다', 'bot start failure banner');
+
+// 1c. 프로젝트 대화상자: 생성 · 편집(사용 중 저장소) · 삭제(이름 입력) · 그룹 이동 오류 · 역할별 모델
+await page.click('#project-new');
+await page.waitForTimeout(220);
 await page.click('#dlg-ok');
-await page.waitForTimeout(350);
-await shot('planning-group-created.png');
+await page.waitForTimeout(200);
+await contains('#dialog', '프로젝트 이름을 입력하세요.', 'project create name error');
+await contains('#dialog', '저장소를 하나 이상 추가하세요.', 'project create repo error');
+await page.fill('#dlg-prepo', String.raw`C:\Users\DAESUNG\work\notes`);
+await page.click('#dlg-prepo-add');
+await contains('#dialog', 'git 저장소가 아닙니다.', 'project create not-git error');
+await page.fill('#dlg-prepo', String.raw`C:\Users\DAESUNG\work\docs`);
+await page.click('#dlg-prepo-add');
+await page.fill('#dlg-pname', '문서 사이트');
+await shot('planning-project-create.png');
+await page.keyboard.press('Escape');
+await page.locator('[data-proj-edit]').first().click({ force: true });
+await page.waitForTimeout(220);
+await contains('#dialog', '사용 중이라 제거할 수 없습니다', 'project edit in-use repo');
+if (await page.locator('[data-repo-del][disabled]').count() < 1) errs.push('in-use repo remove button not disabled');
+await shot('planning-project-edit.png');
+await page.click('.dlg-extra');
+await page.waitForTimeout(220);
+await contains('#dialog', '이 삭제는 되돌릴 수 없습니다', 'project delete irreversible');
+await contains('#dialog', '병합되지 않은 브랜치', 'project delete unmerged list');
+await contains('#dlg-pdel-excluded', '제외한 항목', 'project delete excluded heading');
+await contains('#dialog', '메인 워크트리', 'project delete excluded main worktree');
+await contains('#dlg-pdel-kept', '남겨 둘 항목', 'project delete kept heading');
+await contains('#dlg-pdel-unchecked', '확인 불가', 'project delete unchecked heading');
+await contains('#dialog', 'notes.txt', 'project delete kept path');
+if (!(await page.locator('#dlg-ok').isDisabled())) errs.push('project delete enabled without name');
+await shot('planning-project-delete.png');
+await page.fill('#dlg-pdel-name', 'Nimbus 웹');
+if (await page.locator('#dlg-ok').isDisabled()) errs.push('project delete not enabled by exact name');
+// 결정 21: 삭제를 누르면 먼저 멈추고 목록을 다시 계산한다. 달라졌으면 지우지 않고 새 목록으로 다시 그린다(이름 입력칸 비움).
+await contains('#dialog', '목록을 다시 확인합니다', 'project delete recheck note');
+await page.click('#dlg-pdemo-changed');
+await page.click('#dlg-ok');
+await page.waitForTimeout(220);
+await contains('#dlg-pdel-changed', '삭제 대상이 바뀌었습니다', 'project delete changed alert');
+if ((await page.locator('#dlg-pdel-changed').getAttribute('role')) !== 'alert') errs.push('changed alert is not role=alert');
+if ((await page.inputValue('#dlg-pdel-name')) !== '' || !(await page.locator('#dlg-ok').isDisabled())) errs.push('changed delete must clear the name and disable ok');
+if (!(await page.evaluate(() => window.MOCK.projects.some(p => p.id === 'p-nimbus')))) errs.push('project deleted although the list changed');
+await shot('planning-project-delete-changed.png');
+await page.keyboard.press('Escape');
+// 삭제가 일부만 되고 멈춘 프로젝트: 사이드바 `삭제 실패 · 다시 시도`, 방에서는 메시지를 받지 않는다.
+await contains('.sidebar', '삭제 실패 · 다시 시도', 'sidebar delete retry row');
+await page.locator('[data-proj-retry]').click({ force: true });
+await page.waitForTimeout(220);
+await contains('#dialog', '남은 항목만 다시 지웁니다', 'project delete retry last error');
+await shot('planning-project-delete-retry.png');
+await page.keyboard.press('Escape');
+const manualGid = await page.evaluate(() => window.MOCK.groups.find(g => g.name === '보안 점검').id);
+await page.locator(`[data-grp-edit="${manualGid}"]`).click({ force: true });
+await page.waitForTimeout(220);
+await page.selectOption('#dlg-gproject', { label: 'Nimbus 웹' });
+await contains('#dlg-gproject-err', '이동할 수 없습니다', 'group move repo mismatch error');
+// 결정 24: 프로젝트 그룹은 부모 저장소 입력이 없고, 새 그룹 이름에는 이름 규칙(금지 문자·유일성)을 적용한다.
+if (await page.locator('#dlg-grepo-wrap').isVisible()) errs.push('parent repo input must be hidden for a project group');
+await page.fill('#dlg-gedit', 'a/b');
+await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename forbidden char error');
+if ((await page.locator('#dlg-gname-err').getAttribute('role')) !== 'alert') errs.push('group name error is not role=alert');
+await page.fill('#dlg-gedit', '고객-온보딩');
+await contains('#dlg-gname-err', '이미 있는 그룹 이름입니다.', 'group rename duplicate (- form) error');
+if (!(await page.locator('#dlg-ok').isDisabled())) errs.push('group edit ok must be disabled on a name error');
+await page.fill('#dlg-gedit', 'Bot');
+await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename reserved word error');
+// 결정 27·28·29: 예약어는 대소문자 무시, 그룹 금지 문구에 허브가 없고, 그룹 `허브`는 허용, Windows 예약 장치 이름은 거부.
+await page.fill('#dlg-gedit', 'bOt');
+await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename reserved word is case-insensitive');
+if ((await page.locator('#dlg-gname-err').innerText()).includes('허브')) errs.push('group name forbidden message must not mention 허브');
+await page.fill('#dlg-gedit', 'NUL');
+await contains('#dlg-gname-err', 'Windows에서 쓸 수 없는 이름입니다.', 'group rename windows reserved name error');
+await page.fill('#dlg-gedit', '허브');
+if (await page.locator('#dlg-gname-err').innerText() !== '') errs.push('group name 허브 must be allowed');
+await page.fill('#dlg-gedit', 'Bot');
+await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename reserved word error again');
+await shot('planning-group-move.png');
+await page.keyboard.press('Escape');
+await page.click('#settings-open');
+await page.waitForTimeout(220);
+if (await page.locator('#dialog select').count() !== 10) errs.push('role model slots != 5 x (model, thinking)');
+await contains('#dialog', '비워 두면 pi 기본 모델을 씁니다', 'role model blank note');
+await page.click('#dlg-models-loading-demo');
+await contains('#dlg-models-loading', '모델 목록을 읽는 중입니다…', 'role model loading text');
+await page.click('#dlg-models-loading-demo');
+await page.click('#dlg-settings-save-fail');
+await page.click('#dlg-ok');
+await contains('#dlg-settings-save-error', '설정을 저장하지 못했습니다', 'role model save failure stays in dialog');
+if (await page.locator('#dialog select').count() !== 10) errs.push('settings dialog closed after save failure');
+await shot('planning-role-models.png');
+await page.keyboard.press('Escape');
+// 결정 33: 앱이 만들지 않은 항목이 있어도 삭제는 성공으로 끝나고 남긴 경로를 대화상자 안 문구로 알린다. 이 프로젝트는 여기서 사라진다.
+await page.locator('[data-proj-edit]').first().click({ force: true });
+await page.waitForTimeout(220);
+await page.click('.dlg-extra');
+await page.waitForTimeout(220);
+await page.fill('#dlg-pdel-name', 'Nimbus 웹');
+await page.click('#dlg-ok');
+await page.waitForTimeout(220);
+await contains('#dlg-pdel-result', 'notes.txt', 'project delete kept result path');
+if ((await page.locator('#dlg-pdel-result').getAttribute('role')) !== 'status') errs.push('delete result is not role=status');
+if (await page.locator('#dlg-ok').isVisible()) errs.push('delete result dialog must offer only the close button');
+if (await page.evaluate(() => window.MOCK.projects.some(p => p.id === 'p-nimbus'))) errs.push('project not deleted when only kept items remain');
+await shot('planning-project-delete-kept.png');
+await page.keyboard.press('Escape');
 await reload();
 
 // 2. feature board / sessions / question
@@ -335,7 +467,7 @@ const rows = md.split('\n').filter(l => /^\|\s*\d+\s*\|/.test(l));
 if (rows.length < 44) errs.push('COVERAGE rows < 44: ' + rows.length);
 for (const r of rows) {
   if (!/`planning-[a-z-]+\.png`/.test(r)) errs.push('COVERAGE row missing screenshot: ' + r.slice(0, 60));
-  if (!/(SPEC-hub-orchestration|SPEC-graph-pi-ade|같은 문서)/.test(r)) errs.push('COVERAGE row missing SPEC ref: ' + r.slice(0, 60));
+  if (!/(SPEC-hub-orchestration|SPEC-graph-pi-ade|SPEC-bots|같은 문서)/.test(r)) errs.push('COVERAGE row missing SPEC ref: ' + r.slice(0, 60));
 }
 const refs = [...new Set([...md.matchAll(/`(planning-[a-z-]+\.png)`/g)].map(m => m[1]))];
 for (const f of refs) {

@@ -8,6 +8,26 @@ import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
 import type { HistoryEntry, HistoryListQuery, HistorySearchQuery, IndexProgress } from './history.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
+import type {
+  BotsRoomRequest,
+  BotsRoomResult,
+  BotsSendRequest,
+  GroupMoveRequest,
+  GroupUpdateRequest,
+  PiModelsResult,
+  ProjectCreateRequest,
+  ProjectCreateResult,
+  ProjectDeletePreviewRequest,
+  ProjectDeletePreviewResult,
+  ProjectDeleteRequest,
+  ProjectDeleteResult,
+  ProjectCheckRepoRequest,
+  ProjectCheckRepoResult,
+  ProjectRepoUsageRequest,
+  ProjectRepoUsageResult,
+  ProjectRestartBotRequest,
+  ProjectUpdateRequest,
+} from './bots.ts';
 
 export const CONTRACT_VERSION = 1;
 
@@ -29,22 +49,12 @@ export type StartSessionResult = { ok: boolean; sessionId: string | null; error:
 export type AnswerQuestionRequest = {
   questionId: string;
   answer: Record<string, string[]>;
+  /** 프로젝트 범위 질문(봇의 `ask`)이면 프로젝트 id. 없으면 모든 그룹에서 질문을 찾는다(기존 동작). */
+  projectId?: string;
 };
 
 /** 선택 목록 한 줄. `value` 는 IPC 로 넘길 값, `label` 은 화면에 보이는 이름이다. */
 export type SelectOption = { value: string; label: string };
-
-export type CreateGroupRequest = {
-  name: string;
-  note: string;
-  parentRepo: string;
-  preset: PresetKind;
-  /** 프리셋 지시 텍스트가 들어간 첫 프롬프트. Feature·Loop 는 필수. */
-  firstPrompt: string;
-  model: string | null;
-};
-
-export type CreateGroupResult = { ok: boolean; groupId: string | null; error: string | null };
 
 export type CreateWorktreeRequest = {
   groupId: string;
@@ -103,11 +113,25 @@ export type IpcRequests = {
   'refs:resolve': { req: { groupId: string; tokens: RefToken[] }; res: RefValidation };
   'refs:create': { req: { groupId: string; kind: RefKind; handle: string }; res: { candidate: RefCandidate | null; error: string | null } };
 
-  'group:create': { req: CreateGroupRequest; res: CreateGroupResult };
   'group:delete': { req: DeleteGroupRequest; res: MutationResult };
 
   /** Pi 설정(`~/.pi/agent/models-store.json`)에서 읽은 모델 목록. 읽지 못하면 빈 배열. */
   'models:list': { req: void; res: SelectOption[] };
+  /** `pi --list-models` 로 읽은 역할별 모델 후보(설정 대화상자). 첫 성공 결과는 캐시된다. 실패는 결과 객체. */
+  'models:pi': { req: void; res: PiModelsResult };
+
+  /** 프로젝트 만들기·편집·봇 다시 시작(결정 9·10·11). 실패는 결과 객체. */
+  'project:create': { req: ProjectCreateRequest; res: ProjectCreateResult };
+  'project:update': { req: ProjectUpdateRequest; res: MutationResult };
+  'project:restart-bot': { req: ProjectRestartBotRequest; res: MutationResult };
+  'project:check-repo': { req: ProjectCheckRepoRequest; res: ProjectCheckRepoResult };
+  'project:repo-usage': { req: ProjectRepoUsageRequest; res: ProjectRepoUsageResult };
+  'project:delete-preview': { req: ProjectDeletePreviewRequest; res: ProjectDeletePreviewResult };
+  'project:delete': { req: ProjectDeleteRequest; res: ProjectDeleteResult };
+  'group:move': { req: GroupMoveRequest; res: MutationResult };
+  'group:update': { req: GroupUpdateRequest; res: MutationResult };
+  'bots:room': { req: BotsRoomRequest; res: BotsRoomResult };
+  'bots:send': { req: BotsSendRequest; res: MutationResult };
 
   'worktree:create': { req: CreateWorktreeRequest; res: MutationResult };
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };
@@ -131,7 +155,10 @@ export type PushEvent =
   | { type: 'status'; status: AppStatus }
   | { type: 'orca'; snapshot: OrcaSnapshot }
   | { type: 'sessions'; groupId: string; sessions: PiSession[]; warnings: PiWarning[] }
-  | { type: 'harness'; snapshot: HarnessSnapshot }
+  /** `groupId` 는 스냅샷의 그룹이다. 렌더러는 선택된 그룹의 푸시만 적용한다(검토 H4). */
+  | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
+  /** 프로젝트 방(상태·그룹 상태·세션)이 바뀌었다. 렌더러는 `bots:room` 을 다시 읽는다. */
+  | { type: 'bots'; projectId: string }
   | { type: 'index'; progress: IndexProgress };
 
 /* ── 프리셋·모델 정적 목록(목업과 동일) ────────────────────────── */
@@ -186,3 +213,4 @@ export * from './pi.ts';
 export * from './harness.ts';
 export * from './history.ts';
 export * from './refs.ts';
+export * from './bots.ts';

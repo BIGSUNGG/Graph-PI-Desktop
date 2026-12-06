@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-11-17
+updated: 2026-12-06
 tags: []
 ---
 
@@ -13,8 +13,8 @@ tags: []
 
 | 문서 | 상태 | 한 줄 요약 |
 | --- | --- | --- |
-
 | [[10-architecture/mvp-app-and-harness]] | active | 계약·메인 어댑터·렌더러·하네스 경계와 데이터 흐름, 상태 저장 위치 |
+| [[10-architecture/projects-and-bots]] | active | 프로젝트·봇·Bots 방 설계: 모듈·IPC·하네스 명령·데이터·메시지 흐름·검증(시나리오 8단계)·커밋 분할 21단위, 실행 경로 실측, 설계 검토 반영 |
 
 ## 작성 규칙
 

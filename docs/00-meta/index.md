@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-11-17
+updated: 2026-12-06
 tags: []
 ---
 
@@ -14,7 +14,7 @@ tags: []
 | 문서 | 상태 | 한 줄 요약 |
 | --- | --- | --- |
 | [[conventions]] | active | frontmatter·파일명·링크·생애주기 규칙의 단일 기준 |
-| [[glossary]] | active | 문서 체계 용어와 프로젝트 용어 정의 |
+| [[glossary]] | active | 문서 체계 용어와 프로젝트 용어 정의(프로젝트·봇·허브·역할 포함) |
 
 ## 작성 규칙
 

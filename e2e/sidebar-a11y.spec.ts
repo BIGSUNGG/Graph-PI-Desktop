@@ -176,15 +176,18 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
     await expect(betaHead.locator('b')).toHaveCount(0)
     await expect(betaHead).not.toContainText('0')
 
-    // ④ `+` 는 이름으로 찾힌다(기존 title 과 같은 문구).
-    const addButton = page.getByRole('button', { name: '새 그룹', exact: true })
-    await expect(addButton).toBeVisible()
-    await expect(addButton).toHaveClass(/side-add/u)
+    // ④ 사용자가 직접 만드는 `새 그룹` 버튼은 없다(결정 7).
+    await expect(page.getByRole('button', { name: '새 그룹', exact: true })).toHaveCount(0)
 
     // ⑥ 장식 글자는 화면(DOM 텍스트)에는 남고, 접근 가능한 이름에서는 빠진다.
     await expect(alphaHead).toContainText('▾')
-    await expect(alphaHead).toContainText('⋯')
     await expect(alphaHead).not.toHaveAccessibleName(/[▾⋯]/u)
+    // `⋯` 는 머리 버튼 안이 아니라 형제인 그룹 편집 버튼이다. 글자는 화면에 남고 이름은 `<그룹> 그룹 편집` 이다.
+    const alphaEdit = page.locator('.grp[data-group="alpha"] .grp-edit')
+    await expect(alphaEdit).toContainText('⋯')
+    await expect(alphaEdit).toHaveAccessibleName('Alpha 그룹 편집')
+    // 사이드바의 `+` 는 `새 프로젝트` 다.
+    await expect(page.locator('.sidebar .side-add')).toHaveAccessibleName('새 프로젝트')
 
     // `.wt-name` 은 `프로젝트명 · 브랜치` 다(`state/hooks.ts` 의 WorktreeView.repo). 두 워크트리는 같은 프로젝트라 브랜치로 가른다.
     const wtRow = page.locator('.grp[data-group="alpha"] .wt-row', { hasText: '· main' })

@@ -66,4 +66,5 @@ index.sqlite(FTS5) ──(세션/메시지 인덱스)──> src/main/db ──�
 - [[20-decisions/ADR-0007-electron-mock-parity-app]]
 - [[20-decisions/ADR-0003-electron-and-sqlite-index]]
 - [[30-specs/SPEC-mvp-acceptance]]
+- [[10-architecture/projects-and-bots]]
 - [build-and-verify](../40-guides/build-and-verify.md)

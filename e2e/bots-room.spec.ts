@@ -1,0 +1,422 @@
+/**
+ * Bots 방(결정 3·14·15, 단위 17). 목업 `mock/index.html` 의 Bots 장면(`#view-bots`)과 같은 구조를 확인한다.
+ *
+ * pi·Orca 를 부르지 않는다: 데이터·세션 폴더·Orca 스냅샷은 격리 폴더와 픽스처(`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`·
+ * `GP_ORCA_FIXTURE`)를 쓰고, `GP_ORCA_BIN` 은 없는 파일을 가리켜 전달이 결정적으로 실패하게 한다(실제 터미널에 쓰지 않는다).
+ * 방 내용은 하네스 상태 파일(`projects/<id>/state.jsonl`, `groups/<id>/state.jsonl`)에 미리 심은 기록에서 계산된다.
+ */
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+
+type Fixture = { base: string; data: string; sessions: string; orcaFixture: string; missingOrca: string }
+
+const AT = '2026-12-06T10:00:00.000Z'
+const SLUG = '-C-Projects-bots-fixture'
+
+function writeJsonl(file: string, records: unknown[]): void {
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, `${records.map((record) => JSON.stringify(record)).join('\n')}\n`)
+}
+
+function writeSession(sessions: string, id: string, cwd: string, title: string, minutesAgo: number): void {
+  const stamp = new Date(Date.now() - minutesAgo * 60_000).toISOString()
+  const lines = [
+    JSON.stringify({ type: 'session', version: 3, id, cwd, timestamp: stamp }),
+    JSON.stringify({ type: 'message', message: { role: 'user', at: stamp, content: title } }),
+  ]
+  mkdirSync(join(sessions, SLUG), { recursive: true })
+  writeFileSync(join(sessions, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
+}
+
+function envelope(scope: { groupId: string } | { projectId: string }, id: string, seq: number): Record<string, unknown> {
+  return { id, ...scope, seq, at: AT, schemaVersion: 1, writer: 'fixture' }
+}
+
+function message(scope: { groupId: string } | { projectId: string }, id: string, seq: number, from: string, to: string, body: string): unknown {
+  return {
+    type: 'message',
+    ...envelope(scope, id, seq),
+    fromSessionId: from,
+    toSessionId: to,
+    body,
+    status: 'delivered',
+    createdAt: AT,
+    deliveredAt: AT,
+    failureReason: null,
+    resumeAttempted: false,
+  }
+}
+
+function question(scope: { groupId: string } | { projectId: string }, id: string, seq: number, sessionId: string): unknown {
+  return {
+    type: 'question',
+    ...envelope(scope, id, seq),
+    sessionId,
+    sequence: 1,
+    questions: [
+      {
+        header: '저장소',
+        question: '어느 저장소에 만들까요?',
+        multiSelect: false,
+        options: [
+          { label: 'web', description: '프런트엔드' },
+          { label: 'api', description: '백엔드' },
+        ],
+      },
+    ],
+    status: 'pending',
+    answer: null,
+    createdAt: AT,
+    deliveredAt: null,
+    answeredAt: null,
+    answerAppliedAt: null,
+  }
+}
+
+type SeedProject = { id: string; name: string; bot: string; botCwd: string; group: { id: string; name: string; hub: string; session: string; sessionTitle: string } }
+
+function project(fx: Fixture, seed: SeedProject): Record<string, unknown> {
+  return {
+    id: seed.id,
+    name: seed.name,
+    slug: seed.name.toLowerCase(),
+    folder: seed.botCwd,
+    folderRepoId: null,
+    repos: [{ path: join(fx.base, 'repo', seed.name), orcaRepoId: null }],
+    botSessionId: seed.bot,
+    botTerminalId: `t-${seed.bot}`,
+    deleting: null,
+    createdAt: AT,
+  }
+}
+
+function group(fx: Fixture, seed: SeedProject): Record<string, unknown> {
+  const hubCwd = join(seed.botCwd, seed.group.name)
+  const worktree = join(fx.base, 'wt', `${seed.name}-${seed.group.session}`)
+  return {
+    id: seed.group.id,
+    name: seed.group.name,
+    note: '',
+    hubSessionId: seed.group.hub,
+    parentRepo: '',
+    createdAt: AT,
+    worktreeIds: [`wt-${seed.group.id}`],
+    worktreePaths: { [`wt-${seed.group.id}`]: worktree },
+    worktreeTerminals: {},
+    hubTerminalId: `t-${seed.group.hub}`,
+    hubCwd,
+    preset: 'manual',
+    firstPrompt: '',
+    worktreeNames: {},
+    sessionNames: { [seed.group.session]: '구현자' },
+    projectId: seed.id,
+    sessionRoles: { [seed.group.session]: 'implementer' },
+    sessionTerminals: {},
+    hubRepoId: null,
+  }
+}
+
+const NIMBUS: SeedProject = { id: 'p1', name: 'Nimbus', bot: 'bot-1', botCwd: '', group: { id: 'g1', name: '로그인', hub: 'hub-1', session: 'impl-1', sessionTitle: '로그인 폼 구현' } }
+const ZETA: SeedProject = { id: 'p2', name: 'Zeta', bot: 'bot-2', botCwd: '', group: { id: 'g2', name: '결제', hub: 'hub-2', session: 'impl-2', sessionTitle: '결제 API 구현' } }
+
+function makeFixture(): Fixture {
+  const base = mkdtempSync(join(tmpdir(), 'graph-pi-bots-room-'))
+  const fx: Fixture = {
+    base,
+    data: join(base, 'data'),
+    sessions: join(base, 'sessions'),
+    orcaFixture: join(base, 'data', 'orca.json'),
+    missingOrca: join(base, 'no-such-orca.exe'),
+  }
+  for (const seed of [NIMBUS, ZETA]) {
+    seed.botCwd = join(base, 'ws', seed.name)
+    mkdirSync(join(seed.botCwd, seed.group.name), { recursive: true })
+    mkdirSync(join(base, 'wt', `${seed.name}-${seed.group.session}`), { recursive: true })
+  }
+  mkdirSync(fx.sessions, { recursive: true })
+  mkdirSync(fx.data, { recursive: true })
+  writeFileSync(fx.orcaFixture, JSON.stringify({ reachable: true, projects: [], worktrees: [], orchestration: null }))
+
+  writeFileSync(join(fx.data, 'projects.json'), JSON.stringify({ version: 1, projects: [project(fx, NIMBUS), project(fx, ZETA)] }))
+  writeFileSync(join(fx.data, 'groups.json'), JSON.stringify({ version: 1, groups: [group(fx, NIMBUS), group(fx, ZETA)] }))
+  writeFileSync(
+    join(fx.data, 'app-settings.json'),
+    JSON.stringify({ lastGroupId: null, lastProjectId: 'p1', view: 'bots', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
+  )
+
+  for (const seed of [NIMBUS, ZETA]) {
+    writeSession(fx.sessions, seed.bot, seed.botCwd, `${seed.name} 봇`, 30)
+    writeSession(fx.sessions, seed.group.hub, join(seed.botCwd, seed.group.name), `${seed.group.name} 허브`, 20)
+    writeSession(fx.sessions, seed.group.session, join(base, 'wt', `${seed.name}-${seed.group.session}`), seed.group.sessionTitle, 10)
+  }
+
+  // 프로젝트 범위(봇): 사용자↔봇, 봇→허브(이름), 봇의 질문. 그룹 범위(허브·세션): 세션 id 로 기록된다.
+  writeJsonl(join(fx.data, 'projects', 'p1', 'state.jsonl'), [
+    message({ projectId: 'p1' }, 'm1', 1, '사용자', 'Bot', '로그인 기능을 만들어줘'),
+    message({ projectId: 'p1' }, 'm2', 2, 'bot-1', '로그인/허브', '로그인 그룹을 만들었으니 폼부터 시작하세요'),
+    question({ projectId: 'p1' }, 'q1', 3, 'bot-1'),
+  ])
+  writeJsonl(join(fx.data, 'groups', 'g1', 'state.jsonl'), [
+    message({ groupId: 'g1' }, 'm3', 1, 'hub-1', 'impl-1', '로그인 폼을 구현해 주세요'),
+    message({ groupId: 'g1' }, 'm4', 2, 'impl-1', '사용자', '폼을 구현했습니다'),
+  ])
+  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [message({ projectId: 'p2' }, 'm5', 1, '사용자', 'Bot', '결제 모듈을 시작하자')])
+  return fx
+}
+
+async function launch(fx: Fixture): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({
+    args: ['.'],
+    env: {
+      ...process.env,
+      GRAPH_PI_DATA_DIR: fx.data,
+      GRAPH_PI_WORKSPACES_DIR: join(fx.base, 'ws'),
+      PI_SESSIONS_DIR: fx.sessions,
+      GP_ORCA_FIXTURE: fx.orcaFixture,
+      GP_ORCA_BIN: fx.missingOrca,
+      NODE_ENV: 'production',
+    },
+  })
+  const page = await app.firstWindow()
+  await page.setViewportSize({ width: 1240, height: 860 })
+  return { app, page }
+}
+
+async function withApp(run: (page: Page, fx: Fixture) => Promise<void>): Promise<void> {
+  const fx = makeFixture()
+  const { app, page } = await launch(fx)
+  try {
+    await run(page, fx)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+}
+
+test('Bots 탭이 맨 위이고 프로젝트마다 방이 나뉘며 모든 층의 @ 대화가 같은 모양으로 보인다', async () => {
+  await withApp(async (page, fx) => {
+    const tabs = page.locator('#nav [role="tab"]')
+    await expect(tabs).toHaveCount(5)
+    await expect(tabs.first()).toHaveAttribute('aria-label', 'Bots')
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#view-bots')).toBeVisible()
+    // 배지는 지금 프로젝트의 답을 기다리는 질문 수다(Nimbus 는 봇의 질문 1개).
+    await expect(page.locator('#view-tab-bots b')).toHaveText('1')
+
+    const log = page.locator('#bots-log')
+    await expect(log).toHaveAttribute('role', 'log')
+    await expect(page.locator('#bots-who')).toHaveText('Nimbus')
+    // 사용자→봇, 봇→허브(프로젝트 범위, 이름), 허브→세션(그룹 범위, 세션 id → 이름), 세션→사용자. 모두 `보낸이 : @받는이 본문`.
+    await expect(log).toContainText('사용자 : @Bot 로그인 기능을 만들어줘')
+    await expect(log).toContainText('Bot : @로그인/허브 로그인 그룹을 만들었으니 폼부터 시작하세요')
+    await expect(log).toContainText('로그인/허브 : @로그인/구현자 로그인 폼을 구현해 주세요')
+    await expect(log).toContainText('로그인/구현자 : @사용자 폼을 구현했습니다')
+    await expect(log.locator('.room-line.from-user')).toHaveCount(1)
+    await expect(log.locator('.room-line.to-user')).toHaveCount(2) // 세션→사용자 + 질문 머리줄
+    await expect(page.locator('#bots-list [data-part]')).toHaveText(['Bot', '로그인/허브', '로그인/구현자'])
+    await expect(page.locator('#bots-meta')).toHaveText('그룹 1 · 세션 1')
+
+    // 다른 프로젝트의 방은 그 프로젝트 기록만 보인다.
+    // 프로젝트는 사이드바에서 고른다(방 안에는 따로 고르는 상자가 없다).
+    await expect(page.locator('#view-bots select')).toHaveCount(0)
+    await expect(page.locator('.proj-head[data-proj="p1"]')).toHaveAttribute('aria-pressed', 'true')
+    await page.locator('.proj-head[data-proj="p2"]').click()
+    await expect(page.locator('.proj-head[data-proj="p2"]')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#bots-who')).toHaveText('Zeta')
+    await expect(log).toContainText('사용자 : @Bot 결제 모듈을 시작하자')
+    await expect(log).not.toContainText('로그인')
+    await expect(page.locator('#bots-list [data-part]')).toHaveText(['Bot', '결제/허브', '결제/구현자'])
+    await expect(page.locator('#view-tab-bots b')).toHaveText('0')
+
+    // 고른 프로젝트는 다음 실행에도 열린다.
+    await expect
+      .poll(() => (JSON.parse(readFileSync(join(fx.data, 'app-settings.json'), 'utf8')) as { lastProjectId?: string }).lastProjectId)
+      .toBe('p2')
+  })
+})
+
+test('입력창의 @ 는 참가자 후보 메뉴를 열고 키보드로 고른다', async () => {
+  await withApp(async (page) => {
+    const input = page.locator('#bots-input')
+    const menu = page.locator('#bots-menu')
+    await expect(input).toHaveAttribute('role', 'combobox')
+    await expect(input).toHaveAttribute('aria-expanded', 'false')
+
+    await input.click()
+    await input.pressSequentially('@')
+    await expect(menu).toBeVisible()
+    await expect(input).toHaveAttribute('aria-expanded', 'true')
+    await expect(menu.getByRole('option')).toHaveText(['@Bot프로젝트 봇', '@로그인/허브허브', '@로그인/구현자세션'])
+    await expect(menu.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+    await expect(input).toHaveAttribute('aria-activedescendant', 'bots-opt-0')
+
+    // 입력하면 좁혀지고 ↓ 로 옮긴다. 사용자는 후보가 아니다.
+    await input.pressSequentially('로그인')
+    await expect(menu.getByRole('option')).toHaveCount(2)
+    await page.keyboard.press('ArrowDown')
+    await expect(input).toHaveAttribute('aria-activedescendant', 'bots-opt-1')
+
+    // Enter 는 고르기만 한다(보내지 않는다). 이름 뒤에 공백이 들어간다.
+    await page.keyboard.press('Enter')
+    await expect(input).toHaveValue('@로그인/구현자 ')
+    await expect(menu).toBeHidden()
+    await expect(page.locator('#bots-log .room-line')).toHaveCount(5)
+
+    // 일치하는 후보가 없으면 안내 행만 보이고, Esc 는 메뉴만 닫는다.
+    await input.fill('@없는이름')
+    await expect(menu.getByRole('option')).toHaveText(['일치하는 참가자가 없습니다'])
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await expect(input).toHaveValue('@없는이름')
+
+    // 참가자 목록의 이름을 누르면 맨 앞 @조각이 그 이름으로 바뀐다.
+    await page.locator('#bots-list [data-part="로그인/허브"]').click()
+    await expect(input).toHaveValue('@로그인/허브 ')
+  })
+})
+
+test('@ 없이 보내면 @Bot 이 붙고 전달이 실패하면 줄 아래에 사유가 남는다', async () => {
+  await withApp(async (page, fx) => {
+    const input = page.locator('#bots-input')
+    await input.fill('화면 시안을 먼저 보여줘')
+    await page.keyboard.press('Enter')
+
+    const failed = page.locator('#bots-log .room-line.failed')
+    await expect(failed).toHaveCount(1)
+    await expect(failed).toContainText('사용자 : @Bot 화면 시안을 먼저 보여줘')
+    await expect(failed.locator('.rl-err')).toContainText('전달하지 못했습니다:')
+    await expect(page.locator('#bots-status')).toContainText('전달하지 못했습니다:')
+    // 전달 실패 줄은 방에 남았으므로 입력은 비운다.
+    await expect(input).toHaveValue('')
+
+    const saved = readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')
+    expect(saved).toContain('화면 시안을 먼저 보여줘')
+
+    // 받는 이름을 찾지 못하면 보내지 않고 입력을 남겨 고치게 한다.
+    await input.fill('@모르는사람 안녕')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('#bots-status')).toContainText('받는 이름을 찾을 수 없습니다')
+    await expect(input).toHaveValue('@모르는사람 안녕')
+    await input.fill('@사용자 안녕')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('#bots-status')).toContainText('사용자에게는 보낼 수 없습니다')
+  })
+})
+
+test('방의 질문 카드에서 선택지를 누르면 답이 기록되고 카드는 답변함으로 바뀐다', async () => {
+  await withApp(async (page, fx) => {
+    const card = page.locator('#bots-log .room-q [data-question-id="q1"]')
+    await expect(card).toBeVisible()
+    await expect(card).toContainText('? 에이전트 질문 · 저장소')
+    await expect(card).toContainText('어느 저장소에 만들까요?')
+    await expect(card.getByRole('button')).toHaveCount(2)
+    await expect(page.locator('#view-tab-bots b')).toHaveText('1')
+
+    await card.getByRole('button', { name: /api/ }).click()
+
+    const answered = page.locator('#bots-log .chat-question.is-answered')
+    await expect(answered).toHaveCount(1)
+    await expect(answered).toContainText('답변함')
+    await expect(answered).toContainText('답: api')
+    await expect(page.locator('#view-tab-bots b')).toHaveText('0')
+    expect(readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')).toContain('"status":"answered"')
+  })
+})
+
+test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 갱신된다(수용기준 22)', async () => {
+  const fx = makeFixture()
+  // 세션(impl-1)이 답을 기다리는 질문 둘(q2·q3). 방·채팅 인라인·인스펙터가 같은 기록을 본다.
+  const groupState = join(fx.data, 'groups', 'g1', 'state.jsonl')
+  for (const [id, seq] of [['q2', 3], ['q3', 4]] as const) appendFileSync(groupState, `${JSON.stringify(question({ groupId: 'g1' }, id, seq, 'impl-1'))}\n`)
+  // 사이드바가 세션 줄을 그리려면 그 그룹의 워크트리가 Orca 스냅샷에 있어야 한다.
+  writeFileSync(
+    fx.orcaFixture,
+    JSON.stringify({
+      reachable: true,
+      projects: [{ id: 'oA', displayName: 'nimbus', path: join(fx.base, 'repo', 'Nimbus'), repoIds: ['rA'] }],
+      worktrees: [{ id: 'wt-g1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'Nimbus-impl-1'), repoId: 'rA', parentWorktreeId: null }],
+      orchestration: null,
+    }),
+  )
+  const { app, page } = await launch(fx)
+  try {
+    const inline = (id: string) => page.locator(`.chat-question[data-question-id="${id}"]`)
+    const panel = (id: string) => page.locator(`.sup-question[data-question-id="${id}"]`)
+    const roomCard = (id: string) => page.locator(`#bots-log .room-q [data-question-id="${id}"]`)
+
+    // 방: 프로젝트의 질문(q1)과 세션의 질문(q2·q3)이 모두 대기 카드다.
+    await expect(roomCard('q2')).toBeVisible()
+    await expect(roomCard('q3')).toBeVisible()
+    await expect(page.locator('#view-tab-bots b')).toHaveText('3')
+
+    // 대화 화면: 그 세션을 고르면 같은 질문이 채팅 인라인 카드로 보인다.
+    await page.locator('#view-tab-chat').click()
+    await page.locator('.wt-sess-row[data-session="impl-1"]').click()
+    await expect(inline('q2')).toBeVisible()
+    await expect(inline('q3')).toBeVisible()
+
+    // 보드 화면: 선택한 세션의 인스펙터에도 같은 질문이 카드로 보인다(수용기준 22: 같은 질문이 두 곳에).
+    await page.locator('#view-tab-board').click()
+    await expect(panel('q2')).toBeVisible()
+    await expect(panel('q3')).toBeVisible()
+
+    // 인스펙터 카드에서 q2 에 답하면 q3 는 그대로 남고, 대화 화면의 인라인 카드도 q2 만 사라진다.
+    await panel('q2').getByRole('button', { name: /api/ }).click()
+    await expect(panel('q2')).toHaveCount(0)
+    await expect(panel('q3')).toBeVisible()
+    await page.locator('#view-tab-chat').click()
+    await expect(inline('q3')).toBeVisible()
+    await expect(inline('q2')).toHaveCount(0)
+
+    // 방에서 보면 q2 는 답변함으로 바뀌었고 q3 는 아직 대기다.
+    await page.locator('#view-tab-bots').click()
+    await expect(roomCard('q2')).toHaveCount(0)
+    await expect(page.locator('#bots-log .chat-question.is-answered')).toHaveCount(1)
+    await expect(page.locator('#view-tab-bots b')).toHaveText('2')
+
+    // 방에서 q3 에 답하면, 대화 화면의 인라인 카드와 보드 화면의 인스펙터 카드가 모두 사라진다.
+    await roomCard('q3').getByRole('button', { name: /web/ }).click()
+    await expect(page.locator('#bots-log .chat-question.is-answered')).toHaveCount(2)
+    await page.locator('#view-tab-chat').click()
+    await expect(page.locator('.wt-sess-row[data-session="impl-1"]')).toBeVisible()
+    await expect(page.locator('.chat-question')).toHaveCount(0)
+    await page.locator('#view-tab-board').click()
+    await expect(page.locator('.insp-tabs')).toBeVisible()
+    await expect(page.locator('.sup-question')).toHaveCount(0)
+    // 답은 레코드 id 로 확인한다: 질문 q2·q3 가 각각 answered 다(같은 id 는 뒤 기록이 이긴다).
+    const latest = new Map<string, string>()
+    for (const line of readFileSync(groupState, 'utf8').split('\n')) {
+      if (line.trim() === '') continue
+      const record = JSON.parse(line) as { type?: string; id?: string; status?: string }
+      if (record.type === 'question' && record.id !== undefined) latest.set(record.id, record.status ?? '')
+    }
+    expect(latest.get('q2')).toBe('answered')
+    expect(latest.get('q3')).toBe('answered')
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+})
+
+test('프로젝트가 없으면 안내만 보이고 입력은 막힌다', async () => {
+  const fx = makeFixture()
+  writeFileSync(join(fx.data, 'projects.json'), JSON.stringify({ version: 1, projects: [] }))
+  writeFileSync(join(fx.data, 'groups.json'), JSON.stringify({ version: 1, groups: [] }))
+  const { app, page } = await launch(fx)
+  try {
+    await expect(page.locator('#bots-who')).toHaveText('프로젝트 없음')
+    await expect(page.locator('#bots-log')).toContainText('프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.')
+    await expect(page.locator('#bots-input')).toBeDisabled()
+    await expect(page.locator('#bots-input')).toHaveAttribute('placeholder', '프로젝트가 없습니다')
+    await expect(page.locator('#bots-send')).toBeDisabled()
+    // 빈 상태에는 방 안에 `새 프로젝트` 버튼이 있고(결정 10), 사이드바도 같은 안내를 보인다.
+    await expect(page.locator('#view-bots select')).toHaveCount(0)
+    await expect(page.locator('#bots-project-new')).toHaveText('새 프로젝트')
+    await expect(page.locator('.sidebar')).toContainText('프로젝트가 없습니다')
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+})

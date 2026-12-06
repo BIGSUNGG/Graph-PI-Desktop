@@ -4,6 +4,9 @@
  * 모든 레코드는 공통 봉투(type·id·groupId·seq·at·schemaVersion·writer)를 갖는다.
  */
 
+import type { PresetKind } from './app.ts';
+import type { SessionRole } from './bots.ts';
+
 export const HARNESS_SCHEMA_VERSION = 1;
 
 export type HarnessRecordType =
@@ -16,10 +19,19 @@ export type HarnessRecordType =
   | 'message'
   | 'command';
 
+/**
+ * 봉투는 `groupId`(그룹 범위 기록) 또는 `projectId`(프로젝트 범위 기록) 중 정확히 하나만 가진다(ADR-0013).
+ * 프로젝트 범위 기록에 빈 문자열 `groupId` 를 쓰지 않는다 — 그룹 id 를 키로 쓰는 소비자가 빈 값을 그룹으로 오해하지 않게 한다.
+ * 타입은 두 필드를 모두 선택으로 두어 기존 스프레드 코드(`{ ...record, status }`)가 그대로 컴파일되게 하고, 정확히 하나라는 규칙은
+ * `makeEnvelope`(쓰기)와 저장소 `isRecord`(읽기)가 런타임에 지킨다.
+ */
 export type HarnessEnvelope = {
   type: HarnessRecordType;
   id: string;
-  groupId: string;
+  /** 그룹 범위 기록의 그룹 id. `projectId` 와 정확히 하나만 있다(만드는 쪽 `makeEnvelope`·읽는 쪽 저장소가 검사한다). */
+  groupId?: string;
+  /** 프로젝트 범위 기록의 프로젝트 id. `groupId` 와 정확히 하나만 있다. */
+  projectId?: string;
   /** 파일 내 단조 증가 순서. 재생 시 중복 배제 키. */
   seq: number;
   /** 봉투 기록 시각(ISO). */
@@ -54,7 +66,7 @@ export type AcceptanceCriterion = {
   evidence: string | null;
 };
 
-export type GoalRecord = HarnessEnvelope & {
+export type GoalRecord = GroupEnvelope & {
   type: 'goal';
   sessionId: string;
   parentListItemId: string | null;
@@ -79,7 +91,7 @@ export type GoalRecord = HarnessEnvelope & {
 /** 저장되는 상태는 `queued`·`active` 뿐이다. 대기·진행·차단·완료 표시는 파생값이다. */
 export type ListItemState = 'queued' | 'active';
 
-export type ListItemRecord = HarnessEnvelope & {
+export type ListItemRecord = GroupEnvelope & {
   type: 'list_item';
   sessionId: string;
   /** 허브가 만든 항목이면 goalId 가 있고, 세션 큐 항목이면 sessionId 가 있다. */
@@ -120,7 +132,7 @@ export type LoopHistoryEntry = {
   improved: boolean;
 };
 
-export type LoopRecord = HarnessEnvelope & {
+export type LoopRecord = GroupEnvelope & {
   type: 'loop';
   goalId: string;
   sessionId: string;
@@ -154,7 +166,7 @@ export type CriterionResult = {
   evidence: string;
 };
 
-export type AuditRecord = HarnessEnvelope & {
+export type AuditRecord = GroupEnvelope & {
   type: 'audit';
   goalId: string;
   scope: AuditScope;
@@ -180,7 +192,7 @@ export type AuditRecord = HarnessEnvelope & {
 export type TodoScope = 'session' | 'group';
 export type TodoStatus = 'todo' | 'doing' | 'done';
 
-export type TodoRecord = HarnessEnvelope & {
+export type TodoRecord = GroupEnvelope & {
   type: 'todo';
   scope: TodoScope;
   sessionId: string | null;
@@ -225,6 +237,11 @@ export type AgentMessageRecord = HarnessEnvelope & {
   type: 'message';
   fromSessionId: string;
   toSessionId: string;
+  /**
+   * 받는 쪽을 세션 id 로 저장할 때 같이 남기는 그때의 표시 이름(결정 48, 프로젝트 범위). 그룹이 지워지거나 옮겨져 id 를 더 못 풀 때 방이 이 이름을 보인다.
+   * 이름(`--to "<이름>"`)으로 저장된 기록에는 없다.
+   */
+  toName?: string;
   body: string;
   status: AgentMessageStatus;
   createdAt: string;
@@ -234,7 +251,33 @@ export type AgentMessageRecord = HarnessEnvelope & {
 };
 
 /** 허브 세션이 요청한 보드 조작(수용기준 18). 사용자 확인 없이 실행된다. */
-export type AgentCommandAction = 'remove-worktree' | 'rename-worktree' | 'remove-session' | 'rename-session';
+/** 그룹 범위에서만 쓰는 기록(Goal·List·Loop·Audit·Todo)의 봉투. `groupId` 가 항상 있다. */
+export type GroupEnvelope = HarnessEnvelope & { groupId: string };
+
+/** 프로젝트 범위 기록의 봉투. `projectId` 가 항상 있다. */
+export type ProjectEnvelope = HarnessEnvelope & { projectId: string };
+
+export type AgentCommandAction =
+  | 'remove-worktree'
+  | 'rename-worktree'
+  | 'remove-session'
+  | 'rename-session'
+  /** 봇이 프로젝트 범위에서 요청한다(ADR-0013). */
+  | 'create-group'
+  /** 허브가 그룹 범위에서 요청한다(ADR-0013). */
+  | 'create-session';
+
+/** `create-group`·`create-session` 이 싣는 인자. `--value`·`--target` 은 기존 `value`·`target` 필드를 쓴다. */
+export type AgentCommandArgs = {
+  /** create-group: 프리셋. */
+  preset?: PresetKind;
+  /** create-group: 첫 프롬프트, create-session: 세션에 줄 지시. */
+  prompt?: string;
+  /** create-session: 세션 역할. */
+  role?: SessionRole;
+  /** create-session: 프로젝트 저장소(경로). */
+  repo?: string;
+};
 
 export type AgentCommandStatus = 'pending' | 'done' | 'failed';
 
@@ -242,10 +285,12 @@ export type AgentCommandRecord = HarnessEnvelope & {
   type: 'command';
   fromSessionId: string;
   action: AgentCommandAction;
-  /** 워크트리 id 또는 세션 id. */
+  /** 워크트리 id 또는 세션 id. create-group 은 쓰지 않아 빈 문자열이고, create-session 은 선택(`--target`)이다. */
   target: string;
-  /** 이름 변경일 때만 쓴다. */
+  /** 이름 변경일 때 새 이름, create-group 은 그룹 이름, create-session 은 세션 표시 이름. */
   value: string | null;
+  /** create-group·create-session 의 추가 인자. 기존 액션에는 없다. */
+  args?: AgentCommandArgs;
   status: AgentCommandStatus;
   result: string | null;
   createdAt: string;
@@ -265,7 +310,10 @@ export type HarnessRecord =
 /** 앱이 렌더링에 쓰는 그룹 스냅샷. 저장 순서(seq)대로 재생한 결과. */
 export type HarnessSnapshot = {
   availability: 'ok' | 'missing' | 'version-mismatch';
+  /** 그룹 범위 상태의 그룹 id. 프로젝트 범위 상태에서는 빈 문자열이고 `projectId` 를 쓴다. */
   groupId: string;
+  /** 프로젝트 범위 상태의 프로젝트 id. 그룹 범위 상태에는 없다. */
+  projectId?: string;
   schemaVersion: number;
   goals: GoalRecord[];
   listItems: ListItemRecord[];

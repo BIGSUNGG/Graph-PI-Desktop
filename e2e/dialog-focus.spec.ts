@@ -1,7 +1,7 @@
 /**
  * UX-06 다이얼로그 포커스(WAI-ARIA APG Dialog(Modal)) 검증.
  *
- * 단언하는 것(새 그룹 + 다른 다이얼로그 2개):
+ * 단언하는 것(워크트리 추가·워크트리 삭제 확인 등 다이얼로그):
  *   ① 열림 직후 첫 입력(없으면 첫 포커스 가능 요소)에 포커스
  *   ② 마지막 포커스 요소에서 Tab → 첫 요소, 첫 요소에서 Shift+Tab → 마지막
  *   ③ Esc 로 닫힌 뒤 다이얼로그를 연 버튼으로 포커스 복귀
@@ -14,7 +14,7 @@
  * 격리: 모든 테스트가 `GP_ORCA_FIXTURE` 로 Orca 스냅샷을 고정한다. 이 PC 에서 실행 중인 실제
  * Orca 에 붙으면 `.wt-item` 이 수십 개 잡히고, 삭제 같은 조작이 실제 워크트리를 지울 수 있다.
  *
- * 실행 관례는 e2e/group-create.spec.ts · e2e/worktree-delete.spec.ts 와 같다:
+ * 실행 관례는 e2e/worktree-delete.spec.ts 와 같다:
  * 임시 GRAPH_PI_DATA_DIR/PI_SESSIONS_DIR + NODE_ENV=production + `electron.launch({ args: ['.'] })`.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -107,79 +107,6 @@ function seedGroupWithWorktree(base: string): Record<string, string> {
   return { GP_ORCA_FIXTURE: join(data, 'orca.json') }
 }
 
-/** 레포지토리 후보 1개만 있는 Orca 스냅샷(새 그룹 다이얼로그의 부모 저장소 목록). */
-function seedOneProject(base: string): Record<string, string> {
-  const data = join(base, 'data')
-  mkdirSync(data, { recursive: true })
-  const fixture = join(data, 'orca.json')
-  writeFileSync(
-    fixture,
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'alpha', path: 'C:/repo/alpha', repoIds: ['r-1'] }],
-      worktrees: [],
-      orchestration: null,
-    }),
-  )
-  return { GP_ORCA_FIXTURE: fixture }
-}
-
-test('새 그룹: 열리면 첫 입력 포커스 · Tab 순환 · Esc 복귀 · 오류 role=alert', async () => {
-  const launched = await launch(seedOneProject)
-  const { page } = launched
-  try {
-    const opener = page.locator('.side-add')
-    await opener.click()
-
-    const dialog = page.getByRole('dialog')
-    await expect(dialog).toBeVisible({ timeout: 20_000 })
-
-    // ⑥ role=dialog · aria-modal · aria-labelledby=제목 요소 id. 골격·className 은 그대로다(ADR-0008).
-    await expect(page.locator('#dialog.backdrop > .dialog')).toHaveCount(1)
-    await expect(dialog).toHaveAttribute('aria-modal', 'true')
-    const labelledBy = await dialog.getAttribute('aria-labelledby')
-    expect(labelledBy).not.toBeNull()
-    await expect(page.locator(`#${labelledBy ?? ''}`)).toHaveText('새 그룹')
-    await expect(dialog).toHaveAccessibleName('새 그룹')
-
-    // ① 열림 직후 첫 입력(그룹 이름)에 포커스. ④ getByLabel 로 입력을 찾는다.
-    const name = page.getByLabel('그룹 이름', { exact: true })
-    await expect(name).toBeFocused()
-    // 배경 차단(APG Dialog(Modal)): 열려 있는 동안 `#dialog` 의 형제는 inert 다.
-    await expect(page.locator('.titlebar')).toHaveAttribute('inert', '')
-    await expect(page.locator('.workspace')).toHaveAttribute('inert', '')
-    await expect(page.getByLabel('첫 프롬프트 (필수)')).toBeVisible()
-
-    // Manual 프리셋이면 첫 프롬프트 없이도 만들기 버튼이 살아 있다(= 마지막 포커스 요소가 고정된다).
-    await dialog.locator('.preset:has(.p-name:text-is("Manual"))').click()
-    const focusables = dialog.locator(FOCUSABLE)
-    const first = focusables.first()
-    const last = focusables.last()
-    await expect(last).toHaveText('그룹 만들기')
-
-    // ② 마지막 → Tab → 첫 요소, 첫 요소 → Shift+Tab → 마지막(다이얼로그 안에서만 순환).
-    await last.focus()
-    await expect(last).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(first).toBeFocused()
-    await page.keyboard.press('Shift+Tab')
-    await expect(last).toBeFocused()
-
-    // ⑤ 오류는 role=alert 로 노출된다(이름 없이 만들기).
-    await dialog.getByRole('button', { name: '그룹 만들기' }).click()
-    await expect(dialog.getByRole('alert')).toHaveText('그룹 이름을 입력하세요')
-
-    // ③ Esc 로 닫으면 연 버튼(.side-add)으로 포커스가 돌아오고, 배경 inert 도 원래대로 돌아온다.
-    await page.keyboard.press('Escape')
-    await expect(page.locator('#dialog')).toHaveCount(0)
-    await expect(opener).toBeFocused()
-    await expect(page.locator('.workspace')).not.toHaveAttribute('inert', '')
-    await expect(page.locator('.titlebar')).not.toHaveAttribute('inert', '')
-  } finally {
-    await close(launched)
-  }
-})
-
 test('워크트리 추가: 첫 입력(이름) 포커스 · Tab 순환 · Esc 복귀 · 오류 role=alert', async () => {
   // 상단 액션 버튼은 Orca 가 reachable 일 때만 활성화된다(canLaunch) → 픽스처로 고정한다.
   const launched = await launch((base) => {
@@ -271,17 +198,29 @@ test('워크트리 삭제 확인: 입력이 없으면 첫 포커스 가능 요�
   }
 })
 
-test('새 그룹: ComboSelect 팝업의 Esc 는 팝업만 닫고, 다음 Esc 가 다이얼로그를 닫는다', async () => {
-  const launched = await launch(seedOneProject)
+test('워크트리 추가: ComboSelect 팝업의 Esc 는 팝업만 닫고, 다음 Esc 가 다이얼로그를 닫는다', async () => {
+  const launched = await launch((base) => {
+    const fixture = join(base, 'orca.json')
+    writeFileSync(
+      fixture,
+      JSON.stringify({
+        reachable: true,
+        projects: [{ id: 'p-1', displayName: 'alpha', path: 'C:/repo/alpha', repoIds: ['r-1'] }],
+        worktrees: [],
+        orchestration: null,
+      }),
+    )
+    return { GP_ORCA_FIXTURE: fixture }
+  })
   const { page } = launched
   try {
-    const opener = page.locator('.side-add')
+    const opener = page.getByRole('button', { name: '워크트리', exact: true })
     await opener.click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 20_000 })
 
-    // 부모 저장소 ComboSelect 를 연다 → 검색 입력으로 포커스가 간다.
-    const combo = dialog.locator('.field', { hasText: '부모 저장소' }).locator('.combo')
+    // 레포지토리 ComboSelect 를 연다 → 검색 입력으로 포커스가 간다.
+    const combo = dialog.locator('.field', { hasText: '레포지토리' }).locator('.combo')
     await combo.locator('.combo-btn').click()
     await expect(combo.locator('.combo-pop')).toHaveCount(1)
     await expect(combo.locator('.combo-input')).toBeFocused()
@@ -297,6 +236,44 @@ test('새 그룹: ComboSelect 팝업의 Esc 는 팝업만 닫고, 다음 Esc 가
     await page.keyboard.press('Escape')
     await expect(page.locator('#dialog')).toHaveCount(0)
     await expect(opener).toBeFocused()
+  } finally {
+    await close(launched)
+  }
+})
+
+test('워크트리 추가: 레포지토리 콤보는 클릭하면 목록이 열리고 타이핑으로 걸러진다', async () => {
+  const launched = await launch((base) => {
+    const fixture = join(base, 'orca.json')
+    writeFileSync(
+      fixture,
+      JSON.stringify({
+        reachable: true,
+        projects: [
+          { id: 'p-1', displayName: 'alpha', path: 'C:/repo/alpha', repoIds: ['r-1'] },
+          { id: 'p-2', displayName: 'beta-service', path: 'C:/repo/beta-service', repoIds: ['r-2'] },
+          { id: 'p-3', displayName: 'gamma', path: 'C:/repo/gamma', repoIds: ['r-3'] },
+        ],
+        worktrees: [],
+        orchestration: null,
+      }),
+    )
+    return { GP_ORCA_FIXTURE: fixture }
+  })
+  const { page } = launched
+  try {
+    await page.getByRole('button', { name: '워크트리', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible({ timeout: 20_000 })
+
+    const combo = dialog.locator('.field', { hasText: '레포지토리' }).locator('.combo')
+    await combo.locator('.combo-btn').click()
+    await expect(combo.locator('.combo-item')).toHaveCount(3)
+
+    await combo.locator('.combo-input').fill('BETA')
+    await expect(combo.locator('.combo-item')).toHaveCount(1)
+    await combo.locator('.combo-input').press('Enter')
+    await expect(combo.locator('.combo-val')).toContainText('beta-service')
+    await expect(combo.locator('.combo-pop')).toHaveCount(0)
   } finally {
     await close(launched)
   }

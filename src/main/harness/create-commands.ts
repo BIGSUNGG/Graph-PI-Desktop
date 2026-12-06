@@ -1,0 +1,465 @@
+/**
+ * 프로젝트 하네스 명령 `create-group`(봇)·`create-session`(허브)의 판정과 실행(설계 `projects-and-bots.md` 모듈 `harness/commands.ts`).
+ *
+ * 판정 `planCreateGroup`·`planCreateSession` 은 순수 함수다. 실행 `executeCreateGroup`·`executeCreateSession` 은 Orca·파일·pi 를
+ * 주입받아 순서와 실패 처리만 가진다(실제 연결은 `create-wire.ts`). 모든 실패는 throw 가 아니라 결과 객체다.
+ */
+import { join } from 'node:path';
+import { hubName, nextDisplayName, sessionName, validateDisplayName, validateGroupName } from '../../shared/bots/names.ts';
+import type { Project, ProjectRepo, SessionRole } from '../../shared/contract/bots.ts';
+import { PRESET_KINDS } from '../../shared/contract/app.ts';
+import type { PresetKind } from '../../shared/contract/app.ts';
+import type { AgentCommandRecord } from '../../shared/contract/harness.ts';
+import type { OrcaWorktree } from '../../shared/contract/orca.ts';
+import { slugify } from '../../shared/slug.ts';
+import type { OrcaRunResult } from '../orca/cli.ts';
+import type { LaunchRequest } from '../pi/launch.ts';
+import { hubFirstPrompt, hubSystemPrompt, roleFirstPrompt, roleSystemPrompt } from '../preset.ts';
+import type { GroupRecord, GroupStore } from '../state/groups.ts';
+import { normalizeRepoPath, repoPathKey } from '../state/projects.ts';
+
+export const FIRST_PROMPT_REQUIRED_MESSAGE = '이 프리셋은 첫 프롬프트가 필요합니다.';
+export const PROJECT_DELETING_REASON = '프로젝트를 삭제하는 중입니다.';
+export const PROJECT_NOT_FOUND_REASON = '프로젝트를 찾을 수 없습니다.';
+
+export const presetInvalidMessage = (value: string): string => `프리셋이 올바르지 않습니다: ${value}`;
+export const roleInvalidMessage = (value: string): string => `역할이 올바르지 않습니다: ${value}`;
+export const repoNotInProjectMessage = (repo: string): string => `프로젝트에 없는 저장소입니다: ${repo}`;
+export const worktreeNotAllowedMessage = (worktreeId: string): string => `쓸 수 없는 워크트리입니다: ${worktreeId}`;
+export const notOwnGroupMessage = (groupName: string): string => `자기 프로젝트의 그룹이 아닙니다: ${groupName}`;
+export const notOwnProjectMessage = (projectName: string): string => `자기 프로젝트가 아닙니다: ${projectName}`;
+export const PROMPT_REQUIRED_MESSAGE = '지시가 비어 있습니다.';
+export const NO_HUB_MESSAGE = '이 그룹에는 허브 세션이 없습니다.';
+export const NOT_PROJECT_GROUP_MESSAGE = '프로젝트에 속한 그룹이 아닙니다.';
+
+const SESSION_ROLE_LIST: readonly SessionRole[] = ['planner', 'implementer', 'reviewer'];
+
+export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId'>;
+export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId'>;
+
+// ── create-group ────────────────────────────────────────────────
+
+export type CreateGroupInput = { value: string | null; preset: string | undefined; prompt: string | undefined };
+
+export type CreateGroupOk = {
+  ok: true;
+  name: string;
+  /** 그룹 폴더 `<프로젝트 폴더>/<그룹 슬러그>`(결정 9). */
+  folder: string;
+  preset: PresetKind;
+  firstPrompt: string;
+};
+export type CreateGroupPlan = CreateGroupOk | { ok: false; error: string };
+
+/**
+ * 새 그룹 판정. 이름은 같은 프로젝트 안에서 `validateGroupName`(결정 24), 프리셋은 feature·loop·manual,
+ * Feature·Loop 는 첫 프롬프트가 필요하고 Manual 은 비어 있어도 된다(기존 그룹 만들기 규칙).
+ */
+export function planCreateGroup(
+  input: CreateGroupInput,
+  project: ProjectView,
+  groups: readonly Pick<GroupRecord, 'name' | 'projectId'>[],
+): CreateGroupPlan {
+  if (project.deleting !== null) return { ok: false, error: PROJECT_DELETING_REASON };
+  const name = (input.value ?? '').trim();
+  const others = groups.filter((group) => group.projectId === project.id).map((group) => group.name);
+  const nameError = validateGroupName(name, others);
+  if (nameError !== null) return { ok: false, error: nameError };
+  const presetText = input.preset ?? '';
+  const preset = PRESET_KINDS.find((kind) => kind === presetText);
+  if (preset === undefined) return { ok: false, error: presetInvalidMessage(presetText) };
+  const firstPrompt = (input.prompt ?? '').trim();
+  if (preset !== 'manual' && firstPrompt === '') return { ok: false, error: FIRST_PROMPT_REQUIRED_MESSAGE };
+  return { ok: true, name, folder: join(project.folder, slugify(name)), preset, firstPrompt };
+}
+
+// ── create-session ──────────────────────────────────────────────
+
+export type CreateSessionInput = {
+  role: string | undefined;
+  value: string | null;
+  repo: string | undefined;
+  target: string;
+  prompt: string | undefined;
+};
+
+export type CreateSessionOk = {
+  ok: true;
+  role: SessionRole;
+  /** 번호까지 정해진 표시 이름(예: `구현자2`, 결정 18). */
+  displayName: string;
+  /** 방·탭에 보이는 이름 `<그룹>/<표시 이름>`. */
+  sessionName: string;
+  repo: ProjectRepo;
+  prompt: string;
+  /** 있으면 새 워크트리를 만들지 않고 이 워크트리에서 시작한다. */
+  target: { id: string; path: string } | null;
+  /** 새 워크트리 이름(`<그룹 슬러그>-<이름 슬러그>`). 브랜치는 Orca 기본 접두 브랜치를 쓴다. */
+  worktreeName: string;
+};
+export type CreateSessionPlan = CreateSessionOk | { ok: false; error: string };
+
+export type SessionPlanContext = {
+  /** Orca 워크트리 목록(`--target` 확인용). */
+  worktrees: readonly OrcaWorktree[];
+  /** Orca repo id → 저장소 경로. 모르면 null. */
+  repoPathOf: (repoId: string) => string | null;
+};
+
+/**
+ * 새 세션 판정. 저장소는 프로젝트 저장소 중 하나(경로 비교), `--target` 은 같은 그룹의 워크트리이거나
+ * 프로젝트 저장소의 메인이 아닌 워크트리만(H7), 표시 이름은 `validateDisplayName` 뒤 `nextDisplayName` 으로 번호를 붙인다.
+ * `existingNames` 는 그 그룹에 저장된 모든 표시 이름(지워진 세션 것 포함)이다.
+ */
+export function planCreateSession(
+  input: CreateSessionInput,
+  group: GroupView,
+  project: ProjectView,
+  existingNames: readonly string[],
+  context: SessionPlanContext,
+): CreateSessionPlan {
+  if (project.deleting !== null) return { ok: false, error: PROJECT_DELETING_REASON };
+  if (group.hubSessionId === null) return { ok: false, error: NO_HUB_MESSAGE };
+  const roleText = input.role ?? '';
+  const role = SESSION_ROLE_LIST.find((item) => item === roleText);
+  if (role === undefined) return { ok: false, error: roleInvalidMessage(roleText) };
+  const base = (input.value ?? '').trim();
+  const nameError = validateDisplayName(base);
+  if (nameError !== null) return { ok: false, error: nameError };
+  const prompt = (input.prompt ?? '').trim();
+  if (prompt === '') return { ok: false, error: PROMPT_REQUIRED_MESSAGE };
+  const repoText = input.repo ?? '';
+  const repoKey = repoPathKey(normalizeRepoPath(repoText));
+  const repo = repoText.trim() === '' ? undefined : project.repos.find((item) => repoPathKey(item.path) === repoKey);
+  if (repo === undefined) return { ok: false, error: repoNotInProjectMessage(repoText) };
+
+  let target: CreateSessionOk['target'] = null;
+  const targetId = input.target.trim();
+  if (targetId !== '') {
+    const row = context.worktrees.find((worktree) => worktree.id === targetId);
+    const ownGroup = group.worktreeIds.includes(targetId);
+    const repoPath = row === undefined ? null : context.repoPathOf(row.repoId);
+    const inProject = repoPath !== null && project.repos.some((item) => repoPathKey(item.path) === repoPathKey(repoPath));
+    const allowed = row !== undefined && (ownGroup || (row.isMainWorktree !== true && inProject));
+    if (!allowed) return { ok: false, error: worktreeNotAllowedMessage(targetId) };
+    target = { id: row.id, path: row.path };
+  }
+
+  const displayName = nextDisplayName(base, existingNames);
+  const nameSlug = slugify(displayName) || role;
+  const worktreeName = uniqueWorktreeName(`${slugify(group.name)}-${nameSlug}`, repo, context);
+  return {
+    ok: true,
+    role,
+    displayName,
+    sessionName: sessionName(group.name, displayName),
+    repo,
+    prompt,
+    target,
+    worktreeName,
+  };
+}
+
+/** 이름에서 비교용 마지막 조각: 경로는 마지막 폴더, 브랜치는 마지막 `/` 뒤. 대소문자는 무시한다. */
+function lastSegment(value: string): string {
+  return (value.split(/[\\/]/).pop() ?? '').toLowerCase();
+}
+
+/**
+ * 결정 31: 같은 이름이 같은 저장소에 이미 있으면 `-2`, `-3`… 을 붙인다.
+ * 비교 대상은 워크트리의 표시 이름·브랜치 마지막 조각·폴더 이름이다. 저장소를 알 수 없는 행은 같은 저장소로 본다(겹침을 피하는 쪽).
+ */
+export function uniqueWorktreeName(base: string, repo: ProjectRepo, context: SessionPlanContext): string {
+  const repoKey = repoPathKey(repo.path);
+  const taken = new Set<string>();
+  for (const row of context.worktrees) {
+    const rowRepo = context.repoPathOf(row.repoId);
+    if (rowRepo !== null && repoPathKey(rowRepo) !== repoKey) continue;
+    taken.add(row.displayName.toLowerCase());
+    taken.add(lastSegment(row.branch));
+    taken.add(lastSegment(row.path));
+  }
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let number = 2; ; number += 1) {
+    const candidate = `${base}-${number}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/** 플랜이 쓰는 입력을 명령 레코드에서 꺼낸다(`--value`·`--target` 은 기존 필드, 나머지는 `args`). */
+export function createGroupInputOf(record: AgentCommandRecord): CreateGroupInput {
+  return { value: record.value, preset: record.args?.preset, prompt: record.args?.prompt };
+}
+
+export function createSessionInputOf(record: AgentCommandRecord): CreateSessionInput {
+  return { role: record.args?.role, value: record.value, repo: record.args?.repo, target: record.target, prompt: record.args?.prompt };
+}
+
+// ── 실행 ────────────────────────────────────────────────────────
+
+export type CreateOutcome = { ok: true; result: string } | { ok: false; error: string };
+
+export type CreateExecDeps = {
+  groups: Pick<
+    GroupStore,
+    | 'create'
+    | 'remove'
+    | 'setHubSession'
+    | 'setHubTerminal'
+    | 'setHubRepo'
+    | 'linkWorktree'
+    | 'setSessionRole'
+    | 'setSessionName'
+    | 'setSessionTerminal'
+  >;
+  /** 폴더를 만든다(이미 있으면 `existed`). */
+  ensureFolder(path: string): Promise<{ existed: boolean }>;
+  /** 우리가 방금 만든 빈 폴더를 되돌린다. 비어 있지 않으면 건드리지 않는다. */
+  removeFolderIfEmpty(path: string): Promise<void>;
+  registerFolder(path: string): Promise<OrcaRunResult<{ repoId: string }>>;
+  hideRepo(repoId: string): Promise<OrcaRunResult<void>>;
+  /** 프로젝트 저장소의 Orca repo id. Orca 에 아직 없으면 등록한다. */
+  resolveRepoId(repo: ProjectRepo): Promise<OrcaRunResult<string>>;
+  /** 저장소 본 체크아웃의 현재 브랜치. 모르면 null. */
+  baseBranchOf(repoId: string): string | null;
+  createWorktree(req: { repo: string; name: string; branch: string; base: string }): Promise<OrcaRunResult<OrcaWorktree | null>>;
+  launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
+  /** 시작한 터미널을 닫는다. 롤백·삭제와의 경합 정리에 쓴다. */
+  closeTerminal(terminalId: string): Promise<unknown>;
+  /** 프로젝트·그룹이 아직 있고 삭제 중이 아니면 true. 삭제와 겹친 실행을 걸러 낸다(검토 04c R-03). */
+  isOpen(projectId: string, groupId: string | null): boolean;
+  cliPath(): string;
+  newSessionId(): string;
+};
+
+/** 새 워크트리가 기준으로 삼는 브랜치를 모를 때의 값. 기존 워크트리 만들기 대화상자의 기본값과 같다. */
+export const DEFAULT_BASE_BRANCH = 'main';
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** 삭제와 겹쳐 실행을 멈출 때의 사유. */
+export const DELETING_RACE_MESSAGE = '프로젝트를 삭제하는 중이라 중단했습니다.';
+
+/** 같은 이름의 폴더가 이미 있을 때(결정 37). 우리가 만든 폴더만 지우므로 있던 폴더를 쓰지 않는다. */
+export const groupFolderExistsMessage = (folder: string): string => `같은 이름의 폴더가 이미 있습니다: ${folder}. 다른 이름을 쓰세요.`;
+
+/**
+ * 그룹 만들기 실행: 폴더 → Orca 폴더 작업공간 등록 → 그룹 기록 → 허브 시작.
+ * 허브를 못 띄우면 그룹 기록·등록·(우리가 만든) 폴더를 되돌린다. 다시 시도할 때 "이미 있는 그룹 이름" 이 되지 않게 하기 위해서다.
+ */
+export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectView, plan: CreateGroupOk): Promise<CreateOutcome> {
+  let created = false;
+  let groupId: string | null = null;
+  let repoId: string | null = null;
+  let terminalId: string | null = null;
+  const rollback = async (): Promise<void> => {
+    if (terminalId !== null) await deps.closeTerminal(terminalId).catch(() => undefined);
+    if (groupId !== null) await deps.groups.remove(groupId).catch(() => undefined);
+    if (repoId !== null) await deps.hideRepo(repoId).catch(() => undefined);
+    if (created) await deps.removeFolderIfEmpty(plan.folder).catch(() => undefined);
+  };
+  try {
+    if (!deps.isOpen(project.id, null)) return { ok: false, error: DELETING_RACE_MESSAGE };
+    const folder = await deps.ensureFolder(plan.folder);
+    // 결정 37: 이미 있는 폴더는 쓰지 않는다. 그래야 그룹 기록의 폴더는 늘 앱이 만든 것이고 삭제가 통째로 지울 수 있다.
+    if (folder.existed) return { ok: false, error: groupFolderExistsMessage(plan.folder) };
+    created = true;
+    const registered = await deps.registerFolder(plan.folder);
+    if (!registered.ok) {
+      await rollback();
+      return { ok: false, error: `그룹 폴더를 Orca에 등록하지 못했습니다: ${registered.error}` };
+    }
+    repoId = registered.result.repoId;
+    const group = await deps.groups.create({
+      name: plan.name,
+      note: '',
+      parentRepo: '',
+      hubCwd: plan.folder,
+      preset: plan.preset,
+      firstPrompt: plan.firstPrompt,
+      projectId: project.id,
+    });
+    groupId = group.id;
+    await deps.groups.setHubRepo(group.id, repoId);
+    // 시작 전에 허브 세션 id 를 저장한다. 시작이 실패해도 계보·재시도가 같은 id 를 본다.
+    const hubSessionId = deps.newSessionId();
+    await deps.groups.setHubSession(group.id, hubSessionId);
+    const launched = await deps.launch({
+      role: 'hub',
+      cwd: plan.folder,
+      title: hubName(plan.name),
+      sessionId: hubSessionId,
+      systemPrompt: (id) => hubSystemPrompt(hubContext(deps, project, group.id, plan, id)),
+      firstPrompt: (id) => hubFirstPrompt(hubContext(deps, project, group.id, plan, id)),
+    });
+    if (!launched.ok) {
+      await rollback();
+      return { ok: false, error: `허브를 시작하지 못했습니다: ${launched.error}` };
+    }
+    terminalId = launched.result.terminalId;
+    // 시작하는 동안 삭제가 시작됐으면 방금 띄운 허브를 거두고 그룹을 남기지 않는다.
+    if (!deps.isOpen(project.id, group.id)) {
+      await rollback();
+      return { ok: false, error: DELETING_RACE_MESSAGE };
+    }
+    await deps.groups.setHubTerminal(group.id, launched.result.terminalId);
+    return { ok: true, result: `group=${group.id} hub=${launched.result.sessionId} name=${plan.name}` };
+  } catch (error) {
+    await rollback();
+    return { ok: false, error: messageOf(error) };
+  }
+}
+
+function hubContext(deps: CreateExecDeps, project: ProjectView, groupId: string, plan: CreateGroupOk, hubSessionId: string) {
+  return {
+    groupId,
+    groupName: plan.name,
+    groupCwd: plan.folder,
+    cliPath: deps.cliPath(),
+    preset: plan.preset,
+    firstPrompt: plan.firstPrompt,
+    project: {
+      projectId: project.id,
+      projectName: project.name,
+      hubSessionId,
+      repos: project.repos.map((repo) => repo.path),
+    },
+  };
+}
+
+/**
+ * 세션 만들기 실행: (새 워크트리 → 그룹에 연결) → 역할 세션 시작 → 역할·이름·터미널 기록.
+ * 워크트리를 만든 뒤 세션 시작이 실패하면 워크트리는 지우지 않고 id 를 알려 `--target` 으로 다시 시도하게 한다(데이터 보호).
+ */
+export async function executeCreateSession(
+  deps: CreateExecDeps,
+  group: GroupView,
+  project: ProjectView,
+  plan: CreateSessionOk,
+): Promise<CreateOutcome> {
+  const hubSessionId = group.hubSessionId;
+  if (hubSessionId === null) return { ok: false, error: NO_HUB_MESSAGE };
+  let worktreeId: string | null = null;
+  let terminalId: string | null = null;
+  let sessionId: string | null = null;
+  // 워크트리·세션을 만든 뒤의 실패는 만들어진 것을 알려야 사용자가 이어서 처리할 수 있다(검토 04c R-11).
+  const createdNote = (): string => {
+    const parts: string[] = [];
+    if (plan.target === null && worktreeId !== null) parts.push(`워크트리 ${worktreeId}`);
+    if (sessionId !== null) parts.push(`세션 ${sessionId}`);
+    return parts.length === 0 ? '' : ` 만들어진 것: ${parts.join(', ')}.`;
+  };
+  try {
+    if (!deps.isOpen(project.id, group.id)) return { ok: false, error: DELETING_RACE_MESSAGE };
+    let cwd: string;
+    if (plan.target !== null) {
+      worktreeId = plan.target.id;
+      cwd = plan.target.path;
+    } else {
+      const repo = await deps.resolveRepoId(plan.repo);
+      if (!repo.ok) return { ok: false, error: `저장소를 Orca에 등록하지 못했습니다: ${repo.error}` };
+      const made = await deps.createWorktree({
+        repo: repo.result,
+        name: plan.worktreeName,
+        branch: plan.worktreeName,
+        base: deps.baseBranchOf(repo.result) ?? DEFAULT_BASE_BRANCH,
+      });
+      if (!made.ok) return { ok: false, error: `워크트리를 만들지 못했습니다: ${made.error}` };
+      if (made.result === null) return { ok: false, error: '워크트리 생성 결과를 해석하지 못했습니다' };
+      worktreeId = made.result.id;
+      cwd = made.result.path;
+      if (!deps.isOpen(project.id, group.id)) return { ok: false, error: `${DELETING_RACE_MESSAGE}${createdNote()}` };
+      await deps.groups.linkWorktree(group.id, worktreeId, cwd);
+    }
+    sessionId = deps.newSessionId();
+    const launched = await deps.launch({
+      role: plan.role,
+      cwd,
+      title: plan.sessionName,
+      sessionId,
+      systemPrompt: (id) =>
+        roleSystemPrompt({
+          role: plan.role,
+          projectId: project.id,
+          groupId: group.id,
+          groupName: group.name,
+          displayName: plan.displayName,
+          hubSessionId,
+          sessionId: id,
+          cliPath: deps.cliPath(),
+        }),
+      firstPrompt: roleFirstPrompt(plan.prompt),
+    });
+    if (!launched.ok) {
+      const kept = plan.target === null && worktreeId !== null ? ` 워크트리 ${worktreeId} 는 만들어져 있습니다. --target 으로 다시 시도하세요.` : '';
+      return { ok: false, error: `세션을 시작하지 못했습니다: ${launched.error}${kept}` };
+    }
+    terminalId = launched.result.terminalId;
+    if (!deps.isOpen(project.id, group.id)) {
+      await deps.closeTerminal(terminalId).catch(() => undefined);
+      return { ok: false, error: `${DELETING_RACE_MESSAGE}${createdNote()}` };
+    }
+    await deps.groups.setSessionRole(group.id, launched.result.sessionId, plan.role);
+    await deps.groups.setSessionName(group.id, launched.result.sessionId, plan.displayName);
+    await deps.groups.setSessionTerminal(group.id, launched.result.sessionId, launched.result.terminalId);
+    return { ok: true, result: `session=${launched.result.sessionId} name=${plan.displayName} worktree=${worktreeId}` };
+  } catch (error) {
+    return { ok: false, error: `${messageOf(error)}${createdNote()}` };
+  }
+}
+
+// ── 명령 실행기와의 연결 ────────────────────────────────────────
+
+/** `runCommands` 가 프로젝트 범위 규칙과 새 그룹·새 세션을 처리하려고 쓰는 읽기·실행 창구. */
+export type CreateCommandDeps = {
+  project(projectId: string): ProjectView | null;
+  group(groupId: string): GroupView | null;
+  groupsOf(projectId: string): readonly Pick<GroupRecord, 'name' | 'projectId'>[];
+  /** 이 세션이 어느 프로젝트의 봇이면 그 프로젝트 id, 아니면 null. */
+  botProjectOf(sessionId: string): string | null;
+  worktrees(): readonly OrcaWorktree[];
+  repoPathOf(repoId: string): string | null;
+  createGroup(project: ProjectView, plan: CreateGroupOk): Promise<CreateOutcome>;
+  createSession(group: GroupView, project: ProjectView, plan: CreateSessionOk): Promise<CreateOutcome>;
+};
+
+type CommandScope = { group: GroupView | null; project: ProjectView | null };
+
+/**
+ * 명령이 속한 그룹·프로젝트를 찾고 공통 검사를 한다. 프로젝트에 속하지 않은 명령은 project 가 null 이다.
+ * 검사: 프로젝트가 삭제 중이면 거부(H6), 다른 프로젝트의 봇이 보낸 명령 거부(M4). 발신자는 하네스 기록의 `fromSessionId` 다.
+ */
+function scopeOf(record: AgentCommandRecord, deps: CreateCommandDeps): CommandScope | { error: string } {
+  const group = record.groupId === undefined ? null : deps.group(record.groupId);
+  const projectId = group !== null ? group.projectId : (record.projectId ?? null);
+  if (projectId === null) return { group, project: null };
+  const project = deps.project(projectId);
+  if (project === null) return { error: PROJECT_NOT_FOUND_REASON };
+  if (project.deleting !== null) return { error: PROJECT_DELETING_REASON };
+  const botProject = deps.botProjectOf(record.fromSessionId);
+  if (botProject !== null && botProject !== project.id) {
+    return { error: group !== null ? notOwnGroupMessage(group.name) : notOwnProjectMessage(project.name) };
+  }
+  return { group, project };
+}
+
+/** 프로젝트에 속한 명령의 공통 검사와 `create-group`·`create-session` 실행. 처리할 것이 없으면 null(기존 명령은 그대로 흐른다). */
+export async function runCreateCommand(record: AgentCommandRecord, deps: CreateCommandDeps): Promise<CreateOutcome | null> {
+  const scope = scopeOf(record, deps);
+  if ('error' in scope) return { ok: false, error: scope.error };
+  const { group, project } = scope;
+  if (record.action === 'create-group') {
+    if (project === null || record.projectId === undefined) return { ok: false, error: 'create-group 는 프로젝트 범위 명령입니다.' };
+    const plan = planCreateGroup(createGroupInputOf(record), project, deps.groupsOf(project.id));
+    return plan.ok ? deps.createGroup(project, plan) : { ok: false, error: plan.error };
+  }
+  if (record.action === 'create-session') {
+    if (project === null || group === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    const plan = planCreateSession(createSessionInputOf(record), group, project, Object.values(group.sessionNames), {
+      worktrees: deps.worktrees(),
+      repoPathOf: deps.repoPathOf,
+    });
+    return plan.ok ? deps.createSession(group, project, plan) : { ok: false, error: plan.error };
+  }
+  return null;
+}

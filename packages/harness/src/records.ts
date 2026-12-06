@@ -15,7 +15,7 @@ import type {
   TodoRecord,
 } from '../../../src/shared/contract/harness.ts';
 import { HARNESS_SCHEMA_VERSION } from '../../../src/shared/contract/harness.ts';
-import type { EnvelopeInput } from './envelope.ts';
+import type { EnvelopeInput, ProjectEnvelopeInput } from './envelope.ts';
 import { makeEnvelope } from './envelope.ts';
 
 /** 빌더가 받는 payload — 계약 레코드에서 공통 봉투 키만 뺀다(계약 필드 목록을 복제하지 않는다). */
@@ -44,23 +44,24 @@ export function todoRecord(payload: RecordPayload<TodoRecord>, envelope: Envelop
   return { ...makeEnvelope({ ...envelope, type: 'todo' }), ...payload };
 }
 
+/** 질문·메시지·보드 조작은 그룹·프로젝트 어느 범위에서도 쓴다(ADR-0013). 나머지 레코드는 그룹 범위만이다. */
 export function questionRecord(
   payload: RecordPayload<QuestionRecord>,
-  envelope: EnvelopeInput,
+  envelope: EnvelopeInput | ProjectEnvelopeInput,
 ): QuestionRecord {
   return { ...makeEnvelope({ ...envelope, type: 'question' }), ...payload };
 }
 
 export function messageRecord(
   payload: RecordPayload<AgentMessageRecord>,
-  envelope: EnvelopeInput,
+  envelope: EnvelopeInput | ProjectEnvelopeInput,
 ): AgentMessageRecord {
   return { ...makeEnvelope({ ...envelope, type: 'message' }), ...payload };
 }
 
 export function commandRecord(
   payload: RecordPayload<AgentCommandRecord>,
-  envelope: EnvelopeInput,
+  envelope: EnvelopeInput | ProjectEnvelopeInput,
 ): AgentCommandRecord {
   return { ...makeEnvelope({ ...envelope, type: 'command' }), ...payload };
 }
@@ -90,7 +91,8 @@ export function applyRecords(records: HarnessRecord[]): HarnessSnapshot {
 
   return {
     availability,
-    groupId: first === undefined ? '' : first.groupId,
+    groupId: first?.groupId ?? '',
+    ...(first?.projectId === undefined ? {} : { projectId: first.projectId }),
     schemaVersion: versionSeen,
     goals: ordered.filter((record): record is GoalRecord => record.type === 'goal'),
     listItems: ordered.filter((record): record is ListItemRecord => record.type === 'list_item'),

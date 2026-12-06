@@ -1,0 +1,262 @@
+/**
+ * 프로젝트·그룹 화면 e2e 공용 시드(단위 18). 스펙이 아니라 도우미 모듈이다.
+ *
+ * Orca·pi 를 부르지 않는다: 데이터·작업 폴더·세션 폴더·Orca 스냅샷은 격리 폴더와 픽스처
+ * (`GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`·`GP_ORCA_FIXTURE`)를 쓰고,
+ * `GP_ORCA_BIN` 은 없는 파일을 가리켜 Orca 호출이 결정적으로 실패하게 한다(사용자의 Orca 를 건드리지 않는다).
+ * 저장소는 임시 폴더의 진짜 git 저장소다(커밋 1개).
+ */
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+
+export type ProjectFixture = {
+  base: string
+  data: string
+  sessions: string
+  workspaces: string
+  orcaFixture: string
+  missingOrca: string
+  /** 진짜 git 저장소(이름이 곧 목록에 보이는 저장소 이름이다). */
+  repoA: string
+  repoB: string
+  /** git 저장소가 아닌 폴더. */
+  plain: string
+}
+
+export type SeedProject = {
+  id: string
+  name: string
+  slug: string
+  repos: string[]
+  folderRepoId?: string | null
+  deleting?: { startedAt: string; lastError: string | null } | null
+  /** 작업 폴더 안에 둘 파일(앱이 만들지 않은 항목). */
+  foreign?: string[]
+}
+
+export type SeedGroup = {
+  id: string
+  name: string
+  projectId: string | null
+  worktreeIds?: string[]
+  note?: string
+}
+
+export type SeedOptions = {
+  projects: (fx: ProjectFixture) => SeedProject[]
+  groups: (fx: ProjectFixture) => SeedGroup[]
+  /** Orca 픽스처에 더할 프로젝트·워크트리. 기본은 repoA·repoB 와 워크트리 둘이다. */
+  orca?: (fx: ProjectFixture) => { projects: unknown[]; worktrees: unknown[] }
+  lastProjectId?: string | null
+  lastGroupId?: string | null
+  view?: 'bots' | 'board'
+}
+
+const AT = '2026-12-06T10:00:00.000Z'
+
+function git(cwd: string, ...args: string[]): void {
+  execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { cwd, stdio: 'ignore' })
+}
+
+function makeRepo(path: string): void {
+  mkdirSync(path, { recursive: true })
+  git(path, 'init', '-q')
+  git(path, 'commit', '-q', '--allow-empty', '-m', 'init')
+}
+
+export function defaultOrca(fx: ProjectFixture): { projects: unknown[]; worktrees: unknown[] } {
+  return {
+    projects: [
+      { id: 'oA', displayName: 'repo-a', path: fx.repoA, repoIds: ['rA'] },
+      { id: 'oB', displayName: 'repo-b', path: fx.repoB, repoIds: ['rB'] },
+    ],
+    worktrees: [
+      { id: 'wtA1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'login'), repoId: 'rA', parentWorktreeId: null },
+      { id: 'wtB1', displayName: 'pay', branch: 'feat/pay', path: join(fx.base, 'wt', 'pay'), repoId: 'rB', parentWorktreeId: null },
+    ],
+  }
+}
+
+export function makeProjectFixture(options: SeedOptions): ProjectFixture {
+  const base = mkdtempSync(join(tmpdir(), 'graph-pi-project-'))
+  const fx: ProjectFixture = {
+    base,
+    data: join(base, 'data'),
+    sessions: join(base, 'sessions'),
+    workspaces: join(base, 'ws'),
+    orcaFixture: join(base, 'data', 'orca.json'),
+    missingOrca: join(base, 'no-such-orca.exe'),
+    repoA: join(base, 'repos', 'repo-a'),
+    repoB: join(base, 'repos', 'repo-b'),
+    plain: join(base, 'repos', 'plain'),
+  }
+  mkdirSync(fx.data, { recursive: true })
+  mkdirSync(fx.sessions, { recursive: true })
+  mkdirSync(fx.workspaces, { recursive: true })
+  mkdirSync(fx.plain, { recursive: true })
+  makeRepo(fx.repoA)
+  makeRepo(fx.repoB)
+
+  const projects = options.projects(fx).map((seed) => {
+    const folder = join(fx.workspaces, seed.slug)
+    mkdirSync(folder, { recursive: true })
+    for (const name of seed.foreign ?? []) writeFileSync(join(folder, name), 'user file')
+    return {
+      id: seed.id,
+      name: seed.name,
+      slug: seed.slug,
+      folder,
+      folderRepoId: seed.folderRepoId ?? null,
+      repos: seed.repos.map((path) => ({ path, orcaRepoId: null })),
+      botSessionId: null,
+      botTerminalId: null,
+      deleting: seed.deleting ?? null,
+      createdAt: AT,
+    }
+  })
+  const groups = options.groups(fx).map((seed) => {
+    const owner = projects.find((project) => project.id === seed.projectId)
+    const hubCwd = join(owner?.folder ?? join(fx.base, 'loose'), seed.name)
+    mkdirSync(hubCwd, { recursive: true })
+    const worktreeIds = seed.worktreeIds ?? []
+    return {
+      id: seed.id,
+      name: seed.name,
+      note: seed.note ?? '',
+      hubSessionId: null,
+      parentRepo: seed.projectId === null ? fx.repoA : '',
+      createdAt: AT,
+      worktreeIds,
+      worktreePaths: Object.fromEntries(worktreeIds.map((id) => [id, join(fx.base, 'wt', id)])),
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd,
+      preset: 'manual',
+      firstPrompt: '',
+      worktreeNames: {},
+      sessionNames: {},
+      projectId: seed.projectId,
+      sessionRoles: {},
+      sessionTerminals: {},
+      hubRepoId: null,
+    }
+  })
+  writeFileSync(join(fx.data, 'projects.json'), JSON.stringify({ version: 1, projects }))
+  writeFileSync(join(fx.data, 'groups.json'), JSON.stringify({ version: 1, groups }))
+  writeFileSync(
+    join(fx.data, 'app-settings.json'),
+    JSON.stringify({
+      lastGroupId: options.lastGroupId ?? null,
+      lastProjectId: options.lastProjectId ?? null,
+      view: options.view ?? 'bots',
+      listFilter: 'all',
+      inspectorTab: 'goal',
+      inspectorHeight: 260,
+    }),
+  )
+  const orca = (options.orca ?? defaultOrca)(fx)
+  writeFileSync(fx.orcaFixture, JSON.stringify({ reachable: true, projects: orca.projects, worktrees: orca.worktrees, orchestration: null }))
+  return fx
+}
+
+export type LaunchOptions = {
+  /** 없는 Orca CLI 대신 가짜 Orca CLI(e2e/fake-orca.cjs)를 쓴다. 호출 기록은 `readFakeOrcaCalls`. */
+  fakeOrca?: boolean
+}
+
+export async function launchProjectApp(fx: ProjectFixture, options: LaunchOptions = {}): Promise<{ app: ElectronApplication; page: Page }> {
+  const fakeCwd = options.fakeOrca === true ? installFakeOrca(fx) : undefined
+  const app = await electron.launch({
+    // 가짜 Orca 는 앱의 cwd 에 스텁을 둔다. 앱 경로는 cwd 와 상관없이 절대 경로로 준다(`app.getAppPath()`).
+    args: [fakeCwd === undefined ? '.' : process.cwd()],
+    ...(fakeCwd === undefined ? {} : { cwd: fakeCwd }),
+    env: {
+      ...process.env,
+      GRAPH_PI_DATA_DIR: fx.data,
+      GRAPH_PI_WORKSPACES_DIR: fx.workspaces,
+      PI_SESSIONS_DIR: fx.sessions,
+      GP_ORCA_FIXTURE: fx.orcaFixture,
+      GP_ORCA_BIN: fakeCwd === undefined ? fx.missingOrca : process.execPath,
+      GP_FAKE_ORCA_LOG: fakeOrcaLog(fx),
+      NODE_ENV: 'production',
+    },
+  })
+  const page = await app.firstWindow()
+  await page.setViewportSize({ width: 1240, height: 860 })
+  return { app, page }
+}
+
+export async function withProjectApp(
+  options: SeedOptions,
+  run: (page: Page, fx: ProjectFixture) => Promise<void>,
+  launch: LaunchOptions = {},
+): Promise<void> {
+  const fx = makeProjectFixture(options)
+  const { app, page } = await launchProjectApp(fx, launch)
+  try {
+    await run(page, fx)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+}
+
+/** 디스크에 저장된 프로젝트 목록(앱이 쓰는 `projects.json`). */
+export type StoredProject = {
+  id: string
+  name: string
+  slug: string
+  folder: string
+  folderRepoId: string | null
+  repos: { path: string; orcaRepoId: string | null }[]
+  botSessionId: string | null
+  botTerminalId: string | null
+}
+
+export function readProjects(fx: ProjectFixture): StoredProject[] {
+  const parsed = JSON.parse(readFileSync(join(fx.data, 'projects.json'), 'utf8')) as { projects: never[] }
+  return parsed.projects
+}
+
+export function readGroups(fx: ProjectFixture): { id: string; name: string; projectId: string | null; hubCwd: string }[] {
+  const parsed = JSON.parse(readFileSync(join(fx.data, 'groups.json'), 'utf8')) as { groups: never[] }
+  return parsed.groups
+}
+
+/** 가짜 Orca 가 흉내 내는 `orca <그룹> …` 의 그룹 이름. 그룹마다 `<그룹>.js` 스텁이 cwd 에 생긴다. */
+const FAKE_ORCA_GROUPS = ['repo', 'terminal', 'worktree', 'project', 'orchestration']
+
+/**
+ * 가짜 Orca CLI 를 깐다: `GP_ORCA_BIN`(node 실행 파일)이 `node repo add --path … --json` 으로 불리면 node 는 cwd 의
+ * `repo.js` 를 실행한다. 스텁 폴더를 만들어 돌려주고(앱의 cwd 가 된다), 스텁은 e2e/fake-orca.cjs 를 읽는다.
+ * (`NODE_OPTIONS` 로 끼워 넣는 길은 Electron 이 환경 변수를 지워서 막혀 있다. 실측.)
+ * 호출 기록은 `<base>/fake-orca.log`(한 줄에 인자 배열 하나)다.
+ */
+function installFakeOrca(fx: ProjectFixture): string {
+  const dir = join(fx.base, 'fake-orca-cwd')
+  mkdirSync(dir, { recursive: true })
+  const script = join(process.cwd(), 'e2e', 'fake-orca.cjs').replaceAll('\\', '/')
+  for (const group of FAKE_ORCA_GROUPS) writeFileSync(join(dir, `${group}.js`), `require(${JSON.stringify(script)})\n`)
+  return dir
+}
+
+export function fakeOrcaLog(fx: ProjectFixture): string {
+  return join(fx.base, 'fake-orca.log')
+}
+
+/** 가짜 Orca 가 받은 호출들(인자 배열). */
+export function readFakeOrcaCalls(fx: ProjectFixture): string[][] {
+  const log = fakeOrcaLog(fx)
+  if (!existsSync(log)) return []
+  return readFileSync(log, 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as string[])
+}
+
+export function exists(path: string): boolean {
+  return existsSync(path)
+}

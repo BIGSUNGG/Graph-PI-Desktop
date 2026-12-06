@@ -8,10 +8,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { GoalRecord } from '../../../src/shared/contract/harness.ts';
 import { HARNESS_SCHEMA_VERSION } from '../../../src/shared/contract/harness.ts';
-import { nextSeq } from './envelope.ts';
+import { makeEnvelope, nextSeq } from './envelope.ts';
 import type { RecordPayload } from './records.ts';
 import { goalRecord, questionRecord } from './records.ts';
-import { createHarnessStore, groupStateFile } from './store.ts';
+import { createHarnessStore, groupStateFile, projectStateFile } from './store.ts';
 import * as barrel from './index.ts';
 
 function goalPayload(objective: string): RecordPayload<GoalRecord> {
@@ -158,6 +158,82 @@ test('깨진 줄은 건너뛰고 경고 개수만 snapshot 에 남긴다', async
     assert.equal(snapshot.warnings.length, 1);
     assert.match(snapshot.warnings[0] ?? '', /1개 레코드를 읽지 못했습니다/u);
     assert.equal((await store.read('g1')).length, 1);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('프로젝트 범위 저장소는 <dataDir>/projects/<projectId>/state.jsonl 에 쓰고 snapshot 에 projectId 를 싣는다', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-project-'));
+  try {
+    const store = createHarnessStore({ dataDir, scope: 'project' });
+    assert.equal(projectStateFile(dataDir, 'p1'), join(dataDir, 'projects', 'p1', 'state.jsonl'));
+    // 파일이 없으면 그룹 범위와 같이 missing — projectId 만 채운다.
+    const empty = await store.snapshot('p1');
+    assert.equal(empty.availability, 'missing');
+    assert.equal(empty.projectId, 'p1');
+    assert.equal(empty.groupId, '');
+
+    const record = questionRecord(
+      {
+        sessionId: 'bot1',
+        sequence: 1,
+        questions: [{ header: '질문', question: '이름은?', multiSelect: false, options: [] }],
+        status: 'pending',
+        answer: null,
+        createdAt: '2026-12-06T00:00:00.000Z',
+        deliveredAt: null,
+        answeredAt: null,
+        answerAppliedAt: null,
+      },
+      { id: 'q1', projectId: 'p1', seq: 1, writer: 'bot1' },
+    );
+    await store.append('p1', record);
+    assert.equal(await store.nextSeqFor('p1'), 2);
+    const snapshot = await store.snapshot('p1');
+    assert.equal(snapshot.availability, 'ok');
+    assert.equal(snapshot.projectId, 'p1');
+    assert.equal(snapshot.questions.length, 1);
+    assert.equal('groupId' in (snapshot.questions[0] ?? {}), false);
+    // 그룹 범위 저장소는 같은 id 의 프로젝트 파일을 읽지 않는다(범위가 섞이지 않는다).
+    assert.equal((await createHarnessStore({ dataDir }).snapshot('p1')).availability, 'missing');
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('봉투는 groupId 와 projectId 중 정확히 하나만 허용한다(쓰기)', () => {
+  const base = { id: 'x', seq: 1, writer: 'w', type: 'message' } as const;
+  const group = makeEnvelope({ ...base, groupId: 'g1' });
+  assert.equal(group.groupId, 'g1');
+  assert.equal('projectId' in group, false);
+  const project = makeEnvelope({ ...base, projectId: 'p1' });
+  assert.equal(project.projectId, 'p1');
+  assert.equal('groupId' in project, false);
+  // 타입을 우회한 입력(JSON 경로)도 런타임이 막는다. 빈 projectId 도 그룹으로 오해될 수 있어 거부한다.
+  const loose = (input: object): unknown => makeEnvelope({ ...base, ...input } as Parameters<typeof makeEnvelope>[0]);
+  assert.throws(() => loose({ groupId: 'g1', projectId: 'p1' }), /정확히 하나/u);
+  assert.throws(() => loose({}), /정확히 하나/u);
+  assert.throws(() => loose({ projectId: '' }), /projectId 는 비어 있을 수 없습니다/u);
+  assert.throws(() => loose({ groupId: '' }), /groupId 는 비어 있을 수 없습니다/u);
+});
+
+test('읽기: groupId·projectId 가 둘 다 있거나 둘 다 없거나 projectId 가 비면 깨진 줄로 센다', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-envelope-'));
+  try {
+    const store = createHarnessStore({ dataDir, scope: 'project' });
+    const file = projectStateFile(dataDir, 'p1');
+    await mkdir(dirname(file), { recursive: true });
+    const ok = { type: 'message', id: 'm1', projectId: 'p1', seq: 1, at: 'x', schemaVersion: 1, writer: 'w' };
+    const lines = [
+      JSON.stringify(ok),
+      JSON.stringify({ ...ok, id: 'm2', seq: 2, groupId: 'g1' }),
+      JSON.stringify({ type: 'message', id: 'm3', seq: 3, at: 'x', schemaVersion: 1, writer: 'w' }),
+      JSON.stringify({ ...ok, id: 'm4', seq: 4, projectId: '' }),
+    ];
+    await writeFile(file, `${lines.join('\n')}\n`, 'utf8');
+    assert.equal((await store.read('p1')).length, 1);
+    assert.match((await store.snapshot('p1')).warnings[0] ?? '', /3개 레코드를 읽지 못했습니다/u);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }

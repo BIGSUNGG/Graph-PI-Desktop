@@ -3,24 +3,31 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { hubInitialPrompt } from '../src/main/preset.ts'
+import { useOrcaRepo } from './scenario-orca.mjs'
 
 const cwd = process.cwd()
 const PI_ENTRY =
   'C:/Users/DAESUNG/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
 const ORCA = join(process.env['LOCALAPPDATA'] ?? '', 'Programs/Orca/resources/bin/orca.exe')
-const MODEL = 'opencode-go/deepseek-v4.1-flash'
+const MODEL = process.env['SCENARIO_MODEL'] ?? 'opencode-go/deepseek-v4.1-flash'
+// 모델이 한도에 걸리면 SCENARIO_MODEL·SCENARIO_THINKING 으로 바꿔 돌린다(예: anthropic/claude-haiku-5-5 · xhigh).
+const THINKING_ARGS = process.env['SCENARIO_THINKING'] === undefined ? [] : ['--thinking', process.env['SCENARIO_THINKING']]
 const NEWLINE = String.fromCharCode(10)
 
 const data = mkdtempSync(join(tmpdir(), 'graph-pi-scenario-'))
-const repo = join(data, 'repo')
+// Orca 가 워크트리를 `<작업공간>/<저장소 폴더 이름>/…` 에 만들므로 폴더 이름을 실행마다 다르게 둔다.
+const repo = join(data, `scn-${basename(data).slice(-6).toLowerCase()}`)
 const groupId = 'scn'
 mkdirSync(repo, { recursive: true })
 execFileSync('git', ['init', '-q'], { cwd: repo })
 writeFileSync(join(repo, 'README.md'), '# 시나리오 저장소')
 execFileSync('git', ['add', '-A'], { cwd: repo })
 execFileSync('git', ['-c', 'user.email=s@e', '-c', 'user.name=s', 'commit', '-q', '-m', 'init'], { cwd: repo })
+
+// 실제 앱의 그룹은 Orca 에 등록된 저장소에서 시작한다. 등록하지 않으면 모델이 저장소 등록부터 묻는다.
+useOrcaRepo({ repoPath: repo, tempRoots: [data] })
 
 const firstPrompt = '로그인 API와 로그인 화면 목업을 만들어줘.'
 const now = new Date().toISOString()
@@ -92,7 +99,7 @@ const newWorktrees = () => [...worktreeIds()].filter((id) => id !== '' && !befor
 let phase1 = ''
 let phase1Error = ''
 try {
-  phase1 = runPi(['-p', '--model', MODEL, '--tools', 'bash', prompt])
+  phase1 = runPi(['-p', '--model', MODEL, ...THINKING_ARGS, '--tools', 'bash', prompt])
 } catch (error) {
   phase1Error = String(error.stderr ?? error.message).slice(-600)
 }
@@ -136,6 +143,7 @@ try {
     '-p',
     '--model',
     MODEL,
+    ...THINKING_ARGS,
     '--tools',
     'bash',
     '질문 답변이 기록되었다. `show` 로 답변을 확인한 뒤 프리셋 흐름의 다음 단계를 진행해라. 필요한 워크트리와 세션을 만들고, 프론트엔드에는 목업 후보를 골라 달라는 질문을 보내라.',
@@ -179,6 +187,7 @@ try {
     '-p',
     '--model',
     MODEL,
+    ...THINKING_ARGS,
     '--tools',
     'bash',
     '프론트엔드가 API 정보를 요청했다. 백엔드 API 계약을 정리해 `say` 로 프론트엔드·백엔드 세션 양쪽에 전달하고, 전달한 메시지 id 를 보고해라.',

@@ -13,19 +13,30 @@ import type {
   TodoRecord,
 } from '../../shared/contract/harness.ts';
 import { EMPTY_HARNESS_SNAPSHOT, HARNESS_SCHEMA_VERSION } from '../../shared/contract/harness.ts';
-import { groupStateFile } from '../paths.ts';
+import { groupStateFile, projectStateFile } from '../paths.ts';
 
 /**
  * 하네스 상태 파일(append-only JSONL)을 읽어 스냅샷으로 재생한다.
  * 같은 id 의 뒤 레코드가 앞 레코드를 덮는다(상태 전이 = 새 레코드 append).
  */
 export async function readSnapshot(groupId: string): Promise<HarnessSnapshot> {
-  const file = groupStateFile(groupId);
+  return replaySnapshot(groupStateFile(groupId), { groupId });
+}
+
+/** 프로젝트 범위 상태(`projects/<id>/state.jsonl`)를 같은 방식으로 재생한다. 스냅샷의 `groupId` 는 빈 문자열이고 `projectId` 를 쓴다. */
+export async function readProjectSnapshot(projectId: string): Promise<HarnessSnapshot> {
+  return replaySnapshot(projectStateFile(projectId), { groupId: '', projectId });
+}
+
+async function replaySnapshot(
+  file: string,
+  scope: { groupId: string; projectId?: string },
+): Promise<HarnessSnapshot> {
   let text: string;
   try {
     text = await readFile(file, 'utf8');
   } catch {
-    return { ...EMPTY_HARNESS_SNAPSHOT, groupId, availability: 'missing' };
+    return { ...EMPTY_HARNESS_SNAPSHOT, ...scope, availability: 'missing' };
   }
 
   const warnings: string[] = [];
@@ -65,7 +76,7 @@ export async function readSnapshot(groupId: string): Promise<HarnessSnapshot> {
 
   return {
     availability,
-    groupId,
+    ...scope,
     schemaVersion: versionSeen,
     goals: byType('goal') as GoalRecord[],
     listItems: byType('list_item') as ListItemRecord[],
@@ -87,7 +98,18 @@ export async function appendAnswer(
   groupId: string,
   record: HarnessRecord,
 ): Promise<{ ok: boolean; error: string | null }> {
-  const file = groupStateFile(groupId);
+  return appendTo(groupStateFile(groupId), record);
+}
+
+/** 프로젝트 범위 상태 파일에 전이 레코드를 append 한다(`create-group` 결과). */
+export async function appendProjectRecord(
+  projectId: string,
+  record: HarnessRecord,
+): Promise<{ ok: boolean; error: string | null }> {
+  return appendTo(projectStateFile(projectId), record);
+}
+
+async function appendTo(file: string, record: HarnessRecord): Promise<{ ok: boolean; error: string | null }> {
   try {
     await mkdir(dirname(file), { recursive: true });
     await appendFile(file, `${JSON.stringify(record)}\n`, 'utf8');
@@ -103,7 +125,8 @@ function isRecord(value: unknown): value is HarnessRecord {
   return (
     typeof candidate['id'] === 'string' &&
     typeof candidate['type'] === 'string' &&
-    typeof candidate['groupId'] === 'string' &&
+    // 그룹 범위는 groupId, 프로젝트 범위는 projectId 를 정확히 하나만 가진다(ADR-0013).
+    (typeof candidate['groupId'] === 'string') !== (typeof candidate['projectId'] === 'string') &&
     typeof candidate['seq'] === 'number' &&
     typeof candidate['schemaVersion'] === 'number'
   );

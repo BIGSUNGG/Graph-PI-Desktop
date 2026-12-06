@@ -2,8 +2,9 @@
  * 앱 전체에서 쓰는 화면·선택·그룹·설정 타입.
  * 렌더러는 이 파일과 다른 `@contract` 모듈만 import 한다 (ADR-0006).
  */
+import { emptyRoleModels, type Project, type RoleModels } from './bots.ts';
 
-export type ViewId = 'board' | 'chat' | 'orchestration' | 'history';
+export type ViewId = 'bots' | 'board' | 'chat' | 'orchestration' | 'history';
 
 export type SessionState = 'running' | 'done' | 'idle' | 'failed';
 
@@ -61,10 +62,20 @@ export type GroupSummary = {
   id: string;
   name: string;
   note: string;
+  /** 이 그룹이 속한 프로젝트. null 이면 `프로젝트 없음` 구역이다. */
+  projectId: string | null;
   /** 허브가 바꾼 워크트리 표시 이름(수용기준 18). 비어 있으면 Orca 이름을 그대로 쓴다. */
   worktreeNames: Record<string, string>;
   /** 허브가 바꾼 세션 표시 이름. */
   sessionNames: Record<string, string>;
+  /** 이 그룹이 쓰는 워크트리 id(프로젝트 그룹은 이것만 사이드바에 보인다). */
+  worktreeIds: string[];
+  /** `프로젝트 없음` 그룹의 부모 저장소(그룹 편집에서 고친다). 프로젝트 그룹은 비어 있다. */
+  parentRepo: string;
+  /** 그룹 폴더(허브 세션의 cwd). 그룹 편집이 안내 문구로 보여 준다. */
+  hubCwd: string;
+  /** 앱이 Orca 에 등록한 그룹 폴더 저장소. 사이드바·워크트리 목록에서 숨긴다. */
+  hubRepoId: string | null;
 };
 
 export type AppStatus = {
@@ -72,6 +83,8 @@ export type AppStatus = {
   orca: 'ok' | 'offline' | 'unknown';
   /** 저장된 그룹 목록. 새 데이터 디렉터리에서도 첫 그룹을 고를 수 있어야 한다. */
   groups: GroupSummary[];
+  /** 저장된 프로젝트 목록(`projects.json`). 삭제 중인 프로젝트도 포함한다(`deleting`). */
+  projects: Project[];
   harness: HarnessAvailability;
   /** Orca CLI 실행 파일 경로(설정·환경변수 반영). */
   orcaBin: string;
@@ -81,6 +94,11 @@ export type AppStatus = {
 /** 앱 로컬 설정. `src/main/state/store.ts` 가 JSON 으로 저장한다. */
 export type Settings = {
   lastGroupId: string | null;
+  /**
+   * 마지막으로 고른 프로젝트 id(SPEC-bots 선택된 프로젝트). Bots 방이 이 프로젝트의 방이다.
+   * 저장된 id 의 프로젝트가 없으면 화면이 첫 프로젝트로 대신한다(`selectedProjectId`).
+   */
+  lastProjectId: string | null;
   view: ViewId;
   listFilter: ListFilter;
   inspectorTab: InspectorTab;
@@ -88,15 +106,19 @@ export type Settings = {
   inspectorHeight: number;
   /** 보드 캔버스 배경 그라디언트. 켜면 `.graph-wrap.has-bg` 가 칠해진다. */
   background: boolean;
+  /** 봇·허브·기획자·구현자·리뷰어 슬롯별 모델·사고 수준(결정 12). 비어 있으면(null) pi 기본값이다. 새로 시작하는 세션부터 적용된다. */
+  roleModels: RoleModels;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   lastGroupId: null,
+  lastProjectId: null,
   view: 'board',
   listFilter: 'all',
   inspectorTab: 'goal',
   inspectorHeight: 260,
   background: true,
+  roleModels: emptyRoleModels(),
 };
 
 /** 목업 `MOCK.presets`(:15-19). 그룹 생성 다이얼로그의 3분기. */

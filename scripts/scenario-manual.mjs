@@ -14,6 +14,8 @@ import { hubInitialPrompt } from '../src/main/preset.ts'
 
 const PI_ENTRY = process.env['PI_ENTRY'] ?? join(process.env['APPDATA'] ?? '', 'npm', 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'bundle', 'cli.js')
 const MODEL = process.env['SCENARIO_MODEL'] ?? 'opencode-go/deepseek-v4.1-flash'
+// 모델이 한도에 걸리면 SCENARIO_MODEL·SCENARIO_THINKING 으로 바꿔 돌린다(예: anthropic/claude-haiku-5-5 · xhigh).
+const THINKING_ARGS = process.env['SCENARIO_THINKING'] === undefined ? [] : ['--thinking', process.env['SCENARIO_THINKING']]
 const tag = Date.now().toString(36)
 const groupId = `manual-${tag}`
 const repo = mkdtempSync(join(tmpdir(), 'gp-manual-repo-'))
@@ -71,7 +73,7 @@ step('prompt-has-no-preset-steps', !prompt.includes('워크트리를 각각 만�
 
 let runError = null
 try {
-  execFileSync(process.execPath, [PI_ENTRY, '-p', '--model', MODEL, '--tools', 'bash', prompt], {
+  execFileSync(process.execPath, [PI_ENTRY, '-p', '--model', MODEL, ...THINKING_ARGS, '--tools', 'bash', prompt], {
     cwd: repo,
     env: { ...process.env, GRAPH_PI_DATA_DIR: data },
     encoding: 'utf8',

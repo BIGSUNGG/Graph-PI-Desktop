@@ -16,12 +16,14 @@ import { Sidebar } from './shell/Sidebar.tsx';
 import { GraphCanvas } from './board/GraphCanvas.tsx';
 import { InlineChat } from './chat/InlineChat.tsx';
 import { DialogHost, openDialog } from './dialogs/DialogHost.tsx';
+import { BotsView } from './views/BotsView.tsx';
 import { ChatView } from './views/ChatView.tsx';
 import { HistoryView } from './views/HistoryView.tsx';
 import { InspectorView } from './views/InspectorView.tsx';
 import { OrchestrationView } from './views/OrchestrationView.tsx';
 
 const VIEW_META: Record<ViewId, { title: string; sub: string }> = {
+  bots: { title: 'Bots', sub: '프로젝트 봇과 그룹 허브·세션의 대화' },
   board: { title: '상태 보드', sub: '그룹 안 레포·워크트리와 관리 세션, 머지·루프 관계' },
   chat: { title: '대화', sub: '세션 메시지 열람과 프롬프트 전송' },
   orchestration: { title: '오케스트레이션', sub: 'run · task · worker 조회 (읽기 전용)' },
@@ -43,13 +45,12 @@ function Shell(): ReactElement {
   const canLaunch = status === null || status.orca === 'ok';
   const launchHint = canLaunch ? undefined : 'Orca CLI 응답이 없어 실행할 수 없습니다';
   // 다이얼로그는 DialogHost 하나만 열고 닫는다. 레일·상단 액션은 이벤트만 던진다.
-  const onCreateGroup = (): void => openDialog('group');
 
   return (
     <div className="app">
       <RailHeader />
       <div className="workspace">
-        <Sidebar onCreateGroup={onCreateGroup} />
+        <Sidebar />
         {/* 화면 전환 탭(`ViewSwitch`)의 `aria-controls` 대상. 랜드마크 role(=main)을 덮어쓰지 않고 id 만 준다. */}
         <main className="main" id="view-panel">
           <AppBanner />
@@ -89,6 +90,11 @@ function Shell(): ReactElement {
             </div>
           </header>
           <div className="views">
+            {settings.view === 'bots' ? (
+              <section className="view" id="view-bots" aria-label="Bots">
+                <BotsView />
+              </section>
+            ) : null}
             {settings.view === 'board' ? (
               <section className="view" id="view-board" aria-label="상태 보드">
                 <BoardView />

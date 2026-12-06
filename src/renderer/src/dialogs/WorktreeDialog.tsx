@@ -8,6 +8,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, SelectOption } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
+import { appFolderRepoIds, visibleOrcaProjects } from '../state/project-tree.ts';
 import { ComboSelect } from './ComboSelect.tsx';
 // 순환 import 처럼 보이지만, 이 함수는 클릭 시점에만 쓰인다(모듈 평가 중에는 접근하지 않는다).
 import { openWorktreeDeleteDialog } from './DialogHost.tsx';
@@ -36,17 +37,19 @@ async function invoke<K extends IpcChannel>(
 }
 
 export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
-  const { orca, selection } = useApp();
+  const { orca, selection, status } = useApp();
   const group = useSelectedGroup();
   const worktrees = useVisibleWorktrees();
-  const [repo, setRepo] = useState<string>(orca.projects[0]?.id ?? '');
+  // 앱이 만든 프로젝트·그룹 폴더 저장소는 사용자의 저장소가 아니라서 고르는 목록에서 뺀다.
+  const repos = visibleOrcaProjects(orca.projects, appFolderRepoIds(status?.projects ?? [], status?.groups ?? []));
+  const [repo, setRepo] = useState<string>(repos[0]?.id ?? '');
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('');
   const [base, setBase] = useState('main');
   const [parentWorktreeId, setParentWorktreeId] = useState('');
   const [model, setModel] = useState<string>('');
   const [models, setModels] = useState<SelectOption[]>([]);
-  // 모델 목록은 그룹 생성과 같은 출처(Pi 설정)를 쓴다.
+  // 모델 목록은 새 세션 다이얼로그와 같은 출처(Pi 설정)를 쓴다.
   useEffect(() => {
     const client = readApi();
     if (client === null) return;
@@ -114,17 +117,17 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
         <div className="form">
           <div className="grid2">
             {/* ComboSelect 는 버튼(`.combo-btn`)이 컨트롤이라 label 로 감싸면 잘못된 짝이 된다.
-                GroupCreateDialog 처럼 span.lbl 로 보이고 이름은 버튼의 aria-label 이 제공한다. */}
+                SessionDialog 처럼 span.lbl 로 보이고 이름은 버튼의 aria-label 이 제공한다. */}
             <div className="field">
               <span className="lbl">레포지토리</span>
               <ComboSelect
                 label="레포지토리"
                 value={repo}
-                options={orca.projects.map((project) => ({
+                options={repos.map((project) => ({
                   value: project.id,
                   label: `${project.displayName} · ${project.path}`,
                 }))}
-                placeholder={orca.projects.length === 0 ? '프로젝트 없음' : '저장소 선택'}
+                placeholder={repos.length === 0 ? '프로젝트 없음' : '저장소 선택'}
                 onChange={(next) => {
                   setRepo(next);
                   setError(null);

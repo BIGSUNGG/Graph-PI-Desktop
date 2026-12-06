@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/contract/index.ts';
 import type { GroupView, SlotKind } from '../board/layout.ts';
 import { AppActionsContext, AppStateContext, type AppActions, type AppState } from './app-store.tsx';
+import { appFolderRepoIds, visibleOrcaWorktrees } from './project-tree.ts';
 
 const NO_SESSIONS: PiSession[] = [];
 const NO_STATUS_GROUPS: never[] = [];
@@ -95,11 +96,17 @@ export function useVisibleWorktrees(): WorktreeView[] {
   const projects = state.orca.projects;
   const worktrees = state.orca.worktrees;
   const aliases = useGroupAliases();
+  const statusProjects = state.status?.projects;
+  const statusGroups = state.status?.groups;
 
   return useMemo(() => {
     if (group === null) return NO_WORKTREES;
     const projectName = new Map(projects.map((project) => [project.id, project.displayName]));
-    return worktrees.map((worktree) => ({
+    // 앱이 만든 폴더 저장소의 워크트리는 뺀다. 프로젝트 그룹은 자기가 쓰는 워크트리만 본다(단위 18).
+    const summaries = statusGroups ?? NO_STATUS_GROUPS;
+    const hidden = appFolderRepoIds(statusProjects ?? [], summaries);
+    const summary = summaries.find((entry) => entry.id === group.id) ?? null;
+    return visibleOrcaWorktrees(worktrees, summary, hidden).map((worktree) => ({
       id: worktree.id,
       groupId: group.id,
       repo: projectName.get(worktree.repoId) ?? worktree.displayName,
@@ -111,7 +118,7 @@ export function useVisibleWorktrees(): WorktreeView[] {
       orcaMissing: false,
       path: worktree.path,
     }));
-  }, [group, projects, worktrees, aliases]);
+  }, [group, projects, worktrees, aliases, statusProjects, statusGroups]);
 }
 
 /** 허브 세션 제목은 `"<그룹명> 관리"` 다(mock/mock-data.js 의 허브 세션 규칙). */

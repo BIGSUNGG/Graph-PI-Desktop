@@ -20,6 +20,11 @@ export type HubPlanInput = {
   now: number;
   /** 마지막 재생성 시도 시각(ISO). 없으면 null. */
   lastAttemptAt: string | null;
+  /**
+   * false 면 같은 폴더의 다른 세션을 허브로 채택하지 않는다(결정 35). 프로젝트 봇·프로젝트 그룹 허브가 쓴다:
+   * 기록된 세션 id 로만 판정하고, 기록된 세션 파일이 없으면 같은 id 로 새로 시작한다. 기본값 true(`프로젝트 없음` 그룹은 기존 채택 유지).
+   */
+  adoptByCwd?: boolean;
 };
 
 export type HubPlan =
@@ -55,9 +60,12 @@ export function planHub(input: HubPlanInput): HubPlan {
   const alive = hubSessionId === null ? undefined : sessions.find((session) => session.id === hubSessionId);
   if (alive !== undefined) return { action: 'none', reason: 'alive' };
 
-  const candidate = sessions
-    .filter((session) => session.worktreeId !== null && samePath(session.worktreeId, hubCwd))
-    .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))[0];
+  const candidate =
+    input.adoptByCwd === false
+      ? undefined
+      : sessions
+          .filter((session) => session.worktreeId !== null && samePath(session.worktreeId, hubCwd))
+          .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))[0];
   if (candidate !== undefined) return { action: 'adopt', sessionId: candidate.id };
 
   if (lastAttemptAt !== null && Number.isFinite(Date.parse(lastAttemptAt))) {

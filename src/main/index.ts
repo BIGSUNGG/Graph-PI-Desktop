@@ -1,15 +1,25 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import type { WebContents } from 'electron';
 import { join } from 'node:path';
-import { registerIpc } from './ipc.ts';
+import { harnessCliPath, registerIpc } from './ipc.ts';
+import { createRoleResumer } from './bots/resume.ts';
+import { launchRoleSession } from './pi/launch.ts';
+import { createProjectHub } from './projects/hub.ts';
+import { createProjectService } from './projects/service.ts';
+import { projectDeleteDeps } from './projects/delete-wire.ts';
+import { createGroupEditor } from './projects/group-edit.ts';
+import { projectServiceDeps, removeFolderIfEmptyOnDisk, worktreeRepoPathOf } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
 import { createIndexService } from './db/index.ts';
 import { createGroupStore } from './state/groups.ts';
+import { createProjectStore } from './state/projects.ts';
 import { createSettingsStore } from './state/store.ts';
-import { appendAnswer, readSnapshot } from './harness/bridge.ts';
-import { appSettingsFile, indexDbPath } from './paths.ts';
+import { appendAnswer, appendProjectRecord, readProjectSnapshot, readSnapshot } from './harness/bridge.ts';
+import { createCommandDeps } from './harness/create-wire.ts';
+import { appSettingsFile, dataDir, indexDbPath, workspacesDir } from './paths.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
+import type { HarnessRecord } from '../shared/contract/harness.ts';
 
 const isDev = !app.isPackaged;
 
@@ -81,16 +91,46 @@ void app.whenReady().then(() => {
 
   const settings = createSettingsStore(appSettingsFile());
   const groups = createGroupStore();
+  const projects = createProjectStore();
+  // 읽을 수 없는 저장 파일은 덮어쓰지 않고 쓰기를 막는다(검토 04b H1). 사유를 로그에 남긴다.
+  for (const reason of [groups.loadError(), projects.loadError()]) if (reason !== null) console.error(reason);
   const orca = createOrcaService({ intervalMs: 3_000 });
   const pi = createPiService();
   const index = createIndexService({ dbPath: indexDbPath() });
 
-  const ipc = registerIpc({ groups, settings, orca, pi, index, harness: {
+  const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath });
+  const projectService = createProjectService(serviceDeps);
+  const projectHub = createProjectHub({ ...serviceDeps, projects, groups });
+  const harness = {
     readSnapshot,
-    append: async (groupId, record) => {
+    readProjectSnapshot,
+    appendProject: async (projectId: string, record: HarnessRecord): Promise<void> => {
+      await appendProjectRecord(projectId, record);
+    },
+    append: async (groupId: string, record: HarnessRecord): Promise<void> => {
       await appendAnswer(groupId, record);
     },
-  } });
+  };
+  const projectDelete = projectDeleteDeps({ projects, groups, orca, files: () => pi.files(), harness });
+  const groupEditor = createGroupEditor({
+    groups,
+    projects,
+    repoPathOfWorktree: worktreeRepoPathOf(orca),
+    orcaReachable: () => orca.get().reachable,
+    closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
+    hideRepo: (repoId) => orca.hideRepo(repoId),
+    workspacesRoot: workspacesDir,
+    removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
+  });
+  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath });
+  const resumer = createRoleResumer({
+    projects,
+    groups,
+    launch: (req) =>
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+    sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
+  });
+  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness });
 
   orca.start();
   pi.start();

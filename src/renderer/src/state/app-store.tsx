@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -29,6 +30,10 @@ import type {
   ViewId,
 } from '../../../shared/contract/index.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
+import { acceptsHarnessPush } from './harness-push.ts';
+import { projectIdOfGroup } from './project-tree.ts';
+import { selectedProjectId } from './projects.ts';
+import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
 
@@ -46,6 +51,10 @@ export type AppState = {
   banner: Banner | null;
   /** 히스토리 화면이 쓰는 인덱싱 진행률(푸시 `index`). */
   index: IndexProgress;
+  /** 프로젝트별 방 변경 횟수(푸시 `bots`). Bots 화면이 이 값이 바뀌면 `bots:room` 을 다시 읽는다. */
+  botsRevision: Record<string, number>;
+  /** 프로젝트별 Bots 방(`bots:room`). 프로젝트를 고르거나 `botsRevision` 이 바뀌면 다시 읽는다. */
+  rooms: Record<string, BotsRoomView>;
 };
 
 export type AppActions = {
@@ -55,10 +64,17 @@ export type AppActions = {
   setListFilter(filter: ListFilter): void;
   setInspectorHeight(px: number): void;
   setBackground(on: boolean): void;
+  /**
+   * 역할별 모델 5칸을 통째로 바꾼다(결정 12). 새로 시작하는 세션부터 적용된다.
+   * 다른 설정과 달리 저장 결과를 기다린다: 성공하면 null, 실패하면 사유(대화상자가 열린 채 알린다, 검토 04a M2). 실패하면 화면 상태도 바꾸지 않는다.
+   */
+  setRoleModels(models: RoleModels): Promise<string | null>;
   dismissBanner(): void;
   refreshOrca(): void;
   loadSessions(groupId: string): void;
   loadHarness(groupId: string): void;
+  /** Bots 화면에서 프로젝트를 고른다. 다음 실행에도 그 프로젝트가 열린다(`Settings.lastProjectId`). */
+  selectProject(projectId: string): void;
 };
 
 type Action =
@@ -67,10 +83,12 @@ type Action =
   | { type: 'patchSettings'; patch: Partial<Settings> }
   | { type: 'orca'; snapshot: OrcaSnapshot }
   | { type: 'sessions'; groupId: string; sessions: PiSession[] }
-  | { type: 'harness'; snapshot: HarnessSnapshot }
+  | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   | { type: 'selection'; selection: Selection }
   | { type: 'banner'; banner: Banner | null }
-  | { type: 'index'; progress: IndexProgress };
+  | { type: 'index'; progress: IndexProgress }
+  | { type: 'bots'; projectId: string }
+  | { type: 'room'; projectId: string; room: BotsRoomView };
 
 const INITIAL_STATE: AppState = {
   status: null,
@@ -81,6 +99,8 @@ const INITIAL_STATE: AppState = {
   selection: { kind: 'none' },
   banner: null,
   index: EMPTY_INDEX_PROGRESS,
+  botsRevision: {},
+  rooms: {},
 };
 
 function createInitialState(): AppState {
@@ -103,13 +123,18 @@ function reducer(state: AppState, action: Action): AppState {
         sessionsByGroup: { ...state.sessionsByGroup, [action.groupId]: action.sessions },
       };
     case 'harness':
-      return { ...state, harness: action.snapshot };
+      // 펌프가 모든 그룹을 읽어 푸시하므로 선택된 그룹의 스냅샷만 적용한다(검토 H4).
+      return acceptsHarnessPush(state.settings.lastGroupId, action.groupId) ? { ...state, harness: action.snapshot } : state;
     case 'selection':
       return { ...state, selection: action.selection };
     case 'banner':
       return { ...state, banner: action.banner };
     case 'index':
       return { ...state, index: action.progress };
+    case 'bots':
+      return { ...state, botsRevision: { ...state.botsRevision, [action.projectId]: (state.botsRevision[action.projectId] ?? 0) + 1 } };
+    case 'room':
+      return { ...state, rooms: { ...state.rooms, [action.projectId]: action.room } };
     default:
       return state;
   }
@@ -140,6 +165,13 @@ async function tryInvoke<K extends IpcChannel>(
   }
 }
 
+/** Electron 이 IPC 오류 앞에 붙이는 `Error invoking remote method '…': Error: ` 를 떼고 사유만 남긴다. */
+function saveFailureReason(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  const reason = text.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '').trim();
+  return reason === '' ? '알 수 없는 오류' : reason;
+}
+
 function persistSettings(patch: Partial<Settings>): void {
   const client = readApi();
   if (client === null) return;
@@ -155,15 +187,22 @@ function pushToAction(event: PushEvent): Action {
     case 'sessions':
       return { type: 'sessions', groupId: event.groupId, sessions: event.sessions };
     case 'harness':
-      return { type: 'harness', snapshot: event.snapshot };
+      return { type: 'harness', groupId: event.groupId, snapshot: event.snapshot };
     case 'index':
       return { type: 'index', progress: event.progress };
+    case 'bots':
+      return { type: 'bots', projectId: event.projectId };
   }
 }
 
 export function AppProvider(props: { children: ReactNode }): ReactElement {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
   const groupId = state.settings.lastGroupId;
+  const projectId = selectedProjectId(state.status?.projects ?? [], state.settings.lastProjectId);
+  const roomRevision = projectId === null ? 0 : (state.botsRevision[projectId] ?? 0);
+  // 액션은 한 번만 만든다. 그룹을 고를 때 소속 프로젝트를 찾으려면 최신 상태가 필요해 ref 로 읽는다.
+  const latest = useRef(state);
+  latest.current = state;
 
   useEffect(() => {
     const client = readApi();
@@ -212,13 +251,28 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       ]);
       if (!alive) return;
       if (sessions !== null) dispatch({ type: 'sessions', groupId, sessions: sessions.sessions });
-      if (harness !== null) dispatch({ type: 'harness', snapshot: harness });
+      if (harness !== null) dispatch({ type: 'harness', groupId, snapshot: harness });
     };
     void load();
     return () => {
       alive = false;
     };
   }, [groupId]);
+
+  // 프로젝트가 바뀌거나 방이 바뀌었다는 푸시(`bots`)가 오면 그 프로젝트의 방을 다시 읽는다.
+  useEffect(() => {
+    if (projectId === null) return;
+    const client = readApi();
+    if (client === null) return;
+    let alive = true;
+    void (async () => {
+      const result = await tryInvoke(client, 'bots:room', { projectId });
+      if (alive && result !== null && result.ok) dispatch({ type: 'room', projectId, room: result.room });
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [projectId, roomRevision]);
 
   const actions = useMemo<AppActions>(() => {
     return {
@@ -227,6 +281,13 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         if (selection.kind === 'group') {
           dispatch({ type: 'patchSettings', patch: { lastGroupId: selection.groupId } });
           persistSettings({ lastGroupId: selection.groupId });
+        }
+        // 프로젝트의 그룹·워크트리·세션을 고르면 그 프로젝트도 고른 것이다. `프로젝트 없음` 그룹은 고른 프로젝트를 그대로 둔다(결정 9).
+        const groupId = selection.kind === 'group' ? selection.groupId : latest.current.settings.lastGroupId;
+        const owner = projectIdOfGroup(latest.current.status?.groups ?? [], groupId);
+        if (owner !== null && owner !== latest.current.settings.lastProjectId) {
+          dispatch({ type: 'patchSettings', patch: { lastProjectId: owner } });
+          persistSettings({ lastProjectId: owner });
         }
       },
       setView: (view) => {
@@ -249,6 +310,17 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       setBackground: (on) => {
         dispatch({ type: 'patchSettings', patch: { background: on } });
         persistSettings({ background: on });
+      },
+      setRoleModels: async (roleModels) => {
+        const client = readApi();
+        if (client === null) return '앱 API 를 사용할 수 없습니다';
+        try {
+          const saved = await client.invoke('app:settings:set', { roleModels });
+          dispatch({ type: 'patchSettings', patch: { roleModels: saved.roleModels } });
+          return null;
+        } catch (error) {
+          return saveFailureReason(error);
+        }
       },
       dismissBanner: () => {
         dispatch({ type: 'banner', banner: null });
@@ -279,12 +351,16 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
           if (result !== null) dispatch({ type: 'sessions', groupId: target, sessions: result.sessions });
         })();
       },
+      selectProject: (target) => {
+        dispatch({ type: 'patchSettings', patch: { lastProjectId: target } });
+        persistSettings({ lastProjectId: target });
+      },
       loadHarness: (target) => {
         const client = readApi();
         if (client === null) return;
         void (async () => {
           const snapshot = await tryInvoke(client, 'harness:snapshot', { groupId: target });
-          if (snapshot !== null) dispatch({ type: 'harness', snapshot });
+          if (snapshot !== null) dispatch({ type: 'harness', groupId: target, snapshot });
         })();
       },
     };

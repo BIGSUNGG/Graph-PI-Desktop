@@ -8,6 +8,7 @@
  */
 import type {
   AgentCommandAction,
+  AgentCommandArgs,
   AgentCommandRecord,
   AgentMessageRecord,
   AuditGate,
@@ -16,6 +17,7 @@ import type {
   AuditVerdict,
   GoalRecord,
   GoalStatus,
+  GroupEnvelope,
   HarnessEnvelope,
   HarnessRecord,
   ListItemRecord,
@@ -25,16 +27,20 @@ import type {
   LoopStatus,
   LoopStopReason,
   PauseReason,
+  ProjectEnvelope,
   QuestionRecord,
   TodoRecord,
   TodoScope,
   TodoStatus,
 } from '../../../src/shared/contract/harness.ts';
+import type { PresetKind } from '../../../src/shared/contract/app.ts';
+import type { SessionRole } from '../../../src/shared/contract/bots.ts';
 import { execFileSync } from 'node:child_process';
 import { COMMAND_HELP, COMMON_FLAGS, COMMANDS, SUBCOMMANDS, invocationFor, renderHelp, suggest } from './cli-help.ts';
 import type { CommandName } from './cli-help.ts';
 import { makeEnvelope } from './envelope.ts';
 import { dataDir } from './paths.ts';
+import { projectView } from './project-view.ts';
 import { createHarnessStore } from './store.ts';
 import type { HarnessStore } from './store.ts';
 import { cancelGoal, completeGoal } from './state/goal.ts';
@@ -96,7 +102,12 @@ const COMMAND_ACTIONS = contractValues<AgentCommandAction>()([
   'rename-worktree',
   'remove-session',
   'rename-session',
+  'create-group',
+  'create-session',
 ] as const);
+
+const PRESETS = contractValues<PresetKind>()(['feature', 'loop', 'manual'] as const);
+const SESSION_ROLES = contractValues<SessionRole>()(['planner', 'implementer', 'reviewer'] as const);
 
 /** 허브가 요청하는 보드 조작 이름을 계약 값으로 좁힌다(오타를 조용히 저장하지 않는다). */
 function commandAction(value: string): AgentCommandAction {
@@ -157,7 +168,11 @@ const VALUE_RULES: Partial<Record<CommandName, readonly (readonly [string, reado
     ['scope', AUDIT_SCOPES],
     ['gate', AUDIT_GATES],
   ],
-  command: [['action', COMMAND_ACTIONS]],
+  command: [
+    ['action', COMMAND_ACTIONS],
+    ['preset', PRESETS],
+    ['role', SESSION_ROLES],
+  ],
 };
 
 /**
@@ -213,10 +228,8 @@ const REQUIRED_FLAGS: Partial<Record<CommandName, readonly FlagRequirement[]>> =
   ],
   ask: [{ sub: null, flags: [['question']] }],
   say: [{ sub: null, flags: [['text']] }],
-  command: [
-    { sub: null, flags: [['action']] },
-    { sub: null, flags: [['target']] },
-  ],
+  // 나머지 필수 플래그(--target·--value·--preset 등)는 action 마다 다르므로 commandFlagLines 가 본다.
+  command: [{ sub: null, flags: [['action']] }],
 };
 
 /** 숫자를 받는 플래그 — 형식 오류도 저장소를 열기 전에 걸러야 한다(num()·optionalNum() 과 같은 판정). */
@@ -273,8 +286,9 @@ function validateUsage(args: Args): string[] | null {
     multiWordFlagLines(command, args) ??
     refusedVerdictLines(command, sub, args) ??
     contractValueLines(command, args) ??
-    groupFlagLines(command, args) ??
+    scopeFlagLines(command, args) ??
     requiredFlagLines(command, sub, args) ??
+    commandFlagLines(command, args) ??
     numberFlagLines(command, args) ??
     auditBasisLines(command, sub, args)
   );
@@ -379,9 +393,77 @@ function blank(value: string | null): boolean {
   return value === null || value.trim() === '';
 }
 
-/** 모든 명령에 --group 이 필요하다(공통 플래그) — 저장소 경로가 여기서 정해진다. */
-function groupFlagLines(command: CommandName, args: Args): string[] | null {
-  return blank(one(args, 'group')) ? ['--group 값이 필요합니다', helpLine(command)] : null;
+/** 프로젝트 범위(`--project`)에서 쓸 수 있는 명령. 나머지는 그룹 상태를 쓰므로 `--group` 이 필요하다(ADR-0013). */
+const PROJECT_SCOPE_COMMANDS: readonly CommandName[] = ['command', 'say', 'ask', 'show'];
+
+type Scope = { kind: 'group' | 'project'; id: string };
+
+/** 범위 플래그를 읽는다. 검증(scopeFlagLines)을 통과한 뒤에만 부른다 — 통과 못 했으면 사용법 오류(2)다. */
+function scopeOf(args: Args): Scope {
+  const projectId = one(args, 'project');
+  if (projectId !== null && !blank(projectId)) return { kind: 'project', id: projectId };
+  return { kind: 'group', id: required(args, 'group') };
+}
+
+/** `--group`(그룹 범위)과 `--project`(프로젝트 범위) 중 정확히 하나가 필요하다 — 저장소 경로가 여기서 정해진다. */
+function scopeFlagLines(command: CommandName, args: Args): string[] | null {
+  if (args.flags.has('group') && args.flags.has('project')) {
+    return ['--group 과 --project 는 함께 쓸 수 없습니다', helpLine(command)];
+  }
+  if (args.flags.has('project')) {
+    if (blank(one(args, 'project'))) return ['--project 값이 필요합니다', helpLine(command)];
+    if (!PROJECT_SCOPE_COMMANDS.includes(command)) {
+      return [
+        `--project 범위에서는 ${command} 명령을 쓸 수 없습니다 (가능: ${PROJECT_SCOPE_COMMANDS.join(', ')})`,
+        helpLine(command),
+      ];
+    }
+    return null;
+  }
+  return blank(one(args, 'group')) ? ['--group 또는 --project 값이 필요합니다', helpLine(command)] : null;
+}
+
+/**
+ * action 별 플래그 규칙. `command` 의 플래그는 action 마다 필수·허용이 다르므로 표로 둔다.
+ * 기존 네 action 은 이전과 같이 `--target` 이 필요하고, 새 플래그(--preset·--prompt·--role·--repo)는 쓰지 않는다.
+ * 쓰지 않는 플래그를 조용히 버리지 않고 거부한다(오타·잘못된 action 조합이 상태에 남지 않게).
+ */
+type ActionFlags = {
+  readonly scope: 'group' | 'project';
+  readonly required: readonly string[];
+  readonly optional: readonly string[];
+};
+
+const ACTION_FLAGS: Record<AgentCommandAction, ActionFlags> = {
+  'remove-worktree': { scope: 'group', required: ['target'], optional: ['value'] },
+  'rename-worktree': { scope: 'group', required: ['target'], optional: ['value'] },
+  'remove-session': { scope: 'group', required: ['target'], optional: ['value'] },
+  'rename-session': { scope: 'group', required: ['target'], optional: ['value'] },
+  'create-group': { scope: 'project', required: ['value', 'preset', 'prompt'], optional: [] },
+  'create-session': { scope: 'group', required: ['role', 'value', 'repo', 'prompt'], optional: ['target'] },
+};
+
+/** action 마다 달라지는 값 플래그. 이 밖의 플래그(--session·--id 등 공통)는 건드리지 않는다. */
+const ACTION_VALUE_FLAGS = ['target', 'value', 'preset', 'prompt', 'role', 'repo'] as const;
+
+function commandFlagLines(command: CommandName, args: Args): string[] | null {
+  if (command !== 'command') return null;
+  const action = enumFlag(args, 'action', COMMAND_ACTIONS);
+  if (action === null) return null;
+  const rule = ACTION_FLAGS[action];
+  const scope = args.flags.has('project') ? 'project' : 'group';
+  if (rule.scope !== scope) {
+    return [`${action} 는 --${rule.scope} 범위 명령입니다 (--${scope} 로는 쓸 수 없습니다)`, helpLine(command)];
+  }
+  for (const name of ACTION_VALUE_FLAGS) {
+    if (args.flags.has(name) && !rule.required.includes(name) && !rule.optional.includes(name)) {
+      return [`--${name} 는 ${action} 에서 쓰지 않습니다`, helpLine(command)];
+    }
+  }
+  for (const name of rule.required) {
+    if (blank(one(args, name))) return [`--${name} 값이 필요합니다 (${action})`, helpLine(command)];
+  }
+  return null;
 }
 
 /** 필수 플래그가 비어 있는 첫 묶음을 오류 줄로 만든다 — 모두 채워졌으면 null. */
@@ -522,9 +604,104 @@ function auditStamp(args: Args): {
   };
 }
 
+type EnvFor = <T extends HarnessRecord['type']>(type: T) => HarnessEnvelope & { type: T };
+
+/** 보드 조작 `command` 의 추가 인자 — create-group·create-session 만 갖는다. */
+function commandArgsOf(args: Args, action: AgentCommandAction): AgentCommandArgs | undefined {
+  if (action !== 'create-group' && action !== 'create-session') return undefined;
+  const out: AgentCommandArgs = {};
+  const preset = enumFlag(args, 'preset', PRESETS);
+  if (preset !== null) out.preset = preset;
+  const prompt = one(args, 'prompt');
+  if (prompt !== null) out.prompt = prompt;
+  const role = enumFlag(args, 'role', SESSION_ROLES);
+  if (role !== null) out.role = role;
+  const repo = one(args, 'repo');
+  if (repo !== null) out.repo = repo;
+  return out;
+}
+
+/** 그룹·프로젝트 범위가 함께 쓰는 기록(질문·보드 조작·메시지). 봉투 범위만 `env` 가 정한다. */
+function buildShared(
+  args: Args,
+  env: EnvFor,
+  seq: number,
+  writer: string,
+  now: string,
+): QuestionRecord | AgentCommandRecord | AgentMessageRecord | null {
+  const sessionId = one(args, 'session') ?? writer;
+  switch (args.command) {
+    case 'ask': {
+      const record: QuestionRecord = {
+        ...env('question'),
+        sessionId,
+        sequence: num(args, 'sequence', seq),
+        questions: [
+          {
+            header: one(args, 'header') ?? '질문',
+            question: required(args, 'question'),
+            multiSelect: args.flags.has('multi'),
+            options: (args.flags.get('option') ?? []).map((label) => ({ label, description: '' })),
+          },
+        ],
+        status: 'pending',
+        answer: null,
+        createdAt: now,
+        deliveredAt: null,
+        answeredAt: null,
+        answerAppliedAt: null,
+      };
+      return record;
+    }
+    case 'command': {
+      const action = commandAction(required(args, 'action'));
+      const extra = commandArgsOf(args, action);
+      const record: AgentCommandRecord = {
+        ...env('command'),
+        fromSessionId: sessionId,
+        action,
+        target: one(args, 'target') ?? '',
+        value: one(args, 'value') ?? null,
+        ...(extra === undefined ? {} : { args: extra }),
+        status: 'pending',
+        result: null,
+        createdAt: now,
+        executedAt: null,
+      };
+      return record;
+    }
+    case 'say': {
+      const record: AgentMessageRecord = {
+        ...env('message'),
+        fromSessionId: one(args, 'from') ?? sessionId,
+        toSessionId: one(args, 'to') ?? sessionId,
+        body: required(args, 'text'),
+        status: 'pending',
+        createdAt: now,
+        deliveredAt: null,
+        failureReason: null,
+        resumeAttempted: false,
+      };
+      return record;
+    }
+    default:
+      return null;
+  }
+}
+
+/** 프로젝트 범위 기록(ask·command·say)을 만든다. 봉투에는 `projectId` 만 담고 `groupId` 는 두지 않는다. */
+function buildProject(args: Args, envelope: { projectId: string; seq: number; writer: string; id: string }): HarnessRecord {
+  const now = new Date().toISOString();
+  const env = <T extends HarnessRecord['type']>(type: T): ProjectEnvelope & { type: T } =>
+    makeEnvelope({ ...envelope, type, at: now });
+  const record = buildShared(args, env, envelope.seq, envelope.writer, now);
+  if (record === null) throw new Error(`프로젝트 범위에서 처리할 수 없는 명령: ${args.command}`);
+  return record;
+}
+
 function build(args: Args, envelope: { groupId: string; seq: number; writer: string; id: string }): HarnessRecord {
   const now = new Date().toISOString();
-  const env = <T extends HarnessRecord['type']>(type: T): HarnessEnvelope & { type: T } =>
+  const env = <T extends HarnessRecord['type']>(type: T): GroupEnvelope & { type: T } =>
     makeEnvelope({ ...envelope, type, at: now });
   const sessionId = one(args, 'session') ?? envelope.writer;
 
@@ -648,54 +825,11 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
       };
       return record;
     }
-    case 'ask': {
-      const record: QuestionRecord = {
-        ...env('question'),
-        sessionId,
-        sequence: num(args, 'sequence', envelope.seq),
-        questions: [
-          {
-            header: one(args, 'header') ?? '질문',
-            question: required(args, 'question'),
-            multiSelect: args.flags.has('multi'),
-            options: (args.flags.get('option') ?? []).map((label) => ({ label, description: '' })),
-          },
-        ],
-        status: 'pending',
-        answer: null,
-        createdAt: now,
-        deliveredAt: null,
-        answeredAt: null,
-        answerAppliedAt: null,
-      };
-      return record;
-    }
-    case 'command': {
-      const record: AgentCommandRecord = {
-        ...env('command'),
-        fromSessionId: sessionId,
-        action: commandAction(required(args, 'action')),
-        target: required(args, 'target'),
-        value: one(args, 'value') ?? null,
-        status: 'pending',
-        result: null,
-        createdAt: now,
-        executedAt: null,
-      };
-      return record;
-    }
+    case 'ask':
+    case 'command':
     case 'say': {
-      const record: AgentMessageRecord = {
-        ...env('message'),
-        fromSessionId: one(args, 'from') ?? sessionId,
-        toSessionId: one(args, 'to') ?? sessionId,
-        body: required(args, 'text'),
-        status: 'pending',
-        createdAt: now,
-        deliveredAt: null,
-        failureReason: null,
-        resumeAttempted: false,
-      };
+      const record = buildShared(args, env, envelope.seq, envelope.writer, now);
+      if (record === null) throw new Error(`처리할 수 없는 명령: ${args.command}`);
       return record;
     }
     default:
@@ -741,6 +875,21 @@ async function appendNext(
   const seq = await store.nextSeqFor(groupId);
   await store.append(groupId, { ...record, seq });
   return seq;
+}
+
+/** 프로젝트 범위 경로(ADR-0013) — ask·command·say 레코드 하나를 `projects/<id>/state.jsonl` 에 append 한다. */
+async function appendProjectBuilt(store: HarnessStore, projectId: string, args: Args, writer: string): Promise<number> {
+  const seq = await store.nextSeqFor(projectId);
+  const record = buildProject(args, {
+    projectId,
+    seq,
+    writer,
+    id: one(args, 'id') ?? `${args.command}-${Date.now().toString(36)}`,
+  });
+  await store.append(projectId, record);
+  process.stdout.write(`ok ${record.type} ${record.id} seq=${record.seq}
+`);
+  return 0;
 }
 
 /** 기존 명령 경로 — 레코드 하나를 그대로 append 한다. */
@@ -1242,9 +1391,23 @@ async function run(argv: string[]): Promise<number> {
 
   const sub = args.positionals[0] ?? null;
 
-  const store = createHarnessStore({ dataDir: process.env['GRAPH_PI_DATA_DIR'] ?? dataDir() });
-  // validateUsage 가 --group 존재를 이미 보장한다 — required 는 타입 좁힘용이며, 그래도 빠졌다면 UsageError(2)다.
-  const groupId = required(args, 'group');
+  const dir = process.env['GRAPH_PI_DATA_DIR'] ?? dataDir();
+  const scope = scopeOf(args);
+
+  if (scope.kind === 'project') {
+    const projectStore = createHarnessStore({ dataDir: dir, scope: 'project' });
+    if (args.command === 'show') {
+      const view = await projectView({ dataDir: dir, projectId: scope.id, projectStore });
+      if (!view.ok) return fail(view.error);
+      process.stdout.write(`${JSON.stringify(view.view, null, 2)}
+`);
+      return 0;
+    }
+    return await appendProjectBuilt(projectStore, scope.id, args, writerFor(args));
+  }
+
+  const store = createHarnessStore({ dataDir: dir });
+  const groupId = scope.id;
 
   if (args.command === 'show') {
     process.stdout.write(`${JSON.stringify(await store.snapshot(groupId), null, 2)}\n`);

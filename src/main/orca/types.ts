@@ -92,6 +92,21 @@ export function pickArray(raw: unknown, key: string): unknown[] {
   return []
 }
 
+/** `orca terminal create` result 의 터미널 핸들. 실측 모양은 `{ terminal: { handle, … } }`. */
+export function pickTerminalHandle(raw: unknown): string | null {
+  const rec: Record<string, unknown> = isRecord(raw) ? raw : {}
+  const nested: Record<string, unknown> = isRecord(rec['terminal']) ? rec['terminal'] : {}
+  // 실측 키(`terminal.handle`) 하나만 읽는다. 응답 모양이 바뀌면 조용히 통과하지 않고 실패로 드러나야 한다(검토 04a L3).
+  return pickString(nested, ['handle'])
+}
+
+/** `orca repo add` result 의 저장소 id. 실측 모양은 `{ repo: { id, path, kind, … } }`. */
+export function pickRepoId(raw: unknown): string | null {
+  const rec: Record<string, unknown> = isRecord(raw) ? raw : {}
+  const repo: Record<string, unknown> = isRecord(rec['repo']) ? rec['repo'] : {}
+  return pickString(repo, ['id'])
+}
+
 /** `branch` 는 `refs/heads/` 접두를 뗀 짧은 이름으로 맞춘다(계약 주석). */
 export function shortBranch(raw: string | null): string {
   if (raw === null) return ''

@@ -20,7 +20,8 @@
     "smoke:chat": "node scripts/smoke-chat.mjs",
     "scenario:audit-chain": "node scripts/scenario-audit-chain.mjs",
     "smoke:resume": "node scripts/smoke-resume.mjs",
-    "scenario:audit-order": "node scripts/scenario-audit-order.mjs"
+    "scenario:audit-order": "node scripts/scenario-audit-order.mjs",
+    "scenario:bots": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-bots.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

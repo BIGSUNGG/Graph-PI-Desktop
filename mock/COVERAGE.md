@@ -1,19 +1,19 @@
 # 기획 반영 커버리지
 
-두 SPEC의 사용자 가시 요구사항을 51개 장면으로 대응시킨 표다. 각 행의 증거는 `node mock/verify-planning.mjs`가 생성하는 `mock/_evidence/planning-*.png`다. 스크립트는 행 수·파일 존재와 아래 상호작용을 실제로 연다: 4탭, 4슬롯, TODO 읽기 전용, 질문 답변·재로드, 에이전트 전달 실패, @ 참조·생성 확인·프롬프트 전달, 프리셋 3종·필수 오류, 세션 Audit 승인/거부/오류/불가능, 그룹 Audit gate·생략·대상 없음, 아카이브, 하네스 비활성, Run `목적`. 실제 패키지 실행·Audit 런타임은 목업 상태와 문구로 대신하며, 내부 저장 형식·감사 알고리즘은 범위 밖이다.
+세 SPEC(`SPEC-hub-orchestration`·`SPEC-graph-pi-ade`·`SPEC-bots`)의 사용자 가시 요구사항을 60개 장면으로 대응시킨 표다. 각 행의 증거는 `node mock/verify-planning.mjs`가 생성하는 `mock/_evidence/planning-*.png`다. 스크립트는 행 수·파일 존재와 아래 상호작용을 실제로 연다: 4탭, 4슬롯, TODO 읽기 전용, 질문 답변·재로드, 에이전트 전달 실패, @ 참조·생성 확인·프롬프트 전달, Bots 방(@ 후보·자동 @Bot·질문 카드·시작 실패), 프로젝트 생성·편집·삭제 대화상자, 그룹 이동 오류, 역할별 모델, 사용자 그룹 생성 UI 없음, 세션 Audit 승인/거부/오류/불가능, 그룹 Audit gate·생략·대상 없음, 아카이브, 하네스 비활성, Run `목적`. 실제 패키지 실행·Audit 런타임은 목업 상태와 문구로 대신하며, 내부 저장 형식·감사 알고리즘은 범위 밖이다.
 
 | # | SPEC | 요구사항 | 목업에서 확인 | 증거 |
 | --- | --- | --- | --- | --- |
-| 1 | `docs/30-specs/SPEC-hub-orchestration.md` §1 | Feature·Loop·Manual 세 프리셋을 고른다 | 그룹 생성 다이얼로그의 `.preset` 3개 | `planning-group-create.png` |
-| 2 | 같은 문서 §1 | Feature·Loop는 첫 프롬프트가 필수, Manual은 선택 | Feature에서 빈 프롬프트 제출 시 `.err-txt` | `planning-group-required.png` |
-| 3 | 같은 문서 §1 | 생성 시 허브 세션 1개, 워크트리 0개 | 생성 후 보드에 허브 카드만 있는 빈 그룹 | `planning-group-created.png` |
+| 1 | `docs/30-specs/SPEC-hub-orchestration.md` §1 / `docs/30-specs/SPEC-bots.md` §화면 요소 | 그룹은 사용자가 만들지 않는다. 사이드바는 프로젝트 ⊃ 그룹과 `프로젝트 없음` 구역만 보여 준다 | `새 프로젝트` 버튼만 있고 `새 그룹` 버튼이 없는 사이드바 | `planning-sidebar-projects.png` |
+| 2 | `docs/30-specs/SPEC-bots.md` §사용 흐름 | 봇이 그룹·허브를 만들고 허브에 첫 요청을 맡긴다. 방은 `<보낸 이름> : @<받는 이름> 본문`을 시간순으로 보여 준다 | Bots 방의 `Bot : @고객-온보딩/허브 …`·`고객-온보딩/허브 : @고객-온보딩/… …` 줄(`[data-via]`: `create-group`·`create-session`의 `--prompt`에서 합성)과 `@사용자` 답변 | `planning-bots-room.png` |
+| 3 | `docs/30-specs/SPEC-bots.md` §화면 요소 | `@`를 입력하면 참가자 후보 팝업이 뜨고, `@` 없이 보내면 `@Bot`이 붙는다 | `#bots-menu` 후보 목록과 `사용자 : @Bot …` 줄 | `planning-bots-at-popup.png` |
 | 4 | 같은 문서 §2 | 백엔드·프론트 워크트리와 세션을 만든다 | `wt-onb-api`·`wt-onb-web`과 자식 세션 | `planning-feature-worktrees.png` |
 | 5 | 같은 문서 §2 | 프론트는 목업 여러 시안을 만들고 사용자 선택을 받는다 | `s-onb-web` 채팅의 목업 선택 질문 | `planning-feature-mockup.png` |
 | 6 | 같은 문서 §2 | 프론트가 API를 알아야 하면 허브가 계약을 중계한다 | `s-onb-web`의 에이전트 대화 `API 계약` | `planning-feature-api.png` |
 | 7 | 같은 문서 §3 | Loop 프리셋은 레포×검토 축 워크트리를 만든다 | `g-loop`의 perf-query/cache/index | `planning-loop-worktrees.png` |
 | 8 | 같은 문서 §3 | 각 Loop 종료 시 허브가 통합하고 다음 주기를 시작한다 | 허브 Goal의 `3개 Loop 결과가 통합됨` | `planning-loop-integration.png` |
-| 9 | 같은 문서 §4 | Manual은 허브가 구조를 자율 구성한다 | Manual 프리셋 설명·첫 프롬프트 선택 | `planning-manual.png` |
-| 10 | `docs/30-specs/SPEC-hub-orchestration.md:211` / `:500-501` | 허브는 워크트리·세션을 관리하되 Goal/List/Loop/Audit 탭은 읽기 전용 | 감독 탭에 시작/중지 버튼 없음, `읽기 전용` 라벨. 채팅 입력·그룹 생성은 유지 | `planning-readonly.png` |
+| 9 | 같은 문서 §4 | Manual은 허브가 구조를 자율 구성한다 | `보안 점검`(Manual) 그룹의 보드: 허브와 허브가 만든 구조 | `planning-manual.png` |
+| 10 | `docs/30-specs/SPEC-hub-orchestration.md:211` / `:500-501` | 허브는 워크트리·세션을 관리하되 Goal/List/Loop/Audit 탭은 읽기 전용 | 감독 탭에 시작/중지 버튼 없음, `읽기 전용` 라벨. 채팅 입력은 유지 | `planning-readonly.png` |
 | 11 | 같은 문서 §6 | 그룹 TODO와 세션 TODO를 함께 보여준다 | TODO 패널의 `그룹`·`세션` 행 | `planning-todo.png` |
 | 12 | 같은 문서 §6 | TODO 상태는 할 일·진행 중·완료 | `.todo-row.todo/doing/done` | `planning-todo-status.png` |
 | 13 | 같은 문서 §7 | 허브와 하위 세션의 에이전트 대화를 채팅에 남긴다 | `.agent-msg`와 `에이전트 · ... → ...` 라벨 | `planning-agent-chat.png` |
@@ -55,6 +55,15 @@
 | 49 | 같은 문서 §2.4 | 보드의 세션 연결선이 자식 쪽 화살촉으로 방향을 보이고, 워크트리 계층선은 없으며 머지선은 유지된다 | `path.sess-edge[marker-end]`, `path[stroke="#525252"]` 0개, 머지선 `#d4a300`+`#arwl` | `_gfix-after.png`, `planning-overview.png` |
 | 50 | 같은 문서 §3.1 | 채팅 좌측 목록도 같은 세션 계보를 트리로 보여준다 | `#chat-list`의 `.sess-guide`·`.chat-name` | `planning-chat-lineage.png` |
 | 51 | 같은 문서 §2.5 | 인스펙터가 상위 계보와 전체 하위 세션을 보여준다 | `.insp-lineage`·`.lin-wt`·`.lin-audit` | `planning-session-lineage-inspector.png` |
+| 52 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 에이전트 질문은 방에서 답한다 | Bots 방의 질문 카드와 선택지 | `planning-bots-question.png` |
+| 53 | `docs/30-specs/SPEC-bots.md` §상태·오류 처리 | 봇을 시작하지 못하면 방 위에 사유와 `봇 다시 시작`을 보여 준다 | `인프라 운영` 방의 `#bots-banner` | `planning-bots-failed.png` |
+| 54 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 프로젝트는 이름과 로컬 git 저장소를 하나씩 추가해 만든다 | `새 프로젝트` 대화상자와 이름·저장소 오류 | `planning-project-create.png` |
+| 55 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 프로젝트 편집에서 사용 중인 저장소는 제거할 수 없다 | `프로젝트 편집`의 비활성 `제거` 버튼과 사용 중 문구 | `planning-project-edit.png` |
+| 56 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 프로젝트 삭제는 개수·미커밋 워크트리·병합 안 된 브랜치·지우지 않는 `제외한 항목`(메인 워크트리·현재 브랜치)과 앱이 만들지 않아 남겨 둘 `남겨 둘 항목`(결정 33), git 상태를 읽지 못해 강제로 지우지 않는 `확인 불가`(검토 04c R-01)를 보여 주고 이름을 입력해야 확인된다. 남겨 둘 항목이 있어도 삭제는 성공으로 끝나고 남긴 경로를 대화상자 안 문구로 알린다 | `프로젝트 삭제`의 목록·`#dlg-pdel-excluded`·`#dlg-pdel-kept`·`#dlg-pdel-unchecked`·되돌릴 수 없다는 문구·이름 입력·삭제 뒤 `#dlg-pdel-result`(`role="status"`, 닫기 버튼만) | `planning-project-delete.png`, `planning-project-delete-kept.png` |
+| 57 | `docs/30-specs/SPEC-bots.md` §상태·오류 처리 | 저장소가 맞지 않는 그룹은 프로젝트로 옮길 수 없다. 프로젝트 그룹은 부모 저장소 입력이 없고 새 그룹 이름에 이름 규칙(금지 문자·예약어·같은 프로젝트 안 유일, 결정 24)을 적용한다 | `그룹 편집`의 `프로젝트` 선택·`#dlg-gname-err`·`#dlg-grepo-wrap` 숨김과 오류 문구 | `planning-group-move.png` |
+| 58 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 앱 설정에서 역할별 모델과 사고 수준을 정한다. 목록을 읽는 동안 `모델 목록을 읽는 중입니다…`를 보이고, 저장에 실패하면 대화상자를 열어 둔 채 `설정을 저장하지 못했습니다: <사유>`를 보인다 | `앱 설정`의 5개 역할 행(모델·사고 수준)·`#dlg-models-loading`·`#dlg-settings-save-error`(저장 실패는 대화상자를 닫지 않고 오류를 보임, 토스트 없음) | `planning-role-models.png` |
+| 59 | `docs/30-specs/SPEC-bots.md` §상태·오류 처리 (결정 21) | 삭제를 누르면 앱이 먼저 멈추고 목록을 다시 계산해, 처음 목록과 다르면 지우지 않고 새 목록으로 다시 보여 준다 | `프로젝트 삭제`의 `#dlg-pdel-changed` 경고(`role="alert"`)·비워진 이름 입력칸·바뀐 개수 | `planning-project-delete-changed.png` |
+| 60 | `docs/30-specs/SPEC-bots.md` §화면 요소·상태·오류 처리 | 삭제가 일부만 되고 멈춘 프로젝트는 사이드바에 `삭제 실패 · 다시 시도`로 남고 다시 시도하면 남은 항목만 지운다(실제 삭제 단계 오류에만 쓴다. 앱이 만들지 않은 항목이 남는 것은 실패가 아니다, 결정 33) | `임시 실험` 프로젝트의 `[data-proj-retry]` 줄과 `#dlg-pdel-last` 사유 | `planning-project-delete-retry.png` |
 
 ## 검증
 
@@ -63,4 +72,4 @@ node mock/_check.js
 node mock/verify-planning.mjs
 ```
 
-`verify-planning.mjs`는 위 표의 행 수(51개 이상)와 `mock/_evidence/planning-*.png`의 존재·크기를 확인하고, 4탭·4슬롯·TODO 읽기 전용·질문 답변/재로드·에이전트 실패·@ 참조·프리셋 필수 검증·Audit verdict·아카이브·하네스 비활성·Run 목적을 실제로 연다. 스크린샷은 저장소에서 ignore되므로 검증할 때마다 다시 만든다.
+`verify-planning.mjs`는 위 표의 행 수(60개)와 `mock/_evidence/planning-*.png`의 존재·크기를 확인하고, 4탭·4슬롯·TODO 읽기 전용·질문 답변/재로드·에이전트 실패·@ 참조·Bots 방·프로젝트 대화상자·역할별 모델·Audit verdict·아카이브·하네스 비활성·Run 목적을 실제로 연다. 스크린샷은 저장소에서 ignore되므로 검증할 때마다 다시 만든다.
