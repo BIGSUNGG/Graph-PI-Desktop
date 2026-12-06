@@ -62,7 +62,7 @@ node packages/harness/src/cli.ts show --group demo
 node packages/harness/src/cli.ts todo --group demo --text "확인"
 ```
 
-첫 명령이 `todo` 로 추가한 항목을 보여주면 저장·재생 경로가 살아 있다. 레코드 일부만 보려면 `show --group demo --type todo --status todo` 처럼 필터를 준다(규칙: [[30-specs/SPEC-hub-orchestration]]).
+첫 명령(`show`)은 아직 기록이 없는 상태를 보여주고 둘째 명령(`todo`)이 항목을 추가한다. `show --group demo` 를 다시 실행해 방금 추가한 항목이 보이면 저장·재생 경로가 살아 있다. 레코드 일부만 보려면 `show --group demo --type todo --status todo` 처럼 필터를 준다(규칙: [[30-specs/SPEC-hub-orchestration]]).
 
 ## 알려진 함정
 
