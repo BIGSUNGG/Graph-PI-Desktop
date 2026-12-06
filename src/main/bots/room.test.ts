@@ -184,6 +184,17 @@ test('프로젝트 범위 줄의 받는 쪽이 세션 id 면 현재 표시 이�
   );
 });
 
+test('프로젝트 범위 줄의 받는 세션이 사라졌으면(그룹 삭제·이동) 보낼 때 저장한 이름을 보이고 id 를 드러내지 않는다(결정 48)', () => {
+  const gone = projectMessage({ id: 'm1', fromSessionId: '사용자', toSessionId: 'gone-hub-uuid', toName: '로그인-화면/허브', createdAt: '2026-12-06T10:00:01.000Z' });
+  const room = buildRoom(input({ groups: [PAY], projectSnapshot: { ...EMPTY, messages: [gone] } }));
+  assert.equal(room.entries[0]?.kind === 'message' ? room.entries[0].to : '', '로그인-화면/허브');
+
+  // 현재 이름을 풀 수 있으면 저장된 이름보다 현재 이름이 우선한다.
+  const alive = projectMessage({ id: 'm2', fromSessionId: '사용자', toSessionId: 'hub-1', toName: '옛 이름/허브', createdAt: '2026-12-06T10:00:02.000Z' });
+  const current = buildRoom(input({ projectSnapshot: { ...EMPTY, messages: [alive] } }));
+  assert.equal(current.entries[0]?.kind === 'message' ? current.entries[0].to : '', '로그인-화면/허브');
+});
+
 test('recordedSessionId: 세션이 있는 참가자만 id, 사용자와 자리표시 참가자는 null(결정 40)', () => {
   assert.equal(recordedSessionId({ id: 'bot-1', kind: 'bot' }), 'bot-1');
   assert.equal(recordedSessionId({ id: 'bot', kind: 'bot' }), null);

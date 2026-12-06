@@ -135,10 +135,15 @@ function participantFor(participants: readonly RoomParticipant[], raw: string): 
   );
 }
 
-/** 기록에 남길 받는 쪽: 실제 세션 id 가 있으면 그것, 없으면(사용자·자리표시) 원문 그대로. */
-function storedRecipient(participants: readonly RoomParticipant[], raw: string): string {
+/**
+ * 기록에 남길 받는 쪽: 실제 세션 id 가 있으면 그것(그때의 표시 이름 `toName` 도 함께, 결정 48), 없으면(사용자·자리표시·못 찾음) 원문 그대로.
+ * 이미 `toName` 이 있으면 바꾸지 않는다(처음 보낼 때의 이름이 기준이다).
+ */
+function storedRecipient(participants: readonly RoomParticipant[], raw: string, existingName?: string): { toSessionId: string; toName?: string } {
   const target = participantFor(participants, raw);
-  return (target === null ? null : recordedSessionId(target)) ?? raw;
+  const id = target === null ? null : recordedSessionId(target);
+  if (target === null || id === null) return { toSessionId: raw, ...(existingName === undefined ? {} : { toName: existingName }) };
+  return { toSessionId: id, toName: existingName ?? target.name };
 }
 
 /** 보낸 쪽 원문(세션 id 또는 이름)을 보이는 이름으로 바꾼다. */
@@ -174,7 +179,7 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
   ): Promise<{ failure: string | null; resumed: boolean }> => {
     if (typeof message.body !== 'string') return { failure: '메시지 본문(body)이 문자열이 아닙니다', resumed: false };
     const target = participantFor(room.participants, String(message.toSessionId));
-    if (target === null) return { failure: unknownNameMessage(String(message.toSessionId)), resumed: false };
+    if (target === null) return { failure: unknownNameMessage(message.toName ?? String(message.toSessionId)), resumed: false };
     // 사용자에게 가는 말은 전달할 터미널이 없다: 방에 보이는 것이 곧 전달이다(결정 14).
     if (target.kind === 'user') return { failure: null, resumed: false };
 
@@ -214,7 +219,7 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
       try {
         // 받는 쪽은 처리하는 김에 세션 id 로 바꿔 남긴다(결정 40): 이후 이름이 바뀌어도 줄은 현재 이름으로 읽힌다.
         const record = settled(message, seq++, outcome.failure, outcome.resumed, at);
-        await deps.append(projectId, { ...record, toSessionId: storedRecipient(room.participants, String(message.toSessionId)) });
+        await deps.append(projectId, { ...record, ...storedRecipient(room.participants, String(message.toSessionId), message.toName) });
       } catch (error) {
         // 기록 한 건이 실패해도 나머지 메시지는 계속 전달한다. 이 메시지는 pending 으로 남아 다음 주기에 다시 시도된다(검토 L-6).
         console.error('[bots:deliver] 전달 결과를 기록하지 못했습니다', error);
@@ -244,6 +249,7 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
       if (!deps.orcaReachable()) return fail(ORCA_REQUIRED_SEND_MESSAGE);
 
       const id = deps.newId();
+      const recipientId = recordedSessionId(routed.target);
       const snapshot = await deps.snapshot(request.projectId);
       await deps.append(
         request.projectId,
@@ -253,7 +259,8 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
           seq: nextSeq(snapshot),
           at: deps.now(),
           from: ROOM_USER,
-          to: recordedSessionId(routed.target) ?? routed.target.name,
+          to: recipientId ?? routed.target.name,
+          ...(recipientId === null ? {} : { toName: routed.target.name }),
           body,
         }),
       );

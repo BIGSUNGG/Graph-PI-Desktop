@@ -122,6 +122,7 @@ test('send: @ 없이 보내면 Bot 에게 본문만 전달하고 전달됨으로
   const record = h.records.get('m1');
   assert.equal(record?.fromSessionId, '사용자');
   assert.equal(record?.toSessionId, 'bot-1'); // 받는 쪽은 세션 id 로 저장한다(결정 40)
+  assert.equal(record?.toName, 'Bot'); // 그때의 표시 이름도 함께 저장한다(결정 48)
   assert.equal(record?.projectId, 'p1');
   assert.equal(record?.groupId, undefined);
 });
@@ -253,6 +254,16 @@ test('deliver: 받는 쪽이 이름인 옛 기록·하네스 CLI 기록도 전�
   assert.equal(h.records.get('a1')?.toSessionId, 'bot-1');
   assert.equal(h.records.get('a1')?.status, 'delivered');
   assert.equal(h.records.get('a2')?.toSessionId, '사용자'); // 사용자에게는 세션 id 가 없다
+  assert.equal(h.records.get('a1')?.toName, 'Bot', '이름으로 온 기록을 id 로 바꿀 때 그 이름을 함께 남긴다(결정 48)');
+  assert.equal(h.records.get('a2')?.toName, undefined);
+});
+
+test('deliver: 받는 세션이 사라져 못 찾으면 실패 사유에 id 대신 저장된 이름을 쓴다(결정 48)', async () => {
+  const h = harness([{ ...agentSay('a1', 'bot-1', 'gone-uuid'), toName: '없어진/허브' }]);
+  await createBotsService(h.deps).deliver('p1');
+  assert.deepEqual(h.log, ['append a1 failed (받는 이름을 찾을 수 없습니다: 없어진/허브)']);
+  assert.equal(h.records.get('a1')?.toSessionId, 'gone-uuid');
+  assert.equal(h.records.get('a1')?.toName, '없어진/허브');
 });
 
 test('deliver: 본문이 문자열이 아닌 손상 레코드만 실패로 정리하고 나머지는 계속한다', async () => {

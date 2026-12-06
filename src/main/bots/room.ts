@@ -113,11 +113,16 @@ export function roomRoster(input: RoomInput): Roster {
   return { participants, nameById, names: [...new Set(participants.map((p) => p.name))] };
 }
 
-function resolveName(raw: unknown, roster: Roster): string {
+/**
+ * 이름 풀이: 현재 이름표(세션 id) → 저장된 이름(`storedName`, 결정 48) → 이름(예약어는 대소문자 무시) → 원문.
+ * 그룹이 지워지거나 옮겨져 id 를 못 풀어도 보낼 때의 이름을 보이므로 사용자에게 id 가 드러나지 않는다.
+ */
+function resolveName(raw: unknown, roster: Roster, storedName?: string): string {
   if (typeof raw !== 'string') return '';
   if (raw === ROOM_USER) return ROOM_USER;
   const byId = roster.nameById.get(raw);
   if (byId !== undefined) return byId;
+  if (typeof storedName === 'string' && storedName.trim() !== '') return storedName;
   // 프로젝트 범위 `--to` 는 이름이다. 예약어는 대소문자를 구분하지 않는다(결정 27)고 정했으므로 같은 기준으로 맞춘다.
   const lower = raw.toLowerCase();
   return roster.names.find((name) => name.toLowerCase() === lower) ?? raw;
@@ -135,7 +140,7 @@ function messageEntries(records: readonly Scoped<AgentMessageRecord>[], roster: 
       id: `${scope}/${record.id}`,
       at: record.createdAt,
       from: resolveName(record.fromSessionId, roster),
-      to: resolveName(record.toSessionId, roster),
+      to: resolveName(record.toSessionId, roster, record.toName),
       body: record.body,
       status: record.status,
       failureReason: record.failureReason,

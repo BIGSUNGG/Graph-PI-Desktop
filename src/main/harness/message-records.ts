@@ -51,6 +51,8 @@ export function projectMessageRecord(input: {
   at: string;
   from: string;
   to: string;
+  /** 받는 쪽을 세션 id 로 저장할 때 그때의 표시 이름(결정 48). */
+  toName?: string;
   body: string;
 }): AgentMessageRecord {
   return {
@@ -63,6 +65,7 @@ export function projectMessageRecord(input: {
     writer: input.from,
     fromSessionId: input.from,
     toSessionId: input.to,
+    ...(input.toName === undefined ? {} : { toName: input.toName }),
     body: input.body,
     status: 'pending',
     createdAt: input.at,

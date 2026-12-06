@@ -237,6 +237,11 @@ export type AgentMessageRecord = HarnessEnvelope & {
   type: 'message';
   fromSessionId: string;
   toSessionId: string;
+  /**
+   * 받는 쪽을 세션 id 로 저장할 때 같이 남기는 그때의 표시 이름(결정 48, 프로젝트 범위). 그룹이 지워지거나 옮겨져 id 를 더 못 풀 때 방이 이 이름을 보인다.
+   * 이름(`--to "<이름>"`)으로 저장된 기록에는 없다.
+   */
+  toName?: string;
   body: string;
   status: AgentMessageStatus;
   createdAt: string;

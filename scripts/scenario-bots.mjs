@@ -4,12 +4,18 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 const NL = String.fromCharCode(10)
 const cwd = process.cwd()
-const PI_ENTRY = 'C:/Users/DAESUNG/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
-const ORCA = join(process.env['LOCALAPPDATA'] ?? '', 'Programs/Orca/resources/bin/orca.exe')
+// pi 번들·Orca 실행 파일 위치는 이 PC 기준 기본값이다. 다른 PC 는 SCENARIO_PI_CLI·SCENARIO_ORCA_BIN 으로 바꾼다.
+const PI_ENTRY = process.env['SCENARIO_PI_CLI'] ?? 'C:/Users/DAESUNG/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+const ORCA = process.env['SCENARIO_ORCA_BIN'] ?? join(process.env['LOCALAPPDATA'] ?? '', 'Programs/Orca/resources/bin/orca.exe')
+// 저장소의 package.json 에는 "type" 이 없어 .ts 를 읽을 때마다 MODULE_TYPELESS 경고가 나온다(동작에는 영향 없음). 이 경고만 숨기고 나머지는 그대로 보인다.
+process.removeAllListeners('warning')
+process.on('warning', (warning) => {
+  if (warning.code !== 'MODULE_TYPELESS_PACKAGE_JSON') console.warn(warning)
+})
 // 설계는 deepseek 이다. 쿼터·장애로 못 쓸 때만 환경 변수로 바꾼다(실행 로그 첫 줄에 쓴 값이 찍힌다).
 const MODEL = process.env['SCENARIO_MODEL'] ?? 'opencode-go/deepseek-v4.1-flash'
 const THINKING = process.env['SCENARIO_THINKING'] ?? 'max'
@@ -22,7 +28,9 @@ const root = mkdtempSync(join(tmpdir(), 'gpd-bots-scn-'))
 const dataRoot = join(root, 'data')
 const workspaces = join(root, 'workspaces')
 const sessionsDir = join(root, 'sessions')
-const repoDir = join(root, 'gpd-scn-repo')
+// Orca 는 워크트리를 `<작업공간>/<저장소 폴더 이름>/…` 에 만든다. 이름을 실행마다 다르게 해 사용자의 폴더와 겹치지 않게 한다(검토 04f R-02).
+const REPO_NAME = `gpd-scn-repo-${Date.now().toString(36)}`
+const repoDir = join(root, REPO_NAME)
 for (const dir of [dataRoot, workspaces, sessionsDir, repoDir]) mkdirSync(dir, { recursive: true })
 process.env['GRAPH_PI_DATA_DIR'] = dataRoot
 process.env['GRAPH_PI_WORKSPACES_DIR'] = workspaces
@@ -214,10 +222,40 @@ const answerPending = async ({ read, append, file, since }) => {
 }
 
 /**
+ * 모델 세션이 부른 하네스 CLI 가 사용법 오류(exit 2, `알 수 없는 …`)를 냈는지 세션 파일에서 찾는다(설계 실패 조건, 검토 04f R-03).
+ * `cli.ts` 를 부른 도구 호출의 결과만 본다. 모델이 잘못된 플래그를 쓰면 앱이 준 지시문과 CLI 도움말이 어긋난 것일 수 있어 단계를 실패로 본다.
+ */
+const cliUsageErrors = (sessionId) => {
+  const file = typeof sessionId === 'string' ? sessionFileOf(sessionId) : null
+  if (file === null) return []
+  const cliCalls = new Set()
+  const errors = []
+  for (const record of readJsonl(file)) {
+    const message = record.message
+    if (message?.role === 'assistant' && Array.isArray(message.content)) {
+      for (const block of message.content) if (block?.type === 'toolCall' && JSON.stringify(block.arguments ?? {}).includes('cli.ts')) cliCalls.add(block.id)
+    } else if (message?.role === 'toolResult' && cliCalls.has(message.toolCallId)) {
+      const text = JSON.stringify(message.content ?? '')
+      if (text.includes('알 수 없는')) errors.push(oneLine(text.slice(0, 200)))
+    }
+  }
+  return errors
+}
+const usageErrorNote = (sessionId) => {
+  const errors = cliUsageErrors(sessionId)
+  return errors.length === 0 ? '' : ` [하네스 CLI 사용법 오류(exit 2·알 수 없는) ${errors.length}건: ${errors[0]}]`
+}
+const checked = (label, sessionId, found) => {
+  const errors = cliUsageErrors(sessionId)
+  if (errors.length > 0) throw new Error(`${label}: 판정 레코드는 있지만 하네스 CLI 가 사용법 오류(exit 2·알 수 없는)를 냈습니다 ${errors.length}건: ${errors[0]}`)
+  return found
+}
+
+/**
  * 모델이 정하는 단계: 시도마다 상태 파일의 마지막 seq 를 기록해 이전 시도의 레코드를 판정에서 뺀다.
  * 질문(`ask`)만 오면 고정 답을 append 하고 같은 세션을 이어서 한 번 더 돌린다(1b·3b).
  */
-const modelPhase = async ({ label, attempts, scope, argsFirst, argsResume, dir, text, followText, timeoutMs, followMs, judge }) => {
+const modelPhase = async ({ label, attempts, scope, sessionId, argsFirst, argsResume, dir, text, followText, timeoutMs, followMs, judge }) => {
   const trail = []
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     need(remaining() > 30_000, `전체 시간 제한(60분)에 도달했습니다. ${trail.join(' | ')}`)
@@ -226,17 +264,17 @@ const modelPhase = async ({ label, attempts, scope, argsFirst, argsResume, dir, 
     trail.push(`${label} 시도${attempt}: exit=${run.status}${run.timedOut ? ' 시간초과' : ''} ${run.tail}`)
     log(trail[trail.length - 1])
     let found = judge(await scope.read(), since)
-    if (found !== null) return found
+    if (found !== null) return checked(label, sessionId, found)
     const answered = await answerPending({ ...scope, since })
     if (answered > 0) {
       const follow = runPi({ args: argsResume, dir, text: followText, timeoutMs: followMs })
       trail.push(`${label}b 이어서: exit=${follow.status}${follow.timedOut ? ' 시간초과' : ''} ${follow.tail}`)
       log(trail[trail.length - 1])
       found = judge(await scope.read(), since)
-      if (found !== null) return found
+      if (found !== null) return checked(label, sessionId, found)
     }
   }
-  throw new Error(`${label}: 제한 안에 판정 레코드가 없습니다. ${trail.join(' | ')}`)
+  throw new Error(`${label}: 제한 안에 판정 레코드가 없습니다. ${trail.join(' | ')}${usageErrorNote(sessionId)}`)
 }
 
 // ── 세션 파일 찾기·읽기
@@ -307,7 +345,7 @@ try {
   // ── 0 준비
   await phase(0, '준비', async () => {
     const status = orcaCli(['status', '--json'])
-    need(status?.runtime?.reachable === true || status?.app?.running === true || status !== undefined, 'orca status 를 읽지 못했습니다')
+    need(status?.app?.running === true && status?.runtime?.reachable === true, `Orca 가 실행 중이고 연결돼 있어야 합니다: app.running=${status?.app?.running} runtime.reachable=${status?.runtime?.reachable}`)
     writeFileSync(join(repoDir, 'README.md'), '# 시나리오 저장소')
     git('-C', repoDir, 'init', '-q', '-b', 'main')
     git('-C', repoDir, 'add', '-A')
@@ -345,6 +383,7 @@ try {
     const found = await modelPhase({
       label: '봇',
       attempts: 2,
+      sessionId: project.botSessionId,
       scope: { file, read: () => readProjectSnapshot(project.id), append: (record) => appendProjectRecord(project.id, record) },
       argsFirst: args,
       argsResume: withoutFirstPrompt(args),
@@ -363,8 +402,8 @@ try {
             typeof command.value === 'string' &&
             command.value.trim() !== '' &&
             PRESETS.includes(command.args?.preset) &&
-            typeof command.args?.prompt === 'string' &&
-            command.args.prompt.trim() !== '',
+            // 설계: feature·loop 만 첫 프롬프트가 있어야 한다(manual 은 비어도 된다).
+            (command.args.preset === 'manual' || (typeof command.args?.prompt === 'string' && command.args.prompt.trim() !== '')),
         ) ?? null,
     })
     state.createGroup = found
@@ -419,6 +458,7 @@ try {
     const found = await modelPhase({
       label: '허브',
       attempts: 2,
+      sessionId: group.hubSessionId,
       scope: { file, read: () => readSnapshot(group.id), append: (record) => appendAnswer(group.id, record) },
       argsFirst: args,
       argsResume: withoutFirstPrompt(args),
@@ -519,6 +559,7 @@ try {
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       need(remaining() > 30_000, '전체 시간 제한(60분)에 도달했습니다')
       const since = maxSeqOf(file)
+      const projectSince = maxSeqOf(projectStateFile(state.projectId))
       const sent = await bots.send({ projectId: state.projectId, text })
       trail.push(`시도${attempt}: send=${sent.ok ? 'ok' : sent.error}`)
       log(`세션 응답 ${trail[trail.length - 1]}`)
@@ -530,7 +571,8 @@ try {
         )
         if (say !== undefined) {
           const user = (await readProjectSnapshot(state.projectId)).messages.find(
-            (message) => message.fromSessionId === '사용자' && message.toSessionId === sessionId && message.body === text.slice(text.indexOf(' ') + 1),
+            (message) =>
+              message.seq > projectSince && message.fromSessionId === '사용자' && message.toSessionId === sessionId && message.body === text.slice(text.indexOf(' ') + 1),
           )
           need(user?.status === 'delivered', `보낸 사용자 메시지가 delivered 가 아닙니다: ${user?.status}`)
           state.say = say
@@ -684,7 +726,9 @@ try {
       log(`뒤처리: 남은 워크트리 ${row.id} 를 지웠습니다`)
     }
     for (const row of terminalRows()) {
-      if (!beforeTerminals.has(row.handle) && row.worktreePath && inside(root, row.worktreePath)) {
+      // 시나리오가 만든 터미널만 닫는다: 임시 폴더 안이거나 임시 저장소의 워크트리 터미널(터미널 행의 worktreeId 는 `<저장소 id>::<경로>` 이다).
+      const mine = String(row.worktreeId ?? '').startsWith(`${state.repoId}::`) || (row.worktreePath && inside(root, row.worktreePath))
+      if (!beforeTerminals.has(row.handle) && mine) {
         await orca.closeTerminal(row.handle)
         log(`뒤처리: 남은 터미널 ${row.handle} 를 닫았습니다`)
       }
@@ -698,7 +742,7 @@ try {
   }
   // Orca 가 워크트리 상위(작업공간/<저장소 이름>)를 만들었고 비어 있으면 걷는다. 다른 것이 들어 있으면 건드리지 않는다.
   const parent = state.session?.worktreePath === undefined ? null : dirname(state.session.worktreePath)
-  if (parent !== null && norm(parent).endsWith('/gpd-scn-repo') && existsSync(parent) && readdirSync(parent).length === 0) {
+  if (parent !== null && basename(parent) === REPO_NAME && existsSync(parent) && readdirSync(parent).length === 0) {
     rmSync(parent, { recursive: true, force: true })
     log(`뒤처리: 빈 워크트리 상위 폴더 ${parent} 를 지웠습니다`)
   }
