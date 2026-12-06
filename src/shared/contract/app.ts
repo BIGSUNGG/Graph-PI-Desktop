@@ -2,7 +2,7 @@
  * 앱 전체에서 쓰는 화면·선택·그룹·설정 타입.
  * 렌더러는 이 파일과 다른 `@contract` 모듈만 import 한다 (ADR-0006).
  */
-import { emptyRoleModels, type RoleModels } from './bots.ts';
+import { emptyRoleModels, type Project, type RoleModels } from './bots.ts';
 
 export type ViewId = 'board' | 'chat' | 'orchestration' | 'history';
 
@@ -62,6 +62,8 @@ export type GroupSummary = {
   id: string;
   name: string;
   note: string;
+  /** 이 그룹이 속한 프로젝트. null 이면 `프로젝트 없음` 구역이다. */
+  projectId: string | null;
   /** 허브가 바꾼 워크트리 표시 이름(수용기준 18). 비어 있으면 Orca 이름을 그대로 쓴다. */
   worktreeNames: Record<string, string>;
   /** 허브가 바꾼 세션 표시 이름. */
@@ -73,6 +75,8 @@ export type AppStatus = {
   orca: 'ok' | 'offline' | 'unknown';
   /** 저장된 그룹 목록. 새 데이터 디렉터리에서도 첫 그룹을 고를 수 있어야 한다. */
   groups: GroupSummary[];
+  /** 저장된 프로젝트 목록(`projects.json`). 삭제 중인 프로젝트도 포함한다(`deleting`). */
+  projects: Project[];
   harness: HarnessAvailability;
   /** Orca CLI 실행 파일 경로(설정·환경변수 반영). */
   orcaBin: string;

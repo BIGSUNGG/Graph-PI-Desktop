@@ -624,6 +624,19 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - 목업과 다른 점: (1) 목업의 데모 버튼(`목록 읽는 중 예시`·`목록 실패 예시`)은 화면에 상태를 보여 주려는 장치라 실제 앱에 없다. (2) 목업의 저장 토스트 `역할별 모델 저장 — 새로 시작하는 세션부터 적용됩니다`는 실제 앱에 토스트 구성요소가 없어 넣지 않았다(저장하면 대화상자가 닫히고, 적용 시점은 대화상자 안내 문구가 알린다). 토스트는 띄우지 않는 것으로 결정 25가 확정했다. (3) `.role-grid`·`.rg-h`·`.move-err` CSS를 목업에서 `src/renderer/src/styles/mock.css`로 옮겼다.
 - e2e `e2e/role-models.spec.ts`는 `GP_PI_BIN`이 가짜 `cli.js`(2초 뒤 표 출력)를 가리켜 pi 없이 돌린다. 실패 시나리오는 없는 파일 + 빈 `APPDATA`로 경로를 못 찾게 한다.
 
+## 구현 단계 기록 (작업 04b, 단위 9~11)
+
+설계와 다르게 했거나 설계가 정하지 않은 곳을 구현하며 정한 것이다. 사용자가 정한 결정(결정표 1~26)을 바꾼 것은 없다.
+
+### 단위 9 — 프로젝트 저장소·경로·계약
+- `GroupStore.create`가 `projectId?`를 받는다. 설계는 `setProject`만 말했지만, 그룹을 만든 뒤 따로 옮기면 그 사이 다른 읽기가 `프로젝트 없음`으로 본다. 그래서 만들 때 한 번에 정한다. `setProject(groupId, projectId)`는 그룹 이동(결정 17)용으로 둔다. 둘 다 없는 그룹 id에는 아무것도 쓰지 않는다.
+- 새 `GroupRecord` 필드(`projectId`·`sessionRoles`·`sessionTerminals`·`hubRepoId`)는 `withDefaults`가 채운다. 손상된 값(문자열이 아닌 `projectId`, 알 수 없는 역할, 문자열이 아닌 터미널)은 버리고 기본값(`null`·`{}`)으로 읽는다. 파일 `version: 1`은 그대로다.
+- `validateRepoList(repos, usedRepoPaths, mode)`는 `mode`(`create`·`edit`)로 빈 목록 문구를 가른다(생성 `저장소를 하나 이상 추가하세요.`, 편집 `저장소를 하나 이상 남기세요.`, SPEC 상태·오류 표). `validateRepoAdd(repoPath, projects, currentRepos)`는 설계 시그니처의 `orcaRepoFolderNames` 대신 이미 추가한 저장소 목록을 받는다. Orca 저장소 폴더 이름과의 겹침은 프로젝트 **이름**을 검사할 때만 센다(`takenFolderNames`, SPEC 상태·오류 표의 세 번째 줄과 같다). 저장소를 추가할 때는 프로젝트 슬러그와의 겹침만 본다.
+- 프로젝트 이름은 `/`를 허용하고(폴더는 슬러그가 정한다) `"`·제어 문자(유니코드 `Cc` 범주)만 막는다. 그룹·세션 이름 검사(`names.ts`)와 달리 `/`는 허용한다(SPEC 규칙, 결정 24의 이름 규칙은 그룹·세션에만 적용).
+- 계약: `Project`·`ProjectRepo`를 `src/shared/contract/bots.ts`에 둔다. `ProjectRecord`는 `Project`와 같은 모양이고 `AppStatus.projects`가 그대로 싣는다(렌더러가 안 쓰는 `folderRepoId`·`botTerminalId`도 포함 — 따로 투영하면 같은 모양을 두 번 관리하게 된다). `GroupSummary.projectId`를 더했다. `RoomEntry`·`BotsRoomView`·`ProjectDeletePreview`는 그것을 쓰는 단위(13~16)에서 더한다.
+- `paths.ts`: `workspacesDir()`(env `GRAPH_PI_WORKSPACES_DIR`, 없으면 `~/orca/workspaces`), `projectsFile()`, `projectsDir()`, `projectStateFile(projectId)`, `launchDir(sessionId)`를 더했다. `paths.test.ts`가 `launchDir`이 `launchDirOf`와 같은 경로인지 본다. `projectStateFile`이 하네스 패키지의 같은 규칙인지는 단위 10 테스트가 본다.
+- `registerIpc`는 `projects: ProjectStore`를 받고 `app:status`가 `projects`를 싣는다. 프로젝트를 만들고 지우는 IPC는 이후 단위(12~)에서 더한다.
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]

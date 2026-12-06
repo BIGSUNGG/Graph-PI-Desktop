@@ -6,6 +6,7 @@ import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
 import { createIndexService } from './db/index.ts';
 import { createGroupStore } from './state/groups.ts';
+import { createProjectStore } from './state/projects.ts';
 import { createSettingsStore } from './state/store.ts';
 import { appendAnswer, readSnapshot } from './harness/bridge.ts';
 import { appSettingsFile, indexDbPath } from './paths.ts';
@@ -81,11 +82,12 @@ void app.whenReady().then(() => {
 
   const settings = createSettingsStore(appSettingsFile());
   const groups = createGroupStore();
+  const projects = createProjectStore();
   const orca = createOrcaService({ intervalMs: 3_000 });
   const pi = createPiService();
   const index = createIndexService({ dbPath: indexDbPath() });
 
-  const ipc = registerIpc({ groups, settings, orca, pi, index, harness: {
+  const ipc = registerIpc({ groups, projects, settings, orca, pi, index, harness: {
     readSnapshot,
     append: async (groupId, record) => {
       await appendAnswer(groupId, record);

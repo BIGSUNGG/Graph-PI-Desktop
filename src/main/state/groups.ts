@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Group, PresetKind } from '../../shared/contract/app.ts';
+import type { SessionRole } from '../../shared/contract/bots.ts';
 import { dataDir } from '../paths.ts';
 
 /** 그룹 정의는 앱 로컬 JSON 에만 저장한다(SQLite 는 검색 인덱스 전용, A12). */
@@ -19,8 +20,16 @@ export type GroupRecord = Group & {
   hubCwd: string;
   /** 허브가 요청한 워크트리 표시 이름(id → 이름). 보드가 Orca 이름 위에 덮어 그린다. */
   worktreeNames: Record<string, string>;
-  /** 허브가 요청한 세션 표시 이름(sessionId → 이름). */
+  /** 허브가 요청한 세션 표시 이름(sessionId → 이름). 번호는 만들 때 정해 저장하고 다시 계산하지 않는다(결정 18). */
   sessionNames: Record<string, string>;
+  /** 이 그룹이 속한 프로젝트. null 이면 `프로젝트 없음` 구역이다(기존 데이터는 모두 null). */
+  projectId: string | null;
+  /** 허브의 `create-session` 으로 만든 세션의 역할(sessionId → 역할). 앱이 기록한 세션 목록의 한 축이다(결정 22). */
+  sessionRoles: Record<string, SessionRole>;
+  /** sessionId → 그 세션을 띄운 Orca 터미널 핸들. 방에서 보낼 때 쓴다. */
+  sessionTerminals: Record<string, string>;
+  /** 그룹 폴더(`hubCwd`)를 Orca 폴더 작업공간으로 등록한 결과. 삭제 때 `repo hide` 에 쓴다. */
+  hubRepoId: string | null;
 };
 
 type StoreFile = { version: 1; groups: GroupRecord[] };
@@ -39,6 +48,8 @@ export type GroupStore = {
     preset?: PresetKind;
     /** 프리셋 지시가 들어간 첫 프롬프트. 없으면 빈 문자열. */
     firstPrompt?: string;
+    /** 속한 프로젝트. 만들 때 한 번에 정한다(만든 뒤 따로 옮기면 그 사이 다른 곳에서 프로젝트 없음으로 보인다). */
+    projectId?: string | null;
   }): Promise<GroupRecord>;
   remove(groupId: string): Promise<void>;
   linkWorktree(groupId: string, worktreeId: string, path: string): Promise<void>;
@@ -49,6 +60,14 @@ export type GroupStore = {
   terminalFor(groupId: string, worktreeId: string | null): string | null;
   findGroupByWorktree(worktreeId: string): GroupRecord | null;
   setAlias(kind: 'worktree' | 'session', id: string, name: string): Promise<void>;
+  /** 그룹 이동(결정 17). null 이면 `프로젝트 없음`. */
+  setProject(groupId: string, projectId: string | null): Promise<void>;
+  /** 허브가 만든 역할 세션을 기록한다. 이 기록이 방 참가자·삭제 대상이 된다(결정 22). */
+  setSessionRole(groupId: string, sessionId: string, role: SessionRole): Promise<void>;
+  setSessionTerminal(groupId: string, sessionId: string, terminalId: string): Promise<void>;
+  /** 한 그룹의 세션 표시 이름만 쓴다. `setAlias('session', …)` 는 모든 그룹에 쓰므로 번호 이름에는 쓰지 않는다(결정 18). */
+  setSessionName(groupId: string, sessionId: string, name: string): Promise<void>;
+  setHubRepo(groupId: string, repoId: string | null): Promise<void>;
 };
 
 export function createGroupStore(filePath: string = join(dataDir(), 'groups.json')): GroupStore {
@@ -80,6 +99,13 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
     return queue.then(() => undefined);
   };
 
+  /** 한 그룹만 바꾼다. 없는 id 면 아무것도 쓰지 않는다. */
+  const mapGroup = async (groupId: string, change: (group: GroupRecord) => GroupRecord): Promise<void> => {
+    const file = await read();
+    if (!file.groups.some((g) => g.id === groupId)) return;
+    await persist({ version: 1, groups: file.groups.map((g) => (g.id === groupId ? change(g) : g)) });
+  };
+
   return {
     list(): GroupRecord[] {
       return (cache ?? EMPTY).groups.slice();
@@ -105,6 +131,10 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         hubTerminalId: null,
         worktreeTerminals: {},
         hubCwd: input.hubCwd,
+        projectId: input.projectId ?? null,
+        sessionRoles: {},
+        sessionTerminals: {},
+        hubRepoId: null,
       };
       await persist({ version: 1, groups: [...file.groups, record] });
       return record;
@@ -167,6 +197,21 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         }),
       });
     },
+    async setProject(groupId, projectId) {
+      await mapGroup(groupId, (g) => ({ ...g, projectId }));
+    },
+    async setSessionRole(groupId, sessionId, role) {
+      await mapGroup(groupId, (g) => ({ ...g, sessionRoles: { ...g.sessionRoles, [sessionId]: role } }));
+    },
+    async setSessionTerminal(groupId, sessionId, terminalId) {
+      await mapGroup(groupId, (g) => ({ ...g, sessionTerminals: { ...g.sessionTerminals, [sessionId]: terminalId } }));
+    },
+    async setSessionName(groupId, sessionId, name) {
+      await mapGroup(groupId, (g) => ({ ...g, sessionNames: { ...g.sessionNames, [sessionId]: name } }));
+    },
+    async setHubRepo(groupId, repoId) {
+      await mapGroup(groupId, (g) => ({ ...g, hubRepoId: repoId }));
+    },
     findGroupByWorktree(worktreeId) {
       return (cache ?? EMPTY).groups.find((g) => g.worktreeIds.includes(worktreeId)) ?? null;
     },
@@ -209,7 +254,30 @@ function withDefaults(group: GroupRecord): GroupRecord {
     firstPrompt: group.firstPrompt ?? '',
     worktreeNames: group.worktreeNames ?? {},
     sessionNames: group.sessionNames ?? {},
+    projectId: typeof group.projectId === 'string' ? group.projectId : null,
+    sessionRoles: roleMap(group.sessionRoles),
+    sessionTerminals: stringMap(group.sessionTerminals),
+    hubRepoId: typeof group.hubRepoId === 'string' ? group.hubRepoId : null,
   };
+}
+
+/** 알 수 없는 역할 값은 버린다(손상·구버전 방어). */
+function roleMap(value: unknown): Record<string, SessionRole> {
+  const out: Record<string, SessionRole> = {};
+  if (typeof value !== 'object' || value === null) return out;
+  for (const [id, role] of Object.entries(value)) {
+    if (role === 'planner' || role === 'implementer' || role === 'reviewer') out[id] = role;
+  }
+  return out;
+}
+
+function stringMap(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (typeof value !== 'object' || value === null) return out;
+  for (const [id, text] of Object.entries(value)) {
+    if (typeof text === 'string') out[id] = text;
+  }
+  return out;
 }
 
 function isGroupRecord(value: unknown): value is GroupRecord {

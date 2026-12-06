@@ -48,6 +48,7 @@ import { buildCandidates } from './refs/candidates.ts';
 import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import type { GroupRecord, GroupStore } from './state/groups.ts';
+import type { ProjectStore } from './state/projects.ts';
 import type { PiService } from './pi/index.ts';
 import type { OrcaService } from './orca/index.ts';
 import type { IndexService } from './db/index.ts';
@@ -61,6 +62,7 @@ const harnessCliPath = (): string => join(app.getAppPath(), 'packages/harness/sr
 
 export type IpcDeps = {
   groups: GroupStore;
+  projects: ProjectStore;
   settings: SettingsStore;
   orca: OrcaService;
   pi: PiService;
@@ -75,7 +77,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, settings, orca, pi, index, harness } = deps;
+  const { groups, projects, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   let bannerDismissed = false;
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
@@ -306,9 +308,11 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         id: group.id,
         name: group.name,
         note: group.note,
+        projectId: group.projectId,
         worktreeNames: group.worktreeNames,
         sessionNames: group.sessionNames,
       })),
+      projects: projects.list(),
       harness: harnessState,
       orcaBin: orcaBin(),
       banner: bannerFor(snapshot, harnessState),

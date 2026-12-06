@@ -44,3 +44,28 @@ export type RoomParticipant = {
   kind: 'user' | 'bot' | 'hub' | 'session';
   groupId: string | null;
 };
+
+/** 프로젝트가 가진 저장소 하나. `path` 는 `normalizeRepoPath` 결과로 저장한다. */
+export type ProjectRepo = { path: string; orcaRepoId: string | null };
+
+/**
+ * 프로젝트 레코드(`<dataDir>/projects.json`)이자 `AppStatus.projects` 의 항목이다.
+ * 렌더러가 쓰지 않는 필드(`folderRepoId`·`botTerminalId`)도 그대로 싣는다 — 따로 투영하면 같은 모양을 두 번 관리하게 된다.
+ */
+export type Project = {
+  /** `p_` + base36. */
+  id: string;
+  /** 표시 이름. 이름을 바꿔도 `slug`·`folder`·`botSessionId` 는 그대로다. */
+  name: string;
+  slug: string;
+  /** `<작업 폴더 루트>\<slug>`. 봇 cwd 이자 그룹 폴더의 부모. */
+  folder: string;
+  /** 앱이 이 폴더를 Orca 폴더 작업공간으로 등록한 결과(`registerFolder`). 삭제 때 `repo hide` 에 쓴다. */
+  folderRepoId: string | null;
+  repos: ProjectRepo[];
+  botSessionId: string | null;
+  botTerminalId: string | null;
+  /** 삭제를 시작하면 켠다(결정 21). 켜져 있으면 봇·전달·실행기가 이 프로젝트를 건너뛴다. */
+  deleting: { startedAt: string; lastError: string | null } | null;
+  createdAt: string;
+};
