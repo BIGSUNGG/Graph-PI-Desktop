@@ -25,6 +25,21 @@ test('파일이 없으면 기본값이고 roleModels 는 5칸 모두 pi 기본�
   });
 });
 
+test('view 는 bots 를 받아들이고 lastProjectId 는 비어 있거나 문자열이 아니면 null 이다', () => {
+  withTempFile((file) => {
+    writeFileSync(file, JSON.stringify({ view: 'bots', lastProjectId: 'p1' }), 'utf8');
+    const saved = createSettingsStore(file).get();
+    assert.equal(saved.view, 'bots');
+    assert.equal(saved.lastProjectId, 'p1');
+    for (const bad of ['', 7, null, ['p1']]) {
+      writeFileSync(file, JSON.stringify({ view: 'nope', lastProjectId: bad }), 'utf8');
+      const settings = createSettingsStore(file).get();
+      assert.equal(settings.lastProjectId, null);
+      assert.equal(settings.view, DEFAULT_SETTINGS.view);
+    }
+  });
+});
+
 test('깨진 JSON 도 기본값으로 떨어진다', () => {
   withTempFile((file) => {
     writeFileSync(file, '{ not json', 'utf8');

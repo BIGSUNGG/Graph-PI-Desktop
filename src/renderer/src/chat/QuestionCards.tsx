@@ -61,37 +61,51 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
   return (
     <>
       {pending.map((record) => (
-        <div
-          className={panel ? 'sup-question' : 'chat-question'}
-          key={record.id}
-          data-question-id={record.id}
-          data-question-session={record.sessionId}
-          data-question-variant={variant}
-          data-attention="true"
-        >
-          {record.questions.map((item, index) => (
-            <div key={`${record.id}-${index}`}>
-              <div className={panel ? 'q-h' : 'cq-h'}>? 에이전트 질문 · {item.header}</div>
-              <div className={panel ? 'q-t' : 'cq-q'}>{item.question}</div>
-              <div className="q-opts">
-                {item.options.map((option) => (
-                  <button
-                    key={`${record.id}-${index}-${option.label}`}
-                    type="button"
-                    className="q-opt"
-                    onClick={() => {
-                      void answer(record, item, option.label);
-                    }}
-                  >
-                    <b>{option.label}</b> — {option.description}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
+        <QuestionCardBody key={record.id} record={record} panel={panel} onAnswer={(item, label) => void answer(record, item, label)} />
       ))}
       {error === null ? null : <div className="status err">{error}</div>}
     </>
+  );
+}
+
+/**
+ * 질문 카드 하나(대기 중). 인스펙터·채팅 인라인과 Bots 방이 같은 모양을 쓴다(Bots 방은 `answer` 를 자기 방식으로 보낸다).
+ * `panel` 은 인스펙터 카드, 아니면 채팅 인라인 카드다.
+ */
+export function QuestionCardBody(props: {
+  record: QuestionRecord;
+  panel: boolean;
+  onAnswer: (item: QuestionItem, label: string) => void;
+}): ReactElement {
+  const { record, panel } = props;
+  return (
+    <div
+      className={panel ? 'sup-question' : 'chat-question'}
+      data-question-id={record.id}
+      data-question-session={record.sessionId}
+      data-question-variant={panel ? 'panel' : 'inline'}
+      data-attention="true"
+    >
+      {record.questions.map((item, index) => (
+        <div key={`${record.id}-${index}`}>
+          <div className={panel ? 'q-h' : 'cq-h'}>? 에이전트 질문 · {item.header}</div>
+          <div className={panel ? 'q-t' : 'cq-q'}>{item.question}</div>
+          <div className="q-opts">
+            {item.options.map((option) => (
+              <button
+                key={`${record.id}-${index}-${option.label}`}
+                type="button"
+                className="q-opt"
+                onClick={() => {
+                  props.onAnswer(item, option.label);
+                }}
+              >
+                <b>{option.label}</b> — {option.description}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

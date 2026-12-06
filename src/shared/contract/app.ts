@@ -4,7 +4,7 @@
  */
 import { emptyRoleModels, type Project, type RoleModels } from './bots.ts';
 
-export type ViewId = 'board' | 'chat' | 'orchestration' | 'history';
+export type ViewId = 'bots' | 'board' | 'chat' | 'orchestration' | 'history';
 
 export type SessionState = 'running' | 'done' | 'idle' | 'failed';
 
@@ -86,6 +86,11 @@ export type AppStatus = {
 /** 앱 로컬 설정. `src/main/state/store.ts` 가 JSON 으로 저장한다. */
 export type Settings = {
   lastGroupId: string | null;
+  /**
+   * 마지막으로 고른 프로젝트 id(SPEC-bots 선택된 프로젝트). Bots 방이 이 프로젝트의 방이다.
+   * 저장된 id 의 프로젝트가 없으면 화면이 첫 프로젝트로 대신한다(`selectedProjectId`).
+   */
+  lastProjectId: string | null;
   view: ViewId;
   listFilter: ListFilter;
   inspectorTab: InspectorTab;
@@ -99,6 +104,7 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   lastGroupId: null,
+  lastProjectId: null,
   view: 'board',
   listFilter: 'all',
   inspectorTab: 'goal',

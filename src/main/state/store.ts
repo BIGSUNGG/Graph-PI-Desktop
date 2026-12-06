@@ -24,7 +24,7 @@ export type SettingsStore = {
   set(patch: Partial<Settings>): Settings;
 };
 
-const VIEWS: readonly ViewId[] = ['board', 'chat', 'orchestration', 'history'];
+const VIEWS: readonly ViewId[] = ['bots', 'board', 'chat', 'orchestration', 'history'];
 const LIST_FILTERS: readonly ListFilter[] = ['all', 'queued', 'active', 'blocked', 'done'];
 const INSPECTOR_TABS: readonly InspectorTab[] = ['goal', 'list', 'loop', 'audit'];
 
@@ -88,8 +88,10 @@ function sanitizeSettings(input: unknown): Settings {
   const record = asRecord(input);
   if (record === null) return cloneSettings(DEFAULT_SETTINGS);
   const lastGroupId = asString(record['lastGroupId']);
+  const lastProjectId = asString(record['lastProjectId']);
   return {
     lastGroupId: lastGroupId !== null && lastGroupId.length > 0 ? lastGroupId : null,
+    lastProjectId: lastProjectId !== null && lastProjectId.length > 0 ? lastProjectId : null,
     view: oneOf(record['view'], VIEWS) ?? DEFAULT_SETTINGS.view,
     listFilter: oneOf(record['listFilter'], LIST_FILTERS) ?? DEFAULT_SETTINGS.listFilter,
     inspectorTab: oneOf(record['inspectorTab'], INSPECTOR_TABS) ?? DEFAULT_SETTINGS.inspectorTab,

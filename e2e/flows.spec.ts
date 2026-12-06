@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const VIEW_TABS = [
+  { tab: 'Bots', section: '#view-bots' },
   { tab: '보드', section: '#view-board' },
   { tab: '대화', section: '#view-chat' },
   { tab: '오케스트레이션', section: '#view-orch' },
@@ -37,7 +38,7 @@ async function closeApp(app: Awaited<ReturnType<typeof electron.launch>>, dataDi
   await rm(dataDir, { recursive: true, force: true });
 }
 
-test('4개 화면 탭을 차례로 누르면 각 뷰 섹션이 보인다', async () => {
+test('5개 화면 탭을 차례로 누르면 각 뷰 섹션이 보인다', async () => {
   const { app, window, dataDir } = await launchApp();
   try {
     for (const view of VIEW_TABS) {

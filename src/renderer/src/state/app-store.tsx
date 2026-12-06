@@ -30,7 +30,8 @@ import type {
 } from '../../../shared/contract/index.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
 import { acceptsHarnessPush } from './harness-push.ts';
-import type { RoleModels } from '../../../shared/contract/bots.ts';
+import { selectedProjectId } from './projects.ts';
+import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
 
@@ -50,6 +51,8 @@ export type AppState = {
   index: IndexProgress;
   /** 프로젝트별 방 변경 횟수(푸시 `bots`). Bots 화면이 이 값이 바뀌면 `bots:room` 을 다시 읽는다. */
   botsRevision: Record<string, number>;
+  /** 프로젝트별 Bots 방(`bots:room`). 프로젝트를 고르거나 `botsRevision` 이 바뀌면 다시 읽는다. */
+  rooms: Record<string, BotsRoomView>;
 };
 
 export type AppActions = {
@@ -68,6 +71,8 @@ export type AppActions = {
   refreshOrca(): void;
   loadSessions(groupId: string): void;
   loadHarness(groupId: string): void;
+  /** Bots 화면에서 프로젝트를 고른다. 다음 실행에도 그 프로젝트가 열린다(`Settings.lastProjectId`). */
+  selectProject(projectId: string): void;
 };
 
 type Action =
@@ -80,7 +85,8 @@ type Action =
   | { type: 'selection'; selection: Selection }
   | { type: 'banner'; banner: Banner | null }
   | { type: 'index'; progress: IndexProgress }
-  | { type: 'bots'; projectId: string };
+  | { type: 'bots'; projectId: string }
+  | { type: 'room'; projectId: string; room: BotsRoomView };
 
 const INITIAL_STATE: AppState = {
   status: null,
@@ -92,6 +98,7 @@ const INITIAL_STATE: AppState = {
   banner: null,
   index: EMPTY_INDEX_PROGRESS,
   botsRevision: {},
+  rooms: {},
 };
 
 function createInitialState(): AppState {
@@ -124,6 +131,8 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, index: action.progress };
     case 'bots':
       return { ...state, botsRevision: { ...state.botsRevision, [action.projectId]: (state.botsRevision[action.projectId] ?? 0) + 1 } };
+    case 'room':
+      return { ...state, rooms: { ...state.rooms, [action.projectId]: action.room } };
     default:
       return state;
   }
@@ -187,6 +196,8 @@ function pushToAction(event: PushEvent): Action {
 export function AppProvider(props: { children: ReactNode }): ReactElement {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
   const groupId = state.settings.lastGroupId;
+  const projectId = selectedProjectId(state.status?.projects ?? [], state.settings.lastProjectId);
+  const roomRevision = projectId === null ? 0 : (state.botsRevision[projectId] ?? 0);
 
   useEffect(() => {
     const client = readApi();
@@ -242,6 +253,21 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       alive = false;
     };
   }, [groupId]);
+
+  // 프로젝트가 바뀌거나 방이 바뀌었다는 푸시(`bots`)가 오면 그 프로젝트의 방을 다시 읽는다.
+  useEffect(() => {
+    if (projectId === null) return;
+    const client = readApi();
+    if (client === null) return;
+    let alive = true;
+    void (async () => {
+      const result = await tryInvoke(client, 'bots:room', { projectId });
+      if (alive && result !== null && result.ok) dispatch({ type: 'room', projectId, room: result.room });
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [projectId, roomRevision]);
 
   const actions = useMemo<AppActions>(() => {
     return {
@@ -312,6 +338,10 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
           const result = await tryInvoke(client, 'pi:sessions', { groupId: target });
           if (result !== null) dispatch({ type: 'sessions', groupId: target, sessions: result.sessions });
         })();
+      },
+      selectProject: (target) => {
+        dispatch({ type: 'patchSettings', patch: { lastProjectId: target } });
+        persistSettings({ lastProjectId: target });
       },
       loadHarness: (target) => {
         const client = readApi();

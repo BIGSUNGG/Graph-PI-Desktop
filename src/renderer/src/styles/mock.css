@@ -667,3 +667,25 @@
 
 /* 접근성(UX-08): 화면에는 보이지 않고 스크린리더에만 읽히는 텍스트. 표준 visually-hidden 규칙. */
 .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+
+  /* ---------- bots room · project (SPEC-bots, mock/index.html .room-*) — 새 색 없음, 기존 토큰만 ---------- */
+  .room-log{gap:6px}
+  .room-line{display:flex;align-items:baseline;gap:10px;min-width:0;padding:5px 9px;border-radius:8px;font-size:12px;line-height:1.65}
+  .room-line .rl-t{flex:0 0 auto;color:var(--dim);font-size:10px;font-variant-numeric:tabular-nums}
+  .room-line .rl-body{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--text)}
+  .room-line .rl-from{font-weight:600}
+  .room-line .rl-to{color:var(--accent)}
+  .room-line .rl-err{display:block;margin-top:2px;color:#ffb4b5;font-size:10.5px}
+  .room-line.from-user{border:1px solid rgb(81 162 255 / .24);background:rgb(81 162 255 / .1)}
+  .room-line.to-user{border-left:2px solid var(--green);border-radius:0 8px 8px 0;background:rgb(16 185 129 / .08)}
+  .room-line.failed{border-left:2px solid var(--red);border-radius:0 8px 8px 0;background:rgb(255 101 104 / .08)}
+  .room-q{padding-left:9px}
+  .room-q .chat-question{margin:2px 0 4px}
+  .chat-question.is-answered{border-color:var(--line);background:rgb(255 255 255 / .03)}
+  .chat-question .cq-a{font-size:10.5px;color:var(--muted)}
+  #bots-menu{position:absolute;left:8px;right:8px;bottom:100%;margin-bottom:6px;max-height:220px;overflow:auto;padding:5px;border:1px solid var(--input-line);border-radius:9px;background:rgb(23 23 23 / .98);box-shadow:var(--shadow-pop);z-index:20}
+  #bots-menu .ref-item{display:flex;flex-direction:column;gap:1px;width:100%;padding:5px 7px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
+  #bots-menu .ref-item:hover,#bots-menu .ref-item[aria-selected="true"]{background:rgb(255 255 255 / .07)}
+  #bots-menu .ref-item[aria-disabled="true"]{cursor:default;opacity:.65}
+  #bots-menu .ri-t{font-size:10.5px}
+  #bots-menu .ri-d{font-size:9px;color:var(--dim)}

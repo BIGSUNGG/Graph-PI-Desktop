@@ -880,6 +880,34 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 게이트: `node --test src/main/bots/*.test.ts`(room 15·service 23·resume 7), 그 밖의 `src/main/**` 단위 테스트, `npm run typecheck`.
 
+### 단위 17 — Bots 화면
+
+목업 `mock/index.html`의 Bots 장면(`#view-bots`)과 같은 구조다(ADR-0008). 방 내용은 `bots:room`이 돌려주는 `BotsRoomView`를 그대로 그리고, 화면은 판단하지 않는다.
+
+| 모듈 | 책임 |
+| --- | --- |
+| `src/shared/contract/app.ts`·`src/main/state/store.ts` | `ViewId`에 `'bots'`(첫 화면 탭), `Settings.lastProjectId`(마지막에 연 프로젝트). 저장값이 알 수 없는 화면이면 기존대로 기본값으로 되돌린다 |
+| `src/renderer/src/state/projects.ts` | 순수 함수 `selectedProjectId`(저장값이 없거나 사라졌으면 첫 프로젝트), `botPill`·`botBanner`(상태 알약·배너 문구), `composerPlaceholder`(입력창 안내). `projects.test.ts` |
+| `src/renderer/src/views/bots-input.ts` | 순수 함수 `mentionToken`(캐럿 앞 `@조각`)·`mentionCandidates`(사용자 제외·대소문자 무시)·`insertMention`·`replaceLeadingMention`·`keepsDraft`(`전달하지 못했습니다`로 시작하는 오류만 입력을 비운다). `bots-input.test.ts` |
+| `src/renderer/src/views/BotsView.tsx` | 참가자 목록, 방 줄(`보낸이 : @받는이 본문`), 질문 카드, 입력창과 `@` 후보 메뉴(`role=combobox`·`listbox`), 봇 다시 시작. `invoke`는 `bots:send`·`harness:answer`(프로젝트 범위는 `projectId` 포함)·`project:restart-bot`만 쓴다 |
+| `src/renderer/src/chat/QuestionCards.tsx` | 질문 카드 몸통 `QuestionCardBody`를 꺼내 허브 채팅과 방이 같은 모양을 쓴다 |
+| `src/renderer/src/state/app-store.tsx` | `rooms[projectId]`, `selectProject`. 선택한 프로젝트나 `botsRevision`(`bots` 푸시)이 바뀔 때 방을 다시 읽는다 |
+| `src/renderer/src/shell/ViewSwitch.tsx`·`App.tsx` | `Bots` 탭을 맨 위에 두고 배지는 지금 프로젝트의 답을 기다리는 질문 수다 |
+
+기존 확인을 고쳤다: `e2e/keyboard-tabs.spec.ts`(탭 5개, Home→Bots, Bots에서 ↑ 순환), `e2e/flows.spec.ts`(`VIEW_TABS`에 Bots), `scripts/acceptance-map.json` 1행(5탭, 근거에 `e2e/bots-room.spec.ts`).
+
+| 항목 | 내용 |
+| --- | --- |
+| 프로젝트 고르기 | 프로젝트 사이드바는 단위 18이다. 그때까지 Bots 화면 참가자 열 맨 위의 `프로젝트` 선택 상자(`<select>`)로 고르고 `Settings.lastProjectId`에 저장한다. 단위 18에서 사이드바 선택이 같은 `selectProject`를 부른다(목업과 다른 임시 위치) |
+| 빈 상태 | 프로젝트가 없으면 안내 문구만 보이고 입력은 막힌다. 목업의 `새 프로젝트` 버튼은 프로젝트 대화상자(단위 18)가 있어야 해서 넣지 않았다 |
+| 알약·배너 | 프로젝트 기록만으로 계산한다(`botTerminalId`가 없으면 `대기`와 시작 못 함 배너, 삭제 중·삭제 실패 문구). 실제 데이터에는 봇 시작 오류가 남지 않아 `봇을 시작하지 못했습니다` 배너의 사유는 `봇 다시 시작`을 눌러 얻은 오류나 `실행 중인 봇 터미널이 없습니다`다 |
+| 보내기 | `@`가 없으면 `@Bot`이 붙는다(화면 줄은 서비스가 만든다). 검사 오류(알 수 없는 이름·`@사용자`·빈 본문·Orca 없음·삭제 중)는 입력을 남겨 고치게 하고, 전달 실패는 줄에 사유가 남으므로 입력을 비운다 |
+| 키보드·접근성 | 입력창은 `combobox`(`aria-expanded`·`aria-activedescendant`·`aria-controls`), 후보는 `option`(`aria-selected`), 방은 `role=log`. 키 판정은 허브 채팅의 `@` 메뉴와 같은 `refMenuKeyAction`을 쓴다(한글 조합 중 Enter는 보내지 않는다) |
+| 질문 카드 | 답하면 `harness:answer`가 프로젝트 상태에 `answered`로 기록하고 질문한 세션을 `tell`로 잇는다. 세션을 잇지 못하면 `답은 기록했지만 세션을 이어 가지 못했습니다: …`가 방 아래에 보이고 카드는 `답변함`으로 바뀐다 |
+| 격리 e2e | `e2e/bots-room.spec.ts` 5건. 격리 데이터·세션 폴더·Orca 픽스처를 쓰고 `GP_ORCA_BIN`을 없는 파일로 두어 pi·Orca를 부르지 않는다. 전달은 결정적으로 실패해 `전달하지 못했습니다` 줄과 사유가 남는지만 확인한다. 실제 터미널 전달은 [미실측](단위 19 시나리오) |
+
+게이트: `node --test src/renderer/src/state/*.test.ts src/renderer/src/views/*.test.ts src/main/bots/*.test.ts src/main/state/*.test.ts`(117 통과), `npm run typecheck`, `npm run build` 뒤 `npx playwright test e2e/bots-room.spec.ts e2e/keyboard-tabs.spec.ts e2e/flows.spec.ts e2e/app.spec.ts`, `npm run check:acceptance`.
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]
