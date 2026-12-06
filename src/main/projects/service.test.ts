@@ -466,6 +466,27 @@ test('ensureBot: 프로젝트 폴더의 다른 세션은 채택하지 않고(결
   }
 });
 
+test('ensureBot(검토 04e R-02): 봇 세션 파일이 있으면 같은 세션 id 로 이어 시작하고(처음 프롬프트를 다시 넣지 않는다), 없으면 새로 시작한다', async () => {
+  const h = harness();
+  try {
+    const { service, projectId } = await created(h);
+    h.state.now += 61_000;
+    h.state.sessionFiles.add('bot-session-1');
+    await service.ensureBot(projectId, []);
+    assert.equal(h.launches.length, 1);
+    assert.equal(h.launches[0]?.sessionId, 'bot-session-1');
+    assert.deepEqual(h.launches[0]?.resume, { prompt: BOT_RESUME_PROMPT });
+    // 세션 파일이 없으면 새 시작(첫 프롬프트)이다.
+    h.state.sessionFiles.clear();
+    h.state.now += 61_000;
+    await service.ensureBot(projectId, []);
+    assert.equal(h.launches.length, 2);
+    assert.equal(h.launches[1]?.resume, undefined);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('ensureBot: 삭제 중인 프로젝트·Orca 연결 없음·없는 프로젝트는 건너뛴다', async () => {
   const h = harness();
   try {

@@ -90,8 +90,10 @@ test('그룹 편집: 프로젝트를 옮기고, 이름·옮기기 오류는 즉�
     // `프로젝트 없음` 그룹에만 부모 저장소 입력이 있다.
     await expect(page.locator('#dlg-grepo')).toBeVisible()
     await expect(page.locator('#dlg-gfolder')).toHaveCount(0)
+    await expect(page.locator('#dlg-gmove-note')).toHaveCount(0) // 프로젝트를 바꾸지 않으면 이동 안내가 없다.
 
     await page.locator('#dlg-gproject').selectOption('p1')
+    await expect(page.locator('#dlg-gmove-note')).toHaveText('그룹 폴더 위치는 바뀌지 않습니다')
     await expect(page.locator('#dlg-grepo-wrap')).toHaveCount(0)
     await expect(page.locator('#dlg-gfolder')).toContainText('이름을 바꾸거나 옮겨도 폴더는 그대로입니다')
 

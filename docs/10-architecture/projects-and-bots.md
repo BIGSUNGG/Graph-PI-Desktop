@@ -160,6 +160,7 @@ type ProjectDeletePreview = {
   excluded: { kind: 'main-worktree' | 'main-branch'; name: string }[];
   unchecked: { kind: 'worktree' | 'branches'; name: string; path: string; reason: string }[]; // git 상태를 읽지 못함(확인 불가). 강제로 지우지 않는다(검토 04c R-01)
   kept: string[];                                          // 남겨 둘 항목(앱이 만들지 않은 것, 전체 경로, 결정 33). samePreview 가 비교한다
+  keptOwners?: { path: string; group: string }[];          // kept 중 다른 그룹이 쓰는 폴더와 그 그룹 이름(결정 41). 없으면 필드를 싣지 않는다
   runningSessions: number;                                 // 비교(samePreview)에서 제외한다: 멈춘 뒤 줄어드는 값
 };
 function samePreview(a: ProjectDeletePreview, b: ProjectDeletePreview): boolean; // 그룹·워크트리 id, 미커밋 경로, 미병합 repo|branch, 남겨 둘 항목 비교
@@ -288,7 +289,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 세션 파일 | `recordedSessions`의 `PiSession.filePath`. 각 경로가 pi 세션 폴더(`PI_SESSIONS_DIR` 또는 `~/.pi/agent/sessions`) 안인지 확인한 뒤에만 | 그룹 폴더의 상위 폴더나 그룹 워크트리 폴더 안에서 사용자가 직접 실행한 세션 등 앱이 기록하지 않은 세션(검토 B2, 결정 22) |
 | 상태 폴더 | `<dataDir>/groups/<groupId>/`, `<dataDir>/projects/<projectId>/`, `<dataDir>/launch/<sessionId>/` | |
 | 레코드·등록 | 그룹 레코드, `orca repo hide`(프로젝트 폴더·허브 폴더 작업공간) | 사용자 저장소 등록 |
-| 폴더 | 앱이 만든 그룹·허브 폴더(그룹 레코드의 `hubCwd`). 그 뒤 프로젝트 작업 폴더가 **비어 있으면** 삭제 | 앱이 만들지 않은 항목(결정 33: 미리보기 `kept`·`남겨 둘 항목`으로 미리 보이고, 그 항목과 그것을 담은 폴더(그룹 폴더 포함)만 남긴 채 **성공**으로 끝나며 결과에 남긴 경로를 싣는다). 폴더의 부모가 `workspacesDir()`가 아니면 지우지 않는다(검토 B3) |
+| 폴더 | 앱이 만든 그룹·허브 폴더(이 프로젝트에 속한 그룹 레코드의 `hubCwd`, **작업공간 루트 아래**이면 이동해 온 그룹의 폴더도 포함, 결정 41). 그 뒤 프로젝트 작업 폴더가 **비어 있으면** 삭제 | 다른 그룹(다른 프로젝트·`프로젝트 없음`으로 옮겨 간 그룹)이 쓰는 폴더(결정 41: `DeleteFacts.otherGroups`로 찾아 `keptOwners`에 그룹 이름과 함께 싣고 그것을 담은 프로젝트 폴더도 남긴다), 앱이 만들지 않은 항목(결정 33: 미리보기 `kept`·`남겨 둘 항목`으로 미리 보이고, 그 항목과 그것을 담은 폴더(그룹 폴더 포함)만 남긴 채 **성공**으로 끝나며 결과에 남긴 경로를 싣는다). 폴더의 부모가 `workspacesDir()`가 아니면 지우지 않는다(검토 B3) |
 
 실행 순서:
 
@@ -310,7 +311,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 그룹 이동 (`ProjectService.moveGroup`)
 
-`projectId`가 `null`이 아니면 그룹의 워크트리가 쓰는 저장소(`GroupRecord.worktreePaths`의 저장소 경로)가 모두 대상 프로젝트의 `repos`에 있어야 한다. 아니면 SPEC 오류 문구로 막는다. 같은 이름의 그룹이 대상에 있으면 막는다(`toNameForm`과 슬러그를 대소문자 무시로 비교). `null`로 빼는 것은 허용한다. 그룹 폴더(`hubCwd`)는 옮기지 않는다. 워크트리가 쓰는 저장소를 알아내는 방법(워크트리 경로 → 저장소)은 Orca 워크트리 정보(`OrcaWorktree`)를 쓰며 구현 단계에서 필드 이름을 확정한다 [미실측].
+`projectId`가 `null`이 아니면 그룹의 워크트리가 쓰는 저장소(`GroupRecord.worktreePaths`의 저장소 경로)가 모두 대상 프로젝트의 `repos`에 있어야 한다. 아니면 SPEC 오류 문구로 막는다. 같은 이름의 그룹이 대상에 있으면 막는다(`toNameForm`과 슬러그를 대소문자 무시로 비교). `null`로 빼는 것은 허용한다. 그룹 폴더(`hubCwd`)는 옮기지 않는다(소유는 그룹을 따라간다. 지금 속한 프로젝트의 삭제가 그 폴더를 지우고, 옛 프로젝트의 삭제는 남긴다, 결정 41). 워크트리가 쓰는 저장소를 알아내는 방법(워크트리 경로 → 저장소)은 Orca 워크트리 정보(`OrcaWorktree`)를 쓰며 구현 단계에서 필드 이름을 확정한다 [미실측].
 
 ## 검증 설계
 
@@ -943,6 +944,20 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | L-5 | 고침 | `resume.ts`가 `service.ts`에서 문구를 가져오던 순환 의존 방향을 `bots/messages.ts`(`NO_SESSION_MESSAGE`·`NO_TERMINAL_MESSAGE`·`NO_CWD_MESSAGE`·`answerResumeFailedMessage`)로 바로잡았다. `service.ts`는 기존 이름을 다시 내보낸다. `messages.test.ts` |
 | L-6 | 고침 | 전달 루프에서 결과 기록(`deps.append`) 하나가 던지면 뒤 메시지가 처리되지 않았다. 기록 실패를 로그로 남기고 계속한다(그 메시지는 `pending`으로 남아 다음 주기에 다시 시도). `service.test.ts` |
 
+### 배치 E 검토 반영 (review-04e)
+
+`C:/tmp/gpd-bots/review-04e.md`(높음 0·중간 3·낮음 8)를 반영했다. 결정이 필요하거나 새 문구·정책이 필요한 낮음 항목은 고치지 않고 코디네이터에게 남겼다.
+
+| ID | 결과 | 내용 |
+| --- | --- | --- |
+| R-01 | 고침 | `deleteProject`가 계획이 바뀌어 `changed`로 돌려줄 때 삭제 표시를 `null`로 끄면서 앞선 시도가 남긴 `deleting.lastError`·브랜치 기록(`deleting.branches`)까지 잃었다. 끄는 것이 아니라 시도 전 표시(`project.deleting`)로 되돌린다. |
+| R-02 | 고침 | `ensureBot`이 기록된 봇 세션 파일이 있어도 항상 새로 시작했다. 봇 세션 id가 있고 세션 파일이 있으면 이어 간다(`startBot(project, resume)`). |
+| R-03 | 고침(결정 41) | 이동한 그룹의 폴더 소유. `planProjectDelete`는 그룹 폴더를 프로젝트 폴더 안이 아니라 **작업공간 루트 아래**에서 인정하고, 이동 때문에 옛 프로젝트 폴더 안에 남은 다른 그룹의 폴더는 `DeleteFacts.otherGroups`로 찾아 지우지 않고 `keptOwners`(미리보기·결과)에 그룹 이름과 함께 싣는다. 그룹 편집 대화상자는 프로젝트를 바꾸는 동안 `그룹 폴더 위치는 바뀌지 않습니다`를 보인다. |
+| R-09 | 고침 | 재시도 상태에서 같은 문구가 요청 오류와 `lastError` 알림에 두 번 보였다. 같으면 알림을 숨긴다. |
+| R-04·R-05·R-06·R-07·R-08·R-10·R-11 | 남김 | R-04·R-05(Orca 스냅샷을 못 읽을 때 이동·저장소 제거를 막는 새 동작·문구), R-06(프로젝트 그룹 허브 재시작은 설계 확인 필요, 기존), R-07(`worktree:remove` 그룹 소속 확인은 새 오류 문구가 필요, 기존), R-08(이동·저장 부분 저장 표시), R-10(삭제 순서는 [미실측]), R-11(상대 저장소 경로 규칙은 SPEC에 없음)은 결정이나 새 문구가 필요해 고치지 않았다. 코디네이터에게 보고한다. |
+
+남은 점: 이동한 그룹을 그룹 편집에서 개별로 지우면(`group:delete`) 그 폴더는 기존 규칙(`프로젝트 폴더 바로 아래의 그룹 폴더만 비면 걷는다`, 시험이 `프로젝트 없음`·중첩 폴더를 건드리지 않음을 요구한다)대로 정리되지 않는다. 폴더는 옛 프로젝트 폴더 안에 남고 옛 프로젝트를 지울 때 `남겨 둘 항목`으로 보인다.
+
 ### 단위 18 — 프로젝트 트리·프로젝트 대화상자·그룹 편집
 
 사이드바를 `프로젝트 ⊃ 그룹 ⊃ 워크트리` 트리로 바꾸고, 프로젝트 만들기·편집·삭제와 그룹 편집·삭제 대화상자를 붙였다. 배치 D에서 미룬 Bots 빈 상태의 `새 프로젝트` 버튼도 넣고 임시 프로젝트 선택 상자는 없앴다. 목업(`mock/index.html`의 `renderSidebar`·`projectCreateDialog`·`projectEditDialog`·`projectDeleteDialog`·`groupEditDialog`·`groupDeleteDialog`)이 기준이다.
@@ -952,7 +967,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `src/renderer/src/state/project-tree.ts` (순수) | `buildProjectTree(projects, groups)`(프로젝트별 그룹과 `프로젝트 없음` 그룹), `projectIdOfGroup`, `appFolderRepoIds(projects, groups)`(프로젝트 폴더·그룹 폴더로 앱이 Orca에 등록한 저장소 id), `visibleOrcaProjects`·`visibleOrcaWorktrees`(앱 폴더 저장소를 뺀 목록. 프로젝트 그룹은 자기 `worktreeIds`만), `projectFlag`(`삭제 중`·`삭제 실패`·`봇 시작 실패`). `project-tree.test.ts` |
 | `shell/Sidebar.tsx` | 머리 `프로젝트 N` + `+`(이름 `새 프로젝트`). 프로젝트 줄(`.proj-head`, 선택은 `aria-pressed`)·`⋯`(`<프로젝트 이름> 편집`)·`.proj-flag`·`삭제 실패 · 다시 시도`(`.proj-retry`, 삭제 대화상자를 연다)·그룹 없음 문구, 그 아래 그룹 줄(`.grp`)과 워크트리·세션. 그룹 정의가 없는(세션·하네스로만 알게 된) 그룹은 `프로젝트 없음` 구역에 이름만 그린다. 어느 프로젝트에도 속하지 않은 그룹이 없으면 구역을 그리지 않는다. 하단 `워크스페이스` 선택 상자는 그대로 둔다 |
 | `dialogs/ProjectDialog.tsx` | 만들기(`새 프로젝트`, `프로젝트 만들기`)·편집(`프로젝트 편집`, `저장`) 한 컴포넌트. 저장소는 하나씩 `project:check-repo`로 검사해 더하고, 편집에서는 `project:repo-usage`로 워크트리가 쓰는 저장소의 `제거`를 끈다. 만들기 성공 뒤 `selectProject`와 `setView('bots')`로 새 방을 연다(결정 25: 토스트 없음, 봇 시작 실패 사유는 방 배너가 보인다). 편집에는 `프로젝트 삭제`가 있다 |
-| `dialogs/ProjectDeleteDialog.tsx` | 열 때 `project:delete-preview`로 그룹·워크트리 수, 미커밋·병합되지 않은 브랜치, 확인 불가·제외·남겨 둘 항목을 보인다. 이름을 그대로 쳐야 `삭제`가 켜진다. `changed` 결과는 닫지 않고 새 목록·알림(`#dlg-pdel-changed`)으로 다시 그리고 입력을 비운다(결정 21). 앱이 만들지 않은 항목이 남으면 성공으로 끝나며 `프로젝트 삭제 완료`로 바뀌어 남긴 경로를 보인다(결정 33). 첫 포커스는 `취소` |
+| `dialogs/ProjectDeleteDialog.tsx` | 열 때 `project:delete-preview`로 그룹·워크트리 수, 미커밋·병합되지 않은 브랜치, 확인 불가·제외·남겨 둘 항목을 보인다. 이름을 그대로 쳐야 `삭제`가 켜진다. `changed` 결과는 닫지 않고 새 목록·알림(`#dlg-pdel-changed`)으로 다시 그리고 입력을 비운다(결정 21). 앱이 만들지 않은 항목이 남으면 성공으로 끝나며 `프로젝트 삭제 완료`로 바뀌어 남긴 경로를 보인다(결정 33). 남긴 항목이 다른 그룹의 폴더면 `다른 그룹이 쓰는 폴더: <그룹 이름>`을 덧붙인다(결정 41). 재시도 상태에서 같은 실패 문구를 요청 오류와 `삭제 실패` 알림에 두 번 보이지 않는다(검토 04e R-09). 첫 포커스는 `취소` |
 | `dialogs/GroupEditDialog.tsx` | `그룹 이름`·`프로젝트`(그룹을 옮기는 유일한 화면)·`메모`, `프로젝트 없음` 그룹만 `부모 저장소`, 프로젝트 그룹은 `그룹 폴더` 안내. 이름은 옮겨 갈 프로젝트의 그룹들과 `validateGroupName`으로, 옮기기는 `group:move`의 `dryRun`으로 고르는 즉시 검사해 `role=alert`로 보이고 저장을 끈다. 저장은 `group:move` 다음 `group:update` |
 | `dialogs/GroupDeleteDialog.tsx` | 그룹의 워크트리 목록·수를 보이고 `삭제`를 누르면 워크트리를 하나씩 `worktree:remove`로 지운 뒤 `group:delete`를 부른다. 실패하면 거기서 멈추고 오류를 보인다. 첫 포커스는 `취소` |
 | `dialogs/DialogHost.tsx`·`dialogs/invoke.ts` | 대화상자 종류 `project-create`·`project-edit`·`project-delete`·`group-edit`·`group-delete`와 열기 도우미(`openProjectDialog`·`openGroupDialog`). 대화상자 제목을 바꿔야 하는 삭제 완료 화면용 `titleOverride`. `invoke.ts`는 대화상자들이 쓰는 `invokeApi`·`baseName`·공통 오류 문구 |

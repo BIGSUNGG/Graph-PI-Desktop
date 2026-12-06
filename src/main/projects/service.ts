@@ -326,7 +326,8 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       if (plan.action === 'adopt') return;
       if (plan.action !== 'launch') return;
       if (project.botTerminalId !== null) await deps.closeTerminal(project.botTerminalId).catch(() => undefined);
-      await startBot(project, false);
+      // restartBot 과 같다: 세션 파일이 있으면 같은 세션을 이어 시작한다. 새 시작이면 첫 프롬프트가 같은 세션에 다시 들어간다(검토 04e R-02).
+      await startBot(project, project.botSessionId !== null && deps.sessionFileExists(project.botSessionId));
     },
   };
 }

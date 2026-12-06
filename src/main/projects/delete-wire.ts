@@ -155,6 +155,10 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
     return {
       project,
       groups: mine.map(deleteGroupOf),
+      otherGroups: groups
+        .list()
+        .filter((group) => group.projectId !== project.id)
+        .map((group) => ({ name: group.name, hubCwd: group.hubCwd })),
       worktrees: snapshot.worktrees,
       repoPathOf,
       sessionFiles: input.files().map((file) => ({ id: file.sessionId, filePath: file.filePath })),

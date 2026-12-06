@@ -31,6 +31,8 @@ export type DeleteFacts = {
   project: Project;
   /** 이 프로젝트에 속한 그룹. */
   groups: readonly DeleteGroup[];
+  /** 이 프로젝트에 속하지 않은 그룹(다른 프로젝트·프로젝트 없음). 이동한 그룹의 폴더가 이 프로젝트 폴더 안에 남아 있으면 지우지 않는다(결정 41). */
+  otherGroups: readonly { name: string; hubCwd: string }[];
   /** `orca worktree list` 전체. */
   worktrees: readonly OrcaWorktree[];
   /** Orca repo id → 저장소 경로. 모르면 null. */
@@ -93,6 +95,24 @@ export function isStrictlyInside(root: string, child: string): boolean {
   const rel = relative(pathKey(root), pathKey(child));
   // 다른 드라이브면 relative 가 절대 경로를 돌려준다. `..` 로 시작하면 바깥이다.
   return rel !== '' && rel !== '..' && !rel.startsWith('..' + '/') && !rel.startsWith('..' + String.fromCharCode(92)) && !isAbsolute(rel);
+}
+
+/**
+ * 다른 그룹이 쓰는 폴더(결정 41): 이동한 그룹의 폴더는 옮기지 않아 옛 프로젝트 폴더 안에 남는다. 그 폴더를 담은 프로젝트 작업 폴더 직속 항목을 그룹 이름과 함께 돌려준다.
+ * 한 항목을 여러 그룹이 쓰면 이름을 `, ` 로 잇는다. 폴더에 실제로 있는 항목만 센다.
+ */
+function otherGroupOwners(facts: DeleteFacts, folderOk: boolean): { path: string; group: string }[] {
+  if (!folderOk) return [];
+  const root = facts.project.folder;
+  const entryPaths = new Map((facts.projectFolderEntries ?? []).map((name) => [pathKey(join(root, name)), join(root, name)] as const));
+  const names = new Map<string, string[]>();
+  for (const other of facts.otherGroups) {
+    if (other.hubCwd === '' || !isStrictlyInside(root, other.hubCwd)) continue;
+    const first = relative(resolve(root), resolve(other.hubCwd)).split(/[\\/]/)[0] ?? '';
+    const path = entryPaths.get(pathKey(join(root, first)));
+    if (path !== undefined) names.set(path, [...(names.get(path) ?? []), other.name]);
+  }
+  return [...names].map(([path, group]) => ({ path, group: group.join(', ') })).sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /**
@@ -224,13 +244,15 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
   const rejectedFolders: string[] = [];
   for (const group of groups) {
     if (group.hubCwd === '') continue;
-    if (isStrictlyInside(project.folder, group.hubCwd)) groupFolders.push({ groupId: group.id, folder: group.hubCwd, repoId: group.hubRepoId });
+    // 이동한 그룹의 폴더는 옛 프로젝트 폴더 안에 있다: 소유는 그룹을 따라간다(결정 41). 작업공간 루트 아래인 것만 앱이 만든 폴더로 본다.
+    if (isStrictlyInside(facts.workspacesRoot, group.hubCwd)) groupFolders.push({ groupId: group.id, folder: group.hubCwd, repoId: group.hubRepoId });
     else rejectedFolders.push(group.hubCwd);
   }
 
   const folderOk = pathKey(dirname(resolve(project.folder))) === pathKey(facts.workspacesRoot) && isStrictlyInside(facts.workspacesRoot, project.folder);
 
   const kept = plannedKept(facts, groupFolders, folderOk);
+  const keptOwners = otherGroupOwners(facts, folderOk);
 
   return {
     projectId: project.id,
@@ -255,6 +277,7 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
       excluded,
       unchecked,
       kept: [...kept].sort(),
+      ...(keptOwners.length === 0 ? {} : { keptOwners }),
       // 정지 전에 센 값. 비교에서는 뺀다(멈춘 뒤 줄어든다).
       runningSessions: terminals.size,
     },
@@ -415,14 +438,19 @@ export async function deleteProject(deps: DeleteProjectDeps, request: ProjectDel
 
     const after = await deps.plan(project);
     if (!samePreview(after.preview, request.confirmedPreview)) {
-      await deps.setDeleting(project.id, null);
+      // 아무것도 지우지 않았으니 이 시도 전의 상태로 되돌린다. 앞선 시도가 기록한 브랜치(`deleting.branches`)를 잃으면 그 브랜치가 조용히 남는다(검토 04e R-01).
+      await deps.setDeleting(project.id, project.deleting);
       return { ok: false, changed: true, preview: after.preview, error: DELETE_CHANGED_MESSAGE };
     }
 
     branches = after.branches;
     await deps.setDeleting(project.id, deletingState(null));
     const result = await executeProjectDelete(deps, after);
-    if (result.ok) return { ok: true, error: null, kept: result.kept };
+    if (result.ok) {
+      const keptKeys = new Set(result.kept.map(pathKey));
+      const keptOwners = (after.preview.keptOwners ?? []).filter((owner) => keptKeys.has(pathKey(owner.path)));
+      return { ok: true, error: null, kept: result.kept, ...(keptOwners.length === 0 ? {} : { keptOwners }) };
+    }
     const error = `${DELETE_FAILED_PREFIX}${result.errors.join(' / ')}`;
     await deps.setDeleting(project.id, deletingState(error));
     return { ok: false, error };

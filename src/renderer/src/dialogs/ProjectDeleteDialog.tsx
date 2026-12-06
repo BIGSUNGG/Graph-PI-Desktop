@@ -26,6 +26,12 @@ function Rows(props: { empty: string; rows: { key: string; node: ReactElement }[
   );
 }
 
+/** 다른 그룹이 쓰는 폴더면 그 그룹 이름을 알리는 문구(결정 41). 아니면 null. */
+function ownerLabel(owners: readonly { path: string; group: string }[] | undefined, path: string): string | null {
+  const owner = owners?.find((item) => item.path === path);
+  return owner === undefined ? null : `다른 그룹이 쓰는 폴더: ${owner.group}`;
+}
+
 function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
   const { preview } = props;
   return (
@@ -130,6 +136,7 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
               <span className="d" />
               <b>{baseName(path)}</b>
               <span className="mono muted">{path}</span>
+              {ownerLabel(preview.keptOwners, path) === null ? null : <span className="muted">{ownerLabel(preview.keptOwners, path)}</span>}
             </>
           ),
         }))}
@@ -163,6 +170,7 @@ export function ProjectDeleteDialog(props: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState<string[] | null>(null);
+  const [keptOwners, setKeptOwners] = useState<{ path: string; group: string }[]>([]);
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -206,6 +214,7 @@ export function ProjectDeleteDialog(props: {
     }
     if ('kept' in result && result.kept.length > 0) {
       props.onTitle('프로젝트 삭제 완료');
+      setKeptOwners(result.keptOwners ?? []);
       setKept(result.kept);
       return;
     }
@@ -220,7 +229,10 @@ export function ProjectDeleteDialog(props: {
             {projectName} 프로젝트를 삭제했습니다. 앱이 만들지 않은 항목은 지우지 않고 남겼습니다:
             <ul className="mono">
               {kept.map((path) => (
-                <li key={path}>{path}</li>
+                <li key={path}>
+                  {path}
+                  {ownerLabel(keptOwners, path) === null ? null : ` — ${ownerLabel(keptOwners, path)}`}
+                </li>
               ))}
             </ul>
           </div>
@@ -246,7 +258,7 @@ export function ProjectDeleteDialog(props: {
             {CHANGED_ALERT}
           </div>
         ) : null}
-        {lastError === null ? null : (
+        {lastError === null || lastError === error ? null : (
           <div className="warn" id="dlg-pdel-last">
             {lastError} 남은 항목만 다시 지웁니다.
           </div>

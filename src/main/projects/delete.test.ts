@@ -67,6 +67,7 @@ function facts(overrides: Partial<DeleteFacts> = {}): DeleteFacts {
   return {
     project: project(),
     groups: [group()],
+    otherGroups: [],
     worktrees: [
       wt('main-web', 'r-web', 'main', true),
       wt('main-api', 'r-api', 'develop', true),
@@ -317,6 +318,40 @@ test('삭제(검토 04d M-1): 브랜치 삭제가 실패하면 세션·상태를
   assert.deepEqual(deps.removedProjects, ['p1']);
 });
 
+test('삭제(검토 04e R-01): 기록한 브랜치가 있는 재시도에서 목록이 바뀌어도(changed) 기록을 잃지 않고, 새 목록을 확인하면 그 브랜치를 지운다', async () => {
+  const calls: Call[] = [];
+  const recorded: NonNullable<Project['deleting']> = {
+    startedAt: 'x',
+    lastError: '삭제하지 못했습니다: 브랜치 feat/login-api: locked',
+    branches: [{ repoPath: 'C:/repos/api', branch: 'feat/login-api', force: true }],
+  };
+  let stored: Project['deleting'] = recorded;
+  // 앞선 시도가 워크트리를 지웠으므로 Orca 에는 본 체크아웃만 남아 있다.
+  const mains = [wt('main-web', 'r-web', 'main', true), wt('main-api', 'r-api', 'develop', true)];
+  const factsFor = (current: Project, unmerged: boolean): DeleteFacts =>
+    facts({ project: current, worktrees: mains, unmerged: unmerged ? [{ repoPath: 'C:/repos/api', branch: 'feat/login-api' }] : [] });
+  const deps = execDeps(calls, {
+    getProject: () => project({ deleting: stored }),
+    setDeleting: async (_id, value) => void (calls.push(value === null ? 'deleting off' : `deleting on ${value.lastError ?? ''}`), (stored = value)),
+    // 확인한 뒤 그 브랜치가 병합되지 않은 것으로 바뀌었다.
+    plan: async (current) => planProjectDelete(factsFor(current, true)),
+  });
+  const shown = planProjectDelete(factsFor(project({ deleting: recorded }), false)).preview;
+  const changed = await deleteProject(deps, request(shown));
+  assert.ok(!changed.ok && 'changed' in changed && changed.changed === true);
+  // 되돌린 상태가 시도 전과 같다: 기록한 브랜치가 남아 있다.
+  assert.deepEqual(stored, recorded);
+  assert.ok(!calls.some((call) => call.startsWith('branch') || call.startsWith('rm') || call.startsWith('project')), calls.join(' | '));
+
+  // 새 목록(그 브랜치 포함)을 확인하면 계획에 그 브랜치가 있고 지워진다.
+  assert.ok('preview' in changed);
+  assert.deepEqual(changed.preview.unmerged, [{ repo: 'api', branch: 'feat/login-api' }]);
+  const second = await deleteProject(deps, request(changed.preview));
+  assert.deepEqual(second, { ok: true, error: null, kept: [] });
+  assert.ok(calls.includes('branch C:/repos/api feat/login-api'), calls.join(' | '));
+  assert.deepEqual(deps.removedProjects, ['p1']);
+});
+
 test('계획(검토 04d M-1): 기록된 브랜치는 이 프로젝트의 저장소 것만, 본 체크아웃의 현재 브랜치는 빼고 다시 계획한다', () => {
   const plan = planProjectDelete(
     facts({
@@ -486,6 +521,70 @@ test('삭제(결정 33): 집행은 계획 뒤에 새로 생긴 항목도 폴더�
   const result = await executeProjectDelete(deps, planProjectDelete(facts()));
   assert.deepEqual(result, { ok: true, errors: [], kept: [join(PROJECT_FOLDER, 'late.txt')] });
   assert.ok(!calls.some((call) => call === 'rm /ws/nimbus' || call === 'rm C:/ws/nimbus'));
+});
+
+test('계획(결정 41): 다른 프로젝트에서 이동해 온 그룹의 폴더(옛 프로젝트 폴더 안)도 이 프로젝트를 삭제할 때 함께 지운다, 작업공간 루트 밖이면 지우지 않는다', () => {
+  const moved = group({ id: 'g2', hubCwd: 'C:/ws/ops/billing', hubRepoId: 'repo-g2' });
+  const plan = planProjectDelete(facts({ groups: [group(), moved], groupFolderEntries: { g1: [], g2: [] } }));
+  assert.deepEqual(plan.groupFolders.map((entry) => [entry.groupId, entry.repoId]), [['g1', 'repo-g1'], ['g2', 'repo-g2']]);
+  assert.deepEqual(plan.rejectedFolders, []);
+  const outside = planProjectDelete(facts({ groups: [group({ id: 'g3', hubCwd: 'C:/elsewhere/billing' })] }));
+  assert.deepEqual(outside.groupFolders, []);
+  assert.deepEqual(outside.rejectedFolders, ['C:/elsewhere/billing']);
+});
+
+test('삭제(결정 41): 이동해 온 그룹의 폴더와 작업공간 등록을 지운다', async () => {
+  const calls: Call[] = [];
+  const moved = group({ id: 'g2', name: 'billing', worktreeIds: [], worktreeNames: {}, hubCwd: 'C:/ws/ops/billing', hubRepoId: 'repo-g2', hubSessionId: null, hubTerminalId: null, sessionRoles: {}, sessionTerminals: {} });
+  const deps = execDeps(calls, { plan: async (current) => planProjectDelete(facts({ project: current, groups: [group(), moved], groupFolderEntries: { g1: [], g2: [] } })) });
+  const preview = planProjectDelete(facts({ groups: [group(), moved], groupFolderEntries: { g1: [], g2: [] } })).preview;
+  assert.deepEqual(await deleteProject(deps, request(preview)), { ok: true, error: null, kept: [] });
+  assert.ok(calls.includes('hide repo-g2'), calls.join(' | '));
+  assert.ok(calls.some((call) => call.replaceAll('C:/', '/') === 'rm /ws/ops/billing'), calls.join(' | '));
+  assert.deepEqual(deps.removedGroups, ['g1', 'g2']);
+});
+
+test('계획(결정 41): 옛 프로젝트를 삭제할 때 다른 그룹이 쓰는 폴더는 지우지 않고 그룹 이름과 함께 남겨 둔 항목에 표시한다', () => {
+  const plan = planProjectDelete(
+    facts({
+      projectFolderEntries: ['feature', 'billing', 'logs', 'notes.txt'],
+      otherGroups: [
+        { name: '결제', hubCwd: `${PROJECT_FOLDER}/billing` },
+        { name: '알림', hubCwd: `${PROJECT_FOLDER}/logs/alerts` },
+        { name: '또 다른', hubCwd: `${PROJECT_FOLDER}/logs/other` },
+        // 폴더에 실제로 없는 항목과 프로젝트 폴더 밖 그룹은 세지 않는다.
+        { name: '없음', hubCwd: `${PROJECT_FOLDER}/gone` },
+        { name: '밖', hubCwd: 'C:/ws/other/x' },
+      ],
+    }),
+  );
+  assert.deepEqual(plan.preview.keptOwners, [
+    { path: join(PROJECT_FOLDER, 'billing'), group: '결제' },
+    { path: join(PROJECT_FOLDER, 'logs'), group: '알림, 또 다른' },
+  ]);
+  // 그 폴더는 남겨 둘 항목(경로)에도 들어 있다.
+  assert.ok(plan.preview.kept.includes(join(PROJECT_FOLDER, 'billing')));
+  assert.equal(plan.groupFolders.some((entry) => entry.folder.endsWith('billing')), false);
+  // 다른 그룹이 없으면 필드를 싣지 않는다. 프로젝트 폴더를 지우지 않는 경우도 알리지 않는다.
+  assert.equal('keptOwners' in planProjectDelete(facts()).preview, false);
+  const outsideRoot = planProjectDelete(facts({ project: project({ folder: 'C:/elsewhere/nimbus' }), projectFolderEntries: ['billing'], otherGroups: [{ name: '결제', hubCwd: 'C:/elsewhere/nimbus/billing' }] }));
+  assert.equal('keptOwners' in outsideRoot.preview, false);
+});
+
+test('삭제(결정 41): 옛 프로젝트 삭제는 다른 그룹이 쓰는 폴더와 그것을 담은 프로젝트 폴더를 지우지 않고, 결과에 그룹 이름을 실어 알린다', async () => {
+  const calls: Call[] = [];
+  const billing = join(PROJECT_FOLDER, 'billing');
+  const factsFor = (current: Project): DeleteFacts =>
+    facts({ project: current, projectFolderEntries: ['feature', 'billing'], otherGroups: [{ name: '결제', hubCwd: billing }] });
+  const deps = execDeps(calls, {
+    plan: async (current) => planProjectDelete(factsFor(current)),
+    // 그룹 폴더(feature)는 비었고 다른 그룹의 폴더는 사용 중이라 프로젝트 폴더에 남는다.
+    listDir: async (path) => (path.replaceAll('\\', '/') === PROJECT_FOLDER ? ['billing'] : []),
+  });
+  const result = await deleteProject(deps, request(planProjectDelete(factsFor(project())).preview));
+  assert.deepEqual(result, { ok: true, error: null, kept: [billing], keptOwners: [{ path: billing, group: '결제' }] });
+  assert.ok(!calls.some((call) => call.replaceAll('C:/', '/') === 'rm /ws/nimbus' || call.replaceAll('C:/', '/') === 'rm /ws/nimbus/billing'), calls.join(' | '));
+  assert.deepEqual(deps.removedProjects, ['p1']);
 });
 
 test('계획(결정 33): 남겨 둘 항목 = 프로젝트 폴더의 그룹 폴더가 아닌 항목 + 그룹 폴더 안의 항목', () => {

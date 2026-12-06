@@ -2525,6 +2525,7 @@
           // 프로젝트 그룹은 폴더가 <프로젝트 폴더>\<그룹 슬러그>로 정해지므로 부모 저장소 입력이 없다(결정 24). 프로젝트 없음 그룹만 보인다.
           $('dlg-grepo-wrap').classList.toggle('hidden', !!sel.value);
           $('dlg-gfolder').classList.toggle('hidden', !sel.value);
+          $('dlg-gmove-note').classList.toggle('hidden', (g.project || '') === sel.value);
           setHTML($('dlg-gproject-err'), esc(err));
           setHTML($('dlg-gname-err'), esc(nameErr));
           $('dlg-ok').disabled = !!(err || nameErr);
@@ -2540,6 +2541,7 @@
         + '</select></label><p class="move-err" id="dlg-gproject-err" role="alert"></p>'
         + '<label id="dlg-grepo-wrap">부모 저장소<input id="dlg-grepo-edit" value="' + esc(g.parentRepo || '') + '"></label>'
         + '<p class="muted hidden" id="dlg-gfolder">그룹 폴더: ' + esc(g.hubCwd || g.parentRepo || '') + ' (이름을 바꾸거나 옮겨도 폴더는 그대로입니다)</p>'
+        + '<p class="muted hidden" id="dlg-gmove-note">그룹 폴더 위치는 바뀌지 않습니다</p>'
         + '<label>메모<input id="dlg-gnote" value="' + esc(g.note || '') + '"></label>'
         + (g.hubSessionId ? '<p class="muted">허브 세션: ' + esc((byId(M.sessions, g.hubSessionId) || {}).title || '—') + '</p>' : '<p class="muted">허브 세션이 없습니다.</p>'),
       onOk: function () {
@@ -3285,7 +3287,7 @@
       var excluded = [];
       p.repos.forEach(function (r) { excluded.push({ kind: "main-worktree", name: r }); excluded.push({ kind: "main-branch", name: r + " · main" }); });
       // 남겨 둘 항목(결정 33): 앱이 만들지 않은 항목. 삭제는 이것과 이것을 담은 폴더만 남기고 나머지를 지운다.
-      return { gs: gs, gids: gids, wtIds: wtIds, names: names, count: count, excluded: excluded, kept: (p.kept || []).slice(), unchecked: (p.unchecked || []).slice(), running: sess.filter(function (s) { return s.state === "running"; }).length, dirty: dirty, unmerged: unmerged };
+      return { gs: gs, gids: gids, wtIds: wtIds, names: names, count: count, excluded: excluded, kept: (p.kept || []).slice(), keptOwners: p.keptOwners || {}, unchecked: (p.unchecked || []).slice(), running: sess.filter(function (s) { return s.state === "running"; }).length, dirty: dirty, unmerged: unmerged };
     }
     // 비교에는 그룹·워크트리·미커밋·미병합 목록을 쓰고 실행 중 세션 수는 뺀다(멈춘 뒤 줄어드는 값이다).
     function sig(pl) {
@@ -3307,7 +3309,7 @@
         return '<div class="del-item"><span class="d dirty"></span><b>' + esc(w.name) + '</b><span class="mono muted">' + esc(w.reason) + "</span></div>";
       }).join("");
       var keptRows = pl.kept.map(function (path) {
-        return '<div class="del-item"><span class="d"></span><b>' + esc(path.split("\\").pop()) + '</b><span class="mono muted">' + esc(path) + "</span></div>";
+        return '<div class="del-item"><span class="d"></span><b>' + esc(path.split("\\").pop()) + '</b><span class="mono muted">' + esc(path) + "</span>" + (pl.keptOwners[path] ? '<span class="muted">다른 그룹이 쓰는 폴더: ' + esc(pl.keptOwners[path]) + "</span>" : "") + "</div>";
       }).join("");
       return (alertText ? '<div class="warn" role="alert" id="dlg-pdel-changed">' + esc(alertText) + "</div>" : "")
         + (p.deleting && p.deleting.lastError ? '<div class="warn" id="dlg-pdel-last">' + esc(p.deleting.lastError) + " 남은 항목만 다시 지웁니다.</div>" : "")
@@ -3374,7 +3376,7 @@
           // 남긴 항목이 있으면 결과를 대화상자 안에 보인다(결정 33). 삭제 자체는 성공이라 `삭제 실패 · 다시 시도` 상태가 아니다.
           $("dlg-title").textContent = "프로젝트 삭제 완료";
           setHTML($("dlg-body"), '<div class="warn" id="dlg-pdel-result" role="status">' + esc(p.name) + " 프로젝트를 삭제했습니다. 앱이 만들지 않은 항목은 지우지 않고 남겼습니다:"
-            + '<ul class="mono">' + again.kept.map(function (path) { return "<li>" + esc(path) + "</li>"; }).join("") + "</ul></div>");
+            + '<ul class="mono">' + again.kept.map(function (path) { return "<li>" + esc(path) + (again.keptOwners[path] ? " — 다른 그룹이 쓰는 폴더: " + esc(again.keptOwners[path]) : "") + "</li>"; }).join("") + "</ul></div>");
           $("dlg-ok").style.display = "none";
           $("dlg-cancel").textContent = "닫기";
           return false;

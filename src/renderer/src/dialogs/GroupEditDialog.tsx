@@ -147,6 +147,11 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
             그룹 폴더: {group.hubCwd === '' ? '없음' : group.hubCwd} (이름을 바꾸거나 옮겨도 폴더는 그대로입니다)
           </p>
         )}
+        {moving ? (
+          <p className="muted" id="dlg-gmove-note">
+            그룹 폴더 위치는 바뀌지 않습니다
+          </p>
+        ) : null}
         <label className="field">
           <span className="lbl">메모</span>
           <input

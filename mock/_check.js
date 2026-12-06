@@ -222,6 +222,8 @@ for (const f of ['data-via=', 'function projectDeleteDialog', 'id="dlg-pdel-chan
 if (!/setHTML\(\$\("dlg-body"\), body\(shown, "삭제 대상이 바뀌었습니다/.test(js)) errs.push('delete dialog must redraw the body with the new list');
 // 결정 33: 앱이 만들지 않은 항목은 `남겨 둘 항목`으로 미리 보이고 삭제는 그것만 남기고 성공으로 끝난다(결과는 대화상자 안 문구).
 for (const f of ['dlg-pdel-kept', 'dlg-pdel-result', '남겨 둘 항목', 'dlg-pdel-unchecked', '확인 불가']) if (!(html + js).includes(f)) errs.push('missing decision-33 hook: ' + f);
+// 결정 41: 이동한 그룹의 폴더는 옮기지 않고(이동 대화상자 안내), 다른 그룹이 쓰는 폴더는 그룹 이름을 붙여 남겨 둘 항목에 보인다.
+for (const f of ['dlg-gmove-note', '그룹 폴더 위치는 바뀌지 않습니다', '다른 그룹이 쓰는 폴더']) if (!(html + js).includes(f)) errs.push('missing decision-41 hook: ' + f);
 if (!M.projects.some((p) => (p.kept || []).length > 0)) errs.push('no project with kept items example');
 if (M.projects.some((p) => p.deleting && /앱이 만들지 않은 항목/.test(p.deleting.lastError))) errs.push('kept items must not be a delete failure (decision 33)');
 // 삭제 실패로 멈춘 프로젝트: 봇을 시작하지 않고 메시지를 받지 않는다(M7).
