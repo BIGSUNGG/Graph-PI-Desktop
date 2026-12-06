@@ -15,6 +15,7 @@ import type { MutationResult } from '../../shared/contract/index.ts';
 import type { AgentMessageRecord, HarnessSnapshot } from '../../shared/contract/harness.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import { nextSeq, projectMessageRecord, settled } from '../harness/message-records.ts';
+import { recordedSessionId } from './room.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import { oneLine } from '../harness/resume.ts';
 import { NO_CWD_MESSAGE, NO_SESSION_MESSAGE, NO_TERMINAL_MESSAGE } from './messages.ts';
@@ -120,16 +121,30 @@ function createSerial(): <T>(key: string, task: () => Promise<T>) => Promise<T> 
   };
 }
 
-/** 받는 쪽 이름(프로젝트 범위 `--to`)을 참가자로 푼다. 예약어는 대소문자를 구분하지 않는다(결정 27). */
-function participantNamed(participants: readonly RoomParticipant[], raw: string): RoomParticipant | null {
+/**
+ * 받는 쪽 원문을 참가자로 푼다: 세션 id(결정 40, 앱이 쓰는 기록) → 이름(하네스 CLI 가 쓴 `--to "<이름>"`·옛 기록).
+ * 이름의 예약어는 대소문자를 구분하지 않는다(결정 27).
+ */
+function participantFor(participants: readonly RoomParticipant[], raw: string): RoomParticipant | null {
   const lower = raw.toLowerCase();
-  return participants.find((p) => p.name === raw) ?? participants.find((p) => p.name.toLowerCase() === lower) ?? null;
+  return (
+    participants.find((p) => p.kind !== 'user' && p.id === raw) ??
+    participants.find((p) => p.name === raw) ??
+    participants.find((p) => p.name.toLowerCase() === lower) ??
+    null
+  );
+}
+
+/** 기록에 남길 받는 쪽: 실제 세션 id 가 있으면 그것, 없으면(사용자·자리표시) 원문 그대로. */
+function storedRecipient(participants: readonly RoomParticipant[], raw: string): string {
+  const target = participantFor(participants, raw);
+  return (target === null ? null : recordedSessionId(target)) ?? raw;
 }
 
 /** 보낸 쪽 원문(세션 id 또는 이름)을 보이는 이름으로 바꾼다. */
 function senderName(participants: readonly RoomParticipant[], raw: string): string {
   if (raw === ROOM_USER) return ROOM_USER;
-  return participants.find((p) => p.id === raw)?.name ?? participantNamed(participants, raw)?.name ?? raw;
+  return participants.find((p) => p.id === raw)?.name ?? participantFor(participants, raw)?.name ?? raw;
 }
 
 export function createBotsService(deps: BotsServiceDeps): BotsService {
@@ -158,7 +173,7 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
     message: AgentMessageRecord,
   ): Promise<{ failure: string | null; resumed: boolean }> => {
     if (typeof message.body !== 'string') return { failure: '메시지 본문(body)이 문자열이 아닙니다', resumed: false };
-    const target = participantNamed(room.participants, String(message.toSessionId));
+    const target = participantFor(room.participants, String(message.toSessionId));
     if (target === null) return { failure: unknownNameMessage(String(message.toSessionId)), resumed: false };
     // 사용자에게 가는 말은 전달할 터미널이 없다: 방에 보이는 것이 곧 전달이다(결정 14).
     if (target.kind === 'user') return { failure: null, resumed: false };
@@ -197,7 +212,9 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
         outcome = { failure: error instanceof Error ? error.message : String(error), resumed: false };
       }
       try {
-        await deps.append(projectId, settled(message, seq++, outcome.failure, outcome.resumed, at));
+        // 받는 쪽은 처리하는 김에 세션 id 로 바꿔 남긴다(결정 40): 이후 이름이 바뀌어도 줄은 현재 이름으로 읽힌다.
+        const record = settled(message, seq++, outcome.failure, outcome.resumed, at);
+        await deps.append(projectId, { ...record, toSessionId: storedRecipient(room.participants, String(message.toSessionId)) });
       } catch (error) {
         // 기록 한 건이 실패해도 나머지 메시지는 계속 전달한다. 이 메시지는 pending 으로 남아 다음 주기에 다시 시도된다(검토 L-6).
         console.error('[bots:deliver] 전달 결과를 기록하지 못했습니다', error);
@@ -236,7 +253,7 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
           seq: nextSeq(snapshot),
           at: deps.now(),
           from: ROOM_USER,
-          to: routed.target.name,
+          to: recordedSessionId(routed.target) ?? routed.target.name,
           body,
         }),
       );

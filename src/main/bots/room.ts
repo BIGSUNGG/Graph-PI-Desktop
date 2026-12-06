@@ -5,7 +5,8 @@
  *   사용자가 직접 띄운 세션은 기록 집합(봇 id·허브 id·`sessionRoles` 키)에 없으므로 후보가 아니다(검토 B2·M2).
  * - 줄: 프로젝트·그룹 상태의 `say` 레코드, 질문, 그리고 `status` 가 `done` 인 `create-group`·`create-session` 의 `--prompt`(검토 H1).
  *   세션 JSONL 은 읽지 않는다. 사용자에게 가는 답은 `say --to 사용자` 기록뿐이다.
- * - 이름 해석: 레코드의 `fromSessionId`·`toSessionId` 원문이 세션 id(그룹 범위)이거나 이름(프로젝트 범위)이다. 둘 다 받는다.
+ * - 이름 해석: 레코드의 `fromSessionId`·`toSessionId` 원문이 세션 id 이거나 이름이다. 둘 다 받는다. 앱이 쓰는 프로젝트 범위 메시지는 세션 id 로 저장하고
+ *   (결정 40) 보일 때 현재 이름으로 푼다. 하네스 CLI 가 쓴 이름(`say --project --to "<이름>"`)과 옛 기록의 이름도 그대로 읽는다.
  * 설계: `docs/10-architecture/projects-and-bots.md` §방 합성.
  */
 import {
@@ -52,6 +53,20 @@ export const ROOM_USER_ID = 'user';
 /** 허브 세션이 아직 기록되지 않은 그룹의 참가자 id. */
 const hubPlaceholderId = (groupId: string): string => `hub:${groupId}`;
 
+/** 봇 세션이 아직 기록되지 않은 프로젝트의 참가자 id. */
+const BOT_PLACEHOLDER_ID = 'bot';
+
+/**
+ * 참가자의 실제 세션 id. 기록에 받는 쪽으로 저장할 값이다(결정 40: 이름이 바뀌어도 대기 메시지가 전달되도록 id 로 저장하고
+ * 보일 때 현재 이름으로 푼다). 사용자와 아직 세션이 없는 자리표시 참가자는 세션 id 가 없으므로 null — 호출부가 이름을 쓴다.
+ */
+export function recordedSessionId(participant: Pick<RoomParticipant, 'id' | 'kind'>): string | null {
+  if (participant.kind === 'user') return null;
+  if (participant.kind === 'bot') return participant.id === BOT_PLACEHOLDER_ID ? null : participant.id;
+  if (participant.kind === 'hub') return participant.id.startsWith('hub:') ? null : participant.id;
+  return participant.id;
+}
+
 /** 표시 이름: 저장된 값 → 역할 라벨 → 세션 제목 → id(Q-A20). 저장된 값은 번호가 고정되어 있어 다시 계산하지 않는다(결정 18). */
 function displayNameOf(group: RoomGroup, sessionId: string, title: string | null): string {
   const saved = group.sessionNames[sessionId];
@@ -73,7 +88,7 @@ export function roomRoster(input: RoomInput): Roster {
   const participants: RoomParticipant[] = [];
   const nameById = new Map<string, string>();
   const botId = input.project.botSessionId;
-  participants.push({ id: botId ?? 'bot', name: ROOM_BOT, kind: 'bot', groupId: null });
+  participants.push({ id: botId ?? BOT_PLACEHOLDER_ID, name: ROOM_BOT, kind: 'bot', groupId: null });
   if (botId !== null) nameById.set(botId, ROOM_BOT);
 
   for (const group of input.groups) {

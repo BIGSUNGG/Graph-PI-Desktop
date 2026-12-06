@@ -211,7 +211,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 1. 렌더러 입력 `text`. `parseLeadingMention(text, participants)`가 앞 `@이름`을 뗀다. `@`가 없으면 `Bot`이 붙는다.
 2. `routeUserInput`이 대상 참가자(`bot` | `hub` | `session`)를 정한다. 알 수 없는 이름·`@사용자`·빈 본문은 여기서 오류로 끝난다(기록 없음). 프로젝트가 삭제 중(`deleting`)이면 `프로젝트를 삭제하는 중입니다.`로 끝난다.
-3. 프로젝트 상태 파일에 사용자 메시지(`AgentMessageRecord`, 보낸 쪽 `사용자`)를 append한다. 방에는 `사용자 : @<이름> 본문`으로 보인다.
+3. 프로젝트 상태 파일에 사용자 메시지(`AgentMessageRecord`, 보낸 쪽 `사용자`, 받는 쪽은 대상의 세션 id — 세션이 아직 없는 자리표시 참가자면 이름, 결정 40)를 append한다. 방에는 `사용자 : @<이름> 본문`으로 보인다.
 4. 대상의 터미널을 찾는다: 봇은 `project.botTerminalId`, 허브는 그룹의 허브 터미널, 세션은 `group.sessionTerminals[sessionId]`이고 없으면 `terminalIdFor(groupId, session)`(`ipc.ts:111-118`, 경로 비교)로 찾는다. 터미널이 있고 살아 있으면 `orca.sendPrompt(terminalId, body)`로 **본문만** 보낸다(`deliveryText` 포장 없음, 결정 4). 꺼져 있으면 `launchRoleSession({ resume: { prompt } })`로 같은 `--session-id`로 다시 시작해 프롬프트를 전달하고, 재개에 실패하면 메시지를 `failed`로 정리한다(Q-A6). 재개가 일어나는 곳은 이 하나가 아니다(아래 "봇·허브 실행 인자 조립 위치" 절의 4번 목록).
 5. 전달 결과는 같은 id의 전이 레코드로 append한다(기존 `settled` 패턴, `ipc.ts:725`).
 
@@ -220,7 +220,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - `say`는 범위에 따라 프로젝트 또는 그룹 상태 파일에 `pending`으로 쌓인다. 앱 펌프가 읽는다.
   - 받는 쪽이 `사용자`이면 전달할 터미널이 없다. 프로젝트 그룹·봇의 메시지는 앱이 바로 `delivered`로 정리한다(방에서 보인다). 지금 `deliverMessages`(`ipc.ts:143`)는 받는 세션이 없으면 `failed`로 정리하므로 이 분기를 먼저 넣는다. `프로젝트 없음` 그룹은 방이 없어 이 분기를 타지 않는다. 받는 세션이 없으므로 지금처럼 `failed`로 정리하고, `프로젝트 없음` 그룹의 지시문에는 `say --to 사용자` 규칙을 넣지 않는다(검토 L6).
   - 받는 쪽이 세션이면 지금처럼 `planDelivery` + `deliveryText`(보낸 이름과 답장 명령 포함, AX-09)로 보낸다. 프로젝트 범위 메시지는 같은 로직을 `deliverProjectMessages(projectId)`가 처리하며 답장 명령은 `say --project … --session <받는 세션 id> --to "<보낸 이름>"`이다.
-- 프로젝트 범위의 `--to` 이름은 앱이 해석한다. 이름이 참가자 목록에 없으면 메시지를 `failed`(`받는 이름을 찾을 수 없습니다: <이름>`)로 정리하고 보낸 쪽은 `show`로 읽는다.
+- 프로젝트 범위의 `--to` 이름은 앱이 해석한다. 앱이 받는 쪽을 처리해 결과를 남길 때 `toSessionId`를 그 참가자의 세션 id로 바꿔 쓴다(`recordedSessionId`, 결정 40; 사용자와 세션이 아직 없는 자리표시 참가자는 이름 그대로). 이름이 참가자 목록에 없으면 메시지를 `failed`(`받는 이름을 찾을 수 없습니다: <이름>`)로 정리하고 보낸 쪽은 `show`로 읽는다.
 
 ### 방 합성 (`buildRoom`)
 
@@ -231,7 +231,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
    - `create-session --prompt P` → `<그룹>/허브 : @<그룹>/<표시 이름> P`. 표시 이름은 실행 결과(`name=…`)에서 읽는다.
    - `--prompt`가 비어 있으면 줄을 만들지 않는다. 이 줄에는 전달 상태가 없으므로 `RoomEntry.via`(`create-group` | `create-session`)를 붙이고 렌더러는 다른 메시지 줄과 같이 그린다.
 4. 사용자에게 가는 답은 `say --to 사용자` 기록뿐이다(결정 14). 세션 JSONL은 읽지 않는다. 삭제된 세션이 남긴 줄은 저장된 표시 이름(`sessionNames`)으로 계속 보인다.
-5. 이름 해석은 `toSessionId` 원문이 세션 id인 경우(그룹 범위)와 이름인 경우(프로젝트 범위) 둘 다 받는다.
+5. 이름 해석은 `toSessionId` 원문이 세션 id인 경우(그룹 범위, 그리고 앱이 기록한 프로젝트 범위, 결정 40)와 이름인 경우(하네스 CLI가 쓴 프로젝트 범위 `--to "<이름>"`과 옛 기록) 둘 다 받는다. 세션 id를 먼저 비교한 뒤 이름을 비교하고, 보일 때는 그 시점의 표시 이름으로 푼다.
 6. 프로젝트 상태·그룹 상태·세션이 바뀌면 `{ type: 'bots', projectId }`를 푸시해 렌더러가 `bots:room`을 다시 읽는다.
 
 ### 질문 응답
@@ -937,8 +937,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | M-3 | 고침 | 같은 세션이 세 경로(그룹 전달 루프·`bots` 전달자·`tell`)에서 동시에 재개돼 같은 `--session-id`로 pi가 둘 뜰 수 있었다. `createRoleResumer`가 세션마다 한 줄로 세우고, 줄을 서기 전 기록된 터미널과 줄이 풀린 뒤 기록된 터미널이 다르면(앞선 호출이 이미 띄웠다) 새로 띄우지 않고 그 터미널로 프롬프트만 보낸다(`RoleResumerDeps.sendPrompt`). 앞선 재개가 실패하면 기다리던 호출이 다시 띄워 본다. `resume.test.ts` |
 | M-4 | 고침 | 삭제 계획이 워크트리 폴더의 `stat` 오류를 모두 "폴더 없음"으로 보고 미커밋 변경 확인을 건너뛰었다. `directoryState()`가 `ENOENT`·`ENOTDIR`만 없음으로 하고 나머지는 `unreadable`로 돌려주며, 그 경로는 `uncheckedPaths`에 들어가 R-01과 같이 `확인 불가`로 보이고 강제로 지우지 않는다. `delete-wire.test.ts` |
 | L-1 | 고침 | 허브 명령 `create-group`·`create-session`을 실행기가 거절하는 문구와 시험 이름이 "기능이 아직 없습니다"로 남아 있었다. 실행기가 연결되지 않은 경로(`deps.create` 없음)에서만 나오므로 `기능이 연결되지 않았습니다`로 바꿨다 |
-| L-2 | 알림(사용자 정의 필요) | Bots 머리의 `세션 M`이 허브를 세션에 넣는지(현재: 허브+역할 세션)는 SPEC에 정의가 없다. `BotsView.tsx`와 `e2e/bots-room.spec.ts`가 현재 정의를 고정하고 있어 정의가 정해지면 그에 맞춘다 |
-| L-3 | 문서(알림) | 프로젝트 범위 메시지는 받는 이를 표시 이름으로 저장한다(`toSessionId`가 이름, 설계 `§메시지 흐름`의 결정). 대기 중인 메시지가 있는 동안 세션 이름을 바꾸면 그 메시지는 받는 이를 못 찾아 실패한다. 그룹 범위는 결정 34대로 세션 id를 쓰므로 영향이 없다. 고치려면 프로젝트 범위도 id 기록으로 바꿔야 해 설계 변경이라 하지 않았다 |
+| L-2 | 고침(결정 39) | Bots 머리의 `세션 M`은 역할 세션(기획자·구현자·리뷰어) 수다. 봇과 허브는 넣지 않는다(허브 수는 `그룹 N`과 같아 중복). `state/projects.ts`의 `roleSessionCount`가 세고 `BotsView.tsx`·목업·`e2e/bots-room.spec.ts`가 같은 정의를 쓴다 |
+| L-3 | 고침(결정 40) | 프로젝트 범위 메시지가 받는 이를 표시 이름으로 저장해 대기 중 이름이 바뀌면 전달이 실패했다. 이제 방에서 보낸 메시지(`bots:send`)는 `to`를 세션 id로 기록하고, 하네스 CLI가 이름으로 쓴 메시지는 앱이 결과를 기록할 때 id로 바꿔 둔다(`service.ts`의 `participantFor`·`storedRecipient`). 옛 기록(이름 저장분)도 이름 비교로 읽는다. 남는 한계: 에이전트가 이름으로 쓴 메시지가 대기 중일 때 그 이름이 바뀌면 실패한다(CLI는 참가자 목록을 모른다). `service.test.ts`·`room.test.ts` |
 | L-4 | 고침 | 화면의 `'사용자'` 리터럴을 `ROOM_USER`로, `keepsDraft`의 `전달하지 못했습니다` 접두어 비교와 줄 아래 문구를 `shared/bots/delivery.ts`(`DELIVERY_FAILED_PREFIX`·`deliveryFailedMessage`·`DELIVERY_UNKNOWN_REASON`)로 모아 메인·화면이 같은 글자를 쓰게 했다 |
 | L-5 | 고침 | `resume.ts`가 `service.ts`에서 문구를 가져오던 순환 의존 방향을 `bots/messages.ts`(`NO_SESSION_MESSAGE`·`NO_TERMINAL_MESSAGE`·`NO_CWD_MESSAGE`·`answerResumeFailedMessage`)로 바로잡았다. `service.ts`는 기존 이름을 다시 내보낸다. `messages.test.ts` |
 | L-6 | 고침 | 전달 루프에서 결과 기록(`deps.append`) 하나가 던지면 뒤 메시지가 처리되지 않았다. 기록 실패를 로그로 남기고 계속한다(그 메시지는 `pending`으로 남아 다음 주기에 다시 시도). `service.test.ts` |

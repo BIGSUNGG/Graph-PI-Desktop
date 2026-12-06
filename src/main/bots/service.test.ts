@@ -121,7 +121,7 @@ test('send: @ 없이 보내면 Bot 에게 본문만 전달하고 전달됨으로
   assert.deepEqual(h.log, ['append m1 pending', 'send t-bot: 로그인 만들어줘', 'append m1 delivered']);
   const record = h.records.get('m1');
   assert.equal(record?.fromSessionId, '사용자');
-  assert.equal(record?.toSessionId, 'Bot');
+  assert.equal(record?.toSessionId, 'bot-1'); // 받는 쪽은 세션 id 로 저장한다(결정 40)
   assert.equal(record?.projectId, 'p1');
   assert.equal(record?.groupId, undefined);
 });
@@ -130,7 +130,7 @@ test('send: 앞 @이름은 떼고 그 이름의 참가자에게 본문만 보낸
   const h = harness();
   await createBotsService(h.deps).send({ projectId: 'p1', text: '@로그인/허브 진행 상황 알려줘' });
   assert.deepEqual(h.log, ['append m1 pending', 'send t-hub: 진행 상황 알려줘', 'append m1 delivered']);
-  assert.equal(h.records.get('m1')?.toSessionId, '로그인/허브');
+  assert.equal(h.records.get('m1')?.toSessionId, 'hub-1');
 });
 
 test('send: 입력 검사 오류는 기록 없이 끝난다(알 수 없는 이름·@사용자·빈 본문·Orca 없음)', async () => {
@@ -234,6 +234,25 @@ test('deliver: 이름 비교는 예약어 대소문자를 구분하지 않는다
   const h = harness([agentSay('a1', 'hub-1', 'bot')]);
   await createBotsService(h.deps).deliver('p1');
   assert.ok(h.log[0]?.startsWith('send t-bot:'));
+});
+
+test('deliver: 받는 쪽이 세션 id 인 기록은 이름이 바뀌어도 전달되고 id 그대로 정리된다(결정 40)', async () => {
+  const h = harness([agentSay('a1', 'bot-1', 'hub-1', '진행 상황')]);
+  // 허브 이름이 바뀐 뒤의 방: 기록은 id 라서 옛 이름에 묶이지 않는다.
+  const renamedHub = { ...HUB, name: '회원가입/허브' };
+  h.deps.loadRoom = async () => ({ ...ROOM, participants: [BOT, renamedHub, IMPL, USER] });
+  await createBotsService(h.deps).deliver('p1');
+  assert.ok(h.log[0]?.startsWith('send t-hub:'));
+  assert.equal(h.records.get('a1')?.status, 'delivered');
+  assert.equal(h.records.get('a1')?.toSessionId, 'hub-1');
+});
+
+test('deliver: 받는 쪽이 이름인 옛 기록·하네스 CLI 기록도 전달하고 정리하며 세션 id 로 바꿔 남긴다(결정 40 호환)', async () => {
+  const h = harness([agentSay('a1', 'hub-1', 'Bot', '그룹 준비 끝'), agentSay('a2', 'bot-1', '사용자')]);
+  await createBotsService(h.deps).deliver('p1');
+  assert.equal(h.records.get('a1')?.toSessionId, 'bot-1');
+  assert.equal(h.records.get('a1')?.status, 'delivered');
+  assert.equal(h.records.get('a2')?.toSessionId, '사용자'); // 사용자에게는 세션 id 가 없다
 });
 
 test('deliver: 본문이 문자열이 아닌 손상 레코드만 실패로 정리하고 나머지는 계속한다', async () => {

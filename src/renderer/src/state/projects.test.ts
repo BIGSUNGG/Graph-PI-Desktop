@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { botBanner, botPill, composerPlaceholder, selectedProjectId } from './projects.ts';
+import { botBanner, botPill, composerPlaceholder, roleSessionCount, selectedProjectId } from './projects.ts';
 
 test('selectedProjectId: 저장된 프로젝트가 있으면 그것, 사라졌으면 첫 프로젝트, 없으면 null', () => {
   const projects = [{ id: 'p1' }, { id: 'p2' }];
@@ -8,6 +8,11 @@ test('selectedProjectId: 저장된 프로젝트가 있으면 그것, 사라졌�
   assert.equal(selectedProjectId(projects, 'gone'), 'p1');
   assert.equal(selectedProjectId(projects, null), 'p1');
   assert.equal(selectedProjectId([], 'p1'), null);
+});
+
+test('roleSessionCount: 역할 세션만 센다(봇·허브·사용자는 제외, 결정 39)', () => {
+  assert.equal(roleSessionCount([{ kind: 'bot' }, { kind: 'hub' }, { kind: 'hub' }, { kind: 'session' }, { kind: 'session' }, { kind: 'user' }]), 2);
+  assert.equal(roleSessionCount([{ kind: 'bot' }, { kind: 'hub' }, { kind: 'user' }]), 0);
 });
 
 test('botPill: 삭제 중·삭제 실패·실행 중·대기', () => {

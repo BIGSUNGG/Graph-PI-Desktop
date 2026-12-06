@@ -216,7 +216,7 @@ test('Bots 탭이 맨 위이고 프로젝트마다 방이 나뉘며 모든 층�
     await expect(log.locator('.room-line.from-user')).toHaveCount(1)
     await expect(log.locator('.room-line.to-user')).toHaveCount(2) // 세션→사용자 + 질문 머리줄
     await expect(page.locator('#bots-list [data-part]')).toHaveText(['Bot', '로그인/허브', '로그인/구현자'])
-    await expect(page.locator('#bots-meta')).toHaveText('그룹 1 · 세션 2')
+    await expect(page.locator('#bots-meta')).toHaveText('그룹 1 · 세션 1')
 
     // 다른 프로젝트의 방은 그 프로젝트 기록만 보인다.
     // 프로젝트는 사이드바에서 고른다(방 안에는 따로 고르는 상자가 없다).

@@ -43,7 +43,7 @@ export function settled(
   };
 }
 
-/** 사용자가 방에서 보낸 메시지(프로젝트 범위, `pending`). 보낸 쪽은 `사용자`, 받는 쪽은 참가자 이름이다. */
+/** 사용자가 방에서 보낸 메시지(프로젝트 범위, `pending`). 보낸 쪽은 `사용자`, 받는 쪽은 세션 id(세션이 아직 없는 자리표시 참가자면 이름, 결정 40)다. */
 export function projectMessageRecord(input: {
   projectId: string;
   id: string;

@@ -1,7 +1,7 @@
 /**
  * Bots 화면이 쓰는 프로젝트 판정(순수). React·DOM 을 쓰지 않아 `node --test` 가 직접 읽는다.
  */
-import type { Project } from '../../../shared/contract/bots.ts';
+import type { Project, RoomParticipant } from '../../../shared/contract/bots.ts';
 
 /**
  * 지금 보는 프로젝트 id. 저장된 id 가 있고 그 프로젝트가 아직 있으면 그것, 아니면 첫 프로젝트, 없으면 null.
@@ -10,6 +10,14 @@ import type { Project } from '../../../shared/contract/bots.ts';
 export function selectedProjectId(projects: readonly Pick<Project, 'id'>[], lastProjectId: string | null): string | null {
   if (lastProjectId !== null && projects.some((project) => project.id === lastProjectId)) return lastProjectId;
   return projects[0]?.id ?? null;
+}
+
+/**
+ * 방 머리의 `세션 M`: 역할 세션(기획자·구현자·리뷰어) 수. 봇과 허브는 넣지 않는다 — 허브 수는 `그룹 N` 과 같아 중복이다(결정 39).
+ * 사용자 참가자도 세션이 아니다.
+ */
+export function roleSessionCount(participants: readonly Pick<RoomParticipant, 'kind'>[]): number {
+  return participants.filter((participant) => participant.kind === 'session').length;
 }
 
 export type BotPill = { tone: 'running' | 'idle' | 'failed'; label: string };

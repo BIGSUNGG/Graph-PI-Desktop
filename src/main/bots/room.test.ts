@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AgentCommandRecord, AgentMessageRecord, QuestionRecord } from '../../shared/contract/harness.ts';
-import { buildRoom, type RoomGroup, type RoomInput, type RoomSnapshot } from './room.ts';
+import { buildRoom, recordedSessionId, type RoomGroup, type RoomInput, type RoomSnapshot } from './room.ts';
 
 const EMPTY: RoomSnapshot = { messages: [], questions: [], commands: [] };
 
@@ -164,6 +164,33 @@ test('프로젝트 범위 --to 는 예약어의 대소문자를 구분하지 않
   );
   const entry = room.entries[0];
   assert.equal(entry?.kind === 'message' ? `${entry.from}>${entry.to}` : '', 'Bot>Bot');
+});
+
+test('프로젝트 범위 줄의 받는 쪽이 세션 id 면 현재 표시 이름으로 풀리고, 옛 기록의 이름도 그대로 읽힌다(결정 40)', () => {
+  const room = buildRoom(
+    input({
+      projectSnapshot: {
+        ...EMPTY,
+        messages: [
+          projectMessage({ id: 'm1', fromSessionId: '사용자', toSessionId: 'hub-1', createdAt: '2026-12-06T10:00:01.000Z' }),
+          projectMessage({ id: 'm2', fromSessionId: '사용자', toSessionId: '로그인-화면/허브', createdAt: '2026-12-06T10:00:02.000Z' }),
+        ],
+      },
+    }),
+  );
+  assert.deepEqual(
+    room.entries.map((e) => (e.kind === 'message' ? e.to : '')),
+    ['로그인-화면/허브', '로그인-화면/허브'],
+  );
+});
+
+test('recordedSessionId: 세션이 있는 참가자만 id, 사용자와 자리표시 참가자는 null(결정 40)', () => {
+  assert.equal(recordedSessionId({ id: 'bot-1', kind: 'bot' }), 'bot-1');
+  assert.equal(recordedSessionId({ id: 'bot', kind: 'bot' }), null);
+  assert.equal(recordedSessionId({ id: 'hub-1', kind: 'hub' }), 'hub-1');
+  assert.equal(recordedSessionId({ id: 'hub:g1', kind: 'hub' }), null);
+  assert.equal(recordedSessionId({ id: 'impl-1', kind: 'session' }), 'impl-1');
+  assert.equal(recordedSessionId({ id: 'user', kind: 'user' }), null);
 });
 
 test('삭제된 세션이 남긴 줄은 저장된 표시 이름으로 계속 보인다', () => {

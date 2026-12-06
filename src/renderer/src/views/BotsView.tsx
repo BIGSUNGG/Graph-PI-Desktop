@@ -16,7 +16,7 @@ import { readApi } from '../chat/MessageStream.tsx';
 import { refMenuKeyAction } from '../chat/refMenuKeys.ts';
 import { openDialog } from '../dialogs/DialogHost.tsx';
 import { useApp } from '../state/hooks.ts';
-import { botBanner, botPill, composerPlaceholder, selectedProjectId } from '../state/projects.ts';
+import { botBanner, botPill, composerPlaceholder, roleSessionCount, selectedProjectId } from '../state/projects.ts';
 import { insertMention, keepsDraft, mentionCandidates, mentionToken, participantKindLabel, replaceLeadingMention } from './bots-input.ts';
 
 export function BotsView(): ReactElement {
@@ -144,7 +144,7 @@ export function BotsView(): ReactElement {
 
   const pill = project === null ? null : botPill(project);
   const banner = project === null ? null : botBanner(project, restartError);
-  const sessionCount = participants.filter((participant) => participant.kind === 'hub' || participant.kind === 'session').length;
+  const sessionCount = roleSessionCount(participants);
   const placeholder = composerPlaceholder({ hasProject: project !== null, deleting, orcaOk });
 
   return (

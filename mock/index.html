@@ -2913,7 +2913,7 @@
       // 방 참가자는 앱이 기록한 세션(봇·허브·허브가 만든 역할 세션 = M.roomSessions)만이다. 사용자가 직접 띄운 세션은 나오지 않는다(결정 22).
       groupSessions(g.id).filter(function (s) { return M.roomSessions[s.id] && s.id !== g.hubSessionId; }).forEach(function (s) {
         var meta = M.roomSessions[s.id] || {};
-        list.push({ key: s.id, name: roomName(s.id), kind: meta.role ? roleLabel(meta.role) : "세션", state: s.state });
+        list.push({ key: s.id, name: roomName(s.id), kind: meta.role ? roleLabel(meta.role) : "세션", state: s.state, roleSession: true });
       });
     });
     return list;
@@ -2973,7 +2973,8 @@
     $("bots-who").textContent = p.name;
     $("bots-pill").className = "pill " + (p.deleting || p.bot === "failed" ? "failed" : p.bot);
     setHTML($("bots-pill"), '<span class="d"></span>' + (p.deleting ? "삭제 실패" : p.bot === "failed" ? "시작 실패" : (STATE_LABEL[p.bot] || p.bot)));
-    $("bots-meta").textContent = "그룹 " + projectGroups(p.id).length + " · 세션 " + (parts.length - 1);
+    // 세션 M 은 역할 세션(기획자·구현자·리뷰어) 수다. 봇과 허브는 넣지 않는다(허브 수는 그룹 수와 같다, 결정 39).
+    $("bots-meta").textContent = "그룹 " + projectGroups(p.id).length + " · 세션 " + parts.filter(function (x) { return x.roleSession; }).length;
     $("bots-banner").classList.toggle("hidden", p.bot !== "failed" && !p.deleting);
     $("bots-restart").classList.toggle("hidden", !!p.deleting);
     $("bots-banner-text").textContent = p.deleting ? p.deleting.lastError : "봇을 시작하지 못했습니다: " + (p.botError || "원인을 알 수 없습니다");
