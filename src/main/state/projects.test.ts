@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
   PROJECT_FOLDER_TAKEN_MESSAGE,
@@ -90,14 +90,65 @@ test('저장소: 같은 밀리초에 만든 프로젝트도 id 가 겹치지 않
   }
 });
 
-test('저장소: 없는 파일·깨진 JSON·모양이 다른 JSON 은 빈 목록이고 던지지 않는다', () => {
+test('저장소: 파일이 없으면 빈 목록으로 시작하고 쓸 수 있다(처음 실행)', async () => {
   const { file, cleanup } = tempFile();
   try {
-    assert.deepEqual(createProjectStore(file).list(), []);
-    writeFileSync(file, '{ not json', 'utf8');
-    assert.deepEqual(createProjectStore(file).list(), []);
-    writeFileSync(file, JSON.stringify({ version: 1, projects: 'x' }), 'utf8');
-    assert.deepEqual(createProjectStore(file).list(), []);
+    const store = createProjectStore(file);
+    assert.deepEqual(store.list(), []);
+    assert.equal(store.loadError(), null);
+    await store.create({ name: 'A', slug: 'a', folder: 'C:/w/a', repos: [] });
+    assert.equal(createProjectStore(file).list().length, 1);
+  } finally {
+    cleanup();
+  }
+});
+
+test('저장소: 깨진 JSON·모양이 다른 JSON 은 덮어쓰지 않는다 — 복사본을 남기고 쓰기를 거부한다(검토 04b H1)', async () => {
+  for (const [label, content] of [
+    ['깨진 JSON', '{ not json'],
+    ['모양이 다른 JSON', JSON.stringify({ version: 1, projects: 'x' })],
+    ['배열 루트', '[]'],
+  ] as const) {
+    const { file, cleanup } = tempFile();
+    try {
+      writeFileSync(file, content, 'utf8');
+      const store = createProjectStore(file);
+      assert.deepEqual(store.list(), [], label);
+      const reason = store.loadError();
+      assert.ok(reason?.includes('projects.json'), label + ': 사유가 있어야 한다');
+      for (const write of [
+        () => store.create({ name: 'A', slug: 'a', folder: 'C:/w/a', repos: [] }),
+        () => store.update('p_x', { name: 'B' }),
+        () => store.setBot('p_x', { sessionId: 's', terminalId: 't' }),
+        () => store.setDeleting('p_x', null),
+        () => store.remove('p_x'),
+      ]) {
+        await assert.rejects(write(), /projects\.json 을 읽을 수 없어 저장하지 않습니다/, label);
+      }
+      assert.equal(readFileSync(file, 'utf8'), content, label + ': 원본은 그대로여야 한다');
+      const copies = readdirSync(dirname(file)).filter((name) => name.includes('.broken-'));
+      assert.equal(copies.length, 1, label + ': 복사본 하나');
+      assert.equal(readFileSync(join(dirname(file), copies[0] ?? ''), 'utf8'), content, label + ': 복사본 내용');
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('저장소: 쓰기가 한 번 실패해도 다음 쓰기는 이어서 성공하고 메모리는 디스크와 맞는다(검토 04b M3)', async () => {
+  const { file, cleanup } = tempFile();
+  try {
+    const store = createProjectStore(file);
+    const kept = await store.create({ name: 'A', slug: 'a', folder: 'C:/w/a', repos: [] });
+    // 쓰기 대상 .tmp 자리를 폴더로 막아 한 번만 실패시킨다.
+    const blocker = file + '.tmp';
+    mkdirSync(blocker);
+    await assert.rejects(store.create({ name: 'B', slug: 'b', folder: 'C:/w/b', repos: [] }));
+    assert.deepEqual(store.list().map((p) => p.name), ['A'], '실패한 변경은 메모리에서도 되돌린다');
+    rmSync(blocker, { recursive: true });
+    const next = await store.create({ name: 'C', slug: 'c', folder: 'C:/w/c', repos: [] });
+    assert.notEqual(next.id, kept.id);
+    assert.deepEqual(createProjectStore(file).list().map((p) => p.name), ['A', 'C']);
   } finally {
     cleanup();
   }

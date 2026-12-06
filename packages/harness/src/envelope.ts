@@ -44,7 +44,10 @@ function scopeOf(input: { groupId?: string | undefined; projectId?: string | und
   const hasGroup = input.groupId !== undefined;
   const hasProject = input.projectId !== undefined;
   if (hasGroup === hasProject) throw new Error('봉투에는 groupId 와 projectId 중 정확히 하나가 필요합니다');
-  if (input.groupId !== undefined) return { groupId: input.groupId };
+  if (input.groupId !== undefined) {
+    if (input.groupId === '') throw new Error('groupId 는 비어 있을 수 없습니다');
+    return { groupId: input.groupId };
+  }
   if (input.projectId !== undefined && input.projectId !== '') return { projectId: input.projectId };
   throw new Error('projectId 는 비어 있을 수 없습니다');
 }

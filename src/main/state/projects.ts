@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { basename, dirname, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { Project, ProjectRepo } from '../../shared/contract/bots.ts';
 import { WINDOWS_RESERVED_MESSAGE, isWindowsReservedName } from '../../shared/bots/names.ts';
 import { slugify } from '../../shared/slug.ts';
 import { projectsFile } from '../paths.ts';
+import { brokenShape, brokenWriteMessage, createCommitter, createSerialWriter, loadJsonFile, type LoadedJson } from './json-file.ts';
 
 /** 프로젝트는 앱 로컬 JSON(`<dataDir>/projects.json`)에 저장한다. 계약의 `Project` 와 같은 모양이다. */
 export type ProjectRecord = Project;
@@ -26,6 +25,8 @@ export type ProjectCreateInput = {
 export type ProjectPatch = Partial<Pick<ProjectRecord, 'name' | 'repos' | 'folderRepoId'>>;
 
 export type ProjectStore = {
+  /** 파일을 읽을 수 없어 쓰기를 막은 상태면 그 사유, 아니면 null. 손상 파일은 덮어쓰지 않는다(검토 04b H1). */
+  loadError(): string | null;
   list(): ProjectRecord[];
   get(projectId: string): ProjectRecord | null;
   create(input: ProjectCreateInput): Promise<ProjectRecord>;
@@ -37,30 +38,30 @@ export type ProjectStore = {
 
 /**
  * 그룹 저장소(`createGroupStore`)와 같은 방식이다: 읽기는 생성 때 동기로 끝내 `list()`·`get()` 을 동기 API 로 두고,
- * 쓰기는 순차 큐 + tmp·rename 으로 부분 쓰기를 막는다.
+ * 쓰기는 순차 큐 + tmp·rename 으로 부분 쓰기를 막는다. 파일이 없을 때만 빈 목록으로 시작하고, 읽을 수 없는 파일은
+ * 복사본을 옆에 남기고 쓰기를 거부한다(`loadError()`).
  */
 export function createProjectStore(filePath: string = projectsFile()): ProjectStore {
-  let cache: StoreFile = loadSync(filePath);
-  let queue: Promise<unknown> = Promise.resolve();
-
-  const persist = (next: StoreFile): Promise<void> => {
-    cache = next;
-    queue = queue.then(async () => {
-      await mkdir(dirname(filePath), { recursive: true });
-      const tmp = `${filePath}.tmp`;
-      await writeFile(tmp, JSON.stringify(next, null, 2), 'utf8');
-      await rename(tmp, filePath);
-    });
-    return queue.then(() => undefined);
-  };
+  const loaded = loadStoreFile(filePath);
+  const broken = loaded.kind === 'broken' ? loaded : null;
+  const committer = createCommitter<StoreFile>(
+    loaded.kind === 'ok' ? normalize(loaded.value) : EMPTY,
+    createSerialWriter(filePath),
+    () => {
+      if (broken !== null) throw new Error(brokenWriteMessage('projects.json', broken));
+    },
+  );
+  const persist = (next: StoreFile): Promise<void> => committer.commit(next);
 
   const mapOne = (projectId: string, change: (project: ProjectRecord) => ProjectRecord): Promise<void> =>
-    persist({ version: 1, projects: cache.projects.map((p) => (p.id === projectId ? change(p) : p)) });
+    persist({ version: 1, projects: committer.get().projects.map((p) => (p.id === projectId ? change(p) : p)) });
 
   return {
-    list: () => cache.projects.slice(),
-    get: (projectId) => cache.projects.find((p) => p.id === projectId) ?? null,
+    loadError: () => (broken === null ? null : brokenWriteMessage('projects.json', broken)),
+    list: () => committer.get().projects.slice(),
+    get: (projectId) => committer.get().projects.find((p) => p.id === projectId) ?? null,
     async create(input) {
+      const cache = committer.get();
       const record: ProjectRecord = {
         id: newProjectId(cache.projects),
         name: input.name,
@@ -79,7 +80,7 @@ export function createProjectStore(filePath: string = projectsFile()): ProjectSt
     update: (projectId, patch) => mapOne(projectId, (p) => ({ ...p, ...patch })),
     setBot: (projectId, bot) => mapOne(projectId, (p) => ({ ...p, botSessionId: bot.sessionId, botTerminalId: bot.terminalId })),
     setDeleting: (projectId, deleting) => mapOne(projectId, (p) => ({ ...p, deleting })),
-    remove: (projectId) => persist({ version: 1, projects: cache.projects.filter((p) => p.id !== projectId) }),
+    remove: (projectId) => persist({ version: 1, projects: committer.get().projects.filter((p) => p.id !== projectId) }),
   };
 }
 
@@ -90,12 +91,15 @@ function newProjectId(existing: readonly ProjectRecord[]): string {
   return `p_${n.toString(36)}`;
 }
 
-function loadSync(filePath: string): StoreFile {
-  try {
-    return normalize(JSON.parse(readFileSync(filePath, 'utf8')) as unknown);
-  } catch {
-    return EMPTY;
+/** 파일을 읽고 모양을 확인한다. 루트가 객체가 아니거나 `projects` 가 배열이 아니면 손상으로 본다. */
+function loadStoreFile(filePath: string): LoadedJson {
+  const loaded = loadJsonFile(filePath);
+  if (loaded.kind !== 'ok') return loaded;
+  const projects = (loaded.value as { projects?: unknown } | null)?.projects;
+  if (typeof loaded.value !== 'object' || loaded.value === null || !Array.isArray(projects)) {
+    return brokenShape(filePath, '프로젝트 목록 형식이 맞지 않습니다');
   }
+  return loaded;
 }
 
 function normalize(value: unknown): StoreFile {

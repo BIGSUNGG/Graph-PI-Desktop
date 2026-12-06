@@ -24,6 +24,11 @@ export type PiService = {
     hubSessionId?: string | null,
     /** 계보에서 뺄 세션 id(프로젝트 봇 세션, 검토 B2). */
     excludeSessionIds?: readonly string[],
+    /**
+     * `reuseScan: true` 면 방금 한 폴더 스캔을 다시 쓴다. 주기 동기화가 그룹마다 스캔(세션 파일 1,600여 개 stat, 실측 약 150ms)을
+     * 되풀이하지 않고 한 주기에 한 번만 스캔하게 한다(검토 04b M1). 스캔한 적이 없으면 스캔한다.
+     */
+    options?: { reuseScan?: boolean },
   ): Promise<{ sessions: PiSession[]; warnings: PiWarning[] }>;
   messages(sessionId: string): Promise<{ messages: PiMessage[]; warnings: PiWarning[] }>;
   files(): SessionFileInfo[];
@@ -42,6 +47,7 @@ export function createPiService(opts: { root?: string } = {}): PiService {
   // mtime 이 같은 파일은 다시 읽지 않는다. 세션 파일은 수백 KB 라 매 스캔 전체 파싱은 비싸다.
   const statsCache = new Map<string, { mtimeMs: number; stats: SessionStats }>();
   let lastScan: SessionFileInfo[] = [];
+  let scanned = false;
 
   const refreshIndex = (files: SessionFileInfo[]): void => {
     lastScan = files;
@@ -62,8 +68,9 @@ export function createPiService(opts: { root?: string } = {}): PiService {
     files(): SessionFileInfo[] {
       return lastScan;
     },
-    async sessions(groupId, roots, hubSessionId = null, excludeSessionIds = []) {
-      const files = await watcher.scan();
+    async sessions(groupId, roots, hubSessionId = null, excludeSessionIds = [], options = {}) {
+      const files = options.reuseScan === true && scanned ? lastScan : await watcher.scan();
+      scanned = true;
       refreshIndex(files);
       // groupId 를 넘기지 않으면 lineage 가 groupId 를 매칭된 경로로 채운다.
       // 렌더러는 `session.groupId === 그룹 id` 로 보드를 거르므로 그룹 id 를 명시한다.

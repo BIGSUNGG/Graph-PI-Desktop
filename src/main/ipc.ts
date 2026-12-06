@@ -49,7 +49,14 @@ import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import type { GroupRecord, GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
-import { excludedSessionIds, isGroupPaused, pumpGroupIds, shouldEnsureHub } from './state/pump-targets.ts';
+import {
+  createChangeGate,
+  createExclusiveRunner,
+  excludedSessionIds,
+  isGroupPaused,
+  pumpGroupIds,
+  shouldEnsureHub,
+} from './state/pump-targets.ts';
 import type { PiService } from './pi/index.ts';
 import type { OrcaService } from './orca/index.ts';
 import type { IndexService } from './db/index.ts';
@@ -393,12 +400,20 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     await groups.setHubSession(groupId, null);
   };
 
-  const rememberSessions = async (groupId: string, ensure = true): Promise<void> => {
-    const result = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
+  // 같은 세션 목록을 3초마다 다시 보내지 않는다. 렌더러는 그룹을 고를 때 `pi:sessions` 로 직접 읽으므로 변경분만 보내도 된다(검토 04b M1).
+  const sessionsChanged = createChangeGate();
+  const rememberSessions = async (groupId: string, ensure = true, reuseScan = false): Promise<void> => {
+    const result = await pi.sessions(
+      groupId,
+      rootsOf(groupId),
+      groups.get(groupId)?.hubSessionId ?? null,
+      excludedFor(groupId),
+      { reuseScan },
+    );
     for (const session of result.sessions) {
       sessions.set(session.id, { groupId, worktreeId: session.worktreeId });
     }
-    push({ type: 'sessions', groupId, ...result });
+    if (sessionsChanged(groupId, result)) push({ type: 'sessions', groupId, ...result });
     if (ensure && !isPaused(groupId)) await ensureHub(groupId, result.sessions);
     // 세션 목록이 갱신되면 대기 메시지를 바로 전달한다(수용기준 24). 실패는 상태 레코드로 남는다.
     void deliverMessages(groupId).catch(() => undefined);
@@ -435,7 +450,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    * 바꾸면 커밋을 고정하고 감사 프롬프트로 세션을 시작해 `audit` 기록(state='running')을 남긴다.
    * 판정은 감사 세션이 CLI 로 기록하고, 시작 실패는 Goal 을 paused(audit_error)로 남겨 다음 주기에 재시도한다.
    */
-  const deliverAudits = async (groupId: string): Promise<void> => {
+  // 감사 세션 시작이 3초 주기보다 오래 걸리면 다음 주기가 같은 감사를 또 시작한다 — 그룹별로 겹치지 않게 한다(검토 04b M2).
+  const runExclusive = createExclusiveRunner();
+  const deliverAudits = (groupId: string): Promise<void> => runExclusive(groupId, () => deliverAuditsOnce(groupId)).then(() => undefined);
+  const deliverAuditsOnce = async (groupId: string): Promise<void> => {
     const group = groups.get(groupId);
     if (group === null || group.hubCwd === '' || isPaused(groupId)) return;
     const started = await runPendingAudits(
@@ -491,7 +509,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    * 않는 동안에도 질문 카드(수용기준 22·23)와 실행 중 세션 노드(5)가 따라오도록 주기적으로 비교한다.
    */
   const seenState = new Map<string, number>();
-  const syncGroup = async (groupId: string, ensure: boolean): Promise<void> => {
+  const syncGroup = async (groupId: string, ensure: boolean, reuseScan: boolean): Promise<void> => {
     const current = await mtimeOf(groupStateFile(groupId));
     const previous = seenState.get(groupId) ?? Number.NaN;
     if (current !== previous) {
@@ -499,7 +517,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       // 렌더러는 선택된 그룹의 푸시만 적용한다(검토 H4) — 다른 그룹의 푸시는 무시되므로 그룹 id 를 싣는다.
       if (current >= 0) push({ type: 'harness', groupId, snapshot: await harness.readSnapshot(groupId) });
     }
-    await rememberSessions(groupId, ensure);
+    await rememberSessions(groupId, ensure, reuseScan);
   };
   // 그룹이 여럿이면 한 주기가 3초를 넘을 수 있어 겹치지 않게 한다. 그룹 하나의 실패가 나머지를 막지 않는다.
   let syncing = false;
@@ -509,10 +527,13 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     void (async (): Promise<void> => {
       const selected = settings.get().lastGroupId;
       const targets = new Set(pumpGroupIds(groups.list(), projects.list()));
+      // 세션 폴더 스캔은 한 주기에 한 번만 한다 — 첫 그룹이 스캔하고 나머지는 그 결과를 쓴다(검토 04b M1).
+      let scanned = false;
       for (const group of groups.list()) {
         if (!targets.has(group.id)) continue;
         // 프로젝트 없음 그룹의 허브 재생성은 이전처럼 선택된 그룹만(shouldEnsureHub).
-        await syncGroup(group.id, shouldEnsureHub(group, selected, projects.list())).catch(() => undefined);
+        await syncGroup(group.id, shouldEnsureHub(group, selected, projects.list()), scanned).catch(() => undefined);
+        scanned = true;
       }
     })().finally(() => { syncing = false; });
   }, 3_000);

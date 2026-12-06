@@ -83,6 +83,8 @@ void app.whenReady().then(() => {
   const settings = createSettingsStore(appSettingsFile());
   const groups = createGroupStore();
   const projects = createProjectStore();
+  // 읽을 수 없는 저장 파일은 덮어쓰지 않고 쓰기를 막는다(검토 04b H1). 사유를 로그에 남긴다.
+  for (const reason of [groups.loadError(), projects.loadError()]) if (reason !== null) console.error(reason);
   const orca = createOrcaService({ intervalMs: 3_000 });
   const pi = createPiService();
   const index = createIndexService({ dbPath: indexDbPath() });

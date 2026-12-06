@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { groupStateFile as groupStateFileIn, projectStateFile as projectStateFileIn } from './store.ts';
 
 /**
  * 하네스 상태 저장 루트. 앱의 `src/main/paths.ts` 와 같은 규칙을 쓴다(앱은 Electron 없이도
@@ -10,11 +11,11 @@ export function dataDir(): string {
 }
 
 export function groupStateFile(groupId: string): string {
-  return join(dataDir(), 'groups', groupId, 'state.jsonl');
+  return groupStateFileIn(dataDir(), groupId);
 }
 
 /** 프로젝트 범위 상태 파일(ADR-0013). 앱의 `src/main/paths.ts` `projectStateFile` 과 같은 규칙이다. */
 export function projectStateFile(projectId: string): string {
-  return join(dataDir(), 'projects', projectId, 'state.jsonl');
+  return projectStateFileIn(dataDir(), projectId);
 }
 

@@ -214,7 +214,8 @@ test('봉투는 groupId 와 projectId 중 정확히 하나만 허용한다(쓰�
   const loose = (input: object): unknown => makeEnvelope({ ...base, ...input } as Parameters<typeof makeEnvelope>[0]);
   assert.throws(() => loose({ groupId: 'g1', projectId: 'p1' }), /정확히 하나/u);
   assert.throws(() => loose({}), /정확히 하나/u);
-  assert.throws(() => loose({ projectId: '' }), /비어 있을 수 없습니다/u);
+  assert.throws(() => loose({ projectId: '' }), /projectId 는 비어 있을 수 없습니다/u);
+  assert.throws(() => loose({ groupId: '' }), /groupId 는 비어 있을 수 없습니다/u);
 });
 
 test('읽기: groupId·projectId 가 둘 다 있거나 둘 다 없거나 projectId 가 비면 깨진 줄로 센다', async () => {

@@ -243,9 +243,25 @@ test('show --project: 프로젝트·정의 파일이 없으면 상태 오류(exi
   const data = tempData('show-missing');
   const noFile = run(data, ['show', '--project', 'p1']);
   assert.equal(noFile.status, 1);
-  assert.match(noFile.stderr, /프로젝트 정의 을 읽을 수 없습니다/u);
+  assert.match(noFile.stderr, /프로젝트 정의를 읽을 수 없습니다/u);
   writeFileSync(join(data, 'projects.json'), JSON.stringify({ version: 1, projects: [] }));
   const unknown = run(data, ['show', '--project', 'p9']);
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /프로젝트를 찾을 수 없습니다: p9/u);
+});
+
+test('show --project: 그룹 정의 파일이 깨졌거나 읽을 수 없으면 빈 목록이 아니라 상태 오류(exit 1)다(검토 04b H2)', () => {
+  const data = tempData('show-groups-broken');
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ version: 1, projects: [{ id: 'p1', name: 'N', repos: [] }] }));
+  // 파일이 없을 때만 그룹 없는 프로젝트다.
+  const missing = run(data, ['show', '--project', 'p1']);
+  assert.equal(missing.status, 0, missing.stderr);
+  writeFileSync(join(data, 'groups.json'), '{ not json');
+  const broken = run(data, ['show', '--project', 'p1']);
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /그룹 정의를 읽을 수 없습니다/u);
+  writeFileSync(join(data, 'groups.json'), JSON.stringify({ version: 1, groups: 'x' }));
+  const shape = run(data, ['show', '--project', 'p1']);
+  assert.equal(shape.status, 1);
+  assert.match(shape.stderr, /그룹 정의 형식이 맞지 않습니다/u);
 });

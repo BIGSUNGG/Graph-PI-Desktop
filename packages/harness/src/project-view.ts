@@ -50,11 +50,15 @@ function text(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-async function readJson(file: string, label: string): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
+async function readJson(
+  file: string,
+  label: string,
+): Promise<{ ok: true; value: unknown } | { ok: false; error: string; missing: boolean }> {
   try {
     return { ok: true, value: JSON.parse(await readFile(file, 'utf8')) as unknown };
   } catch (error) {
-    return { ok: false, error: `${label} 을 읽을 수 없습니다: ${file} (${error instanceof Error ? error.message : String(error)})` };
+    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    return { ok: false, missing, error: `${label}를 읽을 수 없습니다: ${file} (${error instanceof Error ? error.message : String(error)})` };
   }
 }
 
@@ -89,7 +93,7 @@ export async function projectView(input: {
 }): Promise<ProjectViewResult> {
   const projectsFile = join(input.dataDir, 'projects.json');
   const projectsRaw = await readJson(projectsFile, '프로젝트 정의');
-  if (!projectsRaw.ok) return projectsRaw;
+  if (!projectsRaw.ok) return { ok: false, error: projectsRaw.error };
   const projectList = isRecord(projectsRaw.value) ? projectsRaw.value['projects'] : undefined;
   if (!Array.isArray(projectList)) return { ok: false, error: `프로젝트 정의 형식이 맞지 않습니다: ${projectsFile}` };
   const project = projectList.find((item): item is Record<string, unknown> => isRecord(item) && item['id'] === input.projectId);
@@ -101,8 +105,10 @@ export async function projectView(input: {
 
   // 그룹 정의 파일은 첫 그룹을 만들기 전에는 없을 수 있다 — 그때는 그룹이 없는 프로젝트다.
   const groupsFile = join(input.dataDir, 'groups.json');
+  // 파일이 없을 때만 빈 목록이다. 깨졌거나 읽을 수 없으면 그룹이 없는 프로젝트로 오인하지 않고 오류로 돌려준다(검토 04b H2).
   const groupsRaw = await readJson(groupsFile, '그룹 정의');
-  const groupList = groupsRaw.ok && isRecord(groupsRaw.value) ? groupsRaw.value['groups'] : [];
+  if (!groupsRaw.ok && !groupsRaw.missing) return { ok: false, error: groupsRaw.error };
+  const groupList = groupsRaw.ok ? (isRecord(groupsRaw.value) ? groupsRaw.value['groups'] : undefined) : [];
   if (!Array.isArray(groupList)) return { ok: false, error: `그룹 정의 형식이 맞지 않습니다: ${groupsFile}` };
 
   const groupStore = createHarnessStore({ dataDir: input.dataDir });

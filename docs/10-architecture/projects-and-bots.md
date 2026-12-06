@@ -659,7 +659,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - 펌프(`deliverCommands`·`deliverMessages`·`deliverAudits`)는 `lastGroupId` 하나가 아니라 `pumpGroupIds(groups.list(), projects.list())`의 모든 그룹을 돈다. 상태 파일 변경 감시(`sync`)도 같다. 한 주기가 3초를 넘을 수 있어 `syncing`으로 겹치지 않게 하고 그룹 하나의 실패(`catch`)가 나머지를 막지 않는다. 세 `deliver*`와 `ensureHub`는 `isPaused(groupId)`(삭제 중 `deleting`)면 바로 돌아온다. `deleting`을 켜는 쪽은 단위 14다.
 - **설계와 다르게 한 것 — 허브 재생성(`ensureHub`) 범위**: 설계 문구는 펌프를 모든 그룹으로 넓히는 것이지만 `rememberSessions`가 `ensureHub`도 부른다. 그대로 넓히면 프로젝트 없음(옛) 그룹의 허브가 사라진 상태일 때 앱을 켜자마자 그 그룹마다 새 pi 터미널을 띄울 수 있다. 그래서 `sync`는 `shouldEnsureHub`로 `ensureHub`를 가린다: 프로젝트 소속 그룹은 선택과 무관하게, 프로젝트 없음 그룹은 선택된 그룹만(이전 동작). `pi:sessions`·`recordLaunch`처럼 `rememberSessions`를 직접 부르는 기존 경로는 그대로 `ensureHub`한다. 프로젝트 소속 그룹의 허브 재생성은 단위 12 이후 `launchRoleSession`으로 바뀐다.
 - 푸시 계약: `PushEvent`의 `harness`는 `{ type: 'harness'; groupId; snapshot }`이다. 메인의 다섯 푸시(`deliverMessages`·`executePendingCommands`·`deliverAudits`·`syncGroup`·`harness:answer`)가 모두 그룹 id를 싣는다. 렌더러 리듀서(`app-store.tsx` `case 'harness'`)는 `acceptsHarnessPush(선택된 그룹, 푸시의 그룹)`(`state/harness-push.ts`, `harness-push.test.ts`)일 때만 스냅샷을 적용한다. 그룹이 바뀔 때의 `harness:snapshot` 읽기와 `loadHarness`도 그룹 id를 싣는다.
-- 비용: 그룹 N개이면 `sync` 한 주기에 `pi.sessions`(세션 디렉터리 스캔, 헤더 캐시 있음)를 N번 돈다. 그룹이 많을 때의 지연은 [미실측].
+- 비용: 처음에는 그룹 N개이면 `sync` 한 주기에 세션 디렉터리 스캔을 N번 돌았다. 검토 04b M1에서 한 주기에 한 번으로 줄였다(아래 `배치 B 검토 반영`).
 - 프로젝트 범위 명령·메시지 전달(`deliverProjectMessages`)과 `executePendingCommands`의 프로젝트 범위 확장은 단위 15·16이다.
 
 ### 배치 A 검토 반영 (review-04a)
@@ -681,6 +681,25 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | L2 | 고침(결정 28) | 세션 표시 이름이 비면 `이름을 입력하세요.`(`DISPLAY_NAME_EMPTY_MESSAGE`). 그룹 이름 금지 문구에서 `허브`를 뺐다(`GROUP_NAME_FORBIDDEN_MESSAGE`, 그룹 `허브`는 허용). 세션 표시 이름 문구는 `허브`를 말한다. 그룹·프로젝트 이름의 빈 값 문구는 SPEC이 따로 정해 둔 그대로다 |
 | L10 | 고침(결정 30) | `parseLeadingMention(text, participants)`가 `participants`에서 이름을 뽑는다. `routeUserInput(parsed, participants)`와 같은 목록 하나를 보며 동작은 같다 |
 | L11 | 고침(결정 29) | `isWindowsReservedName`(`names.ts`)이 슬러그와 첫 `.` 앞부분을 `CON`·`PRN`·`AUX`·`NUL`·`COM1–9`·`LPT1–9`(대소문자 무시)와 비교한다. `validateGroupName`·`validateProjectName`이 `Windows에서 쓸 수 없는 이름입니다.`로 거부한다. 실제 Windows에서 `con` 폴더를 만들어 본 측정은 하지 않았다 [미실측] |
+
+### 배치 B 검토 반영 (review-04b)
+
+`C:/tmp/gpd-bots/review-04b.md`(높음 2·중간 3·낮음 7)를 반영했다. 고친 것은 재현하는 단위 테스트를 먼저 두었다.
+
+| ID | 결과 | 내용 |
+| --- | --- | --- |
+| H1 | 고침 | 읽을 수 없는 `projects.json`·`groups.json`을 빈 목록으로 읽고 다음 쓰기에서 덮어쓰던 것을 막았다. 공통 도구 `state/json-file.ts`(`loadJsonFile`·`createSerialWriter`·`createCommitter`)를 두 저장소가 함께 쓴다. 파일이 **없을 때만**(`ENOENT`) 처음 실행으로 보고, 깨진 JSON·읽기 오류·모양이 다른 JSON(루트가 객체가 아니거나 목록이 배열이 아님)은 원본을 그대로 두고 옆에 `<파일>.broken-<밀리초>` 복사본을 남긴 뒤 쓰기를 모두 거부한다(`<파일> 을 읽을 수 없어 저장하지 않습니다(<사유>). … 복사본: <경로>`). `ProjectStore.loadError()`·`GroupStore.loadError()`가 사유를 알려 주고 `main/index.ts`가 시작할 때 `console.error`로 남긴다. 화면에 오류를 띄우는 것은 정하지 않았다 — 지금은 로그뿐이며, 화면 표시는 SPEC 결정이 필요하다 |
+| H2 | 고침 | `show --project`가 `groups.json` 읽기 실패를 "그룹 없음"으로 돌리지 않는다. `ENOENT`일 때만 빈 목록이고, 깨졌거나 읽을 수 없거나 모양이 다르면 상태 오류(exit 1)다(`project-view.ts` `readJson`이 `missing`을 돌려준다) |
+| M1 | 고침 | `sync` 한 주기에 폴더 스캔을 한 번만 한다. `PiService.sessions(…, { reuseScan })` — 주기의 첫 그룹이 스캔하고 나머지는 그 결과로 계보만 다시 계산한다. 같은 세션 목록은 `createChangeGate`(`pump-targets.ts`)로 거르고 바뀔 때만 렌더러에 `sessions`를 보낸다(렌더러는 그룹을 고를 때 `pi:sessions`로 직접 읽는다). 실측: 세션 파일 1,621개에서 스캔 첫 회 약 2.5초, 이후 약 150ms(헤더 캐시). 그룹 10개이면 주기당 스캔이 약 1.5초에서 약 150ms로 준다. 다중 그룹 앱 e2e는 단위 15 이후이며 그룹이 많을 때의 실제 지연은 [미실측] |
+| M2 | 고침 | `deliverAudits`가 그룹별로 겹쳐 돌지 않는다(`createExclusiveRunner`). 시작이 3초보다 오래 걸려도 다음 주기가 같은 감사를 다시 띄우지 않는다. `runningCommands`(명령 실행)는 이미 같은 방식이다 |
+| M3 | 고침 | 쓰기 큐가 한 번 거부되면 영영 막히던 것을 고쳤다(`createSerialWriter`: 큐는 실패를 삼키고 호출자에게만 거부를 돌려준다). 쓰기가 실패하면 메모리를 마지막으로 디스크에 쓴 상태로 되돌린다(그 사이 다른 변경이 이어졌으면 되돌리지 않는다) |
+| L1 | 고침 | 봉투의 `groupId`가 빈 문자열이면 거부한다(`groupId 는 비어 있을 수 없습니다`, `projectId`와 같은 형태) |
+| L2 | 고침 | `project-view.ts` 오류 문구를 `프로젝트 정의를 읽을 수 없습니다`·`그룹 정의를 읽을 수 없습니다`로 고쳤다 |
+| L3 | 고침 | `GroupStore`의 세터가 비동기 `read()`를 거치며 같은 틱에 부른 두 변경이 서로 덮어쓰던 것을 동기 읽기로 바꿔 막았다. 동시 세터 테스트가 네 변경이 모두 남는지 본다 |
+| L4 | 반영 안 함 | 사용자가 프로젝트 폴더에서 직접 띄운 pi 세션이 `ancestorOfRoot` 때문에 모든 그룹 허브로 보이는 문제는 정책이 정해지지 않았다(보드에 사용자 직접 세션을 어떻게 보일지). 설계 변경이므로 조정자에게 올린다. 방 후보·삭제 범위는 계보를 쓰지 않으므로(결정 22) 안전 문제는 아니다 |
+| L5 | 단위 13에서 | `setBot`의 호출부가 아직 없어 `excludedSessionIds`가 항상 빈 목록이다. 봇 세션을 만드는 단위 13이 `setBot`을 부르고 계보 제외를 같이 테스트한다 |
+| L6 | 단위 15·16에서 | `terminalIdFor`가 `group.sessionTerminals`를 먼저 보게 하는 것은 `setSessionTerminal`을 부르는 단위 15·16에서 같이 고친다 |
+| L7 | 고침 | 하네스 `paths.ts`의 `groupStateFile`·`projectStateFile`이 `store.ts`의 같은 이름 함수를 부른다. 경로 규칙의 정의는 한 곳이다 |
 
 ## 관련 문서
 

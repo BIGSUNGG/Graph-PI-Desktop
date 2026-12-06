@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { createGroupStore } from './groups.ts';
 
@@ -126,6 +126,73 @@ test('없는 그룹 id 에 쓰기는 아무것도 바꾸지 않는다', async ()
     await store.setSessionName('g_none', 'sess-1', 'x');
     assert.deepEqual(store.get(a.id)?.sessionRoles, {});
     assert.deepEqual(store.get(a.id)?.sessionNames, {});
+  } finally {
+    cleanup();
+  }
+});
+
+test('동시에 부른 세터가 서로의 변경을 덮어쓰지 않는다(검토 04b L3)', async () => {
+  const { file, cleanup } = tempFile();
+  try {
+    const store = createGroupStore(file);
+    const a = await store.create(BASE);
+    await Promise.all([
+      store.setSessionName(a.id, 'sess-1', '구현자'),
+      store.setSessionRole(a.id, 'sess-1', 'implementer'),
+      store.setSessionTerminal(a.id, 'sess-1', 'term-1'),
+      store.setHubRepo(a.id, 'repo-hub'),
+    ]);
+    const loaded = createGroupStore(file).get(a.id);
+    assert.deepEqual(loaded?.sessionNames, { 'sess-1': '구현자' });
+    assert.deepEqual(loaded?.sessionRoles, { 'sess-1': 'implementer' });
+    assert.deepEqual(loaded?.sessionTerminals, { 'sess-1': 'term-1' });
+    assert.equal(loaded?.hubRepoId, 'repo-hub');
+  } finally {
+    cleanup();
+  }
+});
+
+test('깨진 파일은 덮어쓰지 않는다 — 복사본을 남기고 쓰기를 거부한다(검토 04b H1)', async () => {
+  for (const content of ['{ not json', JSON.stringify({ version: 1, groups: 'x' }), '[]']) {
+    const { file, cleanup } = tempFile();
+    try {
+      writeFileSync(file, content, 'utf8');
+      const store = createGroupStore(file);
+      assert.deepEqual(store.list(), []);
+      assert.ok(store.loadError()?.includes('groups.json'));
+      await assert.rejects(store.create(BASE), /groups\.json 을 읽을 수 없어 저장하지 않습니다/);
+      await store.setProject('g_x', 'p_1'); // 없는 그룹은 아무것도 쓰지 않는다
+      assert.equal(readFileSync(file, 'utf8'), content);
+      assert.equal(readdirSync(dirname(file)).filter((name) => name.includes('.broken-')).length, 1);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('파일이 없으면 처음 실행이라 loadError 가 없고 쓸 수 있다', async () => {
+  const { file, cleanup } = tempFile();
+  try {
+    const store = createGroupStore(file);
+    assert.equal(store.loadError(), null);
+    await store.create(BASE);
+    assert.equal(createGroupStore(file).list().length, 1);
+  } finally {
+    cleanup();
+  }
+});
+
+test('쓰기가 한 번 실패해도 다음 쓰기는 성공하고 실패한 변경은 메모리에서도 되돌린다(검토 04b M3)', async () => {
+  const { file, cleanup } = tempFile();
+  try {
+    const store = createGroupStore(file);
+    const a = await store.create(BASE);
+    mkdirSync(`${file}.tmp`);
+    await assert.rejects(store.setProject(a.id, 'p_1'));
+    assert.equal(store.get(a.id)?.projectId, null);
+    rmSync(`${file}.tmp`, { recursive: true });
+    await store.setProject(a.id, 'p_2');
+    assert.equal(createGroupStore(file).get(a.id)?.projectId, 'p_2');
   } finally {
     cleanup();
   }

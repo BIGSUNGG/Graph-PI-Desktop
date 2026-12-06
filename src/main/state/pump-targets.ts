@@ -42,3 +42,35 @@ export function shouldEnsureHub(group: PumpGroup, selectedGroupId: string | null
   if (isGroupPaused(group, projects)) return false;
   return group.projectId !== null || group.id === selectedGroupId;
 }
+
+/**
+ * 같은 키(그룹)의 작업이 겹쳐 돌지 않게 한다(검토 04b M2). 앞 실행이 끝나기 전에 다시 불리면 실행하지 않고 false 를 돌려준다.
+ * 감사 세션 시작처럼 3초 주기보다 오래 걸릴 수 있는 작업이 다음 주기에 한 번 더 시작되는 것을 막는다.
+ */
+export function createExclusiveRunner(): (key: string, task: () => Promise<void>) => Promise<boolean> {
+  const running = new Set<string>();
+  return async (key, task) => {
+    if (running.has(key)) return false;
+    running.add(key);
+    try {
+      await task();
+      return true;
+    } finally {
+      running.delete(key);
+    }
+  };
+}
+
+/**
+ * 값이 바뀐 때만 true 를 돌려준다(검토 04b M1). 주기 동기화가 같은 세션 목록을 3초마다 렌더러에 다시 보내지 않게 한다.
+ * 키마다 마지막 값을 직렬화해 비교한다 — 값이 작고(그룹당 세션 목록) 주기당 한 번이라 비용이 작다.
+ */
+export function createChangeGate(): (key: string, value: unknown) => boolean {
+  const last = new Map<string, string>();
+  return (key, value) => {
+    const next = JSON.stringify(value);
+    if (last.get(key) === next) return false;
+    last.set(key, next);
+    return true;
+  };
+}
