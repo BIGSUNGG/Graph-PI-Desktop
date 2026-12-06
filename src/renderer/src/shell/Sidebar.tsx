@@ -6,7 +6,8 @@
  *               문제가 있는 슬롯은 `data-attention="true"` 로 강조한다.
  * 수용기준 22: pending 질문이 있는 세션 행은 `session-attn` + `?` + `data-question="true"` 로 강조한다.
  */
-import { useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { flushSync } from 'react-dom';
 import type { PiSession, WorktreeView } from '../../../shared/contract/index.ts';
 import type { SessionTreeRow, SlotKind } from '../board/layout.ts';
 import { clockOf, sessionRows } from '../board/layout.ts';
@@ -32,6 +33,7 @@ import { SlotBadges } from '../state/slot-badges.tsx';
 import { DIALOG_EVENT, openDialog, openGroupDialog, openProjectDialog } from '../dialogs/DialogHost.tsx';
 import { buildProjectTree, projectFlag, type ProjectTreeNode } from '../state/project-tree.ts';
 import { selectedProjectId } from '../state/projects.ts';
+import { isSearchShortcut } from './shortcuts.ts';
 import { ViewSwitch } from './ViewSwitch.tsx';
 
 /** 워크트리 점 색은 소속 세션 상태 집계에서 나온다(mock/index.html:1065-1067). */
@@ -358,9 +360,46 @@ export function Sidebar(): ReactElement {
     );
   };
 
+  /**
+   * 히스토리 검색 입력을 연다(UX-07). `검색` 버튼과 `Ctrl K` 가 이 동작 하나를 같이 쓴다.
+   * 입력은 히스토리 화면에만 있으므로 화면 전환을 동기 커밋(flushSync)한 뒤 같은 동작 안에서 찾아 포커스하고 내용을 전부 선택한다.
+   * 이미 히스토리 화면이면 전환 없이 포커스·선택만 한다.
+   */
+  const openHistorySearch = (): void => {
+    if (settings.view !== 'history') {
+      flushSync(() => {
+        actions.setView('history');
+      });
+    }
+    const input = document.getElementById('history-search');
+    if (!(input instanceof HTMLInputElement)) return;
+    input.focus();
+    input.select();
+  };
+
+  const asideRef = useRef<HTMLElement>(null);
+  const openHistorySearchRef = useRef(openHistorySearch);
+  openHistorySearchRef.current = openHistorySearch;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (!isSearchShortcut(event)) return;
+      // 모달 다이얼로그가 열리면 DialogHost 가 사이드바에 inert 를 준다. 버튼을 누를 수 없을 때는 단축키도 하지 않는다.
+      const aside = asideRef.current;
+      if (aside === null || aside.closest('[inert]') !== null) return;
+      // 입력창에 포커스가 있어도 동작한다(검색 단축키 관례).
+      event.preventDefault();
+      openHistorySearchRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
   return (
-    <aside className="sidebar">
-      <button className="nav-search" type="button">
+    <aside className="sidebar" ref={asideRef}>
+      <button className="nav-search" type="button" aria-keyshortcuts="Control+K" onClick={openHistorySearch}>
         <svg
           width={16}
           height={16}

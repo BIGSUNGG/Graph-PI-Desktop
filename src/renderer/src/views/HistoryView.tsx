@@ -225,6 +225,7 @@ export function HistoryView(): ReactElement {
         }}
       >
         <input
+          id="history-search"
           aria-label="히스토리 검색"
           placeholder="세션 제목·본문 검색"
           value={query}
