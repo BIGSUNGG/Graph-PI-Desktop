@@ -274,3 +274,41 @@ test('역할 세션 지시문: 허브에 결과 보고, 사용자 답은 say --t
   }
   assert.equal(roleFirstPrompt('  로그인 화면을 만든다.\n'), '로그인 화면을 만든다.');
 });
+
+/** 역할 세션 지시문의 show 안내: 필터를 주면 필요한 레코드만 나온다. */
+const ROLE_SHOW_FILTER_NOTE = '--type <종류> --status <상태> --id <id> 를 주면 필요한 레코드만 나온다';
+
+// ---- AX-07: 봇·프로젝트 허브·역할 세션이 막히면 하네스 도움말을 찾을 수 있다. 'help' 글자가 아니라 그 ctx 의 CLI 경로와 붙은 실행 명령으로 검사한다. ----
+
+test('봇·프로젝트 허브·역할 세션 지시문은 실행 가능한 도움말 명령(<cli> help, <cli> help <명령>)을 안내한다(AX-07)', () => {
+  const botCli = 'D:/bot-app/packages/harness/src/cli.ts';
+  const hubCli = 'D:/hub-app/packages/harness/src/cli.ts';
+  const roleCli = 'D:/role-app/packages/harness/src/cli.ts';
+  const texts: Array<[string, string, string]> = [
+    ['봇', botSystemPrompt(makeBot({ cliPath: botCli })), botCli],
+    ['프로젝트 허브', hubSystemPrompt(makeProjectHub({ cliPath: hubCli })), hubCli],
+    ...(['planner', 'implementer', 'reviewer'] as const).map(
+      (role): [string, string, string] => [`역할 ${role}`, roleSystemPrompt(makeRole({ role, cliPath: roleCli })), roleCli],
+    ),
+  ];
+  for (const [label, text, cliPath] of texts) {
+    assert.ok(text.includes(`node "${cliPath}" help 로 전체 명령을`), `${label}: 전체 명령 도움말(<cli> help) 안내 누락`);
+    assert.ok(text.includes(`node "${cliPath}" help <명령> 으로 명령별 플래그·예시를`), `${label}: 명령별 도움말(<cli> help <명령>) 안내 누락`);
+  }
+});
+
+test('역할 세션 지시문은 show --group <그룹 id> 로 그룹 상태를 보고 --type·--status·--id 로 좁히는 법을 안내한다(AX-07)', () => {
+  for (const role of ['planner', 'implementer', 'reviewer'] as const) {
+    const ctx = makeRole({ role, groupId: 'g_beta7', cliPath: 'D:/role-app/packages/harness/src/cli.ts' });
+    const text = roleSystemPrompt(ctx);
+    assert.ok(text.includes('node "D:/role-app/packages/harness/src/cli.ts" show --group g_beta7'), `${role}: show --group <그룹 id> 누락`);
+    assert.ok(text.includes(ROLE_SHOW_FILTER_NOTE), `${role}: show 필터(--type·--status·--id) 안내 누락`);
+  }
+});
+
+test('프로젝트 없음 그룹 허브 지시문에는 도움말 안내를 넣지 않는다(결정 11, AX-07 범위 밖)', () => {
+  for (const kind of PRESET_KINDS) {
+    const prompt = hubInitialPrompt(makeContext({ preset: kind }));
+    assert.ok(!prompt.includes(`node "${makeContext().cliPath}" help`), `${kind}: 프로젝트 없음 허브에 도움말 안내가 들어갔다`);
+  }
+});

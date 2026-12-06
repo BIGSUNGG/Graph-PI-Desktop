@@ -158,6 +158,11 @@ const BOT_CLEANUP_LINE = '워크트리·브랜치 정리(삭제)는 하기 전�
 const QUOTING_LINE =
   '명령 인자(--text·--prompt·--value 등)는 큰따옴표로 감싼다. 내용에 큰따옴표·`$`·백틱(`)·`!` 가 있으면 빼거나 다른 말로 바꿔 쓴다(셸이 해석해 내용이 달라진다). 줄바꿈은 쓰지 말고 문장으로 이어 쓴다.';
 
+/** 막히면 하네스 CLI 도움말로 사용법을 찾게 하는 한 줄(AX-07). CLI 가 지원하는 `help [명령]` 형태만 쓴다. 봇·프로젝트 허브·역할 세션이 같이 쓴다. */
+function helpLine(cli: string): string {
+  return `명령 사용법이 헷갈리거나 막히면 ${cli} help 로 전체 명령을, ${cli} help <명령> 으로 명령별 플래그·예시를 확인한다.`;
+}
+
 /** 프로젝트 그룹 허브의 시스템 지시(결정 5·6·14·23, SPEC-bots 지시문 요건). Orca 워크트리 직접 생성 안내가 없다. */
 function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): string {
   const hub = hubName(ctx.groupName);
@@ -188,6 +193,7 @@ function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): st
     'say: 세션 사이 메시지는 --from <sessionId> --to <sessionId> --text "<내용>" (그룹 범위의 --to 는 세션 id). 사용자에게는 --to 사용자.',
     'list / loop / todo / audit: 각각 생성 명령이다 (list --title, loop --goal --target --measure, todo --text, audit --goal --verdict).',
     'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session --target <id> [--value "<새 이름>"].',
+    helpLine(cli),
     '',
     '## 세션 생성',
     `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|implementer|reviewer --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
@@ -270,6 +276,9 @@ export function botSystemPrompt(ctx: BotContext): string {
     '',
     ...TOOL_LIMIT_LINES,
     '',
+    '## 명령 도움말',
+    helpLine(cli),
+    '',
     '## 사용자와 대화',
     `사용자에게 보이는 모든 답은 반드시 say --to ${ROOM_USER} 로 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
     `  ${cli} say --project ${ctx.projectId} --writer ${writer} --to ${ROOM_USER} --text "<내용>"`,
@@ -327,6 +336,8 @@ export function roleSystemPrompt(ctx: RoleContext): string {
     '',
     '## 상태 기록 규칙',
     '하네스 상태는 반드시 CLI 로만 기록한다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',
+    `그룹 상태는 ${cli} show --group ${ctx.groupId} 로 본다. --type <종류> --status <상태> --id <id> 를 주면 필요한 레코드만 나온다.`,
+    helpLine(cli),
   ].join(LF);
 }
 
