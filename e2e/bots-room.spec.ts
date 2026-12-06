@@ -5,7 +5,7 @@
  * `GP_ORCA_FIXTURE`)를 쓰고, `GP_ORCA_BIN` 은 없는 파일을 가리켜 전달이 결정적으로 실패하게 한다(실제 터미널에 쓰지 않는다).
  * 방 내용은 하네스 상태 파일(`projects/<id>/state.jsonl`, `groups/<id>/state.jsonl`)에 미리 심은 기록에서 계산된다.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -323,6 +323,74 @@ test('방의 질문 카드에서 선택지를 누르면 답이 기록되고 카�
     await expect(page.locator('#view-tab-bots b')).toHaveText('0')
     expect(readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')).toContain('"status":"answered"')
   })
+})
+
+test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 갱신된다(수용기준 22)', async () => {
+  const fx = makeFixture()
+  // 세션(impl-1)이 답을 기다리는 질문 둘(q2·q3). 방·채팅 인라인·인스펙터가 같은 기록을 본다.
+  const groupState = join(fx.data, 'groups', 'g1', 'state.jsonl')
+  for (const [id, seq] of [['q2', 3], ['q3', 4]] as const) appendFileSync(groupState, `${JSON.stringify(question({ groupId: 'g1' }, id, seq, 'impl-1'))}\n`)
+  // 사이드바가 세션 줄을 그리려면 그 그룹의 워크트리가 Orca 스냅샷에 있어야 한다.
+  writeFileSync(
+    fx.orcaFixture,
+    JSON.stringify({
+      reachable: true,
+      projects: [{ id: 'oA', displayName: 'nimbus', path: join(fx.base, 'repo', 'Nimbus'), repoIds: ['rA'] }],
+      worktrees: [{ id: 'wt-g1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'Nimbus-impl-1'), repoId: 'rA', parentWorktreeId: null }],
+      orchestration: null,
+    }),
+  )
+  const { app, page } = await launch(fx)
+  try {
+    const inline = (id: string) => page.locator(`.chat-question[data-question-id="${id}"]`)
+    const panel = (id: string) => page.locator(`.sup-question[data-question-id="${id}"]`)
+    const roomCard = (id: string) => page.locator(`#bots-log .room-q [data-question-id="${id}"]`)
+
+    // 방: 프로젝트의 질문(q1)과 세션의 질문(q2·q3)이 모두 대기 카드다.
+    await expect(roomCard('q2')).toBeVisible()
+    await expect(roomCard('q3')).toBeVisible()
+    await expect(page.locator('#view-tab-bots b')).toHaveText('3')
+
+    // 대화 화면: 그 세션을 고르면 같은 질문이 채팅 인라인 카드로 보인다.
+    await page.locator('#view-tab-chat').click()
+    await page.locator('.wt-sess-row[data-session="impl-1"]').click()
+    await expect(inline('q2')).toBeVisible()
+    await expect(inline('q3')).toBeVisible()
+
+    // 보드 화면: 선택한 세션의 인스펙터에도 같은 질문이 카드로 보인다(수용기준 22: 같은 질문이 두 곳에).
+    await page.locator('#view-tab-board').click()
+    await expect(panel('q2')).toBeVisible()
+    await expect(panel('q3')).toBeVisible()
+
+    // 인스펙터 카드에서 q2 에 답하면 q3 는 그대로 남고, 대화 화면의 인라인 카드도 q2 만 사라진다.
+    await panel('q2').getByRole('button', { name: /api/ }).click()
+    await expect(panel('q2')).toHaveCount(0)
+    await expect(panel('q3')).toBeVisible()
+    await page.locator('#view-tab-chat').click()
+    await expect(inline('q3')).toBeVisible()
+    await expect(inline('q2')).toHaveCount(0)
+
+    // 방에서 보면 q2 는 답변함으로 바뀌었고 q3 는 아직 대기다.
+    await page.locator('#view-tab-bots').click()
+    await expect(roomCard('q2')).toHaveCount(0)
+    await expect(page.locator('#bots-log .chat-question.is-answered')).toHaveCount(1)
+    await expect(page.locator('#view-tab-bots b')).toHaveText('2')
+
+    // 방에서 q3 에 답하면, 대화 화면의 인라인 카드와 보드 화면의 인스펙터 카드가 모두 사라진다.
+    await roomCard('q3').getByRole('button', { name: /web/ }).click()
+    await expect(page.locator('#bots-log .chat-question.is-answered')).toHaveCount(2)
+    await page.locator('#view-tab-chat').click()
+    await expect(page.locator('.wt-sess-row[data-session="impl-1"]')).toBeVisible()
+    await expect(page.locator('.chat-question')).toHaveCount(0)
+    await page.locator('#view-tab-board').click()
+    await expect(page.locator('.insp-tabs')).toBeVisible()
+    await expect(page.locator('.sup-question')).toHaveCount(0)
+    const answers = readFileSync(groupState, 'utf8').match(/"status":"answered"/g) ?? []
+    expect(answers).toHaveLength(2)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
 })
 
 test('프로젝트가 없으면 안내만 보이고 입력은 막힌다', async () => {
