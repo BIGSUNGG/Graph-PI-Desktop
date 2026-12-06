@@ -346,8 +346,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | --- | --- |
 | `e2e/bots-room.spec.ts` | 6건. `Bots` 버튼이 목록 맨 위·화면 탭 5개, 프로젝트 두 개를 시드하고 전환하면 방이 따로 보임, 모든 층의 줄이 같은 모양(줄 형식, `-` 이름, 시간순 혼합, 명령 `--prompt`에서 만든 줄, 도구·사고 로그 없음). `@` 후보 메뉴와 키보드 선택, `@` 없이 보내면 `@Bot`이 붙고 전달 실패 사유가 줄 아래에 남음, 방의 질문 카드 답변 → `답변함`과 프로젝트 상태의 `answered` 기록, 같은 세션 질문 둘이 방·대화 화면 인라인 카드·보드 화면 인스펙터 카드에 함께 뜨고 어느 한 곳에서 답하면 나머지에서도 사라짐(작업 04g), 프로젝트가 없을 때 안내(작업 04f에서 파일 이름을 실제 이름으로 고쳤다: 설계 단계의 `bots-nav`·`bots-composer`·`bots-question` 세 파일은 만들지 않고 이 파일 하나로 합쳤다) |
 | `src/renderer/src/state/harness-push.test.ts` | 선택하지 않은 그룹의 푸시가 선택된 그룹의 스냅샷을 덮어쓰지 않음. 카드가 **같이** 갱신되는지는 `e2e/bots-room.spec.ts`의 질문 카드 테스트가 본다(SPEC-bots 판정 9번) |
-| `e2e/project-dialogs.spec.ts` | 생성(저장소 하나씩, 오류 문구, 상대 경로 거부, Orca 등록 실패 때 폴더·기록 되돌림; **성공**은 가짜 Orca CLI로: 작업 폴더·`repo add --kind folder`·프로젝트 기록·봇 세션과 터미널·`launch/<세션 id>/system.md`·사이드바 선택), 편집(이름 변경·저장소 추가·사용 중 저장소 제거 불가·마지막 저장소), 삭제 대화상자(수·미커밋·미병합·제외·남겨 둘 항목·이름 입력, `삭제 실패 · 다시 시도`). `project:delete`가 `changed`를 돌려주는 경우의 다시 그리기는 `electronApp.evaluate`로 메인의 `ipcMain` 처리기를 바꿔 확인한다 |
-| `e2e/project-sidebar.spec.ts` | 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음`, 선택한 프로젝트 연동, 그룹 이동·불일치 오류, 그룹 이름 오류, 그룹 삭제, 앱이 만든 폴더 저장소가 목록에 없음. **`새 그룹` 버튼이 없고 `group:create` 채널 등록 자체가 없어 `window.api.invoke('group:create', …)`가 거부됨**은 `e2e/flows.spec.ts`가 검사한다(단위 19) |
+| `e2e/bots-project-dialogs.spec.ts` | 생성(저장소 하나씩, 오류 문구, 상대 경로 거부, Orca 등록 실패 때 폴더·기록 되돌림; **성공**은 가짜 Orca CLI로: 작업 폴더·`repo add --kind folder`·프로젝트 기록·봇 세션과 터미널·`launch/<세션 id>/system.md`·사이드바 선택), 편집(이름 변경·저장소 추가·사용 중 저장소 제거 불가·마지막 저장소), 삭제 대화상자(수·미커밋·미병합·제외·남겨 둘 항목·이름 입력, `삭제 실패 · 다시 시도`). `project:delete`가 `changed`를 돌려주는 경우의 다시 그리기는 `electronApp.evaluate`로 메인의 `ipcMain` 처리기를 바꿔 확인한다 |
+| `e2e/bots-project-sidebar.spec.ts` | 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음`, 선택한 프로젝트 연동, 그룹 이동·불일치 오류, 그룹 이름 오류, 그룹 삭제, 앱이 만든 폴더 저장소가 목록에 없음. **`새 그룹` 버튼이 없고 `group:create` 채널 등록 자체가 없어 `window.api.invoke('group:create', …)`가 거부됨**은 `e2e/flows.spec.ts`가 검사한다(단위 19) |
 | `e2e/role-models.spec.ts` | 설정 대화상자 5칸 저장·복원, 빈칸, 모델 목록 로딩 문구 |
 
 ### 시나리오
@@ -978,7 +978,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `src/main/projects/group-edit.ts`·`ipc.ts` | `GroupMoveRequest.dryRun`(검사만 하고 저장하지 않는다), `GroupEditor.remove(groupId)`, `group:delete`가 `remove`를 부른다 |
 | `src/shared/contract/*` | `GroupSummary`에 `worktreeIds`·`parentRepo`·`hubCwd`·`hubRepoId`, 채널 `project:check-repo`·`project:repo-usage`, `ProjectCheckRepo*`·`ProjectRepoUsage*` 타입 |
 | `styles/mock.css` | 목업의 `.proj*`, 대화상자 `.addrow`·`.del-sub`·`.del-item .btn` 규칙과 `⋯` 편집 버튼 위치 |
-| e2e | `e2e/project-fixture.ts`(공용 시드: 임시 진짜 git 저장소·격리 폴더·Orca 픽스처, `GP_ORCA_BIN`은 없는 파일), `project-dialogs.spec.ts`(8건, 포커스·Tab·Esc 복귀 포함), `project-sidebar.spec.ts`(5건). `bots-room.spec.ts`는 프로젝트 전환을 사이드바로, 빈 상태는 `새 프로젝트` 버튼으로 고쳤고 `sidebar-a11y.spec.ts`는 `⋯`가 머리 안이 아니라 형제 버튼이 된 것을 반영했다 |
+| e2e | `e2e/project-fixture.ts`(공용 시드: 임시 진짜 git 저장소·격리 폴더·Orca 픽스처, `GP_ORCA_BIN`은 없는 파일), `bots-project-dialogs.spec.ts`(8건, 포커스·Tab·Esc 복귀 포함), `bots-project-sidebar.spec.ts`(5건). `bots-room.spec.ts`는 프로젝트 전환을 사이드바로, 빈 상태는 `새 프로젝트` 버튼으로 고쳤고 `sidebar-a11y.spec.ts`는 `⋯`가 머리 안이 아니라 형제 버튼이 된 것을 반영했다 |
 
 #### 목업·설계와 다르게 한 것, 해석한 것
 
@@ -1077,7 +1077,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### e2e 두 건 (SPEC-bots 완료 조건 9·11)
 
-- **프로젝트 만들기 성공** — `e2e/project-dialogs.spec.ts`. Electron 메인이 `NODE_OPTIONS`를 지워서(`process.env.NODE_OPTIONS === undefined`로 확인) `--require`로 가짜 Orca 를 끼울 수 없다 [실측]. 대신 `GP_ORCA_BIN`을 node 실행 파일로 두고 앱을 띄울 때의 작업 폴더에 `repo.js`·`terminal.js` 등 스텁을 둔다. 앱이 `node repo add --path … --json`을 `execFile`하면 node 가 작업 폴더의 `repo.js`를 실행하고, 그 파일이 `e2e/fake-orca.cjs`를 불러 JSON 봉투(`repo add` → `repo.id`, `terminal create` → `terminal.handle`)를 찍는다. 호출은 `GP_FAKE_ORCA_LOG`에 줄마다 남아 테스트가 `repo add --path <작업 폴더>/<슬러그> --kind folder`와 봇 터미널의 `--exclude-tools read,edit,write --no-extensions --no-mcp --session-id <봇 세션 id>`를 확인한다. 프로젝트 기록(폴더 저장소 id·봇 세션·터미널), `launch/<세션 id>/system.md`, 사이드바 선택도 함께 본다. 앱 코드는 바꾸지 않았다.
+- **프로젝트 만들기 성공** — `e2e/bots-project-dialogs.spec.ts`. Electron 메인이 `NODE_OPTIONS`를 지워서(`process.env.NODE_OPTIONS === undefined`로 확인) `--require`로 가짜 Orca 를 끼울 수 없다 [실측]. 대신 `GP_ORCA_BIN`을 node 실행 파일로 두고 앱을 띄울 때의 작업 폴더에 `repo.js`·`terminal.js` 등 스텁을 둔다. 앱이 `node repo add --path … --json`을 `execFile`하면 node 가 작업 폴더의 `repo.js`를 실행하고, 그 파일이 `e2e/fake-orca.cjs`를 불러 JSON 봉투(`repo add` → `repo.id`, `terminal create` → `terminal.handle`)를 찍는다. 호출은 `GP_FAKE_ORCA_LOG`에 줄마다 남아 테스트가 `repo add --path <작업 폴더>/<슬러그> --kind folder`와 봇 터미널의 `--exclude-tools read,edit,write --no-extensions --no-mcp --session-id <봇 세션 id>`를 확인한다. 프로젝트 기록(폴더 저장소 id·봇 세션·터미널), `launch/<세션 id>/system.md`, 사이드바 선택도 함께 본다. 앱 코드는 바꾸지 않았다.
 - **질문 카드 동기화** — `e2e/bots-room.spec.ts`. 같은 세션의 질문 둘이 방(카드), 대화 화면(인라인 카드), 보드 화면(인스펙터 카드)에 같이 뜨고, 인스펙터에서 하나에 답하면 대화 화면 인라인과 방에서 그것이 사라지거나 `답변함`으로 바뀌며, 방에서 나머지에 답하면 인라인·인스펙터 카드도 사라진다. 인스펙터와 대화 화면은 다른 화면이라 한 화면에 동시에 뜨지는 않는다. 사이드바가 세션 줄을 그리려면 Orca 스냅샷에 그 그룹의 워크트리가 있어야 해서 테스트가 `GP_ORCA_FIXTURE`를 채운다.
 
 ### 배치 G 검토 반영 (review-04g)
@@ -1094,7 +1094,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | F6 | 문서만 | 저장소를 모르는 워크트리가 있으면 `사용 중 N개` 가 실제보다 많을 수 있다는 점을 SPEC 오류 표에 한 줄로 적었다(보호 방향이라 동작은 그대로) |
 | F7 | 고침 | Windows 에서는 드라이브 문자나 UNC 만 절대 경로로 본다(`isAbsoluteRepoPath`). `/x`·`\x` 는 거부한다. 목업의 같은 검사도 맞췄다 |
 | F8 | 고침 | `isStrictlyInside` 의 동작은 그대로 두고 `..` 판정을 `rel.split(/[\\/]/)[0] !== '..'` 로 읽기 쉽게 바꿨다 |
-| F9 | 고침 | `e2e/project-dialogs.spec.ts` 의 `node:fs` import 를 하나로 합치고 봇 터미널을 고르는 이유를 주석에 정확히 적었다 |
+| F9 | 고침 | `e2e/bots-project-dialogs.spec.ts` 의 `node:fs` import 를 하나로 합치고 봇 터미널을 고르는 이유를 주석에 정확히 적었다 |
 | F10 | 고침 | `e2e/bots-room.spec.ts` 가 `answered` 개수 대신 q2·q3 각각의 최신 상태가 `answered` 인지 본다 |
 | F11 | 고침 | `scenario-bots.mjs` 가 `process.removeAllListeners('warning')` 를 하지 않는다. `npm run scenario:bots` 가 `--disable-warning=MODULE_TYPELESS_PACKAGE_JSON` 으로 그 경고만 가린다 |
 | F12 | 고침 | 뒤처리의 남은 워크트리 필터가 `typeof state.repoId === 'string'`·비메인·이 실행의 경로 조건을 함께 요구한다 |

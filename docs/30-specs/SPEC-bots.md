@@ -409,15 +409,15 @@ tags: [bots, project, hub, room, role-models]
 | 8 | 충족 | `src/shared/bots/mention.test.ts`, `src/main/bots/service.test.ts` `send` |
 | 9 | 충족(작업 04g) | `e2e/bots-room.spec.ts` 질문 카드 두 테스트: 방 카드 답변 → `답변함`·`projects/p1/state.jsonl` 기록, 세션 질문 둘(q2·q3)이 방·대화 화면 인라인 카드·보드 화면 인스펙터 카드에 같이 뜨고 한 곳에서 답하면 다른 곳 카드도 사라진다(인스펙터→인라인·방, 방→인라인·인스펙터). 인스펙터와 채팅은 서로 다른 화면이라 한 화면에 동시에 뜨지는 않는다 |
 | 10 | 충족 | `src/main/bots/room.test.ts`(방은 하네스 레코드만 읽는다), 시나리오 5단계(`say --to 사용자` 가 방에 나옴) |
-| 11 | 충족(작업 04g) | `e2e/project-dialogs.spec.ts` 첫 테스트(저장소를 하나씩 추가·제거, 규칙 위반 오류, Orca 등록 실패 때 폴더·기록 되돌림)와 `새 프로젝트: 만들기에 성공하면 …` 테스트: 가짜 Orca CLI(`e2e/fake-orca.cjs`)로 만들기 성공 → 작업 폴더·`repo add --kind folder` 호출·프로젝트 기록(폴더 저장소 id·봇 세션·터미널)·`launch/<세션 id>/system.md`·사이드바 선택이 모두 남는다 |
-| 12 | 충족 | `e2e/project-dialogs.spec.ts` 편집 두 테스트 |
-| 13 | 충족 | `e2e/project-dialogs.spec.ts` 삭제 대화상자 테스트 둘 |
+| 11 | 충족(작업 04g) | `e2e/bots-project-dialogs.spec.ts` 첫 테스트(저장소를 하나씩 추가·제거, 규칙 위반 오류, Orca 등록 실패 때 폴더·기록 되돌림)와 `새 프로젝트: 만들기에 성공하면 …` 테스트: 가짜 Orca CLI(`e2e/fake-orca.cjs`)로 만들기 성공 → 작업 폴더·`repo add --kind folder` 호출·프로젝트 기록(폴더 저장소 id·봇 세션·터미널)·`launch/<세션 id>/system.md`·사이드바 선택이 모두 남는다 |
+| 12 | 충족 | `e2e/bots-project-dialogs.spec.ts` 편집 두 테스트 |
+| 13 | 충족 | `e2e/bots-project-dialogs.spec.ts` 삭제 대화상자 테스트 둘 |
 | 14 | 충족 | `src/main/projects/delete.test.ts` 삭제 순서 테스트, 시나리오 8단계(워크트리·브랜치·세션 파일·상태 폴더·작업 폴더·기록이 실제로 사라짐) |
 | 15 | 충족 | `src/main/projects/delete.test.ts`(메인 워크트리·현재 브랜치 제외, 앱이 기록한 세션 파일만, 결정 33 남겨 둘 항목) |
 | 16 | 충족 | `src/main/projects/delete.test.ts`(결정 21 목록 변경, 이미 없는 항목은 성공) |
-| 17 | 충족 | `e2e/project-dialogs.spec.ts` `삭제 대상이 바뀌면 …` |
-| 18 | 충족 | `e2e/project-sidebar.spec.ts` 첫·둘째 테스트 |
-| 19 | 충족 | `src/main/projects/group-edit.test.ts` 이동 테스트, `e2e/project-sidebar.spec.ts` 그룹 편집 |
+| 17 | 충족 | `e2e/bots-project-dialogs.spec.ts` `삭제 대상이 바뀌면 …` |
+| 18 | 충족 | `e2e/bots-project-sidebar.spec.ts` 첫·둘째 테스트 |
+| 19 | 충족 | `src/main/projects/group-edit.test.ts` 이동 테스트, `e2e/bots-project-sidebar.spec.ts` 그룹 편집 |
 | 20 | 충족 | `e2e/flows.spec.ts` `사용자가 직접 그룹을 만드는 UI·IPC 가 없다(결정 7)` |
 | 21 | 충족 | `src/shared/bots/names.test.ts` 번호 테스트, `src/main/harness/create-commands.test.ts` `planCreateSession` 번호 |
 | 22 | 충족 | `src/main/pi/launch.test.ts` 제한·모델 인자 테스트, 시나리오 7단계(봇·허브 실행 인자에 `--exclude-tools read,edit,write --no-extensions --no-mcp`) |
