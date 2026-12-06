@@ -41,6 +41,7 @@ import { groupStateFile, groupsDir } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
 import { runCommands } from './harness/commands.ts';
+import type { CreateCommandDeps } from './harness/create-commands.ts';
 import { resumePrompt, resumeSession } from './harness/resume.ts';
 import { deliveryInputFor, deliveryText, planDelivery } from './pi/messages.ts';
 import { listPiModels, readModelOptions } from './pi/models.ts';
@@ -85,8 +86,13 @@ export type IpcDeps = {
   orca: OrcaService;
   pi: PiService;
   index: IndexService;
+  /** 프로젝트 범위 create-group·create-session 실행과 프로젝트 소속 검사(단위 15). */
+  createCommands: CreateCommandDeps;
   harness: {
     readSnapshot(groupId: string): Promise<HarnessSnapshot>;
+    /** 프로젝트 범위 상태(봇의 create-group 요청 등). */
+    readProjectSnapshot(projectId: string): Promise<HarnessSnapshot>;
+    appendProject(projectId: string, record: HarnessRecord): Promise<void>;
     /** 전이 레코드(질문 응답·에이전트 메시지)를 같은 상태 파일에 append 한다. 같은 id 는 마지막이 이긴다. */
     append(groupId: string, record: HarnessRecord): Promise<void>;
   };
@@ -95,7 +101,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectDelete, groupEditor, settings, orca, pi, index, harness } = deps;
+  const { groups, projects, projectService, projectDelete, groupEditor, createCommands, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   let bannerDismissed = false;
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
@@ -286,6 +292,34 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     }
   };
 
+  /** 프로젝트 범위 요청(봇의 create-group)을 실행한다. 삭제 중인 프로젝트·Orca 연결 없음은 건너뛰지 않고 실패 기록으로 남긴다(H6). */
+  const runningProjectCommands = new Set<string>();
+  const deliverProjectCommands = async (projectId: string): Promise<void> => {
+    if (runningProjectCommands.has(projectId)) return;
+    runningProjectCommands.add(projectId);
+    try {
+      const snapshot = await harness.readProjectSnapshot(projectId);
+      const pending = snapshot.commands.filter((record) => record.status === 'pending');
+      if (pending.length === 0) return;
+      const unsupported = (action: string): string => `프로젝트 범위에서는 create-group 만 쓸 수 있습니다: ${action}`;
+      const executed = await runCommands(
+        pending,
+        { worktreeName: () => null, terminalForSession: () => null },
+        {
+          removeWorktree: async (id) => ({ ok: false, error: unsupported(id) }),
+          closeTerminal: async (id) => ({ ok: false, error: unsupported(id) }),
+          renameWorktree: async () => undefined,
+          renameSession: async () => undefined,
+          append: (record) => harness.appendProject(projectId, record),
+          create: createCommands,
+        },
+      );
+      if (executed > 0) push({ type: 'status', status: await statusOf() });
+    } finally {
+      runningProjectCommands.delete(projectId);
+    }
+  };
+
   const executePendingCommands = async (groupId: string): Promise<void> => {
     const snapshot = await harness.readSnapshot(groupId);
     const pending = snapshot.commands.filter((record) => record.status === 'pending');
@@ -320,6 +354,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         append: async (record) => {
           await harness.append(groupId, record);
         },
+        create: createCommands,
       },
     );
     if (executed > 0) {
@@ -403,6 +438,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       return;
     }
     if (plan.action !== 'launch') return;
+    // 프로젝트 그룹의 허브는 create-group 이 role 세션으로 띄운다. 시작 직후 세션 파일이 생기기 전에 옛 방식 허브를 또 띄우지 않는다.
+    if (group.projectId !== null) return;
     hubAttempts.set(groupId, new Date().toISOString());
     const receipt = await orca.launchPi({ cwd: group.hubCwd, prompt: hubPromptFor(group), model: HUB_MODEL });
     if (!receipt.ok || receipt.result.terminalId === null) return;
@@ -551,6 +588,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         const found = await pi.sessions(project.id, [project.folder], project.botSessionId, [], { reuseScan: scanned }).catch(() => null);
         scanned = true;
         if (found !== null) await projectService.ensureBot(project.id, found.sessions).catch(() => undefined);
+        await deliverProjectCommands(project.id).catch((error: unknown) => { console.error('[deliverProjectCommands]', error); });
       }
     })().finally(() => { syncing = false; });
   }, 3_000);

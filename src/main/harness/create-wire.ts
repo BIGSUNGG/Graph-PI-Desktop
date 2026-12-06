@@ -1,0 +1,73 @@
+/**
+ * `create-group`·`create-session` 실행에 필요한 실제 연결(파일·Orca·pi). 순서와 판정은 `create-commands.ts` 에 있고
+ * 여기에는 판단이 없다(단위 테스트는 create-commands.test.ts 가 가짜 deps 로 한다).
+ */
+import { randomUUID } from 'node:crypto';
+import type { OrcaService } from '../orca/index.ts';
+import { launchRoleSession } from '../pi/launch.ts';
+import { dataDir } from '../paths.ts';
+import { ensureFolderOnDisk, removeFolderIfEmptyOnDisk, repoPathOfRepoId } from '../projects/wire.ts';
+import type { GroupStore } from '../state/groups.ts';
+import { normalizeRepoPath, repoPathKey } from '../state/projects.ts';
+import type { ProjectStore } from '../state/projects.ts';
+import type { SettingsStore } from '../state/store.ts';
+import { executeCreateGroup, executeCreateSession } from './create-commands.ts';
+import type { CreateCommandDeps, CreateExecDeps } from './create-commands.ts';
+
+export type CreateWireInput = {
+  projects: ProjectStore;
+  groups: GroupStore;
+  settings: SettingsStore;
+  orca: OrcaService;
+  cliPath(): string;
+};
+
+/** Orca 에서 이 경로의 저장소 id 를 찾는다. 없으면 등록하고 다시 찾는다. */
+async function resolveRepoId(orca: OrcaService, path: string): Promise<{ ok: true; result: string } | { ok: false; error: string }> {
+  const key = repoPathKey(normalizeRepoPath(path));
+  const find = (projects: readonly { path: string; repoIds?: readonly string[] }[]): string | null =>
+    projects.find((project) => repoPathKey(normalizeRepoPath(project.path)) === key)?.repoIds?.[0] ?? null;
+  const known = find(orca.get().projects);
+  if (known !== null) return { ok: true, result: known };
+  const added = await orca.addProject(path);
+  if (!added.ok) return { ok: false, error: added.error };
+  const registered = find(added.result);
+  return registered === null ? { ok: false, error: '저장소를 Orca에서 찾을 수 없습니다' } : { ok: true, result: registered };
+}
+
+export function createExecDeps(input: CreateWireInput): CreateExecDeps {
+  const { groups, settings, orca } = input;
+  return {
+    groups,
+    ensureFolder: ensureFolderOnDisk,
+    removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
+    registerFolder: (path) => orca.registerFolder(path),
+    hideRepo: (repoId) => orca.hideRepo(repoId),
+    resolveRepoId: (repo) => resolveRepoId(orca, repo.path),
+    baseBranchOf(repoId) {
+      const main = orca.get().worktrees.find((worktree) => worktree.repoId === repoId && worktree.isMainWorktree === true);
+      const branch = main?.branch.replace(/^refs\/heads\//, '') ?? '';
+      return branch === '' ? null : branch;
+    },
+    createWorktree: (req) => orca.createWorktree(req),
+    launch: (req) =>
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+    cliPath: input.cliPath,
+    newSessionId: () => randomUUID(),
+  };
+}
+
+export function createCommandDeps(input: CreateWireInput): CreateCommandDeps {
+  const { projects, groups, orca } = input;
+  const exec = createExecDeps(input);
+  return {
+    project: (projectId) => projects.get(projectId),
+    group: (groupId) => groups.get(groupId),
+    groupsOf: () => groups.list(),
+    botProjectOf: (sessionId) => projects.list().find((project) => project.botSessionId === sessionId)?.id ?? null,
+    worktrees: () => orca.get().worktrees,
+    repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
+    createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
+    createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
+  };
+}

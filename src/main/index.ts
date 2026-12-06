@@ -12,7 +12,8 @@ import { createIndexService } from './db/index.ts';
 import { createGroupStore } from './state/groups.ts';
 import { createProjectStore } from './state/projects.ts';
 import { createSettingsStore } from './state/store.ts';
-import { appendAnswer, readSnapshot } from './harness/bridge.ts';
+import { appendAnswer, appendProjectRecord, readProjectSnapshot, readSnapshot } from './harness/bridge.ts';
+import { createCommandDeps } from './harness/create-wire.ts';
 import { appSettingsFile, indexDbPath } from './paths.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 import type { HarnessRecord } from '../shared/contract/harness.ts';
@@ -97,13 +98,18 @@ void app.whenReady().then(() => {
   const projectService = createProjectService(projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath }));
   const harness = {
     readSnapshot,
+    readProjectSnapshot,
+    appendProject: async (projectId: string, record: HarnessRecord): Promise<void> => {
+      await appendProjectRecord(projectId, record);
+    },
     append: async (groupId: string, record: HarnessRecord): Promise<void> => {
       await appendAnswer(groupId, record);
     },
   };
   const projectDelete = projectDeleteDeps({ projects, groups, orca, files: () => pi.files(), harness });
   const groupEditor = createGroupEditor({ groups, projects, repoPathOfWorktree: worktreeRepoPathOf(orca) });
-  const ipc = registerIpc({ groups, projects, projectService, projectDelete, groupEditor, settings, orca, pi, index, harness });
+  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath });
+  const ipc = registerIpc({ groups, projects, projectService, projectDelete, groupEditor, createCommands, settings, orca, pi, index, harness });
 
   orca.start();
   pi.start();

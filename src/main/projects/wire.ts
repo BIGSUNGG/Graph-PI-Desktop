@@ -32,6 +32,18 @@ export function worktreeRepoPathOf(orca: Pick<OrcaService, 'get'>): (worktreeId:
   };
 }
 
+/** 폴더를 만든다. 이미 있었는지 알려 줘서 실패했을 때 우리가 만든 것만 되돌리게 한다. */
+export async function ensureFolderOnDisk(path: string): Promise<{ existed: boolean }> {
+  const existed = await stat(path).then((info) => info.isDirectory(), () => false);
+  await mkdir(path, { recursive: true });
+  return { existed };
+}
+
+/** 비어 있지 않으면 rmdir 이 실패한다 — 그때는 건드리지 않는다. */
+export async function removeFolderIfEmptyOnDisk(path: string): Promise<void> {
+  await rmdir(path).catch(() => undefined);
+}
+
 export type ProjectWireInput = {
   projects: ProjectStore;
   groups: GroupStore;
@@ -63,15 +75,8 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
           resolve(error === null && stdout.trim() !== '' ? stdout.trim() : null);
         });
       }),
-    async ensureFolder(path) {
-      const existed = await stat(path).then((info) => info.isDirectory(), () => false);
-      await mkdir(path, { recursive: true });
-      return { existed };
-    },
-    async removeFolderIfEmpty(path) {
-      // 비어 있지 않으면 rmdir 이 실패한다 — 그때는 건드리지 않는다.
-      await rmdir(path).catch(() => undefined);
-    },
+    ensureFolder: ensureFolderOnDisk,
+    removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
     registerFolder: (path) => orca.registerFolder(path),
     usedRepoPaths(project) {
       const snapshot = orca.get();

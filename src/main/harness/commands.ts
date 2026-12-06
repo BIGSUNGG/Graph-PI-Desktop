@@ -6,6 +6,8 @@
  */
 import type { AgentCommandRecord } from '../../shared/contract/harness.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
+import { runCreateCommand } from './create-commands.ts';
+import type { CreateCommandDeps } from './create-commands.ts';
 
 export type CommandContext = {
   /** 워크트리 id → 표시 이름. 없으면 null. */
@@ -80,6 +82,8 @@ export type CommandDeps = {
   renameSession: (sessionId: string, name: string) => Promise<void>;
   /** 처리 결과를 같은 id 로 append 한다(상태 전이). */
   append: (record: AgentCommandRecord) => Promise<void>;
+  /** 있으면 프로젝트 범위 검사와 create-group·create-session 을 실행한다. 없으면 두 명령은 거부한다. */
+  create?: CreateCommandDeps;
 };
 
 /** 대기 중인 요청을 순서대로 실행하고 상태를 append 한다. 실패한 요청도 기록해 보드에 남긴다. */
@@ -100,6 +104,14 @@ export async function runCommands(
       executed += 1;
       await deps.append({ ...record, status: 'failed', result: reason, executedAt: new Date().toISOString() });
     };
+    if (deps.create !== undefined) {
+      const outcome = await runCreateCommand(record, deps.create);
+      if (outcome !== null) {
+        if (outcome.ok) await done(outcome.result);
+        else await fail(outcome.error);
+        continue;
+      }
+    }
     if (plan.action === 'refuse') {
       await fail(plan.reason);
       continue;

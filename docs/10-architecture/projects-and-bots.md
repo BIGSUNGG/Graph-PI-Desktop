@@ -781,6 +781,38 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 삭제 때 Orca 목록 | 미리보기·집행 계획마다 `orca.refresh()` | 두 번 계산한 목록을 비교해야 하므로 캐시를 쓰지 않는다 |
 | git 조회 | 미커밋: `git -C <경로> status --porcelain`, 병합 안 된 브랜치: `git -C <저장소> branch --no-merged HEAD --format=%(refname:short)`, 브랜치 삭제: `rev-parse --verify --quiet`(1이면 이미 없음) 뒤 `branch -D` | 임시 저장소로 측정한 동작(2026-12-06). 실제 git을 쓰는 테스트가 고정한다 |
 
+### 단위 15 — 명령 실행기
+
+`src/main/harness/`에 `create-commands.ts`(판정·실행), `create-wire.ts`(Orca·파일·pi 연결)를 넣었다. `runCommands`는 `deps.create`가 있을 때 프로젝트 범위 검사와 `create-group`·`create-session`을 `runCreateCommand`에 맡긴다. `deps.create`가 없으면 두 명령은 이전처럼 거부한다(`planCommand`는 바꾸지 않았다). `bridge.ts`에 프로젝트 범위 읽기·쓰기(`readProjectSnapshot`, `appendProjectRecord`)를, `ipc.ts`에 `deliverProjectCommands`를 더했다. 동기화 주기마다 삭제 중이 아닌 프로젝트의 대기 명령을 실행한다.
+
+| 모듈 | 공개 함수 | 동작 |
+| --- | --- | --- |
+| `create-commands.ts` | `planCreateGroup(input, project, groups)` | 순수 함수. 이름(결정 24 `validateGroupName`, 같은 프로젝트 안), 프리셋, Feature·Loop 첫 프롬프트, 폴더 `<프로젝트 폴더>/<그룹 슬러그>`(결정 9) |
+| | `planCreateSession(input, group, project, existingNames, context)` | 순수 함수. 역할, 표시 이름(`validateDisplayName` → `nextDisplayName`, 결정 18), 저장소(경로 비교), `--target`(같은 그룹 워크트리이거나 프로젝트 저장소의 메인이 아닌 워크트리) |
+| | `executeCreateGroup(deps, project, plan)` | 폴더 → Orca 폴더 작업공간 등록 → 그룹 기록 → 허브 세션 id 저장 → 허브 시작(`role: hub`). 시작이 실패하면 그룹 기록·등록·우리가 만든 폴더를 되돌린다 |
+| | `executeCreateSession(deps, group, project, plan)` | (새 워크트리 → 그룹에 연결) → 역할 세션 시작 → 역할·이름·터미널 기록 |
+| | `runCreateCommand(record, deps)` | 공통 검사(삭제 중 H6, 다른 프로젝트의 봇 M4) 뒤 두 명령을 실행. 처리할 것이 없으면 `null` |
+| `create-wire.ts` | `createExecDeps`, `createCommandDeps` | 실제 연결. 판단은 없다 |
+| `bridge.ts` | `readProjectSnapshot`, `appendProjectRecord` | `projects/<id>/state.jsonl`. 기록의 범위 id는 `groupId`·`projectId` 중 정확히 하나 |
+
+정한 것과 설계 문서와 다른 곳(근거):
+
+| 항목 | 정한 것 | 근거 |
+| --- | --- | --- |
+| 판정 위치 | `planCommand`가 아니라 `create-commands.ts`의 `planCreateGroup`·`planCreateSession`을 `runCommands`가 `deps.create`로 부른다 | `planCommand`는 워크트리·세션 이름 맥락만 받는 순수 함수다. 프로젝트·그룹·Orca 목록이 필요한 판정을 같은 시그니처에 억지로 넣지 않았다. 기존 테스트와 동작은 그대로다 |
+| 워크트리 이름·브랜치 | 이름 `<그룹 슬러그>-<표시 이름 슬러그>`, 브랜치는 Orca 기본 접두 브랜치(이름과 같게 넘김), 기준은 저장소 본 체크아웃의 현재 브랜치, 모르면 `main` | 결정에 없는 값이라 기존 워크트리 만들기 대화상자의 기본값과 같은 방식으로 두었다. 이름 규칙을 정하는 결정이 생기면 바꾼다. **조정자 확인 필요** |
+| 그룹 `parentRepo` | 프로젝트 그룹은 빈 문자열 | 결정 24: 프로젝트 그룹은 부모 저장소를 편집하지 않는다. 저장소는 프로젝트가 가진다 |
+| 허브 세션 id | 시작 전에 정해 그룹에 저장하고(`setHubSession`) 그다음 시작한다 | 시작이 늦어도 계보 제외·재시도가 같은 id를 본다 |
+| 허브 재시작 | 프로젝트 그룹은 `ensureHub`가 옛 방식으로 허브를 다시 띄우지 않는다(`ipc.ts`) | 세션 파일이 생기기 전에 옛 `orca agent launch` 허브가 하나 더 뜨는 것을 막는다. 프로젝트 허브를 세션 id로 다시 여는 일은 이어지는 단위에서 한다([미구현]) |
+| 세션 시작 실패 | 만든 워크트리는 지우지 않고 오류에 id를 담아 `--target`으로 다시 시도하게 한다 | 데이터 보호. 미커밋 변경이 없더라도 앱이 허브 대신 워크트리를 지우지 않는다 |
+| 발신자 확인 | 기록의 `fromSessionId`(하네스 `--writer`)로 비교한다 | 하네스 CLI는 호출자를 증명하지 못한다. 에이전트가 틀린 `--writer`를 쓰면 이 검사는 약해진다([미실측]: PI_SESSION_ID 환경 변수가 pi에서 세션마다 다른지) |
+| `--repo` 비교 | 프로젝트 저장소 경로(끝 구분자·대소문자 정규화)와만 비교 | 저장소 이름만 쓰는 호출은 받지 않는다. 오류 `프로젝트에 없는 저장소입니다: <저장소>` |
+| 새 워크트리 저장소 id | 프로젝트 저장소의 Orca id를 모르면 `orca repo add`로 등록해 얻는다 | 프로젝트 저장소는 경로만 알 수 있다(단위 13) |
+| 프로젝트 범위 실행기 | 프로젝트 범위에서는 `create-group`만 허용하고 나머지는 `프로젝트 범위에서는 create-group 만 쓸 수 있습니다`로 실패 | 하네스 CLI는 `create-group`만 프로젝트 범위로 받는다(`ACTION_FLAGS`) |
+| 결과 문자열 | `create-group`: `group=<id> hub=<세션 id> name=<그룹 이름>`, `create-session`: `session=<id> name=<표시 이름> worktree=<id>` | 설계 하네스 CLI 표 |
+| Manual 첫 프롬프트 | 하네스 CLI가 `--prompt`를 필수로 받는다 | `ACTION_FLAGS`(단위 10). 실행기는 Manual이면 빈 값도 받는다 |
+| 방·메시지 합성 | 하지 않는다 | 완료된 명령을 방 항목으로 보여주는 일은 단위 16이다 |
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]
