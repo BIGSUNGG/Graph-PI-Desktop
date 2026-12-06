@@ -1,0 +1,191 @@
+/**
+ * 봇·허브·역할 세션의 pi 실행 인자와 PowerShell 한 줄 명령을 조립하고 `orca terminal create` 로 띄운다.
+ * 시작과 모든 재개가 이 한 곳을 지나야 `--exclude-tools`·역할 모델·`--session-id` 를 잃지 않는다(검토 H3).
+ * 설계: `docs/10-architecture/projects-and-bots.md` §봇·허브 실행 인자 조립 위치, ADR-0012.
+ * 인용 규칙 근거: 같은 문서의 실측 — 쉘 인용 재확인(powershell.exe 5.1 은 빈 인자와 `"` 를 떨어뜨린다, `'` 말고 `‘’‚‛` 도 작은따옴표다).
+ */
+import { randomUUID } from 'node:crypto';
+import { access, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { THINKING_LEVELS, type RoleModels, type RoleSlot, type ThinkingLevel } from '../../shared/contract/bots.ts';
+import type { OrcaRunResult } from '../orca/cli.ts';
+
+export type LaunchRole = RoleSlot;
+
+/** 봇·허브만 파일 읽기·쓰기와 확장·MCP 도구를 막는다(결정 8·20). 기획자·구현자·리뷰어는 막지 않는다. */
+const RESTRICTED_ROLES: readonly LaunchRole[] = ['bot', 'hub'];
+const RESTRICTED_ARGS: readonly string[] = ['--exclude-tools', 'read,edit,write', '--no-extensions', '--no-mcp'];
+
+/** 쉘은 항상 `powershell.exe` 로 명시한다(Windows 에 있고 `cmd` 분기를 만들 곳이 없다, 검토 L5). */
+export const LAUNCH_SHELL = 'powershell.exe';
+// shortcut: `pi` 는 PowerShell 에서 npm 이 만든 pi.ps1 로 풀린다. 실행 정책이 Restricted 이면 막히고 pi.cmd 는 통과한다(실측). 이 PC 는 RemoteSigned 라 `pi` 를 쓴다. Restricted 환경을 지원하게 되면 여기만 바꾼다.
+const PI_COMMAND = 'pi';
+
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// PowerShell 이 작은따옴표로 보는 다섯 문자. 같은 문자를 두 번 쓰면 문자 그대로가 된다.
+const SINGLE_QUOTE_LIKE = /['\u2018\u2019\u201a\u201b]/g;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+export type PiLaunchInput = {
+  role: LaunchRole;
+  /** 앱이 정해 `--session-id` 로 준다. 세션 파일 헤더 id 가 된다(실측 7.C 2번). */
+  sessionId: string;
+  model: string | null;
+  thinking: ThinkingLevel | null;
+  systemPromptFile: string | null;
+  /** 재개면 `resume-<n>.md`. */
+  firstPromptFile: string | null;
+};
+
+function assertSafeArg(arg: string, label: string): void {
+  if (arg === '') throw new Error(`${label}가 비어 있습니다`);
+  if (arg.includes('"')) throw new Error(`${label}에 "를 쓸 수 없습니다`);
+  if (CONTROL.test(arg)) throw new Error(`${label}에 줄바꿈·제어 문자를 쓸 수 없습니다`);
+}
+
+/** 빈 인자와 `"` 가 든 인자는 만들지 않는다(powershell.exe 5.1 이 떨어뜨린다). 이름은 명령줄에 넣지 않는다(`--name` 없음). */
+export function buildPiArgs(input: PiLaunchInput): string[] {
+  if (!SESSION_ID.test(input.sessionId)) throw new Error(`세션 id 형식이 맞지 않습니다: ${input.sessionId}`);
+  const args: string[] = [];
+  if (RESTRICTED_ROLES.includes(input.role)) args.push(...RESTRICTED_ARGS);
+  if (input.model !== null && input.model.trim() !== '') {
+    assertSafeArg(input.model, '모델 id');
+    args.push('--model', input.model);
+  }
+  if (input.thinking !== null) {
+    // 모델 id 의 `:수준` 접미사 대신 --thinking 을 쓴다(id 에 `:` 가 들어갈 수 있다).
+    if (!THINKING_LEVELS.includes(input.thinking)) throw new Error(`사고 수준이 맞지 않습니다: ${String(input.thinking)}`);
+    args.push('--thinking', input.thinking);
+  }
+  args.push('--session-id', input.sessionId);
+  if (input.systemPromptFile !== null) {
+    assertSafeArg(input.systemPromptFile, '시스템 프롬프트 파일 경로');
+    args.push('--append-system-prompt', input.systemPromptFile);
+  }
+  if (input.firstPromptFile !== null) {
+    assertSafeArg(input.firstPromptFile, '첫 프롬프트 파일 경로');
+    args.push(`@${input.firstPromptFile}`);
+  }
+  return args;
+}
+
+function quote(value: string, label: string): string {
+  assertSafeArg(value, label);
+  return `'${value.replace(SINGLE_QUOTE_LIKE, (char) => `${char}${char}`)}'`;
+}
+
+/**
+ * PowerShell 한 줄 명령. 맨 앞에 `$env:GRAPH_PI_DATA_DIR='…'; ` 를 항상 붙인다 — `orca terminal create` 로 띄운 에이전트는
+ * 앱의 환경 변수를 물려받지 않아 하네스 CLI 가 기본 폴더를 쓰기 때문이다(검토 M10). 모든 값은 작은따옴표 리터럴로 감싼다.
+ */
+export function toShellCommand(args: readonly string[], dataDir: string): string {
+  const env = `$env:GRAPH_PI_DATA_DIR=${quote(dataDir, '데이터 폴더 경로')}`;
+  return `${env}; ${[PI_COMMAND, ...args.map((arg) => quote(arg, '인자'))].join(' ')}`;
+}
+
+export type LaunchPromptSource = string | ((sessionId: string) => string);
+
+export type LaunchRequest = {
+  role: LaunchRole;
+  cwd: string;
+  /** 탭 제목(`--title`, argv 로 따로 간다). 명령줄에 들어가지 않는다. */
+  title: string;
+  /** `null` 이면 새로 정한다. 재개는 반드시 기존 id 를 준다. */
+  sessionId: string | null;
+  /** 시스템 프롬프트. 지시문이 자기 세션 id 를 담아야 하므로 id 를 받는 함수도 된다. 재개에서 생략하면 이전 파일을 다시 넘긴다. */
+  systemPrompt?: LaunchPromptSource | null;
+  /** 첫 프롬프트(새 시작). 생략하면 `@파일` 인자를 만들지 않는다. */
+  firstPrompt?: LaunchPromptSource | null;
+  /** 있으면 같은 `--session-id` 로 다시 시작하고 `@first.md` 대신 이어 보낼 프롬프트 파일을 준다. */
+  resume?: { prompt: string };
+};
+
+export type LaunchDeps = {
+  dataDir: string;
+  roleModels: RoleModels;
+  createTerminal(req: { cwd: string; title: string; command: string; shell: string }): Promise<OrcaRunResult<{ terminalId: string }>>;
+};
+
+export function launchDirOf(dataDir: string, sessionId: string): string {
+  return join(dataDir, 'launch', sessionId);
+}
+
+function sourceText(source: LaunchPromptSource | null | undefined, sessionId: string): string | null {
+  if (source === null || source === undefined) return null;
+  return typeof source === 'function' ? source(sessionId) : source;
+}
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `resume-<n>.md` 중 아직 없는 가장 큰 번호 다음 번호. 이전 재개 파일을 덮어쓰지 않는다. */
+async function nextResumeFile(dir: string): Promise<string> {
+  let max = 0;
+  try {
+    for (const name of await readdir(dir)) {
+      const match = /^resume-(\d+)\.md$/.exec(name);
+      if (match !== null) max = Math.max(max, Number(match[1]));
+    }
+  } catch {
+    // 폴더가 아직 없으면 1번부터다.
+  }
+  return join(dir, `resume-${max + 1}.md`);
+}
+
+export async function launchRoleSession(
+  deps: LaunchDeps,
+  req: LaunchRequest,
+): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>> {
+  try {
+    if (req.resume !== undefined && req.sessionId === null) return { ok: false, error: '재개에는 세션 id 가 필요합니다' };
+    const sessionId = req.sessionId ?? randomUUID();
+    if (!SESSION_ID.test(sessionId)) return { ok: false, error: `세션 id 형식이 맞지 않습니다: ${sessionId}` };
+    const dir = launchDirOf(deps.dataDir, sessionId);
+    await mkdir(dir, { recursive: true });
+
+    const system = sourceText(req.systemPrompt, sessionId);
+    const systemFile = join(dir, 'system.md');
+    let systemPromptFile: string | null = null;
+    if (system !== null) {
+      await writeFile(systemFile, system, 'utf8');
+      systemPromptFile = systemFile;
+    } else if (req.resume !== undefined && (await exists(systemFile))) {
+      // 설계: 재개도 시스템 프롬프트 파일을 다시 넘긴다(정상 모델로의 재개 동작은 [미실측]).
+      systemPromptFile = systemFile;
+    }
+
+    let firstPromptFile: string | null = null;
+    if (req.resume !== undefined) {
+      firstPromptFile = await nextResumeFile(dir);
+      await writeFile(firstPromptFile, req.resume.prompt, 'utf8');
+    } else {
+      const first = sourceText(req.firstPrompt, sessionId);
+      if (first !== null) {
+        firstPromptFile = join(dir, 'first.md');
+        await writeFile(firstPromptFile, first, 'utf8');
+      }
+    }
+
+    const setting = deps.roleModels[req.role];
+    const args = buildPiArgs({
+      role: req.role,
+      sessionId,
+      model: setting.model,
+      thinking: setting.thinking,
+      systemPromptFile,
+      firstPromptFile,
+    });
+    const command = toShellCommand(args, deps.dataDir);
+    const created = await deps.createTerminal({ cwd: req.cwd, title: req.title, command, shell: LAUNCH_SHELL });
+    if (!created.ok) return created;
+    return { ok: true, result: { sessionId, terminalId: created.result.terminalId } };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}

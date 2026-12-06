@@ -486,14 +486,24 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - pwsh 7: `& node echo.js 'a’; Write-Output INJECTED; ’b'`(이름에 `’` U+2019가 든 경우)는 인자가 `["a"]`로 오고 `Write-Output INJECTED`가 **명령으로 실행됐다.** PowerShell은 `'` `‘` `’` `‚` `‛`를 모두 작은따옴표로 본다. 그래서 `'`만 `''`로 바꾸는 규칙으로는 LLM이 만든 이름의 `’`로 명령 주입이 생긴다.
 - 다섯 문자를 각각 같은 문자 두 번으로 바꾸면(`’` → `’’`) pwsh 7과 powershell.exe 5.1 둘 다 `"a’; Write-Output INJECTED; ’b"`가 **한 인자로** 온다(실행되지 않음). 설계의 이스케이프 규칙이다.
 - 빈 인자: pwsh 7은 보존하고 powershell.exe 5.1은 **떨어뜨린다.** 인자 안 `"`: pwsh 7은 보존하고 5.1은 **떨어뜨린다**(`["xy"]`). 그래서 `buildPiArgs`는 빈 인자와 `"`가 든 인자를 만들지 않는다.
-- powershell.exe 5.1에서 `pi --version`은 1.6.1로 실행된다(실행 정책 RemoteSigned). 정책이 Restricted인 PC는 [미실측]이다.
+- powershell.exe 5.1에서 `pi --version`은 1.6.1로 실행된다(실행 정책 RemoteSigned). 정책이 Restricted인 PC는 구현 단계 실측(아래 '구현 단계 실측 — 단위 6')에서 확인했다.
 
+### 구현 단계 실측 — 단위 6 (2026-12-06) [실측]
+
+환경: Orca 1.4.282, pi 1.6.1, powershell.exe 5.1.26100, Node v26.13.0. 측정 대상은 임시 폴더 `C:/tmp/gpd-bots/probe/botfolder`(앞선 실측에서 이미 등록·숨김 처리됨)뿐이다. 새 저장소를 등록하지 않았고 만든 터미널은 모두 닫았다.
+
+- **M8 — 폴더 작업공간은 `orca worktree list`에 나온다.** 폴더 저장소(`kind: folder`)마다 `isMainWorktree: true`, `branch: ""`, `head: ""`인 행이 하나 있다(`id`는 `<repoId>::<경로>`). 사용자가 직접 등록한 폴더(`~/.pi`, `C:/Projects/DOD`)도 같은 모양이다. **`repo hide`로 숨긴 폴더 저장소(`hiddenAt` 있음)도 목록에 그대로 나온다.** 따라서 설계대로 `folderRepoId`·`hubRepoId`로 앱이 만든 폴더 저장소를 워크트리 수·차집합·`WorktreeDialog`에서 걸러야 한다(숨김 여부로는 걸러지지 않는다).
+- **`repo add --kind folder`는 멱등이다.** 이미 등록된 폴더를 다시 등록하면 같은 `repo.id`를 돌려주고, 숨김 상태(`hiddenAt`)를 풀지 않는다. 응답의 저장소 id는 `result.repo.id`다.
+- **실행 정책.** `Get-ExecutionPolicy -List`는 `CurrentUser: RemoteSigned`, 나머지 Undefined였다. `pi`는 `%APPDATA%/npm/pi.ps1`(`ExternalScript`)로 풀린다. `powershell.exe -ExecutionPolicy Restricted -Command "pi --version"`은 **`PSSecurityException`(UnauthorizedAccess)으로 실패**했고, `pi.cmd --version`은 1.6.1로 성공했다. 즉 정책이 Restricted인 PC에서는 설계의 `pi …` 명령이 시작하지 못한다. 구현은 `pi`를 그대로 쓰고(이 PC는 RemoteSigned, 지원 PC 정책은 정해진 것이 없다) `launch.ts`의 `PI_COMMAND`에 이 한계를 `shortcut:` 주석으로 남겼다. Restricted PC를 지원하기로 하면 이 상수를 `pi.cmd`로 바꾸면 된다(제품 결정이라 조정자에게 올린다).
+- bash(Git Bash)에서 `powershell.exe`를 부르면 상속된 `PSModulePath` 때문에 5.1의 `Get-ExecutionPolicy` 같은 기본 cmdlet이 자동 로드되지 않는다(`CouldNotAutoloadMatchingModule`). 단위 테스트의 실제 PowerShell 왕복은 그래서 `PSModulePath`를 지우고 실행한다.
+- 앱 함수 왕복: `registerFolder` → `createTerminal(shell: powershell.exe, command: toShellCommand(['--version'], …))` → `closeTerminal`이 모두 `ok`였다(터미널 핸들은 `terminal.handle`). 터미널을 UI가 가져오지 않은 상태라 `readTerminal`의 출력은 20초 뒤에도 비어 있어 **pi가 실제로 시작해 `1.6.1`을 출력했는지는 읽지 못했다**[미실측]. 인자 전달 자체는 단위 테스트의 실제 powershell.exe 5.1 왕복(`argv`·`GRAPH_PI_DATA_DIR` 일치)으로 확인했다.
+- `orca terminal create --help`: "오케스트레이션 작업자에서 부르면 작업자가 닫힐 때 터미널도 닫힌다. 남기려면 `--keep-open`". 앱은 작업자가 아니므로 `createTerminal`은 `--keep-open`을 주지 않는다. 앱 프로세스에서의 수명은 [미실측]이다.
 
 ### 구현 단계 실측으로 남기는 것 [미실측]
 
 - 영향 분석 7.C 5번: 허브 세션에 앱의 `pi:send`가 동작하는지.
 - 영향 분석 7.C 6번: 허브가 bash로 만든 워크트리가 그룹에 연결되어 보이는지(설계는 `create-session` 실행기가 `linkWorktree`를 호출하므로 앱이 만든 워크트리만 연결한다).
-- 정상 모델로 `--session-id` 재개, 병합되지 않은 브랜치 판정 명령, 워크트리 경로 → 저장소 매핑 필드, 하위 폴더가 상위 폴더 작업공간으로 인식되는지, `repo hide` 뒤 폴더 삭제, 앱이 만든 폴더 저장소(프로젝트 폴더·허브 폴더)가 `orca worktree list`에 나오는지(나오면 사이드바·시나리오 판정에서 거르는 규칙이 필요하다, 검토 M8), powershell.exe 5.1의 실행 정책이 Restricted일 때, pi 대화형 세션이 일하는 중에 받은 입력이 어떻게 처리되는지(시나리오 5단계), 가짜 Orca 실행 파일로 e2e 성공 경로를 만들 수 있는지.
+- 정상 모델로 `--session-id` 재개, 병합되지 않은 브랜치 판정 명령, 워크트리 경로 → 저장소 매핑 필드, 하위 폴더가 상위 폴더 작업공간으로 인식되는지, `repo hide` 뒤 폴더 삭제, `createTerminal`로 띄운 pi가 실제로 시작해 출력하는지(읽기 출력이 비었다), 앱 프로세스에서 만든 터미널의 수명(`--keep-open` 없이), pi 대화형 세션이 일하는 중에 받은 입력이 어떻게 처리되는지(시나리오 5단계), 가짜 Orca 실행 파일로 e2e 성공 경로를 만들 수 있는지.
 
 ## 변경 시 영향 범위
 
@@ -530,7 +540,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | M5 | 중간 | 단위를 21개로 다시 짰다: 지시문(12)이 `ensureBot`을 포함한 프로젝트 IPC(13)보다 앞, 12단계를 13(생성·편집·봇)·14(삭제·이동)로 나눴고 화면 탭 e2e를 17에서 같이 고치며 H4 푸시 태그를 11에 넣었다 | 커밋 단위 구현 분할안 |
 | M6 | 중간 | 깨지는 검사 표에 `scenario-loop.mjs`·`scenario-manual.mjs`·`flows.spec.ts:10,:40`·`acceptance-map.json` 1행을 담당 단위와 함께 넣었다 | 기존 검사 중 깨지는 것 |
 | M7 | 중간 | 삭제 각 단계를 멱등으로 정의했다(없으면 성공). `deleting`을 저장해 재시작 때 봇을 시작하지 않고 사이드바에 `삭제 실패 · 다시 시도`를 보인다. SPEC 오류 표에 문구 추가 | 삭제·이동, SPEC 오류 표 |
-| M8 | 중간 | 앱이 만든 폴더 저장소(`folderRepoId`·`hubRepoId`)를 사이드바·`WorktreeDialog`·시나리오 판정에서 거르는 규칙을 정했다. `orca worktree list`에 나오는지는 구현 단계 실측(6단계) | 모듈별 변경, 실측 |
+| M8 | 중간 | 앱이 만든 폴더 저장소(`folderRepoId`·`hubRepoId`)를 사이드바·`WorktreeDialog`·시나리오 판정에서 거르는 규칙을 정했다. 단위 6 실측: 폴더 작업공간은 `orca worktree list`에 나오고 숨겨도 나온다(그래서 규칙이 필요하다) | 모듈별 변경, 실측 |
 | M9 | 중간 | `GroupRecord.sessionTerminals`를 두고 전달이 이 값을 먼저 쓴다(보고서 제안 1) | 데이터 모델, 메시지 흐름 |
 | M10 | 중간 | 시작 명령 맨 앞에 `$env:GRAPH_PI_DATA_DIR='…'; `를 항상 붙인다. `launch.test.ts` | 실행 인자 조립 위치 3번, 변경 시 영향 범위 |
 | M11 | 중간 | `normalizeRepoPath`(`path.resolve`·끝 구분자·Windows 소문자)로 저장소를 비교한다. `projects.test.ts`에 `\`/`/`·대소문자 사례 | 모듈별 변경(`state/projects.ts`) |
@@ -553,7 +563,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - H5: 보고서는 pwsh 7을 쓰거나 이름을 파일로 넘기라고 했다. 이름을 명령줄에서 빼고 다섯 문자를 이스케이프하는 쪽을 택했다. 근거: pwsh 7 설치는 보장되지 않고(이 PC에서 7.7만 확인), 이스케이프는 powershell.exe 5.1에서도 동작함을 확인했다. powershell.exe 5.1의 실행 정책이 Restricted인 경우는 [미실측].
 - H7: 보고서는 워크트리 레코드에 기록된 브랜치만 지우라고 했다. 미리보기 시점의 `orca worktree list`에서 얻은 브랜치(사용자가 확인하고 결정 21로 다시 확인한 목록)만 지우게 했다. 근거: 새 필드 없이 결정 16·21과 같은 목록을 쓰고, 직접 옮겨 온 워크트리(결정 17)도 같은 규칙으로 다룬다.
 - H8: 보고서는 e2e 성공 경로 1건을 검토하라고 했다. 가짜 Orca 실행 파일이 필요하고 가능한지 확인하지 못해(`GP_ORCA_BIN`, [미실측]) e2e에는 두지 않았다. 단위와 시나리오 8단계가 같은 경로를 검증한다.
-- M8: 거르는 규칙만 정했다. 폴더 작업공간이 `orca worktree list`에 나오는지는 [미실측]이라 6단계 실측으로 넘겼다.
+- M8: 거르는 규칙을 정했다. 폴더 작업공간이 `orca worktree list`에 나오는지는 단위 6에서 실측했다(나온다, 숨겨도 나온다 — 실측 절).
 - M9: 보고서의 두 선택지 중 터미널 id 기록을 택했다(세션을 워크트리 하나에 하나로 제한하지 않는다).
 - M10: 보고서는 기본이 아닐 때만 넣는 방식도 허용했다. 분기를 늘리지 않으려고 항상 붙인다.
 - M12: `npm root -g` 탐색은 측정하지 않아 쓰지 않고 두 경로 + 오류로 정했다.
@@ -580,6 +590,25 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | R13 | 목업 삭제 대화상자에 `제외한 항목`(메인 워크트리·현재 브랜치), 설정 대화상자에 `모델 목록을 읽는 중입니다…`를 더했다 | 목업, `mock/COVERAGE.md` |
 | R14 | 목업 그룹의 `parentRepo`는 프로젝트가 생기기 전 옛 부모 저장소 값(프로젝트 없음 그룹용)이고, 봇이 만든 프로젝트 그룹의 폴더는 `hubCwd = <프로젝트 폴더>\<그룹 슬러그>`(결정 9)로 구분했다 | 목업 데이터, `mock/_check.js` |
 | R15 | 목업에서 허브 대화의 첫 메시지·후속 시각을 방의 `create-group` 줄(09:33·10:31) 뒤로 옮겼다 | 목업 데이터 |
+
+## 구현 단계 기록 (작업 04a, 단위 5~8)
+
+설계와 다르게 했거나 설계가 정하지 않은 곳을 구현하며 정한 것이다. 사용자가 정한 결정(결정표 1~24)을 바꾼 것은 없다.
+
+### 단위 5 — 공유 순수 함수
+- `RoomParticipant`는 설계 표의 `src/main/bots/room.ts`가 아니라 `src/shared/contract/bots.ts`에 둔다. 렌더러·메인이 같이 쓰는 `route.ts`(공유)가 이 타입을 받아야 하고, 공유 코드가 메인 코드를 가져올 수 없기 때문이다. `room.ts`는 이 타입을 가져다 쓴다.
+- `parseLeadingMention`은 맨 앞 공백을 무시하고 `@`를 본다(채팅 입력창이 본문을 trim해 보낸다, `Composer.tsx`). 이름 뒤 본문은 앞 공백만 지우고 줄바꿈은 그대로 둔다. `@`만 있으면 `unknown`(`typed: ''`)이다.
+- `routeUserInput`: 멘션이 없으면 `Bot`(결정 4)에게 보낸다. 참가자에 `Bot`이 없으면 받는 이름을 찾을 수 없다는 오류다. `@사용자`는 `사용자에게는 보낼 수 없습니다.`다. 삭제된 세션·다른 프로젝트 그룹은 `participants`에 없으므로 같은 `unknown` 오류가 된다(결정 22).
+- `validateDisplayName`은 빈 값·공백뿐인 값에도 `NAME_FORBIDDEN_MESSAGE`를 돌려준다(SPEC에 표시 이름의 빈 값 문구가 따로 없다). 그룹 이름 `허브`는 허용한다(예약어는 `Bot`·`사용자`뿐, 세션 표시 이름만 `허브`도 막는다). 예약어 비교는 `-` 형태로 바꾼 이름의 대소문자 구분 일치다.
+- `nextDisplayName`은 `-` 형태로 바꾼 이름을 대소문자 구분해 비교한다. `validateGroupName`만 `-` 형태와 slug를 대소문자 무시로 비교한다(결정 15·M3).
+
+### 단위 6 — 실행 조립
+- `LaunchRequest`에 `systemPrompt`·`firstPrompt`를 더했다(설계 시그니처는 파일을 쓴다고만 했고 내용을 받는 곳이 없었다). 값은 문자열이거나 세션 id를 받는 함수다(지시문이 자기 세션 id를 담는다, 설계 '봇·허브 실행 인자 조립 위치' 1번).
+- `launchRoleSession`의 의존은 `LaunchDeps = { dataDir, roleModels, createTerminal }`이다. 파일 쓰기는 직접 하고(`node:fs`) 터미널 생성만 주입한다. 호출하는 곳(후속 단위)이 `OrcaService.createTerminal`과 `Settings.roleModels`를 넘긴다.
+- 세션 id는 `^[A-Za-z0-9][A-Za-z0-9._-]*$`만 받는다(`launch/<id>/` 경로와 쉘 인자에 쓰이므로 경로 이탈·제어 문자를 막는다). 새 id는 `crypto.randomUUID()`다(Orca가 만드는 pi 세션 id도 uuid, 실측 7.C 4번).
+- 재개 파일 번호는 폴더에 있는 `resume-<n>.md` 중 가장 큰 번호 + 1이다. 새 시작이 아닌 재개에서 시스템 프롬프트를 새로 주지 않으면 이전 `system.md`를 다시 넘긴다. 정상 모델로의 재개 동작은 [미실측]이다.
+- 오류는 던지지 않고 `{ ok: false, error }`로 돌려준다(인용이 거부한 값·잘못된 id·터미널 생성 실패). 이 경우 터미널을 만들지 않는다.
+- 실행 파일 이름은 `pi`다. 실행 정책이 Restricted인 PC에서는 막힌다(실측 — 단위 6). 지원 범위 결정은 조정자에게 올렸다.
 
 ## 관련 문서
 

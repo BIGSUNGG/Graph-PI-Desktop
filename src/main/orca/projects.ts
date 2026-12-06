@@ -4,7 +4,7 @@
  */
 import type { OrcaProject, OrcaWorktree } from '../../shared/contract/orca.ts'
 import { orcaJson, type OrcaRunResult } from './cli.ts'
-import { pickProjects, pickWorktrees } from './types.ts'
+import { pickProjects, pickRepoId, pickWorktrees } from './types.ts'
 
 export async function listProjects(): Promise<OrcaRunResult<OrcaProject[]>> {
   const res = await orcaJson<unknown>(['project', 'list'])
@@ -26,6 +26,26 @@ export async function listProjects(): Promise<OrcaRunResult<OrcaProject[]>> {
   // Orca CLI 에 프로젝트 삭제 명령이 없어 목록에서 빼는 것이 유일한 정리 수단이고,
   // 경로가 없으면 그룹 허브 cwd·워크트리 기준으로 쓸 수 없어 어차피 선택 대상이 아니다.
   return { ok: true, result: projects.filter((project) => project.path !== '') }
+}
+
+/**
+ * 앱이 만든 폴더(프로젝트 폴더·그룹 허브 폴더)를 Orca 작업공간으로 등록한다: `orca repo add --path <p> --kind folder`.
+ * 등록하지 않은 폴더는 `terminal create --worktree path:` 가 `selector_not_found` 로 실패한다(실측). 같은 경로를 다시 등록해도
+ * 같은 저장소 레코드를 돌려준다(실측, 멱등). 응답은 `result.repo.id`.
+ */
+export async function registerFolder(path: string): Promise<OrcaRunResult<{ repoId: string }>> {
+  const res = await orcaJson<unknown>(['repo', 'add', '--path', path, '--kind', 'folder'])
+  if (!res.ok) return res
+  const repoId = pickRepoId(res.result)
+  if (repoId === null) return { ok: false, error: 'orca: repo add 응답에 저장소 id 가 없습니다' }
+  return { ok: true, result: { repoId } }
+}
+
+/** `orca repo hide --repo id:<id>` — 사이드바에서만 숨긴다(`repo` 에 삭제 명령은 없다, 실측). */
+export async function hideRepo(repoId: string): Promise<OrcaRunResult<void>> {
+  const res = await orcaJson<unknown>(['repo', 'hide', '--repo', `id:${repoId}`])
+  if (!res.ok) return res
+  return { ok: true, result: undefined }
 }
 
 /**
