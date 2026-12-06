@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isSearchShortcut } from './shortcuts.ts'
+import { isSearchShortcut, shouldOpenHistorySearch, type ShortcutTarget } from './shortcuts.ts'
 
 /**
  * 히스토리 검색 단축키 판정 회귀 테스트(UX-07).
@@ -28,6 +28,13 @@ test('한글 입력 상태(key 가 ㅏ, code 는 KeyK)에서도 받는다', () =
   assert.equal(isSearchShortcut(press({ metaKey: true, key: 'ㅏ' })), true)
 })
 
+test('글자 키가 영문이면 key 만 본다: Dvorak 에서 물리 K 자리(key t)의 Ctrl+T 는 거부한다', () => {
+  assert.equal(isSearchShortcut(press({ ctrlKey: true, key: 't', code: 'KeyK' })), false)
+  assert.equal(isSearchShortcut(press({ metaKey: true, key: 'T', code: 'KeyK' })), false)
+  // Dvorak 에서 글자 k 는 물리 KeyV 자리에 있다.
+  assert.equal(isSearchShortcut(press({ ctrlKey: true, key: 'k', code: 'KeyV' })), true)
+})
+
 test('Ctrl+Shift+K 는 거부한다', () => {
   assert.equal(isSearchShortcut(press({ ctrlKey: true, shiftKey: true, key: 'K' })), false)
 })
@@ -47,4 +54,74 @@ test('Ctrl+다른 키는 거부한다', () => {
   assert.equal(isSearchShortcut(press({ ctrlKey: true, key: 'Enter', code: 'Enter' })), false)
   // 한글 `ㅓ` 는 물리 키 J 다.
   assert.equal(isSearchShortcut(press({ ctrlKey: true, key: 'ㅓ', code: 'KeyJ' })), false)
+})
+
+type Pressed = Parameters<typeof shouldOpenHistorySearch>[0]
+
+/** 수식키 없이 `Ctrl K` 만 누른 기본 keydown. 필요한 것만 덮어쓴다. */
+function ctrlK(overrides: Partial<Pressed> = {}): Pressed {
+  return {
+    key: 'k',
+    code: 'KeyK',
+    ctrlKey: true,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    defaultPrevented: false,
+    isComposing: false,
+    keyCode: 75,
+    repeat: false,
+    ...overrides,
+  }
+}
+
+function target(overrides: Partial<ShortcutTarget> = {}): ShortcutTarget {
+  return { tag: 'body', isContentEditable: false, id: '', inputType: '', ...overrides }
+}
+
+test('글을 쓰지 않는 대상에서 Ctrl+K 와 Meta+K 는 연다', () => {
+  assert.equal(shouldOpenHistorySearch(ctrlK(), target()), true)
+  assert.equal(shouldOpenHistorySearch(ctrlK({ ctrlKey: false, metaKey: true }), target({ tag: 'div' })), true)
+})
+
+test('이미 처리된 키(defaultPrevented)는 무시한다', () => {
+  assert.equal(shouldOpenHistorySearch(ctrlK({ defaultPrevented: true }), target()), false)
+})
+
+test('조합 중(isComposing, keyCode 229)은 무시한다', () => {
+  assert.equal(shouldOpenHistorySearch(ctrlK({ isComposing: true }), target()), false)
+  assert.equal(shouldOpenHistorySearch(ctrlK({ keyCode: 229 }), target()), false)
+})
+
+test('키를 누르고 있어 반복(repeat)되는 이벤트는 무시한다', () => {
+  assert.equal(shouldOpenHistorySearch(ctrlK({ repeat: true }), target()), false)
+})
+
+test('단축키가 아닌 키는 연다고 판정하지 않는다', () => {
+  assert.equal(shouldOpenHistorySearch(ctrlK({ ctrlKey: false }), target()), false)
+  assert.equal(shouldOpenHistorySearch(ctrlK({ key: 'j', code: 'KeyJ' }), target()), false)
+})
+
+test('글을 쓰는 요소(textarea·contenteditable·텍스트류 input)에서는 무시한다', () => {
+  assert.equal(shouldOpenHistorySearch(ctrlK(), target({ tag: 'textarea' })), false)
+  assert.equal(shouldOpenHistorySearch(ctrlK(), target({ tag: 'div', isContentEditable: true })), false)
+  for (const inputType of ['text', 'search', 'url', 'tel', 'email', 'password', 'number']) {
+    assert.equal(shouldOpenHistorySearch(ctrlK(), target({ tag: 'input', inputType })), false, inputType)
+  }
+})
+
+test('체크박스·버튼 같은 글을 쓰지 않는 input 은 연다', () => {
+  for (const inputType of ['checkbox', 'radio', 'button', 'range']) {
+    assert.equal(shouldOpenHistorySearch(ctrlK(), target({ tag: 'input', inputType })), true, inputType)
+  }
+  assert.equal(shouldOpenHistorySearch(ctrlK(), target({ tag: 'button' })), true)
+})
+
+test('히스토리 검색 입력(#history-search)은 예외로 받는다', () => {
+  assert.equal(shouldOpenHistorySearch(ctrlK(), target({ tag: 'input', inputType: 'search', id: 'history-search' })), true)
+  // 같은 입력이라도 조합 중이면 무시한다.
+  assert.equal(
+    shouldOpenHistorySearch(ctrlK({ isComposing: true }), target({ tag: 'input', inputType: 'search', id: 'history-search' })),
+    false,
+  )
 })

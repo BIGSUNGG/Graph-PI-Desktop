@@ -6,7 +6,7 @@
  *               문제가 있는 슬롯은 `data-attention="true"` 로 강조한다.
  * 수용기준 22: pending 질문이 있는 세션 행은 `session-attn` + `?` + `data-question="true"` 로 강조한다.
  */
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { flushSync } from 'react-dom';
 import type { PiSession, WorktreeView } from '../../../shared/contract/index.ts';
 import type { SessionTreeRow, SlotKind } from '../board/layout.ts';
@@ -33,7 +33,7 @@ import { SlotBadges } from '../state/slot-badges.tsx';
 import { DIALOG_EVENT, openDialog, openGroupDialog, openProjectDialog } from '../dialogs/DialogHost.tsx';
 import { buildProjectTree, projectFlag, type ProjectTreeNode } from '../state/project-tree.ts';
 import { selectedProjectId } from '../state/projects.ts';
-import { isSearchShortcut } from './shortcuts.ts';
+import { HISTORY_SEARCH_ID, shouldOpenHistorySearch, type ShortcutTarget } from './shortcuts.ts';
 import { ViewSwitch } from './ViewSwitch.tsx';
 
 /** 워크트리 점 색은 소속 세션 상태 집계에서 나온다(mock/index.html:1065-1067). */
@@ -41,6 +41,17 @@ function worktreeDot(rows: SessionTreeRow[]): 'running' | 'failed' | 'done' {
   if (rows.some((row) => row.session.state === 'running')) return 'running';
   if (rows.some((row) => row.session.state === 'failed')) return 'failed';
   return 'done';
+}
+
+/** keydown 대상을 `shouldOpenHistorySearch` 가 받는 요약으로 바꾼다(DOM 이 필요해 순수 함수 밖에 둔다). */
+function summarizeTarget(target: EventTarget | null): ShortcutTarget {
+  if (!(target instanceof HTMLElement)) return { tag: '', isContentEditable: false, id: '', inputType: '' };
+  return {
+    tag: target.tagName.toLowerCase(),
+    isContentEditable: target.isContentEditable,
+    id: target.id,
+    inputType: target instanceof HTMLInputElement ? target.type.toLowerCase() : '',
+  };
 }
 
 /** 답을 기다리는 질문 수 배지(AI-04). 그룹·프로젝트 머리에 선택과 무관하게 붙는다. 0 이면 그리지 않는다. */
@@ -371,7 +382,7 @@ export function Sidebar(): ReactElement {
         actions.setView('history');
       });
     }
-    const input = document.getElementById('history-search');
+    const input = document.getElementById(HISTORY_SEARCH_ID);
     if (!(input instanceof HTMLInputElement)) return;
     input.focus();
     input.select();
@@ -379,15 +390,17 @@ export function Sidebar(): ReactElement {
 
   const asideRef = useRef<HTMLElement>(null);
   const openHistorySearchRef = useRef(openHistorySearch);
-  openHistorySearchRef.current = openHistorySearch;
+  // 렌더 중에 ref 를 쓰지 않는다. 커밋 직후 최신 동작으로 바꾼다.
+  useLayoutEffect(() => {
+    openHistorySearchRef.current = openHistorySearch;
+  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing || event.repeat) return;
-      if (!isSearchShortcut(event)) return;
       // 모달 다이얼로그가 열리면 DialogHost 가 사이드바에 inert 를 준다. 버튼을 누를 수 없을 때는 단축키도 하지 않는다.
       const aside = asideRef.current;
       if (aside === null || aside.closest('[inert]') !== null) return;
-      // 입력창에 포커스가 있어도 동작한다(검색 단축키 관례).
+      // 글을 쓰는 중이거나 조합 중이면 열지 않는다: 화면이 바뀌면 작성 중인 글이 사라진다.
+      if (!shouldOpenHistorySearch(event, summarizeTarget(event.target))) return;
       event.preventDefault();
       openHistorySearchRef.current();
     };
@@ -399,7 +412,7 @@ export function Sidebar(): ReactElement {
 
   return (
     <aside className="sidebar" ref={asideRef}>
-      <button className="nav-search" type="button" aria-keyshortcuts="Control+K" onClick={openHistorySearch}>
+      <button className="nav-search" type="button" aria-keyshortcuts="Control+K Meta+K" onClick={openHistorySearch}>
         <svg
           width={16}
           height={16}
