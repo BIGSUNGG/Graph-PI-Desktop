@@ -56,8 +56,11 @@ export type AppActions = {
   setListFilter(filter: ListFilter): void;
   setInspectorHeight(px: number): void;
   setBackground(on: boolean): void;
-  /** 역할별 모델 5칸을 통째로 바꾼다(결정 12). 새로 시작하는 세션부터 적용된다. */
-  setRoleModels(models: RoleModels): void;
+  /**
+   * 역할별 모델 5칸을 통째로 바꾼다(결정 12). 새로 시작하는 세션부터 적용된다.
+   * 다른 설정과 달리 저장 결과를 기다린다: 성공하면 null, 실패하면 사유(대화상자가 열린 채 알린다, 검토 04a M2). 실패하면 화면 상태도 바꾸지 않는다.
+   */
+  setRoleModels(models: RoleModels): Promise<string | null>;
   dismissBanner(): void;
   refreshOrca(): void;
   loadSessions(groupId: string): void;
@@ -141,6 +144,13 @@ async function tryInvoke<K extends IpcChannel>(
     // IPC 실패는 화면을 죽이지 않는다. 다음 푸시/폴링이 상태를 덮는다.
     return null;
   }
+}
+
+/** Electron 이 IPC 오류 앞에 붙이는 `Error invoking remote method '…': Error: ` 를 떼고 사유만 남긴다. */
+function saveFailureReason(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  const reason = text.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '').trim();
+  return reason === '' ? '알 수 없는 오류' : reason;
 }
 
 function persistSettings(patch: Partial<Settings>): void {
@@ -253,9 +263,16 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         dispatch({ type: 'patchSettings', patch: { background: on } });
         persistSettings({ background: on });
       },
-      setRoleModels: (roleModels) => {
-        dispatch({ type: 'patchSettings', patch: { roleModels } });
-        persistSettings({ roleModels });
+      setRoleModels: async (roleModels) => {
+        const client = readApi();
+        if (client === null) return '앱 API 를 사용할 수 없습니다';
+        try {
+          const saved = await client.invoke('app:settings:set', { roleModels });
+          dispatch({ type: 'patchSettings', patch: { roleModels: saved.roleModels } });
+          return null;
+        } catch (error) {
+          return saveFailureReason(error);
+        }
       },
       dismissBanner: () => {
         dispatch({ type: 'banner', banner: null });

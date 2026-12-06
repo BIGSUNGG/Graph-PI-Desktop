@@ -157,6 +157,10 @@ await contains('#dialog', '비워 두면 pi 기본 모델을 씁니다', 'role m
 await page.click('#dlg-models-loading-demo');
 await contains('#dlg-models-loading', '모델 목록을 읽는 중입니다…', 'role model loading text');
 await page.click('#dlg-models-loading-demo');
+await page.click('#dlg-settings-save-fail');
+await page.click('#dlg-ok');
+await contains('#dlg-settings-save-error', '설정을 저장하지 못했습니다', 'role model save failure stays in dialog');
+if (await page.locator('#dialog select').count() !== 10) errs.push('settings dialog closed after save failure');
 await shot('planning-role-models.png');
 await page.keyboard.press('Escape');
 await reload();

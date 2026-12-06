@@ -117,7 +117,10 @@ test('powershell.exe 가 인용한 인자와 환경 변수를 그대로 받는�
     `@${win('C:', 'a b', 'first.md')}`,
   ];
   const dataDir = win('C:', 'Users', "o'brien", '김’철수', 'data');
-  const shim = `function pi { & '${process.execPath}' '${echo}' '${out}' @args }`;
+  // shim 의 경로도 같은 규칙으로 인용한다: 사용자 폴더에 `'` 가 있어도 테스트가 깨지지 않게 한다(검토 04a L8).
+  // shim 은 실제 `pi.ps1` 이 아니라 함수다. 실제 pi.ps1 경유 실행은 [미실측].
+  const q = (text: string): string => `'${text.replace(/['‘’‚‛]/g, (c) => c + c)}'`;
+  const shim = `function pi { & ${q(process.execPath)} ${q(echo)} ${q(out)} @args }`;
   const script = `${shim}; ${toShellCommand(args, dataDir)}`;
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
   const env = { ...process.env };
@@ -197,6 +200,24 @@ test('재개: 같은 --session-id, 시스템 프롬프트 파일 재전달, @res
   assert.ok(second.includes(`'--append-system-prompt' '${join(dir, 'system.md')}'`), second);
   assert.ok(second.endsWith(`'@${join(dir, 'resume-1.md')}'`), second);
   assert.ok((calls[2]?.command ?? '').endsWith(`'@${join(dir, 'resume-2.md')}'`));
+});
+
+test('같은 세션의 재개가 겹쳐도 프롬프트 파일이 서로 덮어쓰이지 않는다', async () => {
+  const { deps, calls, dataDir } = setup();
+  const base = { role: 'hub', cwd: 'C:/g', title: 'h', sessionId: 'hub-1' } as const;
+  await launchRoleSession(deps, { ...base, systemPrompt: 'SYS', firstPrompt: 'F' });
+  const results = await Promise.all([
+    launchRoleSession(deps, { ...base, resume: { prompt: '동시 A' } }),
+    launchRoleSession(deps, { ...base, resume: { prompt: '동시 B' } }),
+    launchRoleSession(deps, { ...base, resume: { prompt: '동시 C' } }),
+  ]);
+  assert.ok(results.every((r) => r.ok));
+  const dir = launchDirOf(dataDir, 'hub-1');
+  const prompts = ['resume-1.md', 'resume-2.md', 'resume-3.md'].map((name) => readFileSync(join(dir, name), 'utf8')).sort();
+  assert.deepEqual(prompts, ['동시 A', '동시 B', '동시 C']);
+  // 각 호출은 자기 프롬프트가 든 서로 다른 파일을 `@` 로 받는다.
+  const files = calls.slice(1).map((call) => /'@([^']+)'$/.exec(call.command)?.[1]);
+  assert.equal(new Set(files).size, 3);
 });
 
 test('재개에는 세션 id 가 필요하고 형식이 맞지 않는 id 는 파일도 터미널도 만들지 않는다', async () => {

@@ -46,21 +46,23 @@ export function readModelOptions(file: string = modelsStorePath()): SelectOption
 const LIST_HEADER = /^provider\s+model(\s|$)/;
 
 /**
- * `pi --list-models` 표를 모델 목록으로 바꾼다. 머리글 아래 줄만 읽고 첫 두 칸(`provider`, `model`)을 `provider/model` 로 잇는다.
- * 모델 칸에 `:free` 같은 접미사가 있으면 그대로 둔다(`--model` 에 그대로 넘기는 값). 머리글이 없거나 두 칸이 안 되는 줄은 버린다.
+ * `pi --list-models` 표를 모델 목록으로 바꾼다. 머리글 아래에서 머리글과 칸 수가 같은 줄만 읽고 첫 두 칸(`provider`, `model`)을 `provider/model` 로 잇는다.
+ * 모델 칸에 `:free` 같은 접미사가 있으면 그대로 둔다(`--model` 에 그대로 넘기는 값). 머리글이 없거나 칸 수가 다른 줄(표 밖 경고 등)은 버린다.
+ * 실측: pi 1.6.1 의 162줄이 모두 6칸이다(머리글 1 + 모델 161, 2026-12-06).
  */
 export function parseListModels(stdout: string): PiModel[] {
   const out: PiModel[] = [];
   const seen = new Set<string>();
-  let inTable = false;
+  let columns = 0;
   for (const line of stdout.split(/\r?\n/)) {
     const text = line.trim();
     if (text === '') continue;
-    if (!inTable) {
-      inTable = LIST_HEADER.test(text);
+    const cells = text.split(/\s+/);
+    if (columns === 0) {
+      if (LIST_HEADER.test(text)) columns = cells.length;
       continue;
     }
-    const cells = text.split(/\s+/);
+    if (cells.length !== columns) continue;
     const provider = cells[0];
     const model = cells[1];
     if (provider === undefined || model === undefined) continue;
@@ -78,6 +80,7 @@ const PI_CLI_RELATIVE = ['npm', 'node_modules', '@earendil-works', 'pi-coding-ag
  * pi 의 `cli.js` 경로: env `GP_PI_BIN`(파일이 있을 때) → `%APPDATA%/npm/node_modules/…/dist/bundle/cli.js` → 없으면 null.
  * `pi`·`pi.cmd` 는 `execFile` 이 직접 못 띄운다(ENOENT·EINVAL, 실측 7.C 7번). `npm root -g` 로 찾는 방법은 측정하지 않아 쓰지 않는다.
  */
+// shortcut: `GP_PI_BIN` 과 `%APPDATA%\npm` 한 곳만 본다. npm 전역 prefix 를 바꾼 PC 에서는 못 찾는다. `npm root -g` 를 측정하면 후보를 늘린다(검토 04a L9).
 export function findPiCli(
   env: Readonly<Record<string, string | undefined>> = process.env,
   exists: (file: string) => boolean = existsSync,
@@ -126,9 +129,9 @@ export function createPiModelLister(
   let cached: PiModelsResult | null = null;
   let pending: Promise<PiModelsResult> | null = null;
   const read = async (): Promise<PiModelsResult> => {
-    const cli = deps.findCli();
-    if (cli === null) return { ok: false, error: PI_NOT_FOUND_MESSAGE };
     try {
+      const cli = deps.findCli();
+      if (cli === null) return { ok: false, error: PI_NOT_FOUND_MESSAGE };
       return { ok: true, models: parseListModels(await deps.run(cli)) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -137,11 +140,14 @@ export function createPiModelLister(
   return () => {
     if (cached !== null) return Promise.resolve(cached);
     if (pending !== null) return pending;
-    pending = read().then((result) => {
-      if (result.ok) cached = result;
-      pending = null;
-      return result;
-    });
+    pending = read()
+      .then((result) => {
+        if (result.ok) cached = result;
+        return result;
+      })
+      .finally(() => {
+        pending = null;
+      });
     return pending;
   };
 }

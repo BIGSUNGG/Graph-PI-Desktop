@@ -29,6 +29,17 @@ test('parseListModels: 머리글이 없으면(오류 문구 등) 아무것도 �
   assert.deepEqual(parseListModels('No models available. Set an API key.\n'), []);
 });
 
+test('parseListModels: 머리글 뒤 표 밖 줄(칸 수가 다른 경고 등)은 모델로 읽지 않는다', () => {
+  const out = [
+    HEADER,
+    'anthropic     claude-haiku-5-5   1M  128K  yes  yes',
+    'warning: foo bar',
+    'Update available: pi 1.7.0 (run pi update)',
+    'google        gemini-x           1M  64K   yes  yes',
+  ].join('\n');
+  assert.deepEqual(parseListModels(out), [{ id: 'anthropic/claude-haiku-5-5' }, { id: 'google/gemini-x' }]);
+});
+
 test('parseListModels: 두 칸이 안 되는 깨진 줄과 중복 줄은 버리고 CRLF·앞뒤 공백을 받는다', () => {
   const out = [
     'warning: something before the table',
@@ -66,6 +77,20 @@ test('리스터: 경로를 못 찾으면 pi 실행 파일을 찾을 수 없다�
   const list = createPiModelLister({ findCli: () => null, run: async () => '' });
   assert.deepEqual(await list(), { ok: false, error: PI_NOT_FOUND_MESSAGE });
   assert.equal(PI_NOT_FOUND_MESSAGE, 'pi 실행 파일을 찾을 수 없습니다');
+});
+
+test('리스터: 경로 찾기가 던져도 결과 객체로 돌려주고 다음 호출은 다시 시도한다', async () => {
+  let calls = 0;
+  const list = createPiModelLister({
+    findCli: () => {
+      calls += 1;
+      if (calls === 1) throw new Error('boom');
+      return 'cli.js';
+    },
+    run: async () => `${HEADER}\nanthropic  claude-haiku-5-5  1M  128K  yes  yes\n`,
+  });
+  assert.deepEqual(await list(), { ok: false, error: 'boom' });
+  assert.deepEqual(await list(), { ok: true, models: [{ id: 'anthropic/claude-haiku-5-5' }] });
 });
 
 test('리스터: 실행 실패는 던지지 않고 결과 객체로 돌려주며 캐시하지 않는다', async () => {

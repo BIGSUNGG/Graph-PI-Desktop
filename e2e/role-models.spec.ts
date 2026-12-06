@@ -5,7 +5,7 @@
  * 실패 시나리오는 `GP_PI_BIN`·`APPDATA` 를 모두 빈 곳으로 돌려 `pi 실행 파일을 찾을 수 없습니다` 를 만든다.
  * 데이터·세션·Orca 는 격리 폴더와 픽스처(`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`·`GP_ORCA_FIXTURE`)를 쓴다.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -164,6 +164,44 @@ test('모델 목록을 못 읽어도 저장한 값은 남고 실패 사유가 �
       implementer: { model: null, thinking: null },
       reviewer: { model: null, thinking: 'low' },
     })
+
+  await app.close()
+})
+
+test('설정 파일을 쓸 수 없으면 대화상자를 닫지 않고 오류를 보이며 다시 저장하면 반영된다', async () => {
+  const fx = makeFixture()
+  // 저장 경로가 폴더면 rename 이 실패한다(파일 쓰기 실패를 흉내 낸다).
+  const settingsFile = join(fx.data, 'app-settings.json')
+  mkdirSync(settingsFile)
+  const { app, page } = await launch(fx, fx.fakeCli)
+
+  await page.locator('#settings-open').click()
+  await expect(page.locator('#dlg-models-loading')).toHaveCount(0, { timeout: 15_000 })
+  await page.getByLabel('구현자 모델').selectOption('opencode-go/deepseek-v4.1-flash')
+  await page.locator('#dialog').getByRole('button', { name: '저장' }).click()
+
+  const error = page.locator('#dlg-settings-save-error')
+  await expect(error).toBeVisible()
+  await expect(error).toContainText('설정을 저장하지 못했습니다: ')
+  await expect(error).toHaveAttribute('role', 'alert')
+  // 닫히지 않고 고른 값도 그대로이며 저장 버튼을 다시 누를 수 있다.
+  await expect(page.locator('#dialog select')).toHaveCount(10)
+  await expect(page.getByLabel('구현자 모델')).toHaveValue('opencode-go/deepseek-v4.1-flash')
+  await expect(page.locator('#dialog').getByRole('button', { name: '저장' })).toBeEnabled()
+
+  // 화면의 설정 값도 바뀌지 않았다: 취소하고 다시 열면 비어 있다.
+  await page.locator('#dialog').getByRole('button', { name: '취소' }).click()
+  await page.locator('#settings-open').click()
+  await expect(page.getByLabel('구현자 모델')).toHaveValue('')
+  await page.getByLabel('구현자 모델').selectOption('opencode-go/deepseek-v4.1-flash')
+
+  // 쓸 수 있게 되면(폴더를 치우면) 같은 대화상자에서 다시 저장되고 닫힌다.
+  rmSync(settingsFile, { recursive: true })
+  await page.locator('#dialog').getByRole('button', { name: '저장' }).click()
+  await expect(page.locator('#dialog')).toHaveCount(0)
+  await expect
+    .poll(() => (savedRoleModels(fx) as { implementer?: unknown } | undefined)?.implementer)
+    .toEqual({ model: 'opencode-go/deepseek-v4.1-flash', thinking: null })
 
   await app.close()
 })

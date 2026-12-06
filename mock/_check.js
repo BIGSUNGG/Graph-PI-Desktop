@@ -149,7 +149,7 @@ for (const w of M.worktrees) {
 }
 if (/M\.repo(?!s)/.test(js)) errs.push('M.repo still referenced');
 if (!js.includes('id="dlg-grepo-edit"')) errs.push('missing id="dlg-grepo-edit"');
-for (const f of ['dlg-gname-err', 'dlg-grepo-wrap', 'function groupNameError', 'dlg-pdel-excluded', 'dlg-models-loading', 'M.roomSessions[s.id] && s.id !== g.hubSessionId']) if (!js.includes(f)) errs.push('missing ' + f);
+for (const f of ['dlg-gname-err', 'dlg-grepo-wrap', 'function groupNameError', 'dlg-pdel-excluded', 'dlg-models-loading', 'dlg-settings-save-error', 'M.roomSessions[s.id] && s.id !== g.hubSessionId']) if (!js.includes(f)) errs.push('missing ' + f);
 if (M.sessions.some((s) => s.id === 's-infra-qa') && M.roomSessions['s-infra-qa']) errs.push('user-launched session must not be a room participant');
 // 사용자 그룹 생성 UI 는 없다(SPEC-bots 결정 7). 그룹은 봇이 만든다.
 for (const f of ['id="dlg-grepo"', 'id="dlg-gdup"', 'id="dlg-gprompt"', 'id="dlg-gname"', 'id="group-new"', 'groupCreateDialog', 'PRESET_INFO', 'data-preset="manual"']) {

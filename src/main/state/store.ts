@@ -9,6 +9,7 @@
  * 원칙
  * - 읽기 실패/깨진 JSON 은 기본값으로 떨어진다(throw 금지).
  * - 쓰기는 임시 파일 → rename 으로 원자적으로 바꾼다(부분 쓰기 방지).
+ * - 쓰기가 실패하면 `set` 이 던지고 메모리 값은 바뀌지 않는다(메모리 = 마지막으로 저장에 성공한 값). 호출자가 사용자에게 알릴지 정한다(설정 대화상자는 알리고, 마지막 그룹 기억 같은 보조 저장은 무시한다).
  */
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -19,6 +20,7 @@ import { ROLE_SLOTS, THINKING_LEVELS, emptyRoleModels } from '../../shared/contr
 
 export type SettingsStore = {
   get(): Settings;
+  /** 파일에 쓴 뒤 메모리 값을 바꾼다. 파일 쓰기가 실패하면 던지고 메모리 값은 그대로다. */
   set(patch: Partial<Settings>): Settings;
 };
 
@@ -33,8 +35,9 @@ export function createSettingsStore(filePath: string): SettingsStore {
       return cloneSettings(current);
     },
     set(patch: Partial<Settings>): Settings {
-      current = mergeSettings(current, patch);
-      writeSettings(filePath, current);
+      const next = mergeSettings(current, patch);
+      writeSettings(filePath, next);
+      current = next;
       return cloneSettings(current);
     },
   };
@@ -70,13 +73,13 @@ function writeSettings(filePath: string, settings: Settings): void {
     mkdirSync(dirname(filePath), { recursive: true });
     writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
     renameSync(temp, filePath);
-  } catch {
-    // 저장 실패가 앱을 죽이지 않게 한다. 메모리 값은 그대로 유지된다.
+  } catch (error) {
     try {
       rmSync(temp, { force: true });
     } catch {
       // 임시 파일 정리 실패는 무시한다.
     }
+    throw error;
   }
 }
 
@@ -97,6 +100,9 @@ function sanitizeSettings(input: unknown): Settings {
   };
 }
 
+/** 실행 인자로 못 쓰는 값(`"`·제어 문자). 저장해 두면 그 역할의 실행이 계속 실패하므로 경계에서 pi 기본값(null)으로 좁힌다(검토 04a L7). */
+const MODEL_UNSAFE = /[\p{Cc}"]/u;
+
 /** 역할 5칸 모두 채운다. 모르는 슬롯은 버리고, 빈 문자열·알 수 없는 사고 수준은 null(= pi 기본값)로 둔다. */
 function sanitizeRoleModels(input: unknown): RoleModels {
   const record = asRecord(input);
@@ -107,7 +113,7 @@ function sanitizeRoleModels(input: unknown): RoleModels {
     if (entry === null) continue;
     const model = asString(entry['model'])?.trim() ?? '';
     out[slot] = {
-      model: model === '' ? null : model,
+      model: model === '' || MODEL_UNSAFE.test(model) ? null : model,
       thinking: oneOf(entry['thinking'], THINKING_LEVELS),
     };
   }

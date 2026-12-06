@@ -61,7 +61,7 @@
 | 55 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 프로젝트 편집에서 사용 중인 저장소는 제거할 수 없다 | `프로젝트 편집`의 비활성 `제거` 버튼과 사용 중 문구 | `planning-project-edit.png` |
 | 56 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 프로젝트 삭제는 개수·미커밋 워크트리·병합 안 된 브랜치·지우지 않는 `제외한 항목`(메인 워크트리·현재 브랜치)을 보여 주고 이름을 입력해야 확인된다 | `프로젝트 삭제`의 목록·`#dlg-pdel-excluded`·되돌릴 수 없다는 문구·이름 입력 | `planning-project-delete.png` |
 | 57 | `docs/30-specs/SPEC-bots.md` §상태·오류 처리 | 저장소가 맞지 않는 그룹은 프로젝트로 옮길 수 없다. 프로젝트 그룹은 부모 저장소 입력이 없고 새 그룹 이름에 이름 규칙(금지 문자·예약어·같은 프로젝트 안 유일, 결정 24)을 적용한다 | `그룹 편집`의 `프로젝트` 선택·`#dlg-gname-err`·`#dlg-grepo-wrap` 숨김과 오류 문구 | `planning-group-move.png` |
-| 58 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 앱 설정에서 역할별 모델과 사고 수준을 정한다. 목록을 읽는 동안 `모델 목록을 읽는 중입니다…`를 보인다 | `앱 설정`의 5개 역할 행(모델·사고 수준)·`#dlg-models-loading` | `planning-role-models.png` |
+| 58 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 앱 설정에서 역할별 모델과 사고 수준을 정한다. 목록을 읽는 동안 `모델 목록을 읽는 중입니다…`를 보이고, 저장에 실패하면 대화상자를 열어 둔 채 `설정을 저장하지 못했습니다: <사유>`를 보인다 | `앱 설정`의 5개 역할 행(모델·사고 수준)·`#dlg-models-loading`·`#dlg-settings-save-error`(저장 실패는 대화상자를 닫지 않고 오류를 보임, 토스트 없음) | `planning-role-models.png` |
 | 59 | `docs/30-specs/SPEC-bots.md` §상태·오류 처리 (결정 21) | 삭제를 누르면 앱이 먼저 멈추고 목록을 다시 계산해, 처음 목록과 다르면 지우지 않고 새 목록으로 다시 보여 준다 | `프로젝트 삭제`의 `#dlg-pdel-changed` 경고(`role="alert"`)·비워진 이름 입력칸·바뀐 개수 | `planning-project-delete-changed.png` |
 | 60 | `docs/30-specs/SPEC-bots.md` §화면 요소·상태·오류 처리 | 삭제가 일부만 되고 멈춘 프로젝트는 사이드바에 `삭제 실패 · 다시 시도`로 남고 다시 시도하면 남은 항목만 지운다 | `임시 실험` 프로젝트의 `[data-proj-retry]` 줄과 `#dlg-pdel-last` 사유 | `planning-project-delete-retry.png` |
 

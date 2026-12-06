@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -107,6 +107,44 @@ test('set: 잘못된 값은 저장 전에 null 로 좁혀진다', () => {
     Object.assign(bad.hub, { model: '', thinking: 'bogus' });
     assert.deepEqual(store.set({ roleModels: bad }).roleModels.hub, { model: null, thinking: null });
   });
+});
+
+test('set: 실행 인자로 못 쓰는 모델 문자열(" 제어 문자)은 null 로 좁히고 `:free` 같은 값은 그대로 둔다', () => {
+  withTempFile((file) => {
+    const store = createSettingsStore(file);
+    const roleModels = emptyRoleModels();
+    roleModels.bot.model = 'a/b"c';
+    roleModels.hub.model = 'a/b' + String.fromCharCode(10) + 'c';
+    roleModels.planner.model = 'openrouter/vendor/model:free';
+    const saved = store.set({ roleModels });
+    assert.equal(saved.roleModels.bot.model, null);
+    assert.equal(saved.roleModels.hub.model, null);
+    assert.equal(saved.roleModels.planner.model, 'openrouter/vendor/model:free');
+  });
+});
+
+test('set: 파일 쓰기가 실패하면 던지고 메모리 값은 마지막으로 저장된 값 그대로다(임시 파일도 남지 않는다)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gp-store-fail-'));
+  try {
+    const file = join(dir, 'settings.json');
+    const store = createSettingsStore(file);
+    store.set({ view: 'history' });
+    // 저장 경로를 폴더로 바꿔 rename 을 실패시킨다.
+    rmSync(file);
+    mkdirSync(file);
+    const roleModels = emptyRoleModels();
+    roleModels.bot.model = 'a/b';
+    assert.throws(() => store.set({ roleModels }));
+    assert.equal(store.get().roleModels.bot.model, null);
+    assert.equal(store.get().view, 'history');
+    assert.deepEqual(readdirSync(dir), ['settings.json']);
+    // 다시 쓸 수 있게 되면 정상 저장된다.
+    rmSync(file, { recursive: true });
+    assert.equal(store.set({ roleModels }).roleModels.bot.model, 'a/b');
+    assert.equal(createSettingsStore(file).get().roleModels.bot.model, 'a/b');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('get/set 이 돌려준 roleModels 를 바꿔도 저장소와 기본값 객체는 영향을 받지 않는다', () => {

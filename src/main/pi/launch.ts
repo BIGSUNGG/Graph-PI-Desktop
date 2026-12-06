@@ -124,8 +124,11 @@ async function exists(file: string): Promise<boolean> {
   }
 }
 
-/** `resume-<n>.md` 중 아직 없는 가장 큰 번호 다음 번호. 이전 재개 파일을 덮어쓰지 않는다. */
-async function nextResumeFile(dir: string): Promise<string> {
+/**
+ * `resume-<n>.md` 를 가장 큰 기존 번호 다음부터 `wx`(없을 때만 생성)로 쓴다. 같은 세션 재개가 겹쳐 두 호출이 같은 번호를 골라도
+ * 나중 호출은 `EEXIST` 로 다음 번호를 써서 앞 프롬프트를 덮지 않는다(검토 04a M1).
+ */
+async function writeResumeFile(dir: string, prompt: string): Promise<string> {
   let max = 0;
   try {
     for (const name of await readdir(dir)) {
@@ -135,7 +138,15 @@ async function nextResumeFile(dir: string): Promise<string> {
   } catch {
     // 폴더가 아직 없으면 1번부터다.
   }
-  return join(dir, `resume-${max + 1}.md`);
+  for (let n = max + 1; ; n += 1) {
+    const file = join(dir, `resume-${n}.md`);
+    try {
+      await writeFile(file, prompt, { encoding: 'utf8', flag: 'wx' });
+      return file;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
 }
 
 export async function launchRoleSession(
@@ -162,8 +173,7 @@ export async function launchRoleSession(
 
     let firstPromptFile: string | null = null;
     if (req.resume !== undefined) {
-      firstPromptFile = await nextResumeFile(dir);
-      await writeFile(firstPromptFile, req.resume.prompt, 'utf8');
+      firstPromptFile = await writeResumeFile(dir, req.resume.prompt);
     } else {
       const first = sourceText(req.firstPrompt, sessionId);
       if (first !== null) {

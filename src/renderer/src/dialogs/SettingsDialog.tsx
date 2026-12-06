@@ -46,6 +46,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
   const actions = useDispatch();
   const [draft, setDraft] = useState<RoleModels>(() => cloneRoleModels(settings.roleModels));
   const [list, setList] = useState<ModelList>({ kind: 'loading' });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     const api = window.api;
@@ -116,6 +118,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
           </p>
         ) : null}
         <p className="hintx">비워 두면 pi 기본 모델을 씁니다. 변경은 새로 시작하는 세션부터 적용됩니다.</p>
+        {saveError !== null ? (
+          <p className="move-err" id="dlg-settings-save-error" role="alert">
+            설정을 저장하지 못했습니다: {saveError}
+          </p>
+        ) : null}
       </div>
 
       <div className="dialog-actions">
@@ -125,9 +132,15 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
         <button
           className="btn primary"
           type="button"
+          disabled={saving}
           onClick={() => {
-            actions.setRoleModels(draft);
-            onClose();
+            setSaving(true);
+            setSaveError(null);
+            void actions.setRoleModels(draft).then((error) => {
+              setSaving(false);
+              if (error === null) onClose();
+              else setSaveError(error);
+            });
           }}
         >
           저장

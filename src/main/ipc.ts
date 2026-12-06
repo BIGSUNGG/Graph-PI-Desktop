@@ -299,6 +299,15 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     }
   };
 
+  /** 마지막 그룹 기억은 보조 저장이라 파일 쓰기가 실패해도 그룹 만들기를 막지 않는다. */
+  const saveLastGroup = (groupId: string): void => {
+    try {
+      settings.set({ lastGroupId: groupId });
+    } catch {
+      // 기억하지 못해도 다음 실행에서 첫 그룹이 선택될 뿐이다.
+    }
+  };
+
   const statusOf = async (): Promise<AppStatus> => {
     const snapshot = orca.get();
     const harnessState = await availability(settings.get().lastGroupId);
@@ -606,7 +615,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         hubCwd,
       );
     }
-    settings.set({ lastGroupId: group.id });
+    saveLastGroup(group.id);
     push({ type: 'status', status: await statusOf() });
     return { ok: true, groupId: group.id, error: null };
   });

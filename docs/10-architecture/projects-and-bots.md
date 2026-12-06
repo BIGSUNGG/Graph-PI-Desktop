@@ -637,6 +637,26 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - `paths.ts`: `workspacesDir()`(env `GRAPH_PI_WORKSPACES_DIR`, 없으면 `~/orca/workspaces`), `projectsFile()`, `projectsDir()`, `projectStateFile(projectId)`, `launchDir(sessionId)`를 더했다. `paths.test.ts`가 `launchDir`이 `launchDirOf`와 같은 경로인지 본다. `projectStateFile`이 하네스 패키지의 같은 규칙인지는 단위 10 테스트가 본다.
 - `registerIpc`는 `projects: ProjectStore`를 받고 `app:status`가 `projects`를 싣는다. 프로젝트를 만들고 지우는 IPC는 이후 단위(12~)에서 더한다.
 
+### 배치 A 검토 반영 (review-04a)
+
+`C:/tmp/gpd-bots/review-04a.md`(높음 0·중간 2·낮음 11)를 반영했다. 고친 것은 재현하는 단위 테스트를 먼저 두었다.
+
+| ID | 결과 | 내용 |
+| --- | --- | --- |
+| M1 | 고침 | 재개 프롬프트 파일을 `wx`(없을 때만 생성)로 쓰고 `EEXIST`면 다음 번호로 넘어간다(`launch.ts` `writeResumeFile`). 세 재개를 `Promise.all`로 겹쳐 부르는 테스트가 세 파일이 서로 다른 내용으로 남는지 본다 |
+| M2 | 고침 | 설정 저장 실패를 사용자에게 보인다. `SettingsStore.set`은 파일에 쓴 뒤에만 메모리 값을 바꾸고 쓰기 실패는 던진다. `setRoleModels`는 `app:settings:set` 결과를 기다려 실패 사유를 돌려주고, 대화상자는 닫지 않고 `설정을 저장하지 못했습니다: <사유>`(`role="alert"`)를 보인다. 화면의 설정 값도 바꾸지 않는다. 토스트는 쓰지 않는다(결정 25). 마지막 그룹 기억(`saveLastGroup`)은 보조 저장이라 실패해도 그룹 만들기를 막지 않는다. SPEC 상태·오류 표·목업(`#dlg-settings-save-error`)·e2e(`role-models.spec.ts` 세 번째 시나리오)를 같이 고쳤다 |
+| L3 | 고침 | `pickTerminalHandle`·`pickRepoId`가 실측 키(`terminal.handle`·`repo.id`)만 읽는다. 추측 키를 받던 테스트는 "받지 않는다"로 바꿨다 |
+| L4 | 설계에 적음 | `hideRepo`·`closeTerminal`·`registerFolder`는 인터페이스일 뿐 호출부가 없다. 호출하는 단위(12 이후)는 앱이 기록한 `folderRepoId`·`hubRepoId`·터미널 핸들만 넘긴다(삭제 안전, 결정 16·21·22). 호출부와 함께 테스트한다 |
+| L5 | 고침 | `findCli()`를 `try` 안으로 옮기고 `pending`은 `finally`에서 비운다. 던지는 `findCli` 테스트가 다음 호출의 재시도를 본다 |
+| L6 | 고침 | `parseListModels`는 머리글과 칸 수가 같은 줄만 읽는다(실제 pi 1.6.1 162줄이 모두 6칸, 읽은 모델 161개 그대로). `warning: foo bar`·`Update available: …` 줄은 모델이 아니다 |
+| L7 | 고침 | 저장소가 모델 문자열의 `"`·제어 문자를 `null`로 좁힌다(`launch.ts`가 거부하는 값과 같은 규칙). `:free` 값은 그대로다 |
+| L8 | 고침 | 테스트의 PowerShell shim 경로도 `'`류 5자 인용을 쓴다. shim은 실제 `pi.ps1`이 아니라 함수이고 `pi.ps1` 경유 실행은 [미실측]이라고 테스트 주석에 적었다 |
+| L9 | 고침 | `findPiCli`에 `shortcut:` 주석(npm 전역 경로를 바꾼 PC는 못 찾는다, `npm root -g` 측정 뒤 후보 추가)을 달았다 |
+| L1 | 반영 안 함 | 예약어 `Bot`·`사용자`를 대소문자 구분으로 비교하는 것은 SPEC이 대소문자를 말하지 않아 임의로 바꿀 수 없다. 사용자 결정이 필요하다 |
+| L2 | 반영 안 함 | (a) 세션 표시 이름이 빈 값일 때의 문구는 SPEC에 없다. 임의로 만들지 않고 `NAME_FORBIDDEN_MESSAGE`를 쓴다(단위 5 기록). (b) 그룹 `허브`를 허용하면서 금지 문구에 `허브`가 있는 점도 SPEC 문구 결정이 필요하다. 둘 다 사용자 결정 대기 |
+| L10 | 반영 안 함 | `parseLeadingMention(text, names)`·`routeUserInput(parsed, participants)` 시그니처는 설계 표가 정했다. 같은 `participants`에서 이름을 뽑아 두 함수에 넘기는 호출부(`room.ts`, 단위 13 이후)가 한 곳이라 어긋날 일이 없고, 그 호출부 테스트가 둘을 함께 본다 |
+| L11 | 반영 안 함 | Windows 예약 장치 이름(`CON`·`NUL`·`COM1` 등) 거부는 SPEC에 없는 새 정책이고 [미실측]이다. 사용자 결정과 실측이 필요하다 |
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]
