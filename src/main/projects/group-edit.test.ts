@@ -12,6 +12,7 @@ import {
   MOVE_ORCA_REQUIRED_MESSAGE,
   MOVE_WORKTREE_UNKNOWN_MESSAGE,
   createGroupEditor,
+  groupSavePartialMessage,
   moveNameClashMessage,
   moveRepoMissingMessage,
 } from './group-edit.ts';
@@ -267,6 +268,72 @@ test('편집: 없는 그룹·삭제 중인 프로젝트의 그룹은 막는다',
     const group = await groups.create({ ...BASE, projectId: nimbus.id });
     await projects.setDeleting(nimbus.id, { startedAt: 'x', lastError: null });
     assert.deepEqual(await editor.update({ groupId: group.id, name: '새', note: '' }), { ok: false, error: GROUP_PROJECT_DELETING_MESSAGE });
+  } finally {
+    cleanup();
+  }
+});
+
+test('저장(결정 45): 이동과 이름·메모를 한 요청으로 저장하고, 이름은 옮겨 갈 프로젝트의 그룹과 비교한다', async () => {
+  const { groups, nimbus, editor, cleanup } = await setup();
+  try {
+    const group = await groups.create({ ...BASE, name: '로그인' });
+    const result = await editor.update({ groupId: group.id, name: '인증', note: '메모', parentRepo: 'C:/ignored', projectId: nimbus.id });
+    assert.deepEqual(result, { ok: true, error: null });
+    const saved = groups.get(group.id);
+    assert.equal(saved?.projectId, nimbus.id);
+    assert.equal(saved?.name, '인증');
+    assert.equal(saved?.note, '메모');
+    assert.equal(saved?.parentRepo, 'C:/legacy', '프로젝트 그룹이 되면 부모 저장소는 받지 않는다');
+    // 프로젝트 없음 으로 빼면서 부모 저장소를 함께 저장한다.
+    const back = await editor.update({ groupId: group.id, name: '인증', note: '', parentRepo: 'C:/new', projectId: null });
+    assert.equal(back.ok, true);
+    assert.equal(groups.get(group.id)?.projectId, null);
+    assert.equal(groups.get(group.id)?.parentRepo, 'C:/new');
+  } finally {
+    cleanup();
+  }
+});
+
+test('저장(결정 45): 이동 검사에 걸리면 이름·메모도 저장하지 않는다', async () => {
+  const { groups, nimbus, editor, cleanup } = await setup();
+  try {
+    const group = await groups.create({ ...BASE });
+    await groups.linkWorktree(group.id, 'wt-api', 'C:/wt/api');
+    const result = await editor.update({ groupId: group.id, name: '새 이름', note: '새 메모', projectId: nimbus.id });
+    assert.deepEqual(result, { ok: false, error: moveRepoMissingMessage(['api'], 'Nimbus') });
+    const unchanged = groups.get(group.id);
+    assert.equal(unchanged?.projectId, null);
+    assert.equal(unchanged?.name, '로그인');
+    assert.equal(unchanged?.note, '');
+  } finally {
+    cleanup();
+  }
+});
+
+test('저장(결정 45): 새 이름이 옮겨 갈 프로젝트에서 겹치면 이동도 저장하지 않는다', async () => {
+  const { groups, nimbus, editor, cleanup } = await setup();
+  try {
+    await groups.create({ ...BASE, name: '결제', projectId: nimbus.id });
+    const group = await groups.create({ ...BASE, name: '로그인' });
+    const result = await editor.update({ groupId: group.id, name: '결제', note: '', projectId: nimbus.id });
+    assert.deepEqual(result, { ok: false, error: '이미 있는 그룹 이름입니다.' });
+    assert.equal(groups.get(group.id)?.projectId, null);
+    assert.equal(groups.get(group.id)?.name, '로그인');
+  } finally {
+    cleanup();
+  }
+});
+
+test('저장(결정 45): 이름·메모 저장이 실패하면 이동은 저장됐다고 알린다', async () => {
+  const { groups, projects, nimbus, cleanupDeps, cleanup } = await setup();
+  try {
+    const group = await groups.create({ ...BASE });
+    const failing = { ...groups, update: () => Promise.reject(new Error('디스크 가득')) } as typeof groups;
+    const editor = createGroupEditor({ groups: failing, projects, repoPathOfWorktree: () => null, ...cleanupDeps });
+    const result = await editor.update({ groupId: group.id, name: '새 이름', note: '', projectId: nimbus.id });
+    assert.deepEqual(result, { ok: false, error: groupSavePartialMessage('디스크 가득') });
+    assert.equal(groups.get(group.id)?.projectId, nimbus.id, '이동은 저장됐다');
+    assert.equal(groups.get(group.id)?.name, '로그인');
   } finally {
     cleanup();
   }

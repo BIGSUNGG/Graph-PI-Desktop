@@ -1,7 +1,7 @@
 /**
  * 그룹 편집 대화상자(목업 `groupEditDialog`, 결정 17·24).
  * 이름·프로젝트(그룹을 옮기는 유일한 화면)·메모를 고치고, `그룹 삭제` 로 삭제 확인 대화상자를 연다.
- * `부모 저장소` 입력은 `프로젝트 없음` 그룹에만 있다. 이름을 바꾸거나 옮겨도 그룹 폴더와 허브 세션은 그대로다.
+ * 저장은 이동·이름·메모를 한 요청(`group:update`)으로 보낸다(결정 45). `부모 저장소` 입력은 `프로젝트 없음` 그룹에만 있다. 이름을 바꾸거나 옮겨도 그룹 폴더와 허브 세션은 그대로다.
  * 오류는 고르는 즉시 role=alert 로 보이고 저장을 막는다: 이름은 같은 프로젝트 안에서 겹치지 않아야 하고(`validateGroupName`),
  * 옮기기는 main 의 검사(`group:move` 의 `dryRun`: 워크트리가 쓰는 저장소가 대상 프로젝트에 있어야 한다)를 그대로 쓴다.
  */
@@ -68,18 +68,12 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
   const save = async (): Promise<void> => {
     setBusy(true);
     setSaveError(null);
-    if (moving) {
-      const moved = await invokeApi('group:move', { groupId: group.id, projectId: target });
-      if (moved === null || !moved.ok) {
-        setBusy(false);
-        setSaveError(moved === null ? REQUEST_FAILED_MESSAGE : (moved.error ?? '옮길 수 없습니다.'));
-        return;
-      }
-    }
+    // 결정 45: 이동·이름·메모를 한 요청으로 보낸다. main 이 저장 전에 모두 검사하므로 일부만 저장되는 일이 없다.
     const updated = await invokeApi('group:update', {
       groupId: group.id,
       name: name.trim(),
       note,
+      projectId: target,
       ...(target === null ? { parentRepo } : {}),
     });
     setBusy(false);
