@@ -678,8 +678,10 @@
   </aside>
 
   <main class="main">
-    <div class="banner hidden" id="banner" role="status"><span class="dot"></span><span>Orca 연결 없음 — 지난 세션만 표시합니다</span><button class="btn ghost" id="banner-retry">다시 연결</button><button class="btn ghost" id="banner-close" type="button" aria-label="배너 닫기">×</button></div>
-    <div class="banner hidden" id="harness-banner" role="status"><span class="dot"></span><span>Pi 하네스 패키지 없음 — Goal·List·Loop·Audit·TODO·에이전트 기능이 비활성입니다</span><button class="btn ghost" id="harness-banner-close" type="button" aria-label="배너 닫기">×</button></div>
+    <div class="banner-live" id="banner-live" role="status">
+      <div class="banner hidden" id="banner"><span class="dot"></span><span>Orca 연결 없음 — 지난 세션만 표시합니다</span><button class="btn ghost" id="banner-retry">다시 연결</button><button class="btn ghost" id="banner-close" type="button" aria-label="배너 닫기">×</button></div>
+      <div class="banner hidden" id="harness-banner"><span class="dot"></span><span>Pi 하네스 패키지 없음 — Goal·List·Loop·Audit·TODO·에이전트 기능이 비활성입니다</span><button class="btn ghost" id="harness-banner-close" type="button" aria-label="배너 닫기">×</button></div>
+    </div>
     <header class="topbar">
       <div><h1 id="view-title">상태 보드</h1><p class="sub" id="view-sub"></p></div>
       <div class="actions" id="top-actions"></div>

@@ -310,8 +310,10 @@ if (new Set(pendingGroups).size < 2) errs.push('AI-04: need pending questions in
 if (!M.groups.some((g) => g.project === null && pendingGroups.includes(g.id))) errs.push('AI-04: need a pending question in a group without project');
 if (!M.botQuestions.some((q) => q.status === 'pending')) errs.push('AI-04: need a pending bot question (project total = bot + groups)');
 // UX-02: 배너는 role="status" 이고 × 로 닫는다. 닫은 배너만 숨기고(키로 기억), 문제가 풀리면 잊는다.
+// 라이브 영역은 배너가 없을 때도 DOM 에 있어야 보조기술이 배너가 생길 때 읽는다: 두 배너를 감싼 래퍼가 role="status" 를 갖고 배너 자신은 갖지 않는다(중첩 라이브 영역 방지).
+if (!/<div class="banner-live" id="banner-live" role="status">\s*<div class="banner hidden" id="banner">[\s\S]*?<div class="banner hidden" id="harness-banner">[\s\S]*?<\/div>\s*<\/div>\s*<header class="topbar">/.test(html)) errs.push('UX-02: #banner and #harness-banner must sit inside <div class="banner-live" role="status">');
 for (const id of ['banner', 'harness-banner']) {
-  if (!new RegExp('<div class="banner hidden" id="' + id + '" role="status">').test(html)) errs.push('UX-02: #' + id + ' needs role="status"');
+  if (new RegExp('id="' + id + '"[^>]*role="status"').test(html)) errs.push('UX-02: #' + id + ' must not carry its own role="status" (the .banner-live wrapper does)');
   if (!new RegExp('id="' + (id === 'banner' ? 'banner-close' : 'harness-banner-close') + '"[^>]*aria-label="배너 닫기"').test(html)) errs.push('UX-02: #' + id + ' needs a close button named 배너 닫기');
 }
 for (const f of ['function dismissBanner', 'dismissed: {}', 'delete state.dismissed[keys.orca]', 'delete state.dismissed[keys.harness]', 'return { orca: "orca-off", harness: "harness-missing:" + state.group }']) if (!js.includes(f)) errs.push('missing UX-02 hook ' + f);
