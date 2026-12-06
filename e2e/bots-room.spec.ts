@@ -341,15 +341,17 @@ test('설명이 없는 선택지는 라벨만 보이고 설명이 있는 선택�
     { label: 'web', description: '프런트엔드' },
     { label: '공통', description: '' },
     { label: '공백', description: '   ' },
+    // 손으로 고친 파일·옛 레코드처럼 description 필드 자체가 없는 선택지도 카드를 깨뜨리지 않는다(상태 파일은 봉투만 검증한다).
+    { label: '필드없음' } as unknown as QuestionOption,
   ]
   await withApp(
     async (page) => {
       const card = page.locator('#bots-log .room-q [data-question-id="q-empty"]')
       await expect(card).toBeVisible()
-      await expect(card.getByRole('button')).toHaveCount(3)
+      await expect(card.getByRole('button')).toHaveCount(4)
       await expect(card.getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
-      // 설명이 비면(공백만 있어도) 접근 이름은 라벨뿐이고 ` —` 꼬리가 없다.
-      for (const label of ['공통', '공백']) {
+      // 설명이 비면(공백만 있어도·필드가 없어도) 접근 이름은 라벨뿐이고 ` —` 꼬리가 없다.
+      for (const label of ['공통', '공백', '필드없음']) {
         const button = card.getByRole('button', { name: label, exact: true })
         await expect(button).toBeVisible()
         await expect(button).toHaveAccessibleName(label)

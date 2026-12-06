@@ -101,7 +101,8 @@ export function QuestionCardBody(props: {
                 }}
               >
                 <b>{option.label}</b>
-                {option.description.trim() === '' ? null : ` — ${option.description}`}
+                {/* 상태 파일은 봉투만 검증해 description 가 없는 옛 레코드·손으로 고친 줄도 올 수 있다. */}
+                {typeof option.description === 'string' && option.description.trim() !== '' ? ` — ${option.description}` : null}
               </button>
             ))}
           </div>

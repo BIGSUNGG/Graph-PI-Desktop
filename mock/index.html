@@ -1727,7 +1727,7 @@
     var qq = q.questions[0];
     var opts = qq.options.map(function (o, i) {
       return '<button class="q-opt" data-act="ask-answer" data-q="' + esc(q.id) + '" data-opt="' + i + '">'
-        + '<b>' + esc(o.label) + '</b> — ' + esc(o.description) + '</button>';
+        + '<b>' + esc(o.label) + '</b>' + (o.description && o.description.trim() ? ' — ' + esc(o.description) : '') + '</button>';
     }).join("");
     return '<div class="' + (compact ? "chat-question" : "sup-question") + '">'
       + '<div class="' + (compact ? "cq-h" : "q-h") + '">? 에이전트 질문 · ' + esc(qq.header) + '</div>'
