@@ -24,7 +24,7 @@ tags: []
 | [[20-decisions/ADR-0009-hub-command-channel]] | active | 허브의 보드 조작(삭제·이름 변경)을 하네스 command 레코드로 전달하고 앱이 실행 |
 | [[20-decisions/ADR-0010-board-background-gradient]] | active | 보드 배경은 CSS 그라디언트로 칠하고 `.graph-wrap` 에만 적용, 설정 토글로 켜고 끈다 |
 | [[20-decisions/ADR-0011-project-and-bot-coordinator]] | active | 프로젝트(저장소 묶음) ⊃ 그룹 구조와 프로젝트당 봇 코디네이터, 그룹은 봇이 만들고 사용자 그룹 생성 경로는 없앤다 |
-| [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]] | active | 봇·허브·역할 세션을 `orca agent launch` 가 아니라 `orca terminal create --command pi …` 로 띄워 도구 제한·세션 id·지시문을 인자로 준다 |
+| [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]] | active | 봇·허브·역할 세션을 `orca agent launch` 가 아니라 `orca terminal create --command pi …` 로 띄워 도구 제한(`--exclude-tools`·`--no-extensions --no-mcp`)·세션 id·지시문을 인자로 준다 |
 | [[20-decisions/ADR-0013-project-scope-harness-channel]] | active | 하네스에 프로젝트 범위(`--project`)와 `create-group`·`create-session` 명령을 더해 봇↔허브↔세션 메시지와 생성 요청을 같은 채널로 처리한다 |
 
 ## 작성 규칙

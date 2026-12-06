@@ -14,10 +14,10 @@ tags: [adr, launch, pi, orca, terminal]
 
 지금 허브는 `orca agent launch --agent pi --worktree path:<cwd> --prompt …`로 시작한다(`src/main/orca/agents.ts:24`). 봇·허브에는 pi 실행 인자가 더 필요하다.
 
-- 코디네이터 제한: `--exclude-tools read,edit,write`([[30-specs/SPEC-bots]] 결정 8)
+- 코디네이터 제한: `--exclude-tools read,edit,write --no-extensions --no-mcp`([[30-specs/SPEC-bots]] 결정 8·20)
 - 지시문: `--append-system-prompt`
 - 역할별 모델: `--model`, `--thinking`([[30-specs/SPEC-bots]] 결정 12)
-- 세션 식별: `--session-id`(세션 파일 id를 앱이 미리 알아 별칭·질문·메시지를 연결), `--name`
+- 세션 식별: `--session-id`(세션 파일 id를 앱이 미리 알아 별칭·질문·메시지를 연결). `--name`은 쓰지 않는다(앱이 `session_info`를 읽지 않고, 이름이 명령줄에 들어가면 쉘 인용 위험만 커진다)
 
 2026-12-06에 Orca 1.4.282, pi 1.6.1에서 측정했다. 측정 폴더·산출물은 [[10-architecture/projects-and-bots]]의 실측 절에 있다.
 
@@ -29,11 +29,12 @@ tags: [adr, launch, pi, orca, terminal]
 
 봇·허브·기획자·구현자·리뷰어 세션은 `orca terminal create --worktree path:<cwd> --title <표시 이름> --command "<pi …>" --json`로 시작한다. 명령 줄은 `src/main/pi/launch.ts`가 조립한다.
 
-- 인자 조립(`buildPiArgs`): 봇·허브에만 `--exclude-tools read,edit,write`, 역할 모델이 있을 때만 `--model`·`--thinking`, 항상 `--session-id <새 id>`·`--name "<표시 이름>"`, `--append-system-prompt <지시문 파일>`, 첫 프롬프트는 `@<파일>`.
-- 쉘 인용(`toShellCommand`): 시작 쉘에 맞춘다. 기본 쉘(PowerShell)은 작은따옴표로 인용하고 `'`는 `''`로 바꾼다. 쉘은 `--shell`로 명시한다. 그 밖의 쉘(WSL·bash)은 [미실측]이라 지원하지 않는다.
+- 인자 조립(`buildPiArgs`): 봇·허브에만 `--exclude-tools read,edit,write --no-extensions --no-mcp`, 역할 모델이 있을 때만 `--model`·`--thinking`, 항상 `--session-id <새 id>`, `--append-system-prompt <지시문 파일>`, 첫 프롬프트는 `@<파일>`. 빈 인자와 `"`가 든 인자는 만들지 않고, 사용자·에이전트가 지은 이름은 명령줄에 넣지 않는다(탭 제목 `--title`은 쉘을 지나지 않는 argv다).
+- 쉘 인용(`toShellCommand`): PowerShell 전용이다. 모든 인자를 작은따옴표로 감싸고 `'`·`‘`·`’`·`‚`·`‛`(PowerShell은 이 다섯 문자를 모두 작은따옴표로 취급한다)를 두 번 겹쳐 쓴다. 줄바꿈·제어 문자가 든 인자는 시작 전에 오류로 돌려준다. 명령 앞에 `$env:GRAPH_PI_DATA_DIR='<앱 데이터 폴더>'; `를 붙여 하네스 CLI가 앱과 같은 폴더를 쓰게 한다. 쉘은 `--shell powershell.exe`로 명시한다. `cmd`·WSL·bash는 지원하지 않는다.
 - 지시문·첫 프롬프트는 `<dataDir>/launch/<sessionId>/`에 파일로 쓰고 경로만 인자로 준다(길이·특수문자 문제를 피한다).
 - 시작 전에 작업 폴더가 Orca 작업공간이어야 한다. 등록되지 않은 폴더는 `orca terminal create`도 `orca agent launch`도 `selector_not_found`로 거부했다. 프로젝트 폴더와 그룹 폴더는 시작 전에 `orca repo add --path <폴더> --kind folder`로 등록한다.
 - 같은 `--session-id`로 같은 폴더에서 다시 시작하면 같은 세션 파일을 이어 쓴다(재개). 앱이 세션 id를 안다.
+- 앱이 기록한 모든 역할 세션(봇·허브·기획자·구현자·리뷰어)의 재개는 `launchRoleSession({ resume: true, prompt })` 한 곳을 지난다: 같은 `--session-id`, 같은 제한·모델 인자, 시스템 프롬프트 파일을 다시 주고, 이어 보낼 프롬프트는 `@<launch/<세션 id>/resume-<n>.md>`로 준다. `orca agent launch`로 재개하면 제한·모델이 사라진다. 역할이 없는 수동 세션만 `launchPi`를 쓴다.
 - 파일 경로·세션 표시 이름은 앱이 저장한 별칭(`sessionNames`)과 역할(`sessionRoles`)로 이어진다.
 
 ## 대안 (Alternatives)
@@ -43,17 +44,18 @@ tags: [adr, launch, pi, orca, terminal]
 | `orca agent launch --model --effort` 유지 | 쉘 인용이 필요 없고 Orca가 인자를 구성한다 | `--exclude-tools`(결정 8)와 `--session-id`를 줄 수 없다. 세션 id를 미리 알 수 없다 | 제외 |
 | 폴더의 `.pi/settings.json`에 도구 제한을 둔다 | 실행 인자가 필요 없다 | 프로젝트 설정은 신뢰 확인이 필요하고, 하위 폴더 적용은 [미실측]이다. 앱 설정이 아닌 파일이 늘어난다 | 제외 |
 | 허브가 bash로 `orca worktree create --agent pi --model …`를 직접 실행 | 앱 코드가 줄어든다 | 세션 id를 모르고, 그룹·저장소 연결을 앱이 강제할 수 없다. 모델·역할 설정을 적용할 수 없다 | 제외 |
+| 이름·지시문을 명령줄에 직접 넣는다 | 파일을 안 만든다 | 에이전트가 지은 이름의 `’` 하나로 인용이 끝나 뒤의 명령이 실행된다(pwsh 7 실측 재현), 줄바꿈이 한 줄 명령을 깨뜨린다 | 제외 |
 | pi를 앱이 자식 프로세스로 직접 띄운다 | 인용 문제가 없다 | Orca 터미널·보드 표시·`terminal send`와 어긋난다. [[20-decisions/ADR-0001-standalone-ade-over-orca-plugin]]의 'Orca를 엔진으로 쓴다'와 다르다 | 제외 |
 
 ## 결과 (Consequences)
 
 - 장점: 모든 pi 인자를 줄 수 있다. 세션 id를 미리 알아 별칭·역할·질문을 연결한다. 터미널 PTY라 `terminal send`가 동작한다.
-- 단점: 쉘별 인용 코드가 필요하다(PowerShell·cmd만 측정). 시작 전에 폴더 등록이 필요하다. 지금 `src/main/orca/agents.ts`의 허브 시작도 같은 등록이 없으면 이 Orca 버전에서 실패한다(측정: 등록되지 않은 폴더 → `selector_not_found`).
+- 단점: PowerShell 인용 코드가 필요하다(pwsh 7과 Windows PowerShell 5.1에서 측정: 5.1은 인자 안의 `"`와 빈 인자를 지우므로 만들지 않는다). 시작 전에 폴더 등록이 필요하다. 지금 `src/main/orca/agents.ts`의 허브 시작도 같은 등록이 없으면 이 Orca 버전에서 실패한다(측정: 등록되지 않은 폴더 → `selector_not_found`).
 - 되돌리기 비용: `launch.ts`와 `createTerminal` 래퍼를 지우고 `launchAgent`로 돌리면 되지만 `--exclude-tools`·`--session-id` 기능은 잃는다.
 
 ## 후속 작업
 
-- 구현 단계 실측: 확장·MCP 도구까지 `--exclude-tools`가 막는지, 실제 모델로 같은 `--session-id` 재개, `pi:send`가 허브에 동작하는지.
+- 구현 단계 실측: 실제 모델로 같은 `--session-id` 재개, `pi:send`가 허브에 동작하는지, Windows PowerShell 5.1의 `Restricted` 실행 정책에서 명령이 도는지(모두 [미실측]). 확장·MCP 도구는 결정 20의 `--no-extensions --no-mcp`로 끈다.
 - Orca에 `repo rm`이 없다. 프로젝트 삭제 때 앱이 만든 폴더 작업공간은 `orca repo hide`로 숨긴다(폴더가 이미 지워진 상태에서의 동작은 [미실측]).
 
 ## 관련 문서
