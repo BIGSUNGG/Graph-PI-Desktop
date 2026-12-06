@@ -10,15 +10,12 @@ import type {
   AgentCommandAction,
   AgentCommandArgs,
   AgentCommandRecord,
-  AgentCommandStatus,
   AgentMessageRecord,
-  AgentMessageStatus,
   AuditGate,
   AuditRecord,
   AuditScope,
   AuditVerdict,
   GoalRecord,
-  GoalStatus,
   GroupEnvelope,
   HarnessEnvelope,
   HarnessRecord,
@@ -28,21 +25,19 @@ import type {
   ListItemState,
   LoopDirection,
   LoopRecord,
-  LoopStatus,
   LoopStopReason,
   PauseReason,
   ProjectEnvelope,
   QuestionRecord,
-  QuestionStatus,
   TodoRecord,
   TodoScope,
-  TodoStatus,
 } from '../../../src/shared/contract/harness.ts';
 import type { PresetKind } from '../../../src/shared/contract/app.ts';
 import type { SessionRole } from '../../../src/shared/contract/bots.ts';
 import { execFileSync } from 'node:child_process';
 import { COMMAND_HELP, COMMON_FLAGS, COMMANDS, SUBCOMMANDS, invocationFor, renderHelp, suggest } from './cli-help.ts';
 import type { CommandName } from './cli-help.ts';
+import { ANY_STATUS_VALUES, GOAL_STATUSES, LOOP_STATUSES, TODO_STATUSES, contractValues, statusValuesOf } from './contract-values.ts';
 import { makeEnvelope } from './envelope.ts';
 import { dataDir } from './paths.ts';
 import { projectView } from './project-view.ts';
@@ -84,23 +79,6 @@ class UsageError extends Error {
   }
 }
 
-/**
- * 계약 유니언에서 허용 목록에 없는 값 — 목록이 계약을 다 담았으면 never 다.
- * `as const satisfies readonly X[]` 는 "목록의 값이 계약에 있다"만 증명하므로, 반대 방향(계약 ⊆ 목록)을 이 타입으로 증명한다.
- */
-type MissingContractValues<Union extends string, List extends readonly Union[]> =
-  Exclude<Union, List[number]> extends never
-    ? unknown
-    : { readonly missingContractValues: Exclude<Union, List[number]> };
-
-/**
- * 허용 목록을 계약 유니언에 묶는다. 계약에 값이 늘었는데 목록에 없으면 인자 타입이
- * `List & { missingContractValues: … }` 가 되어 이 호출이 컴파일 오류가 난다 — 목록 수정을 강제한다.
- */
-function contractValues<Union extends string>() {
-  return <List extends readonly Union[]>(list: List & MissingContractValues<Union, List>): List => list;
-}
-
 /** 허브가 요청하는 보드 조작 이름 — 계약 값만 받는다(commandAction 이 실행 가능한 값으로 좁힌다). */
 const COMMAND_ACTIONS = contractValues<AgentCommandAction>()([
   'remove-worktree',
@@ -127,7 +105,6 @@ const AUDIT_GATES = contractValues<AuditGate>()(['passed', 'pending', 'none'] as
  * 값 유니언 플래그의 허용 값 — `contractValues` 가 계약 값과의 양방향 일치를 컴파일 시점에 증명한다.
  * 오타나 낡은 값을 상태 파일에 조용히 기록하지 않으려는 검증의 근거다.
  */
-const GOAL_STATUSES = contractValues<GoalStatus>()(['active', 'auditing', 'complete', 'paused', 'aborted'] as const);
 const PAUSE_REASONS = contractValues<PauseReason>()([
   'user',
   'agent',
@@ -139,22 +116,10 @@ const PAUSE_REASONS = contractValues<PauseReason>()([
   'blocked',
 ] as const);
 const LIST_STATES = contractValues<ListItemState>()(['queued', 'active'] as const);
-const LOOP_STATUSES = contractValues<LoopStatus>()([
-  'idle',
-  'running',
-  'waiting',
-  'paused',
-  'done',
-  'stopped',
-] as const);
 const LOOP_DIRECTIONS = contractValues<LoopDirection>()(['min', 'max'] as const);
-const TODO_STATUSES = contractValues<TodoStatus>()(['todo', 'doing', 'done'] as const);
 const TODO_SCOPES = contractValues<TodoScope>()(['session', 'group'] as const);
 const AUDIT_VERDICTS = contractValues<AuditVerdict>()(['approved', 'rejected', 'impossible', 'error'] as const);
 const AUDIT_SCOPES = contractValues<AuditScope>()(['session', 'parent', 'group'] as const);
-const QUESTION_STATUSES = contractValues<QuestionStatus>()(['pending', 'answered', 'canceled'] as const);
-const MESSAGE_STATUSES = contractValues<AgentMessageStatus>()(['pending', 'delivered', 'failed'] as const);
-const COMMAND_STATUSES = contractValues<AgentCommandStatus>()(['pending', 'done', 'failed'] as const);
 const RECORD_TYPES = contractValues<HarnessRecordType>()([
   'goal',
   'list_item',
@@ -165,24 +130,6 @@ const RECORD_TYPES = contractValues<HarnessRecordType>()([
   'message',
   'command',
 ] as const);
-
-/**
- * `show --type` 별 `--status` 허용 값. 키가 계약 유니언이라 레코드 종류가 늘면 여기서 컴파일 오류가 난다.
- * list_item·audit 는 `status` 가 아니라 `state` 를 가지므로 비워 둔다(`--status` 에 걸리는 레코드가 없다).
- */
-const STATUS_VALUES: Record<HarnessRecordType, readonly string[]> = {
-  goal: GOAL_STATUSES,
-  list_item: [],
-  loop: LOOP_STATUSES,
-  audit: [],
-  todo: TODO_STATUSES,
-  question: QUESTION_STATUSES,
-  message: MESSAGE_STATUSES,
-  command: COMMAND_STATUSES,
-};
-
-/** `--type` 없이 `--status` 만 줄 때 허용하는 값 — 모든 종류의 상태 값 합집합. */
-const ANY_STATUS_VALUES: readonly string[] = [...new Set(Object.values(STATUS_VALUES).flat())];
 
 /** 명령별 값 검증 규칙 — 계약 유니언 값을 받는 플래그를 모두 적는다(build() 를 읽어 확인한 목록). */
 const VALUE_RULES: Partial<Record<CommandName, readonly (readonly [string, readonly string[]])[]>> = {
@@ -424,9 +371,9 @@ function showFilterLines(command: CommandName, args: Args): string[] | null {
       ? null
       : [`--status 값 '${status}' 는 쓸 수 없습니다. 허용 값: ${ANY_STATUS_VALUES.join('|')}`, helpLine(command)];
   }
-  const allowed = STATUS_VALUES[type];
+  const allowed = statusValuesOf(type);
   if (allowed.length === 0) {
-    const withStatus = RECORD_TYPES.filter((kind) => STATUS_VALUES[kind].length > 0);
+    const withStatus = RECORD_TYPES.filter((kind) => statusValuesOf(kind).length > 0);
     return [`--type ${type} 는 status 가 없습니다 (status 가 있는 종류: ${withStatus.join('|')})`, helpLine(command)];
   }
   return allowed.includes(status)
@@ -961,11 +908,15 @@ function filterSnapshot(snapshot: HarnessSnapshot, filter: ShowFilter): HarnessR
   );
 }
 
-/** 필터한 레코드를 JSON 배열로 낸다. 다른 스키마 버전의 파일은 앱이 해석할 수 없으므로 빈 배열처럼 보이지 않게 상태 오류(1)로 알린다. */
+/**
+ * 필터한 레코드를 JSON 배열로 낸다. 다른 스키마 버전의 파일은 앱이 해석할 수 없으므로 빈 배열처럼 보이지 않게 상태 오류(1)로 알린다.
+ * 읽지 못한 줄 같은 `snapshot.warnings` 는 줄마다 stderr 에 `경고: …` 로 쓴다 — stdout 은 레코드 배열 그대로이고 exit 도 0 이다.
+ */
 function printFiltered(snapshot: HarnessSnapshot, filter: ShowFilter): number {
   if (snapshot.availability === 'version-mismatch') {
     return fail(`상태 파일의 스키마 버전이 달라 필터링할 수 없습니다: ${snapshot.warnings.join('; ')}`);
   }
+  for (const warning of snapshot.warnings) process.stderr.write(`경고: ${warning}\n`);
   process.stdout.write(`${JSON.stringify(filterSnapshot(snapshot, filter), null, 2)}\n`);
   return 0;
 }

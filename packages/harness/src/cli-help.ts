@@ -3,6 +3,13 @@
  * 도움말과 동작이 두 곳에서 갈라지지 않게 하려는 의도다(에이전트는 이 문구만 보고 명령을 만든다).
  */
 
+import { STATUS_VALUES } from './contract-values.ts';
+
+/** `show --status` 의 종류별 허용 값 안내 — 검증이 쓰는 STATUS_VALUES 에서 만든다(손으로 복사하지 않는다). */
+const STATUS_BY_TYPE = Object.entries(STATUS_VALUES)
+  .map(([type, values]) => `${type}: ${values.join(' | ')}`)
+  .join(', ');
+
 export type CommandHelp = {
   summary: string;
   usage: readonly string[];
@@ -283,7 +290,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       ],
       [
         '--status <상태>',
-        '그 status 를 가진 레코드만. --type 이 있으면 그 종류의 값만 쓴다 — goal: active | auditing | complete | paused | aborted, loop: idle | running | waiting | paused | done | stopped, todo: todo | doing | done, question: pending | answered | canceled, message: pending | delivered | failed, command: pending | done | failed. --type 이 없으면 위 모든 값. list_item·audit 는 status 가 없다',
+        `그 status 를 가진 레코드만. --type 이 있으면 그 종류의 값만 쓴다 — ${STATUS_BY_TYPE}. --type 이 없으면 위 모든 값. list_item·audit 는 status 가 없다`,
       ],
       ['--id <id>', '그 id 의 레코드만 (필터 세 개는 모두 만족해야 한다 — AND)'],
     ],

@@ -3,7 +3,7 @@
  * 실행: `node --test packages/harness/src/cli-show.test.ts`
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,17 +16,12 @@ const CLI = join(import.meta.dirname, 'cli.ts');
 
 type Run = { status: number; stdout: string; stderr: string };
 
-/** 자식 env — 테스트가 Pi 셸 안에서 돌아도 PI_SESSION_ID 가 새지 않게 지운다. */
+/** 자식 env — 테스트가 Pi 셸 안에서 돌아도 PI_SESSION_ID 가 새지 않게 지운다. 성공해도 stderr 를 돌려준다(경고 확인용). */
 function run(data: string, argv: string[]): Run {
   const env: Record<string, string | undefined> = { ...process.env, GRAPH_PI_DATA_DIR: data };
   delete env['PI_SESSION_ID'];
-  try {
-    const stdout = execFileSync(process.execPath, [CLI, ...argv], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
-    return { status: 0, stdout, stderr: '' };
-  } catch (error) {
-    const failure = error as { status?: number; stdout?: string; stderr?: string };
-    return { status: failure.status ?? -1, stdout: failure.stdout ?? '', stderr: failure.stderr ?? '' };
-  }
+  const result = spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
+  return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
 }
 
 function ok(data: string, argv: string[]): void {
@@ -296,6 +291,32 @@ test('프로젝트 상태 파일의 스키마 버전이 다르면 프로젝트 �
   assert.match(filtered.stderr, /스키마 버전 2/u);
 });
 
+test('읽지 못한 줄이 있으면 필터 출력도 stderr 에 경고를 쓰고 stdout 배열과 exit 0 은 그대로다', () => {
+  const data = groupFixture('warn');
+  appendFileSync(groupStateFile(data, 'g1'), '{"broken json\n');
+  const unfiltered = run(data, ['show', '--group', 'g1']);
+  const warnings = (JSON.parse(unfiltered.stdout) as HarnessSnapshot).warnings;
+  assert.ok(warnings.length > 0, '손상 줄이 있으면 필터 없는 출력에 warnings 가 있다');
+  const filtered = run(data, ['show', '--group', 'g1', '--type', 'question', '--status', 'pending']);
+  assert.equal(filtered.status, 0, filtered.stderr);
+  assert.deepEqual(ids(filtered), ['q_1', 'q_2']);
+  assert.deepEqual(filtered.stderr.trimEnd().split('\n'), warnings.map((warning) => `경고: ${warning}`));
+});
+
+test('프로젝트 범위 필터도 읽지 못한 줄이 있으면 stderr 에 경고를 쓴다', () => {
+  const data = projectFixture('warn-project');
+  appendFileSync(projectStateFile(data, 'p1'), '{"broken json\n');
+  const filtered = run(data, ['show', '--project', 'p1', '--type', 'question']);
+  assert.equal(filtered.status, 0, filtered.stderr);
+  assert.deepEqual(ids(filtered), ['pq_1', 'pq_2']);
+  assert.match(filtered.stderr, /^경고: .+/mu);
+});
+
+test('경고가 없으면 필터 출력의 stderr 는 비어 있다', () => {
+  const data = groupFixture('no-warn');
+  assert.equal(run(data, ['show', '--group', 'g1', '--type', 'question']).stderr, '');
+});
+
 test('help show: 세 필터 플래그와 예시를 설명한다', () => {
   const data = tempData('help');
   const help = run(data, ['help', 'show']);
@@ -313,6 +334,29 @@ test('help show 는 검증이 허용하는 --type·--status 값을 빠짐없이 
     const allowed = /허용 값: (\S+)/u.exec(run(data, ['show', '--group', 'g1', ...bad]).stderr)?.[1];
     assert.ok(allowed, `${bad[0]} 오류에 허용 값이 있어야 한다`);
     for (const value of allowed.split('|')) assert.ok(help.includes(value), `help show 에 ${bad[0]} 값 ${value} 가 없다`);
+  }
+});
+
+test('help show 의 종류별 상태 값은 --type <종류> --status 오류가 알리는 허용 값과 한 줄도 어긋나지 않는다', () => {
+  const data = tempData('help-kinds');
+  const help = run(data, ['help', 'show']).stdout;
+  const withStatus = ['goal', 'loop', 'todo', 'question', 'message', 'command'];
+  for (const type of withStatus) {
+    const allowed = /허용 값: (\S+)/u.exec(run(data, ['show', '--group', 'g1', '--type', type, '--status', 'bogus']).stderr)?.[1];
+    assert.ok(allowed, `${type} 의 --status 오류에 허용 값이 있어야 한다`);
+    assert.ok(help.includes(`${type}: ${allowed.split('|').join(' | ')}`), `help show 의 ${type} 상태 값이 검증과 다르다: ${allowed}`);
+  }
+  // 도움말이 값을 나열하는 종류는 위 여섯 가지뿐이다(list_item·audit 는 status 가 없다).
+  const listed = [...help.matchAll(/(\w+): [a-z]+ \| /gu)].map((match) => match[1]);
+  assert.deepEqual(listed, withStatus);
+});
+
+test('list_item·audit 레코드는 status 필드가 없다(--status 가 걸리지 않는 종류와 같다)', () => {
+  const data = groupFixture('no-status-field');
+  for (const type of ['list_item', 'audit']) {
+    const shown = records(run(data, ['show', '--group', 'g1', '--type', type]));
+    assert.ok(shown.length > 0, type);
+    for (const record of shown) assert.ok(!('status' in record), `${type} 레코드에 status 가 있다`);
   }
 });
 

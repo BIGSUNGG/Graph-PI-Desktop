@@ -204,7 +204,7 @@ function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): st
     ...MERGE_RULE_LINES,
     '',
     '## 질문 응답 확인',
-    `질문의 답은 ${cli} show --group ${ctx.groupId} --type question --status answered 로 확인한다. 출력은 답이 온 question 레코드 배열이고 각 레코드의 answer 가 답이다.`,
+    `질문의 답은 ${cli} show --group ${ctx.groupId} --type question --status answered 로 확인한다. 출력은 답이 온 question 레코드 배열이고 각 레코드의 answer 가 답이다. 질문을 올릴 때 ask 출력 \`ok question <id> seq=…\` 의 질문 id 를 \`--id <id>\` 로 더하면 그 질문 하나만 나온다.`,
     '답이 아직 없으면 기다린다. 같은 질문을 중복 생성하지 않는다.',
   ].join(LF);
 }
@@ -232,7 +232,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
     'orca worktree create --name <이름> --repo <repoRef> --agent pi --prompt "<지시>" 로 만든다.',
     '',
     '## 질문 응답 확인',
-    `질문의 답은 node "${ctx.cliPath}" show --group ${ctx.groupId} --type question --status answered 로 확인한다. 출력은 답이 온 question 레코드 배열이고 각 레코드의 answer 가 답이다.`,
+    `질문의 답은 node "${ctx.cliPath}" show --group ${ctx.groupId} --type question --status answered 로 확인한다. 출력은 답이 온 question 레코드 배열이고 각 레코드의 answer 가 답이다. 질문을 올릴 때 ask 출력 \`ok question <id> seq=…\` 의 질문 id 를 \`--id <id>\` 로 더하면 그 질문 하나만 나온다.`,
     '답이 아직 없으면 기다린다. 같은 질문을 중복 생성하지 않는다.',
   ].join(LF);
 }
