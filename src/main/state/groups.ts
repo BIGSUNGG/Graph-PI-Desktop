@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Group, PresetKind } from '../../shared/contract/app.ts';
 import type { SessionRole } from '../../shared/contract/bots.ts';
 import { dataDir } from '../paths.ts';
+import { samePath } from '../pi/hub.ts';
 import { brokenShape, brokenWriteMessage, createCommitter, createSerialWriter, loadJsonFile, type LoadedJson } from './json-file.ts';
 
 /** 그룹 정의는 앱 로컬 JSON 에만 저장한다(SQLite 는 검색 인덱스 전용, A12). */
@@ -58,7 +59,6 @@ export type GroupStore = {
   setHubTerminal(groupId: string, terminalId: string | null): Promise<void>;
   setHubSession(groupId: string, sessionId: string | null): Promise<void>;
   setWorktreeTerminal(groupId: string, worktreeId: string, terminalId: string): Promise<void>;
-  terminalFor(groupId: string, worktreeId: string | null): string | null;
   findGroupByWorktree(worktreeId: string): GroupRecord | null;
   setAlias(kind: 'worktree' | 'session', id: string, name: string): Promise<void>;
   /** 그룹 이동(결정 17). null 이면 `프로젝트 없음`. */
@@ -225,13 +225,21 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         ),
       });
     },
-    terminalFor(groupId, worktreeId) {
-      const group = read().groups.find((g) => g.id === groupId);
-      if (group === undefined) return null;
-      if (worktreeId === null) return group.hubTerminalId;
-      return group.worktreeTerminals[worktreeId] ?? null;
-    },
   };
+}
+
+/**
+ * 세션이 쓰는 PTY 터미널을 그룹 기록에서 찾는다. 세션의 `worktreeId` 는 워크트리 id 가 아니라 cwd 경로다(`PiSession.worktreeId`).
+ * 순서: 역할 세션 기록(`sessionTerminals`) → 허브 폴더면 허브 터미널 → 그룹 워크트리 중 같은 경로의 워크트리 터미널.
+ * 경로 비교는 `samePath` 라 빈 경로는 어느 것과도 같지 않다(빈 `hubCwd` 가 허브로 오인되지 않는다).
+ */
+export function sessionTerminalOf(group: GroupRecord, session: { id: string; worktreeId: string | null }): string | null {
+  const recorded = group.sessionTerminals[session.id];
+  if (recorded !== undefined) return recorded;
+  const cwd = session.worktreeId ?? '';
+  if (samePath(cwd, group.hubCwd)) return group.hubTerminalId;
+  const worktreeId = group.worktreeIds.find((id) => samePath(group.worktreePaths[id] ?? '', cwd));
+  return worktreeId === undefined ? null : (group.worktreeTerminals[worktreeId] ?? null);
 }
 
 /** 파일을 읽고 모양을 확인한다. 루트가 객체가 아니거나 `groups` 가 배열이 아니면 손상으로 본다. */

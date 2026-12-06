@@ -1,0 +1,148 @@
+/**
+ * UX-11: 대화 화면의 전송(`pi:send`)이 세션이 쓰는 터미널을 찾는다.
+ * 터미널은 그룹 파일에 세 군데로 기록된다 — 워크트리(`worktreeTerminals`), 역할 세션(`sessionTerminals`), 허브(`hubTerminalId`).
+ * 세션은 cwd 경로로 이 기록을 되찾아야 한다. 가짜 Orca(e2e/fake-orca.cjs)가 받은 `terminal send` 호출과 화면 상태로 확인한다.
+ *
+ * 사용자의 Orca 를 건드리지 않는다: 데이터·세션 폴더·Orca 스냅샷은 격리 폴더(공용 시드: e2e/project-fixture.ts)다.
+ */
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import {
+  defaultOrca,
+  launchProjectApp,
+  makeProjectFixture,
+  readFakeOrcaCalls,
+  type ProjectFixture,
+  type SeedOptions,
+} from './project-fixture.ts'
+
+const SLUG = '-C-Projects-chat-send-fixture'
+const SENT = '이 문장은 터미널로 가야 한다'
+const STATUS = '전달됨 · 터미널 입력 대기'
+
+/** 대화 목록의 제목은 세션 cwd 의 마지막 폴더 이름이다(`titleForFile`). 그래서 세션은 cwd 로 고른다. */
+function writeSession(fx: ProjectFixture, id: string, cwd: string, minutesAgo: number): void {
+  const stamp = new Date(Date.now() - minutesAgo * 60_000).toISOString()
+  const lines = [
+    JSON.stringify({ type: 'session', version: 3, id, cwd, timestamp: stamp }),
+    JSON.stringify({ type: 'message', message: { role: 'user', at: stamp, content: `${id} 시작` } }),
+  ]
+  mkdirSync(join(fx.sessions, SLUG), { recursive: true })
+  writeFileSync(join(fx.sessions, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
+}
+
+/** 시드한 그룹 파일의 한 그룹에 터미널 기록을 덧붙인다(공용 시드는 기록을 비워 둔다). */
+function patchGroup(fx: ProjectFixture, groupId: string, patch: Record<string, unknown>): void {
+  const file = join(fx.data, 'groups.json')
+  const store = JSON.parse(readFileSync(file, 'utf8')) as { groups: { id: string }[] }
+  writeFileSync(file, JSON.stringify({ ...store, groups: store.groups.map((g) => (g.id === groupId ? { ...g, ...patch } : g)) }))
+}
+
+/** 그룹의 워크트리 `wt1`(공용 시드가 정하는 경로 `<base>/wt/wt1`)을 Orca 스냅샷에도 올린다. 외부 세션으로 막히지 않게 한다. */
+function withWorktree(fx: ProjectFixture): { projects: unknown[]; worktrees: unknown[] } {
+  const worktrees = [
+    { id: 'wt1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'wt1'), repoId: 'rA', parentWorktreeId: null },
+  ]
+  return { projects: defaultOrca(fx).projects, worktrees }
+}
+
+const PROJECT_SEED: SeedOptions = {
+  projects: (fx) => [{ id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] }],
+  groups: () => [{ id: 'g1', name: 'login', projectId: 'p1', worktreeIds: ['wt1'] }],
+  orca: withWorktree,
+  lastProjectId: 'p1',
+  lastGroupId: 'g1',
+  view: 'board',
+}
+
+const LOOSE_SEED: SeedOptions = {
+  projects: () => [],
+  groups: () => [{ id: 'g1', name: 'loose', projectId: null, worktreeIds: ['wt1'] }],
+  orca: withWorktree,
+  lastGroupId: 'g1',
+  view: 'board',
+}
+
+/** 대화 화면에서 그 제목(cwd 폴더 이름)의 세션을 골라 보내고, 화면 상태와 가짜 Orca 가 받은 `terminal send` 를 돌려준다. */
+async function sendFromChat(page: Page, fx: ProjectFixture, title: string): Promise<string[] | undefined> {
+  await page.getByRole('tab', { name: '대화' }).click()
+  const item = page.locator(`#view-chat .chat-item[title="${title}"]`)
+  await item.click()
+  await expect(item).toHaveClass(/is-active/)
+  const box = page.locator('#view-chat textarea')
+  await expect(box).toBeEnabled({ timeout: 20_000 })
+  await box.fill(SENT)
+  await box.press('Enter')
+  await expect(page.locator('.composer .status')).toHaveText(STATUS)
+  return readFakeOrcaCalls(fx).find((args) => args[0] === 'terminal' && args[1] === 'send')
+}
+
+function expectSentTo(call: string[] | undefined, handle: string): void {
+  expect(call).toBeDefined()
+  const args = call ?? []
+  expect(args[args.indexOf('--terminal') + 1]).toBe(handle)
+  expect(args[args.indexOf('--text') + 1]).toMatch(new RegExp(`^${SENT}`))
+  expect(args).toContain('--enter')
+}
+
+async function withApp(seed: SeedOptions, prepare: (fx: ProjectFixture) => void, run: (page: Page, fx: ProjectFixture) => Promise<void>): Promise<void> {
+  const fx = makeProjectFixture(seed)
+  prepare(fx)
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  try {
+    await run(page, fx)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+}
+
+test('터미널을 기록한 워크트리 세션에 대화 화면에서 보낸다', async () => {
+  await withApp(
+    LOOSE_SEED,
+    (fx) => {
+      const hubCwd = join(fx.base, 'loose', 'loose')
+      writeSession(fx, 'hub-1', hubCwd, 20)
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', worktreeTerminals: { wt1: 'term-worktree' } })
+    },
+    async (page, fx) => {
+      expectSentTo(await sendFromChat(page, fx, 'wt1'), 'term-worktree')
+    },
+  )
+})
+
+test('터미널을 기록한 역할 세션에 대화 화면에서 보낸다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      const hubCwd = join(fx.workspaces, 'nimbus', 'login')
+      writeSession(fx, 'hub-1', hubCwd, 20)
+      // 역할 세션은 워크트리 경로에서 돈다. 워크트리에는 터미널 기록이 없고 세션 기록(sessionTerminals)만 있다.
+      writeSession(fx, 'role-1', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', {
+        hubSessionId: 'hub-1',
+        sessionRoles: { 'role-1': 'implementer' },
+        sessionTerminals: { 'role-1': 'term-role' },
+      })
+    },
+    async (page, fx) => {
+      expectSentTo(await sendFromChat(page, fx, 'wt1'), 'term-role')
+    },
+  )
+})
+
+test('터미널을 기록한 허브 세션에 대화 화면에서 보낸다', async () => {
+  await withApp(
+    LOOSE_SEED,
+    (fx) => {
+      const hubCwd = join(fx.base, 'loose', 'loose')
+      writeSession(fx, 'hub-1', hubCwd, 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
+    },
+    async (page, fx) => {
+      expectSentTo(await sendFromChat(page, fx, 'loose'), 'term-hub')
+    },
+  )
+})

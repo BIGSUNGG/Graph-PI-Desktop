@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { createGroupStore } from './groups.ts';
+import { createGroupStore, sessionTerminalOf, type GroupRecord } from './groups.ts';
 
 function tempFile(): { file: string; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), 'gpd-groups-'));
@@ -218,4 +218,65 @@ test('update: 이름·메모를 바꾸고 parentRepo 는 넘길 때만 바꾼다
   } finally {
     cleanup();
   }
+});
+
+/** 터미널 기록만 바꾼 그룹 레코드. `sessionTerminalOf` 는 순수 함수라 파일을 거치지 않고 레코드를 직접 만든다. */
+async function recordWith(overrides: Partial<GroupRecord>): Promise<GroupRecord> {
+  const { file, cleanup } = tempFile();
+  try {
+    const created = await createGroupStore(file).create({ ...BASE, hubCwd: 'C:/Work/P/Login' });
+    return { ...created, ...overrides };
+  } finally {
+    cleanup();
+  }
+}
+
+test('sessionTerminalOf: 역할 세션 기록이 허브·워크트리 기록보다 먼저다', async () => {
+  const group = await recordWith({
+    hubTerminalId: 'term-hub',
+    worktreeIds: ['wt1'],
+    worktreePaths: { wt1: 'C:/wt/one' },
+    worktreeTerminals: { wt1: 'term-wt1' },
+    sessionTerminals: { 'role-1': 'term-role', 'hub-1': 'term-hub-recorded' },
+  });
+  assert.equal(sessionTerminalOf(group, { id: 'role-1', worktreeId: 'C:/wt/one' }), 'term-role');
+  assert.equal(sessionTerminalOf(group, { id: 'hub-1', worktreeId: 'C:/Work/P/Login' }), 'term-hub-recorded');
+  // 기록이 없는 세션은 cwd 로 찾는다.
+  assert.equal(sessionTerminalOf(group, { id: 'other', worktreeId: 'C:/wt/one' }), 'term-wt1');
+});
+
+test('sessionTerminalOf: 허브 폴더의 세션은 허브 터미널을 쓴다(구분자·대소문자·끝 구분자 무시)', async () => {
+  const group = await recordWith({ hubTerminalId: 'term-hub' });
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: 'c:\\work\\p\\login\\' }), 'term-hub');
+  // 허브 터미널을 기록하지 않았으면 허브 폴더여도 없다(워크트리로 넘어가지 않는다).
+  assert.equal(sessionTerminalOf({ ...group, hubTerminalId: null }, { id: 's', worktreeId: 'C:/Work/P/Login' }), null);
+});
+
+test('sessionTerminalOf: 세션 cwd 경로를 워크트리 id 로 되돌려 그 워크트리 터미널을 쓴다', async () => {
+  const group = await recordWith({
+    worktreeIds: ['wt1', 'wt2'],
+    worktreePaths: { wt1: 'C:\\WT\\One', wt2: 'C:/wt/two' },
+    worktreeTerminals: { wt1: 'term-wt1' },
+  });
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: 'c:/wt/one/' }), 'term-wt1');
+  // 워크트리 id 문자열은 경로가 아니다.
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: 'wt1' }), null);
+  // 경로는 맞지만 터미널을 기록하지 않은 워크트리.
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: 'C:/wt/two' }), null);
+  // 하위 폴더는 같은 경로가 아니다.
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: 'C:/wt/one/sub' }), null);
+});
+
+test('sessionTerminalOf: 기록이 없으면 null 이다', async () => {
+  const group = await recordWith({});
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: 'C:/elsewhere' }), null);
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: null }), null);
+});
+
+test('sessionTerminalOf: 빈 hubCwd 는 빈 cwd·null cwd 를 허브로 만들지 않는다', async () => {
+  const group = await recordWith({ hubCwd: '', hubTerminalId: 'term-hub', worktreeIds: ['wt1'], worktreePaths: { wt1: '' }, worktreeTerminals: { wt1: 'term-wt1' } });
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: '' }), null);
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: null }), null);
+  // 빈 경로의 워크트리도 빈 cwd 와 같다고 보지 않는다.
+  assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: '   ' }), null);
 });

@@ -54,7 +54,7 @@ import { listPiModels, readModelOptions } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
 import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
-import type { GroupRecord, GroupStore } from './state/groups.ts';
+import { sessionTerminalOf, type GroupRecord, type GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
 import type { DeleteProjectDeps } from './projects/delete.ts';
@@ -156,17 +156,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return group.hubCwd === '' ? worktrees : [...worktrees, group.hubCwd];
   };
 
-  /**
-   * 세션 cwd 에 묶인 PTY 터미널을 찾는다. 그룹 파일은 터미널을 워크트리 id 로 저장하므로
-   * 세션이 들고 있는 경로(`worktreeId`)를 먼저 워크트리 id 로 되돌린다.
-   */
-  const terminalIdFor = (groupId: string, session: PiSession): string | null => {
+  /** 세션이 쓰는 PTY 터미널을 찾는다(역할 세션 기록 → 허브 → 워크트리, `sessionTerminalOf`). 세션의 `worktreeId` 는 cwd 경로다. */
+  const terminalIdFor = (groupId: string, session: { id: string; worktreeId: string | null }): string | null => {
     const group = groups.get(groupId);
-    if (group === null) return null;
-    const cwd = session.worktreeId ?? '';
-    if (samePath(cwd, group.hubCwd)) return group.hubTerminalId;
-    const worktreeId = group.worktreeIds.find((id) => samePath(group.worktreePaths[id] ?? '', cwd));
-    return worktreeId === undefined ? null : (group.worktreeTerminals[worktreeId] ?? null);
+    return group === null ? null : sessionTerminalOf(group, session);
   };
 
   /**
@@ -695,7 +688,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (ref === undefined) return fail('세션을 찾을 수 없습니다');
     const validation = resolveTokens(tokenizeRefs(text), await candidates(ref.groupId));
     if (!validation.ok) return fail('미해석 참조가 있어 보낼 수 없습니다');
-    const terminalId = groups.terminalFor(ref.groupId, ref.worktreeId);
+    const terminalId = terminalIdFor(ref.groupId, { id: sessionId, worktreeId: ref.worktreeId });
     if (terminalId === null) return fail('터미널을 찾을 수 없습니다');
     // 참조가 해석됐으면 본문 뒤에 레포·브랜치·워크트리·경로 블록을 붙여 보낸다(acceptance 30행).
     const sent = await orca.sendPrompt(terminalId, promptWithRefs(text, validation.resolutions, orca.get()));
