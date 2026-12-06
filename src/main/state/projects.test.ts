@@ -13,6 +13,7 @@ import {
   REPO_LIST_EMPTY_CREATE_MESSAGE,
   REPO_LIST_EMPTY_EDIT_MESSAGE,
   REPO_PATH_EMPTY_MESSAGE,
+  REPO_PATH_RELATIVE_MESSAGE,
   createProjectStore,
   normalizeRepoPath,
   repoPathKey,
@@ -254,4 +255,13 @@ test('validateRepoAdd: 빈 경로·이미 추가함·프로젝트 작업 폴더 
   assert.equal(validateRepoAdd('C:/r/web', projects, ['c:\\R\\web\\']), REPO_DUPLICATE_MESSAGE);
   assert.equal(validateRepoAdd('C:/r/Nimbus-Web', projects), PROJECT_FOLDER_TAKEN_MESSAGE);
   assert.equal(validateRepoAdd('C:/r/web', projects, ['C:/r/api']), null);
+});
+
+test('validateRepoAdd(결정 46): 상대 경로·~ 는 거부하고 절대 경로는 통과한다', () => {
+  const projects = [record({ slug: 'nimbus-web' })];
+  for (const path of ['web', './web', '../r/web', '~/web', 'r/web']) {
+    assert.equal(validateRepoAdd(path, projects), REPO_PATH_RELATIVE_MESSAGE, path);
+  }
+  assert.equal(validateRepoAdd('  C:/r/web  ', projects), null, '앞뒤 공백은 떼고 본다');
+  assert.equal(REPO_PATH_RELATIVE_MESSAGE, '저장소 경로는 절대 경로로 입력하세요.');
 });

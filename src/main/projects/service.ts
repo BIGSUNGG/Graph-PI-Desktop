@@ -37,6 +37,8 @@ import {
 
 export const ORCA_REQUIRED_CREATE_MESSAGE = 'Orca 연결이 없어 만들 수 없습니다';
 export const NOT_GIT_MESSAGE = 'git 저장소가 아닙니다.';
+export const ORCA_REQUIRED_REPO_REMOVE_MESSAGE = 'Orca 연결이 없어 저장소를 제거할 수 없습니다';
+export const ORCA_REQUIRED_REPO_USAGE_MESSAGE = 'Orca 연결이 없어 사용 중인 저장소를 확인할 수 없습니다';
 export const PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니다.';
 export const PROJECT_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
 export const BOT_RESUME_PROMPT = '봇을 다시 시작했다. 이어서 사용자의 요청을 기다려라.';
@@ -94,9 +96,12 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 워크트리 id → 그 워크트리를 만든 저장소 경로(찾지 못하면 null). 그룹의 워크트리만 센다. */
+/**
+ * 워크트리 id → 그 워크트리를 만든 저장소 경로(찾지 못하면 null). 그룹의 워크트리만 센다.
+ * 저장소를 알 수 없는 워크트리는 어느 저장소를 쓰는지 모르므로 프로젝트의 모든 저장소를 쓰는 것으로 센다(결정 42, 결정 10·17 보호 우선).
+ */
 export function usedRepoPathsOf(
-  project: Pick<Project, 'id'>,
+  project: Pick<Project, 'id' | 'repos'>,
   groups: readonly Pick<GroupRecord, 'projectId' | 'worktreeIds'>[],
   repoPathOfWorktree: (worktreeId: string) => string | null,
 ): string[] {
@@ -105,7 +110,8 @@ export function usedRepoPathsOf(
     if (group.projectId !== project.id) continue;
     for (const worktreeId of group.worktreeIds) {
       const path = repoPathOfWorktree(worktreeId);
-      if (path !== null) used.push(path);
+      if (path === null) used.push(...project.repos.map((repo) => repo.path));
+      else used.push(path);
     }
   }
   return used;
@@ -247,6 +253,10 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         // 이름을 바꿔도 슬러그·폴더·봇 세션은 그대로다. 자기 폴더 이름은 겹침 검사에서 뺀다.
         const nameError = validateProjectName(name, all, takenFolderNames(all, await folderNamesFor(project), project.id), project.id);
         if (nameError !== null) return fail(nameError);
+        // 저장소를 빼려면 워크트리가 그 저장소를 쓰는지 알아야 하고, 그 정보는 Orca 에서 온다(결정 42).
+        const kept = new Set(request.repos.map((path) => repoPathKey(path)));
+        const removing = project.repos.some((repo) => !kept.has(repoPathKey(repo.path)));
+        if (removing && !deps.orcaReachable()) return fail(ORCA_REQUIRED_REPO_REMOVE_MESSAGE);
         const listError = validateRepoList(request.repos, deps.usedRepoPaths(project), 'edit');
         if (listError !== null) return fail(listError);
         const keptKeys = new Set(project.repos.map((repo) => repoPathKey(repo.path)));
@@ -281,6 +291,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       try {
         const project = projects.get(projectId);
         if (project === null) return { ok: false, error: PROJECT_MISSING_MESSAGE };
+        if (!deps.orcaReachable()) return { ok: false, error: ORCA_REQUIRED_REPO_USAGE_MESSAGE };
         const counts = new Map<string, number>();
         for (const path of deps.usedRepoPaths(project)) {
           const key = repoPathKey(path);

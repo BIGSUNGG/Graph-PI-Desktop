@@ -113,6 +113,7 @@ void app.whenReady().then(() => {
     groups,
     projects,
     repoPathOfWorktree: worktreeRepoPathOf(orca),
+    orcaReachable: () => orca.get().reachable,
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
     hideRepo: (repoId) => orca.hideRepo(repoId),
     removeFolderIfEmpty: removeFolderIfEmptyOnDisk,

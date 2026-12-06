@@ -1,4 +1,4 @@
-import { basename, resolve } from 'node:path';
+import { basename, isAbsolute, resolve } from 'node:path';
 import type { DeletingBranch, Project, ProjectRepo } from '../../shared/contract/bots.ts';
 import { WINDOWS_RESERVED_MESSAGE, isWindowsReservedName } from '../../shared/bots/names.ts';
 import { slugify } from '../../shared/slug.ts';
@@ -187,6 +187,7 @@ export const PROJECT_FOLDER_TAKEN_MESSAGE = '같은 이름의 작업 폴더가 �
 export const REPO_LIST_EMPTY_CREATE_MESSAGE = '저장소를 하나 이상 추가하세요.';
 export const REPO_LIST_EMPTY_EDIT_MESSAGE = '저장소를 하나 이상 남기세요.';
 export const REPO_PATH_EMPTY_MESSAGE = '저장소 경로를 입력하세요.';
+export const REPO_PATH_RELATIVE_MESSAGE = '저장소 경로는 절대 경로로 입력하세요.';
 export const REPO_DUPLICATE_MESSAGE = '이미 추가한 저장소입니다.';
 
 /** 다른 프로젝트가 쓰는 작업 폴더 이름(슬러그) + Orca 에 이미 등록된 저장소의 폴더 이름. `selfId` 프로젝트의 슬러그는 뺀다(이름 변경 때 자기 자신과 겹치지 않게). */
@@ -239,10 +240,11 @@ export function validateRepoList(
 
 /**
  * 저장소 하나를 추가할 수 있는지 본다(git 저장소 여부는 부수효과라 호출자가 먼저 `git rev-parse --show-toplevel` 로 확인한다).
- * 빈 경로, 이미 추가한 저장소(`currentRepos`), 폴더 이름이 어떤 프로젝트의 작업 폴더(슬러그)와 같은 저장소(저장소의 워크트리가 프로젝트 폴더 안에 생기는 것을 막는다).
+ * 빈 경로, 절대 경로가 아닌 경로(상대 경로·`~`, 결정 46 — 상대 경로는 앱 프로세스의 작업 폴더 기준으로 풀려 엉뚱한 폴더를 가리킨다), 이미 추가한 저장소(`currentRepos`), 폴더 이름이 어떤 프로젝트의 작업 폴더(슬러그)와 같은 저장소(저장소의 워크트리가 프로젝트 폴더 안에 생기는 것을 막는다).
  */
 export function validateRepoAdd(repoPath: string, projects: readonly ProjectRecord[], currentRepos: readonly string[] = []): string | null {
   if (repoPath.trim() === '') return REPO_PATH_EMPTY_MESSAGE;
+  if (!isAbsolute(repoPath.trim())) return REPO_PATH_RELATIVE_MESSAGE;
   const key = repoPathKey(repoPath);
   if (currentRepos.some((r) => repoPathKey(r) === key)) return REPO_DUPLICATE_MESSAGE;
   const folderName = basename(normalizeRepoPath(repoPath)).toLowerCase();

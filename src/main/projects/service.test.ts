@@ -7,13 +7,15 @@ import { slugify } from '../../shared/slug.ts';
 import { EMPTY_USAGE, type PiSession, type SessionFileInfo } from '../../shared/contract/pi.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
-import { createProjectStore, repoPathKey, type ProjectStore } from '../state/projects.ts';
+import { createProjectStore, repoPathKey, validateRepoList, type ProjectStore } from '../state/projects.ts';
 import { excludedSessionIds } from '../state/pump-targets.ts';
 import { groupSessions } from '../pi/lineage.ts';
 import {
   BOT_RESUME_PROMPT,
   NOT_GIT_MESSAGE,
   ORCA_REQUIRED_CREATE_MESSAGE,
+  ORCA_REQUIRED_REPO_REMOVE_MESSAGE,
+  ORCA_REQUIRED_REPO_USAGE_MESSAGE,
   PROJECT_DELETING_MESSAGE,
   PROJECT_MISSING_MESSAGE,
   botStartError,
@@ -314,6 +316,21 @@ test('편집: 워크트리가 쓰는 저장소는 빼지 못하고, 이름·저�
   }
 });
 
+test('편집(결정 42): Orca 에 연결되지 않으면 저장소를 빼지 못하지만 이름 변경·저장소 추가는 된다', async () => {
+  const h = harness();
+  try {
+    const { service, projectId } = await created(h);
+    assert.equal((await service.update({ projectId, name: 'Nimbus 웹', repos: [REPO_A, REPO_B, 'C:/code/ui'] })).ok, true);
+    h.state.reachable = false;
+    assert.equal((await service.update({ projectId, name: 'Nimbus 웹', repos: [REPO_A, REPO_B] })).error, ORCA_REQUIRED_REPO_REMOVE_MESSAGE);
+    assert.equal(h.projects.get(projectId)?.repos.length, 3, '거부하면 저장소 목록은 그대로다');
+    assert.equal((await service.update({ projectId, name: 'Nimbus Web', repos: [REPO_A, REPO_B, 'C:/code/ui', 'C:/code/docs'] })).ok, true, '이름 변경·추가는 Orca 가 없어도 된다');
+    assert.equal(h.projects.get(projectId)?.name, 'Nimbus Web');
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('저장소 검사: 대화상자가 추가 즉시 보이는 오류와 정규화된 경로를 돌려준다', async () => {
   const h = harness();
   try {
@@ -341,6 +358,8 @@ test('저장소 사용 수: 워크트리가 쓰는 프로젝트 저장소만 개
     assert.equal(usage.ok, true);
     assert.deepEqual(usage.ok ? usage.used.map((entry) => entry.count) : [], [2]);
     assert.deepEqual(await service.repoUsage('nope'), { ok: false, error: PROJECT_MISSING_MESSAGE });
+    h.state.reachable = false;
+    assert.deepEqual(await service.repoUsage(projectId), { ok: false, error: ORCA_REQUIRED_REPO_USAGE_MESSAGE }, '결정 42: Orca 에 연결되지 않으면 사용 수를 모른다');
   } finally {
     h.cleanup();
   }
@@ -531,6 +550,15 @@ test('usedRepoPathsOf: 이 프로젝트 그룹의 워크트리만 저장소 경�
     { projectId: 'p2', worktreeIds: ['w4'] },
     { projectId: null, worktreeIds: ['w5'] },
   ];
-  const paths: Record<string, string | null> = { w1: REPO_A, w2: REPO_A, w3: null, w4: REPO_B, w5: REPO_B };
-  assert.deepEqual(usedRepoPathsOf({ id: 'p1' }, groups, (id) => paths[id] ?? null), [REPO_A, REPO_A]);
+  const paths: Record<string, string | null> = { w1: REPO_A, w2: REPO_A, w3: 'C:/code/ui', w4: REPO_B, w5: REPO_B };
+  const project = { id: 'p1', repos: [{ path: REPO_A, orcaRepoId: null }, { path: REPO_B, orcaRepoId: null }] };
+  assert.deepEqual(usedRepoPathsOf(project, groups, (id) => paths[id] ?? null), [REPO_A, REPO_A, 'C:/code/ui']);
+});
+
+test('usedRepoPathsOf(결정 42): 저장소를 알 수 없는 워크트리는 프로젝트의 모든 저장소를 쓰는 것으로 센다', () => {
+  const groups = [{ projectId: 'p1', worktreeIds: ['w1', 'w2'] }];
+  const project = { id: 'p1', repos: [{ path: REPO_A, orcaRepoId: null }, { path: REPO_B, orcaRepoId: null }] };
+  const used = usedRepoPathsOf(project, groups, (id) => (id === 'w1' ? REPO_A : null));
+  assert.deepEqual(used, [REPO_A, REPO_A, REPO_B]);
+  assert.equal(validateRepoList([REPO_A], used, 'edit'), '워크트리 1개가 사용 중이라 제거할 수 없습니다', 'REPO_B 는 미해석 워크트리 때문에 사용 중이다');
 });

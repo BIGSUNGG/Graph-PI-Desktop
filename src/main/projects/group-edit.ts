@@ -14,6 +14,8 @@ import type { ProjectStore } from '../state/projects.ts';
 export const GROUP_MISSING_MESSAGE = '그룹을 찾을 수 없습니다.';
 export const GROUP_PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니다.';
 export const GROUP_PROJECT_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
+export const MOVE_ORCA_REQUIRED_MESSAGE = 'Orca 연결이 없어 옮길 수 없습니다';
+export const MOVE_WORKTREE_UNKNOWN_MESSAGE = '워크트리 저장소를 확인할 수 없어 옮길 수 없습니다.';
 
 export const moveRepoMissingMessage = (repos: readonly string[], projectName: string): string =>
   `이동할 수 없습니다: 워크트리가 쓰는 저장소(${repos.join(', ')})가 ${projectName} 프로젝트에 없습니다. 프로젝트 편집에서 저장소를 먼저 추가하세요.`;
@@ -25,8 +27,10 @@ const fail = (error: string): MutationResult => ({ ok: false, error });
 export type GroupEditDeps = {
   groups: GroupStore;
   projects: ProjectStore;
-  /** 워크트리 id → 그 워크트리를 만든 저장소 경로. 모르면 null(그 워크트리는 저장소 검사에서 빠진다). */
+  /** 워크트리 id → 그 워크트리를 만든 저장소 경로(Orca 스냅샷). 모르면 null — 이동은 거부한다(결정 42). */
   repoPathOfWorktree(worktreeId: string): string | null;
+  /** Orca 스냅샷을 믿을 수 있는지. 연결이 없으면 이동을 거부한다(결정 42). */
+  orcaReachable(): boolean;
   /** 그룹 삭제가 허브·세션 터미널을 닫는다(이미 없으면 무시). */
   closeTerminal(terminalId: string): Promise<unknown>;
   /** 앱이 Orca 에 등록한 그룹 폴더 저장소를 숨긴다(이미 없으면 무시). */
@@ -60,6 +64,8 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
       if (group === null) return fail(GROUP_MISSING_MESSAGE);
       if (group.projectId === request.projectId) return { ok: true, error: null };
       if (group.projectId !== null && projects.get(group.projectId)?.deleting != null) return fail(GROUP_PROJECT_DELETING_MESSAGE);
+      // 저장소 검사의 근거(워크트리 → 저장소)가 Orca 스냅샷이라 연결이 없으면 검사할 수 없다(결정 42, 결정 17 보호 우선).
+      if (!deps.orcaReachable()) return fail(MOVE_ORCA_REQUIRED_MESSAGE);
 
       if (request.projectId !== null) {
         const target = projects.get(request.projectId);
@@ -71,7 +77,7 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
         const missing = new Map<string, string>();
         for (const worktreeId of group.worktreeIds) {
           const path = deps.repoPathOfWorktree(worktreeId);
-          if (path === null) continue;
+          if (path === null) return fail(MOVE_WORKTREE_UNKNOWN_MESSAGE);
           if (!inTarget.has(repoPathKey(path))) missing.set(repoPathKey(path), basename(normalizeRepoPath(path)));
         }
         if (missing.size > 0) return fail(moveRepoMissingMessage([...missing.values()], target.name));

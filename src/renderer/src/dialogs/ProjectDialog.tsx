@@ -23,6 +23,10 @@ type Props = { mode: 'create'; onClose: () => void } | { mode: 'edit'; projectId
 function RepoList(props: {
   repos: readonly string[];
   usage: ReadonlyMap<string, number>;
+  /** 사용 수를 알 수 없을 때(Orca 연결 없음 등)의 사유. 있으면 저장된 저장소는 제거할 수 없다(결정 42). */
+  usageError: string | null;
+  /** 편집에서 처음 열렸을 때 이미 저장돼 있던 저장소(이번에 추가한 것은 언제든 뺄 수 있다). */
+  saved: ReadonlySet<string>;
   onRemove: (path: string) => void;
 }): ReactElement {
   return (
@@ -34,15 +38,17 @@ function RepoList(props: {
         <div className="del-list" role="list" aria-label="프로젝트 저장소">
           {props.repos.map((path) => {
             const used = props.usage.get(path) ?? 0;
+            const unknown = props.usageError !== null && props.saved.has(path);
             return (
               <div className="del-item" role="listitem" key={path} data-repo={path}>
                 <b>{baseName(path)}</b>
                 <span className="mono muted">{path}</span>
                 {used > 0 ? <span className="muted">{usedNote(used)}</span> : null}
+                {unknown ? <span className="muted">{props.usageError}</span> : null}
                 <button
                   className="btn"
                   type="button"
-                  disabled={used > 0}
+                  disabled={used > 0 || unknown}
                   aria-label={`${baseName(path)} 제거`}
                   onClick={() => {
                     props.onRemove(path);
@@ -77,13 +83,20 @@ export function ProjectDialog(props: Props): ReactElement {
   const [busy, setBusy] = useState(false);
   /** 저장소 경로 → 그 저장소를 쓰는 워크트리 수(편집에서 `제거` 를 막는 근거). */
   const [usage, setUsage] = useState<ReadonlyMap<string, number>>(new Map());
+  const [usageError, setUsageError] = useState<string | null>(null);
+  const [saved] = useState<ReadonlySet<string>>(() => new Set(project?.repos.map((repo) => repo.path) ?? []));
 
   const projectId = props.mode === 'edit' ? props.projectId : null;
   useEffect(() => {
     if (projectId === null) return;
     let alive = true;
     void invokeApi('project:repo-usage', { projectId }).then((result) => {
-      if (!alive || result === null || !result.ok) return;
+      if (!alive || result === null) return;
+      if (!result.ok) {
+        setUsageError(result.error);
+        return;
+      }
+      setUsageError(null);
       setUsage(new Map(result.used.map((entry) => [entry.path, entry.count])));
     });
     return () => {
@@ -230,6 +243,8 @@ export function ProjectDialog(props: Props): ReactElement {
       <RepoList
         repos={repos}
         usage={usage}
+        usageError={usageError}
+        saved={saved}
         onRemove={(path) => {
           setRepos(repos.filter((entry) => entry !== path));
           setListError(null);

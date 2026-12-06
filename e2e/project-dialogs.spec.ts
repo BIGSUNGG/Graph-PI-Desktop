@@ -35,6 +35,9 @@ test('새 프로젝트: 검증 오류를 보이고, Orca 등록이 실패하면 
     // 저장소는 하나씩 추가한다: 빈 경로 · git 이 아닌 폴더 · 이미 추가한 저장소.
     await page.locator('#dlg-prepo-add').click()
     await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '저장소 경로를 입력하세요.' })).toBeVisible()
+    await page.locator('#dlg-prepo').fill('repos/repo-a') // 결정 46: 상대 경로는 받지 않는다.
+    await page.locator('#dlg-prepo-add').click()
+    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '저장소 경로는 절대 경로로 입력하세요.' })).toBeVisible()
     await page.locator('#dlg-prepo').fill(fx.plain)
     await page.locator('#dlg-prepo-add').click()
     await expect(page.locator(dialog).getByRole('alert').filter({ hasText: 'git 저장소가 아닙니다.' })).toBeVisible()

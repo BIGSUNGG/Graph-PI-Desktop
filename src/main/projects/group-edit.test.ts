@@ -9,6 +9,8 @@ import {
   GROUP_MISSING_MESSAGE,
   GROUP_PROJECT_DELETING_MESSAGE,
   GROUP_PROJECT_MISSING_MESSAGE,
+  MOVE_ORCA_REQUIRED_MESSAGE,
+  MOVE_WORKTREE_UNKNOWN_MESSAGE,
   createGroupEditor,
   moveNameClashMessage,
   moveRepoMissingMessage,
@@ -35,7 +37,9 @@ async function setup() {
   });
   const repoOf: Record<string, string> = { 'wt-web': WEB, 'wt-api': API };
   const calls: string[] = [];
+  const orca = { reachable: true };
   const cleanupDeps = {
+    orcaReachable: () => orca.reachable,
     closeTerminal: async (terminalId: string) => {
       calls.push(`close ${terminalId}`);
     },
@@ -47,7 +51,7 @@ async function setup() {
     },
   };
   const editor = createGroupEditor({ groups, projects, repoPathOfWorktree: (id) => repoOf[id] ?? null, ...cleanupDeps });
-  return { groups, projects, nimbus, ops, editor, calls, cleanupDeps, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { groups, projects, nimbus, ops, editor, calls, cleanupDeps, orca, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const BASE = { name: '로그인', note: '', parentRepo: 'C:/legacy', hubCwd: 'C:/ws/nimbus/login' };
@@ -107,11 +111,37 @@ test('이동: 저장소 경로 비교는 대소문자·끝 구분자를 무시�
   }
 });
 
-test('이동: 저장소를 모르는 워크트리는 검사에서 빠진다(알려진 제한)', async () => {
+test('이동(결정 42): 저장소를 알 수 없는 워크트리가 있으면 거부한다', async () => {
   const { groups, nimbus, editor, cleanup } = await setup();
   try {
     const group = await groups.create(BASE);
+    await groups.linkWorktree(group.id, 'wt-web', 'C:/wt/web');
     await groups.linkWorktree(group.id, 'wt-unknown', 'C:/wt/u');
+    const result = await editor.move({ groupId: group.id, projectId: nimbus.id });
+    assert.deepEqual(result, { ok: false, error: MOVE_WORKTREE_UNKNOWN_MESSAGE });
+    assert.equal(result.error, '워크트리 저장소를 확인할 수 없어 옮길 수 없습니다.');
+    assert.equal(groups.get(group.id)?.projectId, null, '거부하면 아무것도 바꾸지 않는다');
+    assert.deepEqual(await editor.move({ groupId: group.id, projectId: nimbus.id, dryRun: true }), { ok: false, error: MOVE_WORKTREE_UNKNOWN_MESSAGE });
+    // 프로젝트 없음으로 나가는 이동은 저장소 검사가 없다.
+    const inNimbus = await groups.create({ ...BASE, name: '결제', projectId: nimbus.id });
+    await groups.linkWorktree(inNimbus.id, 'wt-unknown', 'C:/wt/u');
+    assert.equal((await editor.move({ groupId: inNimbus.id, projectId: null })).ok, true);
+  } finally {
+    cleanup();
+  }
+});
+
+test('이동(결정 42): Orca 에 연결되지 않으면 거부하고 같은 프로젝트로의 이동은 그대로 성공이다', async () => {
+  const { groups, nimbus, editor, orca, cleanup } = await setup();
+  try {
+    const group = await groups.create(BASE);
+    orca.reachable = false;
+    assert.deepEqual(await editor.move({ groupId: group.id, projectId: nimbus.id }), { ok: false, error: MOVE_ORCA_REQUIRED_MESSAGE });
+    assert.equal(MOVE_ORCA_REQUIRED_MESSAGE, 'Orca 연결이 없어 옮길 수 없습니다');
+    assert.equal(groups.get(group.id)?.projectId, null);
+    const inNimbus = await groups.create({ ...BASE, name: '결제', projectId: nimbus.id });
+    assert.deepEqual(await editor.move({ groupId: inNimbus.id, projectId: nimbus.id }), { ok: true, error: null });
+    orca.reachable = true;
     assert.equal((await editor.move({ groupId: group.id, projectId: nimbus.id })).ok, true);
   } finally {
     cleanup();
@@ -295,6 +325,7 @@ test('삭제: 없는 그룹과 삭제 중인 프로젝트의 그룹은 지우지
       groups,
       projects,
       repoPathOfWorktree: () => null,
+      orcaReachable: () => true,
       closeTerminal: () => Promise.reject(new Error('닫지 못함')),
       hideRepo: () => Promise.reject(new Error('숨기지 못함')),
       removeFolderIfEmpty: () => Promise.reject(new Error('지우지 못함')),
