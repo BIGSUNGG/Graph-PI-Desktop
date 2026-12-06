@@ -164,6 +164,10 @@ test('validateProjectName: 빈 값·금지 문자·빈 슬러그·중복·작업
   assert.equal(validateProjectName('a"b', projects, taken), PROJECT_NAME_FORBIDDEN_MESSAGE);
   assert.equal(validateProjectName('a' + String.fromCharCode(10) + 'b', projects, taken), PROJECT_NAME_FORBIDDEN_MESSAGE);
   assert.equal(validateProjectName('!!!', projects, taken), PROJECT_SLUG_EMPTY_MESSAGE);
+  for (const reserved of ['con', 'NUL', 'Com1', 'lpt9', 'aux.txt']) {
+    assert.equal(validateProjectName(reserved, projects, taken), 'Windows에서 쓸 수 없는 이름입니다.', reserved + ' 은 Windows 예약 장치 이름(결정 29)');
+  }
+  assert.equal(validateProjectName('console', projects, taken), null);
   assert.equal(validateProjectName('Nimbus 웹', projects, taken), PROJECT_NAME_DUPLICATE_MESSAGE);
   assert.equal(validateProjectName('NIMBUS WEB', projects, taken), PROJECT_FOLDER_TAKEN_MESSAGE, '슬러그가 같으면 폴더 겹침(대소문자 무시)');
   assert.equal(validateProjectName('Gogaek', projects, taken), PROJECT_FOLDER_TAKEN_MESSAGE, 'Orca 저장소 폴더 이름과 겹침');

@@ -3093,11 +3093,17 @@
     return Object.keys(M.localPaths).filter(function (k) { return M.localPaths[k].toLowerCase() === String(path).trim().toLowerCase(); })[0] || null;
   }
   function projectFolder(name) { return M.workspacesRoot + "\\" + (M.slug(name) || "…"); }
+  // Windows 예약 장치 이름(결정 29): 슬러그 기준, 확장자가 붙은 형태(con.txt)도 거부한다.
+  function winReserved(name) {
+    var re = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+    return re.test(M.slug(name)) || re.test(String(name).trim().split(".")[0].trim());
+  }
   function projectNameError(name, selfId) {
     if (!name) return "프로젝트 이름을 입력하세요.";
     if (/["\u0000-\u001f\u007f]/.test(name)) return '쓸 수 없는 이름입니다. " 줄바꿈은 쓸 수 없습니다.';
     var slug = M.slug(name);
     if (!slug) return "폴더로 쓸 수 있는 문자를 포함하세요.";
+    if (winReserved(name)) return "Windows에서 쓸 수 없는 이름입니다.";
     if (M.projects.some(function (p) { return p.id !== selfId && p.name === name; })) return "이미 있는 프로젝트 이름입니다.";
     // 작업 폴더 겹침은 생성뿐 아니라 이름 변경에도 검사한다(대소문자 무시, 다른 프로젝트 슬러그·Orca 저장소 폴더 이름).
     var low = slug.toLowerCase();
@@ -3373,11 +3379,12 @@
   function sameGroupName(a, b) {
     return nameForm(a).toLowerCase() === nameForm(b).toLowerCase() || (!!M.slug(a) && M.slug(a).toLowerCase() === M.slug(b).toLowerCase());
   }
-  // 그룹 이름 검사(결정 24): 빈 값·금지 문자(/ " 제어 문자)·예약어·같은 프로젝트 안 중복. pid 는 저장 뒤 소속 프로젝트(없으면 "").
+  // 그룹 이름 검사(결정 24·27·28·29): 빈 값·금지 문자(/ " 제어 문자)·예약어 Bot·사용자(대소문자 무시, 그룹 `허브`는 허용)·Windows 예약 장치 이름·같은 프로젝트 안 중복. pid 는 저장 뒤 소속 프로젝트(없으면 "").
   function groupNameError(name, g, pid) {
     if (!name) return "그룹 이름을 입력하세요.";
-    if (/[\/"\u0000-\u001f\u007f]/.test(name) || name === "Bot" || name === "사용자") return '쓸 수 없는 이름입니다. Bot·사용자·허브와 / " 줄바꿈은 쓸 수 없습니다.';
+    if (/[\/"\u0000-\u001f\u007f]/.test(name) || /^(bot|사용자)$/i.test(nameForm(name))) return '쓸 수 없는 이름입니다. Bot·사용자와 / " 줄바꿈은 쓸 수 없습니다.';
     if (!M.slug(name)) return "폴더로 쓸 수 있는 문자를 포함하세요.";
+    if (winReserved(name)) return "Windows에서 쓸 수 없는 이름입니다.";
     if (M.groups.some(function (x) { return x.id !== g.id && (x.project || "") === (pid || "") && sameGroupName(x.name, name); })) return "이미 있는 그룹 이름입니다.";
     return "";
   }

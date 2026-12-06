@@ -148,6 +148,16 @@ await contains('#dlg-gname-err', '이미 있는 그룹 이름입니다.', 'group
 if (!(await page.locator('#dlg-ok').isDisabled())) errs.push('group edit ok must be disabled on a name error');
 await page.fill('#dlg-gedit', 'Bot');
 await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename reserved word error');
+// 결정 27·28·29: 예약어는 대소문자 무시, 그룹 금지 문구에 허브가 없고, 그룹 `허브`는 허용, Windows 예약 장치 이름은 거부.
+await page.fill('#dlg-gedit', 'bOt');
+await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename reserved word is case-insensitive');
+if ((await page.locator('#dlg-gname-err').innerText()).includes('허브')) errs.push('group name forbidden message must not mention 허브');
+await page.fill('#dlg-gedit', 'NUL');
+await contains('#dlg-gname-err', 'Windows에서 쓸 수 없는 이름입니다.', 'group rename windows reserved name error');
+await page.fill('#dlg-gedit', '허브');
+if (await page.locator('#dlg-gname-err').innerText() !== '') errs.push('group name 허브 must be allowed');
+await page.fill('#dlg-gedit', 'Bot');
+await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename reserved word error again');
 await shot('planning-group-move.png');
 await page.keyboard.press('Escape');
 await page.click('#settings-open');

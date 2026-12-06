@@ -29,8 +29,8 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | 모듈 | 책임 | 공개 API | 변경 이유 |
 | --- | --- | --- | --- |
 | `src/shared/slug.ts` (신규) | 이름 → 폴더 슬러그. [[30-specs/SPEC-graph-pi-ade]] §6의 규칙(예 `고객 온보딩` → `gogaek-onboding`)을 앱 코드로 옮긴다. 지금 앱에는 슬러그 함수가 없고 `src/main/ipc.ts:578`이 정규식 치환만 쓴다 [코드]. 기준 구현은 `mock/mock-data.js`의 `M.slug` | `slugify(name: string): string` | 프로젝트 폴더·그룹 폴더·이름 검증이 같은 규칙을 써야 한다 |
-| `src/shared/bots/names.ts` (신규) | 참가자 이름 규칙. 공백 → `-`, 예약어, 번호 | `ROOM_BOT = 'Bot'`, `ROOM_USER = '사용자'`, `ROOM_HUB_WORD = '허브'`, `toNameForm(name): string`, `hubName(groupName): string`, `sessionName(groupName, display): string`, `nextDisplayName(base, taken): string`(`taken` = 그 그룹의 `sessionNames`에 저장된 모든 값, 지워진 세션 것 포함), `validateGroupName(name, others): string \| null`(`toNameForm`과 슬러그 둘 다 대소문자 무시로 비교), `validateDisplayName(name): string \| null`(`Bot`·`사용자`·`허브`·`/`·`"`·제어 문자 거부. `validateGroupName`과 프로젝트 이름 검사도 `/`·`"`·제어 문자를 거부한다, 검토 반영 확인 R4) | 결정 3·15·18, 검토 M1·M3. 표시·@ 입력·검증이 같은 함수를 쓴다 |
-| `src/shared/bots/mention.ts` (신규) | 앞의 `@이름` 해석 | `parseLeadingMention(text, names): MentionParse` — `{ kind: 'none', body } \| { kind: 'mention', name, body } \| { kind: 'unknown', typed }` | 결정 4·15. 이름에 공백이 없으므로 가장 긴 이름 매칭이 필요 없고 첫 공백까지가 토큰이다 |
+| `src/shared/bots/names.ts` (신규) | 참가자 이름 규칙. 공백 → `-`, 예약어, 번호 | `ROOM_BOT = 'Bot'`, `ROOM_USER = '사용자'`, `ROOM_HUB_WORD = '허브'`, `toNameForm(name): string`, `hubName(groupName): string`, `sessionName(groupName, display): string`, `nextDisplayName(base, taken): string`(`taken` = 그 그룹의 `sessionNames`에 저장된 모든 값, 지워진 세션 것 포함), `validateGroupName(name, others): string \| null`(`toNameForm`과 슬러그 둘 다 대소문자 무시로 비교), `validateDisplayName(name): string \| null`(`Bot`·`사용자`(대소문자 무시)·`허브`·`/`·`"`·제어 문자 거부, 빈 값은 `이름을 입력하세요.`, 결정 27·28. `validateGroupName`과 프로젝트 이름 검사도 `/`·`"`·제어 문자를 거부한다, 검토 반영 확인 R4) | 결정 3·15·18, 검토 M1·M3. 표시·@ 입력·검증이 같은 함수를 쓴다 |
+| `src/shared/bots/mention.ts` (신규) | 앞의 `@이름` 해석 | `parseLeadingMention(text, participants): MentionParse` — `{ kind: 'none', body } \| { kind: 'mention', name, body } \| { kind: 'unknown', typed }` | 결정 4·15. 이름에 공백이 없으므로 가장 긴 이름 매칭이 필요 없고 첫 공백까지가 토큰이다 |
 | `src/shared/bots/route.ts` (신규) | 해석 결과를 대상 참가자로 | `routeUserInput(parsed, participants): RouteResult` — `{ ok: true, target, body } \| { ok: false, error }`. `@사용자`·알 수 없는 이름은 오류 | 결정 4, 상태·오류 표 |
 | `src/shared/contract/bots.ts` (신규) | 계약 타입 | `Project`, `ProjectRepo`, `SessionRole`, `ThinkingLevel`, `RoleModels`, `RoomParticipant`, `RoomEntry`, `BotsRoomView`, `ProjectDeletePreview`, 요청·결과 타입 | 렌더러·메인이 같은 타입을 쓴다 |
 | `src/shared/contract/index.ts` | IPC 채널 맵 | `group:create` 항목 제거, 아래 IPC 절의 채널 추가, `project:delete` 요청에 `confirmedPreview`, 응답에 `changed`, 푸시 `harness` 이벤트에 `groupId`(`{ type: 'harness', groupId, snapshot }`)와 새 푸시 `{ type: 'bots', projectId }`, `AppStatus.projects`, `Settings.roleModels`·`lastProjectId`, `ViewId`에 `'bots'` | 단일 계약 |
@@ -207,7 +207,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 사용자 → 에이전트 (`bots:send`)
 
-1. 렌더러 입력 `text`. `parseLeadingMention(text, participantNames)`가 앞 `@이름`을 뗀다. `@`가 없으면 `Bot`이 붙는다.
+1. 렌더러 입력 `text`. `parseLeadingMention(text, participants)`가 앞 `@이름`을 뗀다. `@`가 없으면 `Bot`이 붙는다.
 2. `routeUserInput`이 대상 참가자(`bot` | `hub` | `session`)를 정한다. 알 수 없는 이름·`@사용자`·빈 본문은 여기서 오류로 끝난다(기록 없음). 프로젝트가 삭제 중(`deleting`)이면 `프로젝트를 삭제하는 중입니다.`로 끝난다.
 3. 프로젝트 상태 파일에 사용자 메시지(`AgentMessageRecord`, 보낸 쪽 `사용자`)를 append한다. 방에는 `사용자 : @<이름> 본문`으로 보인다.
 4. 대상의 터미널을 찾는다: 봇은 `project.botTerminalId`, 허브는 그룹의 허브 터미널, 세션은 `group.sessionTerminals[sessionId]`이고 없으면 `terminalIdFor(groupId, session)`(`ipc.ts:111-118`, 경로 비교)로 찾는다. 터미널이 있고 살아 있으면 `orca.sendPrompt(terminalId, body)`로 **본문만** 보낸다(`deliveryText` 포장 없음, 결정 4). 꺼져 있으면 `launchRoleSession({ resume: { prompt } })`로 같은 `--session-id`로 다시 시작해 프롬프트를 전달하고, 재개에 실패하면 메시지를 `failed`로 정리한다(Q-A6). 재개가 일어나는 곳은 이 하나가 아니다(아래 "봇·허브 실행 인자 조립 위치" 절의 4번 목록).
@@ -595,11 +595,16 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 설계와 다르게 했거나 설계가 정하지 않은 곳을 구현하며 정한 것이다. 사용자가 정한 결정(결정표 1~24)을 바꾼 것은 없다.
 
+### 단위 12 앞 — 이름 규칙 정리 (결정 27~30)
+- `names.ts`: 예약어 검사는 `-` 형태로 바꾼 이름을 대소문자 무시로 `Bot`·`사용자`와 비교한다(`isReservedWord`). 세션 표시 이름이 비면 `DISPLAY_NAME_EMPTY_MESSAGE`(`이름을 입력하세요.`), 그룹 이름의 금지 문구는 `GROUP_NAME_FORBIDDEN_MESSAGE`(허브 없음), 세션 표시 이름은 기존 `NAME_FORBIDDEN_MESSAGE`(허브 있음)다. 그룹·프로젝트의 빈 값 문구는 SPEC이 이미 정한 `그룹 이름을 입력하세요.`·`프로젝트 이름을 입력하세요.`를 그대로 쓴다(결정 28은 세션 표시 이름의 빈 값에만 새 문구를 정한 것으로 읽었다).
+- Windows 예약 장치 이름: `isWindowsReservedName(name)`은 `slugify(name)`과 이름의 첫 `.` 앞부분(`con.txt`→`con`)을 정규식 `^(con|prn|aux|nul|com[1-9]|lpt[1-9])$`(대소문자 무시)와 비교한다. 폴더는 슬러그가 정하므로 슬러그만 봐도 되지만 결정 29의 '확장자가 붙은 형태'를 이름에서도 본다. 검사 순서는 슬러그 빈 값 다음, 중복 앞이다(`validateGroupName`·`validateProjectName`). 세션 표시 이름에는 쓰지 않는다(폴더 이름이 아니다). 목업 `groupNameError`·`projectNameError`와 `verify-planning.mjs`도 같은 규칙이다.
+- `mention.ts`: `parseLeadingMention(text, participants)`로 시그니처를 바꿨다. `@` 뒤 이름이 `participants` 중 하나의 `name`과 정확히 같을 때 `mention`이다(동작 변경 없음, `route.test.ts`의 `PARTICIPANTS.map(...)` 중복 제거).
+
 ### 단위 5 — 공유 순수 함수
 - `RoomParticipant`는 설계 표의 `src/main/bots/room.ts`가 아니라 `src/shared/contract/bots.ts`에 둔다. 렌더러·메인이 같이 쓰는 `route.ts`(공유)가 이 타입을 받아야 하고, 공유 코드가 메인 코드를 가져올 수 없기 때문이다. `room.ts`는 이 타입을 가져다 쓴다.
 - `parseLeadingMention`은 맨 앞 공백을 무시하고 `@`를 본다(채팅 입력창이 본문을 trim해 보낸다, `Composer.tsx`). 이름 뒤 본문은 앞 공백만 지우고 줄바꿈은 그대로 둔다. `@`만 있으면 `unknown`(`typed: ''`)이다.
 - `routeUserInput`: 멘션이 없으면 `Bot`(결정 4)에게 보낸다. 참가자에 `Bot`이 없으면 받는 이름을 찾을 수 없다는 오류다. `@사용자`는 `사용자에게는 보낼 수 없습니다.`다. 삭제된 세션·다른 프로젝트 그룹은 `participants`에 없으므로 같은 `unknown` 오류가 된다(결정 22).
-- `validateDisplayName`은 빈 값·공백뿐인 값에도 `NAME_FORBIDDEN_MESSAGE`를 돌려준다(SPEC에 표시 이름의 빈 값 문구가 따로 없다). 그룹 이름 `허브`는 허용한다(예약어는 `Bot`·`사용자`뿐, 세션 표시 이름만 `허브`도 막는다). 예약어 비교는 `-` 형태로 바꾼 이름의 대소문자 구분 일치다.
+- (결정 27~30으로 바뀜) `validateDisplayName`의 빈 값 문구와 예약어 비교는 위 '단위 12 앞 — 이름 규칙 정리' 절을 따른다. 그룹 이름 `허브`는 허용한다(예약어는 `Bot`·`사용자`뿐, 세션 표시 이름만 `허브`도 막는다).
 - `nextDisplayName`은 `-` 형태로 바꾼 이름을 대소문자 구분해 비교한다. `validateGroupName`만 `-` 형태와 slug를 대소문자 무시로 비교한다(결정 15·M3).
 
 ### 단위 6 — 실행 조립
@@ -672,10 +677,10 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | L7 | 고침 | 저장소가 모델 문자열의 `"`·제어 문자를 `null`로 좁힌다(`launch.ts`가 거부하는 값과 같은 규칙). `:free` 값은 그대로다 |
 | L8 | 고침 | 테스트의 PowerShell shim 경로도 `'`류 5자 인용을 쓴다. shim은 실제 `pi.ps1`이 아니라 함수이고 `pi.ps1` 경유 실행은 [미실측]이라고 테스트 주석에 적었다 |
 | L9 | 고침 | `findPiCli`에 `shortcut:` 주석(npm 전역 경로를 바꾼 PC는 못 찾는다, `npm root -g` 측정 뒤 후보 추가)을 달았다 |
-| L1 | 반영 안 함 | 예약어 `Bot`·`사용자`를 대소문자 구분으로 비교하는 것은 SPEC이 대소문자를 말하지 않아 임의로 바꿀 수 없다. 사용자 결정이 필요하다 |
-| L2 | 반영 안 함 | (a) 세션 표시 이름이 빈 값일 때의 문구는 SPEC에 없다. 임의로 만들지 않고 `NAME_FORBIDDEN_MESSAGE`를 쓴다(단위 5 기록). (b) 그룹 `허브`를 허용하면서 금지 문구에 `허브`가 있는 점도 SPEC 문구 결정이 필요하다. 둘 다 사용자 결정 대기 |
-| L10 | 반영 안 함 | `parseLeadingMention(text, names)`·`routeUserInput(parsed, participants)` 시그니처는 설계 표가 정했다. 같은 `participants`에서 이름을 뽑아 두 함수에 넘기는 호출부(`room.ts`, 단위 13 이후)가 한 곳이라 어긋날 일이 없고, 그 호출부 테스트가 둘을 함께 본다 |
-| L11 | 반영 안 함 | Windows 예약 장치 이름(`CON`·`NUL`·`COM1` 등) 거부는 SPEC에 없는 새 정책이고 [미실측]이다. 사용자 결정과 실측이 필요하다 |
+| L1 | 고침(결정 27) | 예약어 `Bot`·`사용자` 검사를 대소문자 무시로 바꿨다(`bot`·`BOT` 거부). 중복 검사와 같은 기준이다 |
+| L2 | 고침(결정 28) | 세션 표시 이름이 비면 `이름을 입력하세요.`(`DISPLAY_NAME_EMPTY_MESSAGE`). 그룹 이름 금지 문구에서 `허브`를 뺐다(`GROUP_NAME_FORBIDDEN_MESSAGE`, 그룹 `허브`는 허용). 세션 표시 이름 문구는 `허브`를 말한다. 그룹·프로젝트 이름의 빈 값 문구는 SPEC이 따로 정해 둔 그대로다 |
+| L10 | 고침(결정 30) | `parseLeadingMention(text, participants)`가 `participants`에서 이름을 뽑는다. `routeUserInput(parsed, participants)`와 같은 목록 하나를 보며 동작은 같다 |
+| L11 | 고침(결정 29) | `isWindowsReservedName`(`names.ts`)이 슬러그와 첫 `.` 앞부분을 `CON`·`PRN`·`AUX`·`NUL`·`COM1–9`·`LPT1–9`(대소문자 무시)와 비교한다. `validateGroupName`·`validateProjectName`이 `Windows에서 쓸 수 없는 이름입니다.`로 거부한다. 실제 Windows에서 `con` 폴더를 만들어 본 측정은 하지 않았다 [미실측] |
 
 ## 관련 문서
 

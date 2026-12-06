@@ -4,16 +4,19 @@
  * 채팅 입력창이 본문을 `trim()` 해 보내므로(Composer) 앞 공백은 첫 글자로 세지 않는다.
  */
 
+import type { RoomParticipant } from '../contract/bots.ts';
+
 export type MentionParse =
   | { kind: 'none'; body: string }
   | { kind: 'mention'; name: string; body: string }
   | { kind: 'unknown'; typed: string };
 
-export function parseLeadingMention(text: string, names: readonly string[]): MentionParse {
+/** 이름은 `participants` 에서 뽑는다 — 해석과 라우팅이 같은 목록 하나만 보게 한다(결정 30). */
+export function parseLeadingMention(text: string, participants: readonly RoomParticipant[]): MentionParse {
   const trimmed = text.trim();
   if (!trimmed.startsWith('@')) return { kind: 'none', body: trimmed };
   const match = /^@(\S*)\s*([\s\S]*)$/.exec(trimmed);
   const typed = match?.[1] ?? '';
   const body = match?.[2] ?? '';
-  return names.includes(typed) ? { kind: 'mention', name: typed, body } : { kind: 'unknown', typed };
+  return participants.some((participant) => participant.name === typed) ? { kind: 'mention', name: typed, body } : { kind: 'unknown', typed };
 }

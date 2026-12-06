@@ -12,10 +12,7 @@ const IMPL: RoomParticipant = { id: 's-impl', name: '고객-온보딩/구현자'
 const PARTICIPANTS: readonly RoomParticipant[] = [USER, BOT, HUB, IMPL];
 
 function route(text: string) {
-  return routeUserInput(
-    parseLeadingMention(text, PARTICIPANTS.map((p) => p.name)),
-    PARTICIPANTS,
-  );
+  return routeUserInput(parseLeadingMention(text, PARTICIPANTS), PARTICIPANTS);
 }
 
 test('@ 없이 보내면 Bot 에게 간다', () => {
@@ -42,6 +39,6 @@ test('삭제된 세션과 다른 프로젝트 그룹의 이름은 후보가 아�
 });
 
 test('Bot 이 참가자에 없으면 @ 없는 입력도 보내지 않는다', () => {
-  const result = routeUserInput(parseLeadingMention('안녕', ['사용자']), [USER]);
+  const result = routeUserInput(parseLeadingMention('안녕', [USER]), [USER]);
   assert.deepEqual(result, { ok: false, error: UNKNOWN_RECIPIENT_MESSAGE });
 });

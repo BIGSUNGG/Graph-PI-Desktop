@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import type { Project, ProjectRepo } from '../../shared/contract/bots.ts';
+import { WINDOWS_RESERVED_MESSAGE, isWindowsReservedName } from '../../shared/bots/names.ts';
 import { slugify } from '../../shared/slug.ts';
 import { projectsFile } from '../paths.ts';
 
@@ -174,7 +175,7 @@ export function takenFolderNames(projects: readonly ProjectRecord[], orcaRepoFol
 
 /**
  * 프로젝트 이름 검사(생성·이름 변경 공통). 오류 문구는 SPEC-bots 상태·오류 표 그대로다.
- * 순서: 빈 값 → `"`·제어 문자 → 슬러그가 빈 값 → 같은 이름 → 작업 폴더 겹침(대소문자 무시). 같은 이름은 정확히 같은 이름만 센다
+ * 순서: 빈 값 → `"`·제어 문자 → 슬러그가 빈 값 → Windows 예약 장치 이름(결정 29) → 같은 이름 → 작업 폴더 겹침(대소문자 무시). 같은 이름은 정확히 같은 이름만 센다
  * (대소문자만 다른 이름은 슬러그가 같아 작업 폴더 겹침으로 잡힌다).
  */
 export function validateProjectName(
@@ -187,6 +188,7 @@ export function validateProjectName(
   if (PROJECT_FORBIDDEN_CHARS.test(name)) return PROJECT_NAME_FORBIDDEN_MESSAGE;
   const slug = slugify(name);
   if (slug === '') return PROJECT_SLUG_EMPTY_MESSAGE;
+  if (isWindowsReservedName(name)) return WINDOWS_RESERVED_MESSAGE;
   if (projects.some((p) => p.id !== selfId && p.name === name)) return PROJECT_NAME_DUPLICATE_MESSAGE;
   const low = slug.toLowerCase();
   if (takenFolders.some((folder) => folder.toLowerCase() === low)) return PROJECT_FOLDER_TAKEN_MESSAGE;

@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { RoomParticipant } from '../contract/bots.ts';
 import { parseLeadingMention } from './mention.ts';
 
-const NAMES = ['Bot', '고객-온보딩/허브', '고객-온보딩/구현자', '사용자'];
+// 해석은 participants 하나만 받고 이름은 거기서 뽑는다(결정 30).
+const NAMES: readonly RoomParticipant[] = [
+  { id: 'bot-1', name: 'Bot', kind: 'bot', groupId: null },
+  { id: 'hub-1', name: '고객-온보딩/허브', kind: 'hub', groupId: 'g1' },
+  { id: 's-impl', name: '고객-온보딩/구현자', kind: 'session', groupId: 'g1' },
+  { id: 'user', name: '사용자', kind: 'user', groupId: null },
+];
 
 test('@ 없이 시작하면 none 이다', () => {
   assert.deepEqual(parseLeadingMention('로그인 화면 만들어줘', NAMES), { kind: 'none', body: '로그인 화면 만들어줘' });
