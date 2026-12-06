@@ -39,6 +39,26 @@ export function ownedWorktreeName(
   };
 }
 
+/**
+ * 사용자 UI 의 `worktree:remove`(결정 44) 가 이 그룹의 워크트리를 지울 수 있는가. 지울 수 없으면 사유, 지울 수 있으면 null.
+ * 요청의 그룹이 없거나, 본 체크아웃이거나, 그 그룹의 워크트리가 아니면 거부한다.
+ * 프로젝트 그룹은 자기 `worktreeIds` 만, `프로젝트 없음` 그룹은 옛 동작대로 다른 프로젝트 그룹이 쓰지 않는 워크트리를 다룬다.
+ */
+export function worktreeRemoveRefusal(input: {
+  groupId: string;
+  worktreeId: string;
+  groups: readonly { id: string; projectId: string | null; worktreeIds: readonly string[] }[];
+  worktrees: readonly BoardWorktreeRow[];
+}): string | null {
+  const refuse = `${WORKTREE_NOT_OWNED}: ${input.worktreeId}`;
+  const group = input.groups.find((candidate) => candidate.id === input.groupId);
+  if (group === undefined) return refuse;
+  if (input.worktrees.find((row) => row.id === input.worktreeId)?.isMainWorktree === true) return refuse;
+  if (group.projectId !== null) return group.worktreeIds.includes(input.worktreeId) ? null : refuse;
+  const usedByProject = input.groups.some((other) => other.projectId !== null && other.worktreeIds.includes(input.worktreeId));
+  return usedByProject ? refuse : null;
+}
+
 export type CommandPlan =
   | { action: 'remove-worktree'; worktreeId: string }
   | { action: 'rename-worktree'; worktreeId: string; name: string }

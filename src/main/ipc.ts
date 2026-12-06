@@ -40,7 +40,7 @@ const HUB_FALLBACK_PRESET: PresetKind = 'manual';
 import { groupStateFile, projectStateFile } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
-import { hubWorktreeRemover, ownedWorktreeName, runCommands } from './harness/commands.ts';
+import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeRemoveRefusal } from './harness/commands.ts';
 import { nextSeq, settled } from './harness/message-records.ts';
 import { ROOM_USER } from '../shared/bots/names.ts';
 import { answerResumeFailedMessage } from './bots/messages.ts';
@@ -838,6 +838,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
 
   handle('worktree:remove', async (request: RemoveWorktreeRequest): Promise<MutationResult> => {
+    // 결정 44: 요청한 그룹의 워크트리가 아니거나 본 체크아웃이면 Orca 를 부르기 전에 거부한다.
+    const refusal = worktreeRemoveRefusal({
+      groupId: request.groupId,
+      worktreeId: request.worktreeId,
+      groups: groups.list(),
+      worktrees: orca.get().worktrees,
+    });
+    if (refusal !== null) return fail(refusal);
     const removed = await orca.removeWorktree(request.worktreeId);
     if (!removed.ok) return fail(removed.error);
     await groups.unlinkWorktree(request.worktreeId);

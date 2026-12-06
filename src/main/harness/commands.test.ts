@@ -8,6 +8,8 @@ import {
   planCommand,
   PROJECT_DELETING_FAILURE,
   runCommands,
+  worktreeRemoveRefusal,
+  WORKTREE_NOT_OWNED,
   type CommandContext,
 } from './commands.ts'
 
@@ -175,3 +177,34 @@ test('허브의 remove-worktree 는 강제로 지우고 성공했을 때만 그�
   assert.deepEqual(await remove('bad'), { ok: false, error: 'busy' })
   assert.deepEqual(calls, ['rm wt1 force=true', 'unlink wt1', 'rm bad force=true'])
 })
+
+test('worktree:remove 소속 확인(결정 44): 프로젝트 그룹은 자기 워크트리만, 본 체크아웃·없는 그룹은 거부한다', () => {
+  const groups = [
+    { id: 'gp', projectId: 'p1', worktreeIds: ['wt-a', 'wt-main'] },
+    { id: 'gq', projectId: 'p2', worktreeIds: ['wt-b'] },
+    { id: 'g0', projectId: null, worktreeIds: ['wt-legacy'] },
+  ];
+  const worktrees = [
+    { id: 'wt-a', displayName: 'a' },
+    { id: 'wt-b', displayName: 'b' },
+    { id: 'wt-main', displayName: 'main', isMainWorktree: true },
+    { id: 'wt-free', displayName: 'free' },
+  ];
+  const ask = (groupId: string, worktreeId: string): string | null => worktreeRemoveRefusal({ groupId, worktreeId, groups, worktrees });
+  assert.equal(ask('gp', 'wt-a'), null);
+  assert.equal(ask('gp', 'wt-b'), `${WORKTREE_NOT_OWNED}: wt-b`); // 다른 프로젝트 그룹의 워크트리
+  assert.equal(ask('gp', 'wt-main'), `${WORKTREE_NOT_OWNED}: wt-main`); // 소유 목록에 있어도 본 체크아웃은 거부
+  assert.equal(ask('nope', 'wt-a'), `${WORKTREE_NOT_OWNED}: wt-a`);
+});
+
+test('worktree:remove 소속 확인(결정 44): 프로젝트 없음 그룹은 프로젝트 그룹이 쓰지 않는 워크트리만 다룬다', () => {
+  const groups = [
+    { id: 'gp', projectId: 'p1', worktreeIds: ['wt-a'] },
+    { id: 'g0', projectId: null, worktreeIds: [] as string[] },
+  ];
+  const worktrees = [{ id: 'wt-a', displayName: 'a' }, { id: 'wt-free', displayName: 'free' }, { id: 'wt-main', displayName: 'm', isMainWorktree: true }];
+  const ask = (worktreeId: string): string | null => worktreeRemoveRefusal({ groupId: 'g0', worktreeId, groups, worktrees });
+  assert.equal(ask('wt-free'), null);
+  assert.equal(ask('wt-a'), `${WORKTREE_NOT_OWNED}: wt-a`);
+  assert.equal(ask('wt-main'), `${WORKTREE_NOT_OWNED}: wt-main`);
+});
