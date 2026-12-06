@@ -3,13 +3,14 @@
  * 이동은 상태 기록만 바꾼다: 그룹 폴더(`<프로젝트 폴더>/<그룹 슬러그>`)·허브 세션·워크트리는 그대로다.
  * 이름 변경도 폴더를 옮기지 않는다(허브 세션의 cwd 가 폴더이기 때문).
  */
-import { basename, dirname } from 'node:path';
+import { basename } from 'node:path';
 import { GROUP_NAME_DUPLICATE_MESSAGE, GROUP_NAME_EMPTY_MESSAGE, validateGroupName } from '../../shared/bots/names.ts';
 import type { GroupMoveRequest, GroupUpdateRequest } from '../../shared/contract/bots.ts';
 import type { MutationResult } from '../../shared/contract/index.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import { normalizeRepoPath, repoPathKey } from '../state/projects.ts';
 import type { ProjectStore } from '../state/projects.ts';
+import { isStrictlyInside } from './delete.ts';
 
 export const GROUP_MISSING_MESSAGE = '그룹을 찾을 수 없습니다.';
 export const GROUP_PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니다.';
@@ -39,6 +40,8 @@ export type GroupEditDeps = {
   closeTerminal(terminalId: string): Promise<unknown>;
   /** 앱이 Orca 에 등록한 그룹 폴더 저장소를 숨긴다(이미 없으면 무시). */
   hideRepo(repoId: string): Promise<unknown>;
+  /** 작업 폴더 루트(결정 9). 이 안의 그룹 폴더만 앱이 만든 것으로 보고 걷는다(결정 47). */
+  workspacesRoot(): string;
   /** 빈 폴더만 지운다. 앱이 만들지 않은 파일이 있으면 그대로 둔다. */
   removeFolderIfEmpty(path: string): Promise<void>;
 };
@@ -48,7 +51,7 @@ export type GroupEditor = {
   update(request: GroupUpdateRequest): Promise<MutationResult>;
   /**
    * 그룹 기록을 지운다. 워크트리는 호출한 쪽이 먼저 `worktree:remove` 로 지운다(Orca 가 지우지 못하면 여기까지 오지 않는다).
-   * 허브·세션 터미널을 닫고, 앱이 만든 그룹 폴더(프로젝트 폴더 아래의 빈 폴더)와 폴더 저장소 등록을 걷는다.
+   * 허브·세션 터미널을 닫고, 앱이 만든 그룹 폴더(작업 폴더 루트 아래의 빈 폴더, 이동한 그룹이면 옛 프로젝트 폴더 안이어도 걷는다, 결정 47)와 폴더 저장소 등록을 걷는다.
    * 세션 기록(JSONL)과 하네스 상태는 히스토리에 남긴다.
    */
   remove(groupId: string): Promise<MutationResult>;
@@ -146,8 +149,10 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
       }
       await groups.remove(groupId);
       if (group.hubRepoId !== null) await deps.hideRepo(group.hubRepoId).catch(() => undefined);
-      // 앱이 만든 그룹 폴더(프로젝트 폴더 바로 아래)만 걷는다. 옛 그룹 폴더나 사용자 폴더는 건드리지 않는다.
-      if (project !== null && group.hubCwd !== '' && repoPathKey(dirname(group.hubCwd)) === repoPathKey(project.folder)) {
+      // 앱이 만든 그룹 폴더만 걷는다(결정 47): 위치는 묻지 않고 작업 폴더 루트 아래인지만 본다 — 이동한 그룹의 폴더는 옛 프로젝트 폴더 안에 있다.
+      // 앱이 만든 그룹 = 프로젝트 그룹이거나 폴더 저장소 등록(`hubRepoId`)이 있는 그룹. 옛 `프로젝트 없음` 그룹의 폴더나 사용자 폴더는 건드리지 않는다.
+      const appCreated = group.projectId !== null || group.hubRepoId !== null;
+      if (appCreated && group.hubCwd !== '' && isStrictlyInside(deps.workspacesRoot(), group.hubCwd)) {
         await deps.removeFolderIfEmpty(group.hubCwd).catch(() => undefined);
       }
       return { ok: true, error: null };

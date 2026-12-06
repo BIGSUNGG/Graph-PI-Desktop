@@ -17,7 +17,7 @@ import { createProjectStore } from './state/projects.ts';
 import { createSettingsStore } from './state/store.ts';
 import { appendAnswer, appendProjectRecord, readProjectSnapshot, readSnapshot } from './harness/bridge.ts';
 import { createCommandDeps } from './harness/create-wire.ts';
-import { appSettingsFile, dataDir, indexDbPath } from './paths.ts';
+import { appSettingsFile, dataDir, indexDbPath, workspacesDir } from './paths.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 import type { HarnessRecord } from '../shared/contract/harness.ts';
 
@@ -119,6 +119,7 @@ void app.whenReady().then(() => {
     orcaReachable: () => orca.get().reachable,
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
     hideRepo: (repoId) => orca.hideRepo(repoId),
+    workspacesRoot: workspacesDir,
     removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
   });
   const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath });

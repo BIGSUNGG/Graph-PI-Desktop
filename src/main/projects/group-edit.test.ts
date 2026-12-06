@@ -41,6 +41,7 @@ async function setup() {
   const orca = { reachable: true };
   const cleanupDeps = {
     orcaReachable: () => orca.reachable,
+    workspacesRoot: () => 'C:/ws',
     closeTerminal: async (terminalId: string) => {
       calls.push(`close ${terminalId}`);
     },
@@ -371,13 +372,32 @@ test('삭제: 허브·세션 터미널을 닫고 폴더 저장소를 숨기고 �
   }
 });
 
-test('삭제: 프로젝트 폴더 바로 아래가 아닌 그룹 폴더와 프로젝트 없음 그룹의 폴더는 건드리지 않는다', async () => {
+test('삭제(결정 47): 이동한 그룹의 폴더도 위치와 상관없이 작업 폴더 루트 아래이면 걷는다(옛 프로젝트 폴더 안, 프로젝트 없음으로 뺀 그룹 포함)', async () => {
+  const { groups, ops, editor, calls, cleanup } = await setup();
+  try {
+    // nimbus 에서 만든 그룹을 ops 로 옮긴 상태: 폴더는 옛 프로젝트 폴더(C:/ws/nimbus) 안에 남아 있다.
+    const moved = await groups.create({ ...BASE, name: 'a', projectId: ops.id, hubCwd: 'C:/ws/nimbus/login' });
+    await groups.setHubRepo(moved.id, 'r-moved');
+    // 프로젝트 없음으로 뺀 그룹: 폴더 저장소 등록(hubRepoId)이 앱이 만든 폴더라는 표지다.
+    const out = await groups.create({ ...BASE, name: 'b', hubCwd: 'C:/ws/ops/pay' });
+    await groups.setHubRepo(out.id, 'r-out');
+    await editor.remove(moved.id);
+    await editor.remove(out.id);
+    assert.deepEqual(calls, ['hide r-moved', 'rmdir C:/ws/nimbus/login', 'hide r-out', 'rmdir C:/ws/ops/pay']);
+  } finally {
+    cleanup();
+  }
+});
+
+test('삭제(결정 47): 작업 폴더 루트 밖의 폴더와 앱이 만들지 않은 옛 프로젝트 없음 그룹의 폴더는 건드리지 않는다', async () => {
   const { groups, nimbus, editor, calls, cleanup } = await setup();
   try {
-    const nested = await groups.create({ ...BASE, name: 'a', projectId: nimbus.id, hubCwd: 'C:/ws/nimbus/a/b' });
+    const outside = await groups.create({ ...BASE, name: 'a', projectId: nimbus.id, hubCwd: 'C:/elsewhere/login' });
     const legacy = await groups.create({ ...BASE, name: 'b', hubCwd: 'C:/ws/nimbus/legacy' });
-    await editor.remove(nested.id);
+    const root = await groups.create({ ...BASE, name: 'c', projectId: nimbus.id, hubCwd: 'C:/ws' });
+    await editor.remove(outside.id);
     await editor.remove(legacy.id);
+    await editor.remove(root.id);
     assert.deepEqual(calls, []);
     assert.equal(groups.list().length, 0);
   } finally {
@@ -395,6 +415,7 @@ test('삭제: 없는 그룹과 삭제 중인 프로젝트의 그룹은 지우지
       orcaReachable: () => true,
       closeTerminal: () => Promise.reject(new Error('닫지 못함')),
       hideRepo: () => Promise.reject(new Error('숨기지 못함')),
+      workspacesRoot: () => 'C:/ws',
       removeFolderIfEmpty: () => Promise.reject(new Error('지우지 못함')),
     });
     assert.deepEqual(await failing.remove('nope'), { ok: false, error: GROUP_MISSING_MESSAGE });
