@@ -34,7 +34,7 @@ index.sqlite(FTS5) ──(세션/메시지 인덱스)──> src/main/db ──�
 ```
 
 - 모든 외부 호출은 실패를 **결과 객체**로 돌려준다(throw 금지). IPC 경계에서 예외가 화면을 깨지 않게 하기 위해서다.
-- 앱 배너(`AppStatus.banner`)는 `ipc.ts` 의 `statusOf()` 가 순수 모듈 `src/main/state/banner.ts`(`createBannerTracker`: 후보 판정 + 닫은 배너 기억)로 만든다. Orca 연결 상태(`AppStatus.orca`)가 바뀌면 `ipc.ts` 가 `status` 이벤트를 다시 밀어 실행 중에도 배너·Orca 알약이 따라간다. 규칙은 [[30-specs/SPEC-graph-pi-ade]] 의 `오류 표시`.
+- 앱 배너(`AppStatus.banner`)는 `ipc.ts` 의 `statusOf()` 가 순수 모듈 `src/main/state/banner.ts`(`createBannerTracker`: 후보 판정 + 닫은 배너 기억)로 만든다. Orca 연결 상태(`AppStatus.orca`)가 바뀔 때와 고른 그룹의 하네스 판정이 바뀔 때(`src/main/state/harness-watch.ts`: 상태 파일이 생기거나 사라짐) `ipc.ts` 가 `status` 이벤트를 다시 밀어 실행 중에도 배너·Orca 알약이 따라간다. 규칙은 [[30-specs/SPEC-graph-pi-ade]] 의 `오류 표시`.
 - 세션 상태(`running`/`done`/`idle`)는 저장값이 아니라 파생값이다: 마지막 활동이 120초 이내면 running.
 - 허브 항목 표시 상태도 파생이다: `childGoalsFrozen` 이전은 대기, 이후 하위 Goal 이 done 이면 완료, 아니면 차단.
 
