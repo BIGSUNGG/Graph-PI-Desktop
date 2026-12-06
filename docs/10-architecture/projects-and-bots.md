@@ -933,7 +933,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 | ID | 결과 | 내용 |
 | --- | --- | --- |
-| H-1 | 고침 | 허브의 `remove-worktree`·`rename-worktree`가 Orca 전체 워크트리를 대상으로 삼아 다른 그룹·메인 체크아웃의 워크트리를 지우거나 이름을 바꿀 수 있었다. `commands.ts`의 `ownedWorktreeName(ownedIds, worktrees)`가 그룹이 소유한(`worktreeIds`) 비메인 워크트리만 허용하고 나머지는 `이 그룹의 워크트리를 찾을 수 없습니다: <id>`로 거절한다. 결정 23(허브는 확인 없이 워크트리를 지울 수 있다)은 "그룹 보드의 워크트리"로 읽는다. 그래서 `프로젝트 없음` 그룹의 허브도 `worktree:create`가 그룹에 이어 둔 워크트리만 지우고, 이어 두지 않은 워크트리는 지울 수 없다. `commands.test.ts`에 소유·메인·타 그룹 사례를 두었다 |
+| H-1 | 고침 | 허브의 `remove-worktree`·`rename-worktree`가 Orca 전체 워크트리를 대상으로 삼아 다른 그룹·메인 체크아웃의 워크트리를 지우거나 이름을 바꿀 수 있었다. `commands.ts`의 `ownedWorktreeName(ownedIds, worktrees)`가 그룹이 소유한(`worktreeIds`) 비메인 워크트리만 허용하고 나머지는 `이 그룹의 워크트리를 찾을 수 없습니다: <id>`로 거절한다. 결정 23(허브는 확인 없이 워크트리를 지울 수 있다)은 "그룹 보드의 워크트리"로 읽는다. 그래서 `프로젝트 없음` 그룹의 허브도 `worktree:create`가 그룹에 이어 둔 워크트리만 지우고, 이어 두지 않은 워크트리는 지울 수 없다. 사용자가 대화상자에서 확인하는 `worktree:remove` IPC 의 규칙은 이와 다르다(결정 44·50). `commands.test.ts`에 소유·메인·타 그룹 사례를 두었다 |
 | M-1 | 고침 | 삭제를 다시 시도할 때 앞선 시도가 워크트리 행을 이미 지웠으면 그 브랜치를 계획에서 놓쳐 브랜치가 남은 채 프로젝트 기록이 지워졌다. 삭제 표시(`Project.deleting`)에 `branches?: DeletingBranch[]`(`{repoPath, branch, force}`)를 두어 확정한 계획의 브랜치 목록을 저장하고, 다시 시도하면 그 저장소의 브랜치를 다시 계획에 넣는다(프로젝트 저장소 안의 것만, 저장소 메인 체크아웃의 현재 브랜치는 제외, 중복 제거). 브랜치 삭제가 실패하면 세션 파일·상태 폴더·그룹 기록을 지우지 않고 멈춘다(R-02와 같은 이유). `delete.test.ts`·`projects.test.ts` |
 | M-2 | 고침 | 프로젝트 그룹의 허브·세션이 질문한 답을 이어 보내지 못해도 `harness:answer`가 성공으로 끝났다(방 답변은 `답은 기록했지만 세션을 이어 가지 못했습니다: <사유>`로 알렸다). `resumeAfterAnswer`가 사유(`string | null`)를 돌려주고 두 경로가 같은 `answerResult()`·`answerResumeFailedMessage()`를 쓴다. 답은 이미 기록돼 있다 |
 | M-3 | 고침 | 같은 세션이 세 경로(그룹 전달 루프·`bots` 전달자·`tell`)에서 동시에 재개돼 같은 `--session-id`로 pi가 둘 뜰 수 있었다. `createRoleResumer`가 세션마다 한 줄로 세우고, 줄을 서기 전 기록된 터미널과 줄이 풀린 뒤 기록된 터미널이 다르면(앞선 호출이 이미 띄웠다) 새로 띄우지 않고 그 터미널로 프롬프트만 보낸다(`RoleResumerDeps.sendPrompt`). 앞선 재개가 실패하면 기다리던 호출이 다시 띄워 본다. `resume.test.ts` |
@@ -1079,6 +1079,25 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 - **프로젝트 만들기 성공** — `e2e/project-dialogs.spec.ts`. Electron 메인이 `NODE_OPTIONS`를 지워서(`process.env.NODE_OPTIONS === undefined`로 확인) `--require`로 가짜 Orca 를 끼울 수 없다 [실측]. 대신 `GP_ORCA_BIN`을 node 실행 파일로 두고 앱을 띄울 때의 작업 폴더에 `repo.js`·`terminal.js` 등 스텁을 둔다. 앱이 `node repo add --path … --json`을 `execFile`하면 node 가 작업 폴더의 `repo.js`를 실행하고, 그 파일이 `e2e/fake-orca.cjs`를 불러 JSON 봉투(`repo add` → `repo.id`, `terminal create` → `terminal.handle`)를 찍는다. 호출은 `GP_FAKE_ORCA_LOG`에 줄마다 남아 테스트가 `repo add --path <작업 폴더>/<슬러그> --kind folder`와 봇 터미널의 `--exclude-tools read,edit,write --no-extensions --no-mcp --session-id <봇 세션 id>`를 확인한다. 프로젝트 기록(폴더 저장소 id·봇 세션·터미널), `launch/<세션 id>/system.md`, 사이드바 선택도 함께 본다. 앱 코드는 바꾸지 않았다.
 - **질문 카드 동기화** — `e2e/bots-room.spec.ts`. 같은 세션의 질문 둘이 방(카드), 대화 화면(인라인 카드), 보드 화면(인스펙터 카드)에 같이 뜨고, 인스펙터에서 하나에 답하면 대화 화면 인라인과 방에서 그것이 사라지거나 `답변함`으로 바뀌며, 방에서 나머지에 답하면 인라인·인스펙터 카드도 사라진다. 인스펙터와 대화 화면은 다른 화면이라 한 화면에 동시에 뜨지는 않는다. 사이드바가 세션 줄을 그리려면 Orca 스냅샷에 그 그룹의 워크트리가 있어야 해서 테스트가 `GP_ORCA_FIXTURE`를 채운다.
+
+### 배치 G 검토 반영 (review-04g)
+
+`C:/tmp/gpd-bots/review-04g.md`(높음 1·중간 2·낮음 9). F2·F3 는 코디네이터가 결정 50·51 로 확정했다(코드·문구는 [[30-specs/SPEC-bots]] 결정 표).
+
+| 항목 | 처리 | 내용 |
+| --- | --- | --- |
+| F1 | 고침 | `scripts/scenario-orca.mjs` 는 임시 저장소를 Orca 에 등록하지 못하면(`repo add` 실패·`repo list` 에 없음) 아무것도 지우지 않고 경고한 뒤 종료 코드 1 로 끝난다. 뒤처리의 삭제 조건은 항상 `row.repoId === repoId`(문자열)이면서 경로가 이 실행의 임시 폴더 안이거나 `<작업공간>/<임시 저장소 폴더 이름>/` 아래일 때다. 저장소 등록 해제(`repo hide`)도 등록에 성공했을 때만 한다 |
+| F2 | 고침(결정 50) | `worktreeRemoveRefusal` 이 소유 확인 뒤에 스냅샷 행을 보고, 행이 없으면 `WORKTREE_UNKNOWN`(`워크트리를 확인할 수 없어 삭제할 수 없습니다.`)으로 거부한다. 사용자 경로(프로젝트 그룹=소유한 것, `프로젝트 없음`=보드에 보이는 것)와 허브 `remove-worktree`(모든 그룹에서 소유한 것만) 규칙의 차이를 결정 44·50·H-1 에 적었다 |
+| F3 | 고침(결정 51) | 방의 보낸 쪽 이름 풀이가 현재 프로젝트 참가자 → 앱이 기록한 다른 그룹(`RoomInput.otherGroups`, 다른 프로젝트·`프로젝트 없음`)의 세션 이름 → `삭제된 참가자` 순이다. 하네스 기록 스키마는 바꾸지 않는다 |
+| F4 | 고침 | `groups.setProject` 실패를 `try` 로 감싸 `그룹을 옮기지 못했습니다: <사유>`(`groupMoveFailedMessage`)로 돌려준다. 이동 `move`·`update` 둘 다이며 저장된 것이 없다 |
+| F5 | 고침 | 허브 재시작이 옛 터미널을 닫은 뒤 시작에 실패하면 기록의 `hubTerminalId` 를 비운다(`setHubTerminal(null)`) |
+| F6 | 문서만 | 저장소를 모르는 워크트리가 있으면 `사용 중 N개` 가 실제보다 많을 수 있다는 점을 SPEC 오류 표에 한 줄로 적었다(보호 방향이라 동작은 그대로) |
+| F7 | 고침 | Windows 에서는 드라이브 문자나 UNC 만 절대 경로로 본다(`isAbsoluteRepoPath`). `/x`·`\x` 는 거부한다. 목업의 같은 검사도 맞췄다 |
+| F8 | 고침 | `isStrictlyInside` 의 동작은 그대로 두고 `..` 판정을 `rel.split(/[\\/]/)[0] !== '..'` 로 읽기 쉽게 바꿨다 |
+| F9 | 고침 | `e2e/project-dialogs.spec.ts` 의 `node:fs` import 를 하나로 합치고 봇 터미널을 고르는 이유를 주석에 정확히 적었다 |
+| F10 | 고침 | `e2e/bots-room.spec.ts` 가 `answered` 개수 대신 q2·q3 각각의 최신 상태가 `answered` 인지 본다 |
+| F11 | 고침 | `scenario-bots.mjs` 가 `process.removeAllListeners('warning')` 를 하지 않는다. `npm run scenario:bots` 가 `--disable-warning=MODULE_TYPELESS_PACKAGE_JSON` 으로 그 경고만 가린다 |
+| F12 | 고침 | 뒤처리의 남은 워크트리 필터가 `typeof state.repoId === 'string'`·비메인·이 실행의 경로 조건을 함께 요구한다 |
 
 ### 시나리오 회귀 (hub·loop·manual)
 
