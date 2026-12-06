@@ -302,6 +302,13 @@ if (js.includes('function sessionsOf')) errs.push('sessionsOf is not in the appr
 if (!/state\.view === "history"\) \{ setView\("chat"\); renderSidebar\(\); return; \}/.test(js)) errs.push('history session click must open chat');
 if (/' data-sess="' \+ s\.id \+ '" data-wt=/.test(js)) errs.push('session row must not carry data-wt');
 if ((js.match(/querySelectorAll\("\[data-sess\]"\)/g) || []).length !== 1) errs.push('sidebar session handler count !== 1');
+// AI-04: 사이드바 머리는 선택과 무관하게 질문 대기 수를 보인다(그룹 = 그룹 pending, 프로젝트 = 봇 질문 + 소속 그룹 합, Bots 탭 = 선택한 프로젝트 합).
+for (const f of ['function groupPending', 'function projectPending', 'function pendingBadge', 'data-question-count="', 'pendingBadge(groupPending(g.id))', 'pendingBadge(projectPending(p.id))', '$("n-bots").textContent = projectPending(state.project)']) if (!js.includes(f)) errs.push('missing AI-04 hook ' + f);
+if (!/\.grp-q\{[^}]*color:var\(--amber\)/.test(html)) errs.push('missing .grp-q style');
+const pendingGroups = M.questions.filter((q) => q.status === 'pending').map((q) => q.group);
+if (new Set(pendingGroups).size < 2) errs.push('AI-04: need pending questions in at least two groups (one is not selected)');
+if (!M.groups.some((g) => g.project === null && pendingGroups.includes(g.id))) errs.push('AI-04: need a pending question in a group without project');
+if (!M.botQuestions.some((q) => q.status === 'pending')) errs.push('AI-04: need a pending bot question (project total = bot + groups)');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')

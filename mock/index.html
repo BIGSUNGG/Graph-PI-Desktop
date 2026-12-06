@@ -172,6 +172,7 @@
   .grp.is-active .grp-head{color:var(--text)}
   .grp-head b{margin-left:auto;font-size:10px;font-weight:500;color:var(--dim)}
   .grp-name{flex:0 0 auto;white-space:nowrap}
+  .grp-q{flex:0 0 auto;padding:0 5px;border:1px solid rgb(212 163 0 / .38);border-radius:8px;background:rgb(212 163 0 / .1);color:var(--amber);font-size:9.5px;font-weight:500;line-height:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
   .grp-head em{flex:1 1 auto;min-width:0;margin-left:6px;font-style:normal;font-size:9.5px;color:var(--dim);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .grp-more{margin-left:auto;padding:0 3px;font-style:normal;font-size:12px;color:var(--dim);line-height:1}
   .grp-more:hover{color:var(--text)}
@@ -1179,6 +1180,20 @@
     insertRef(ref);
   }
 
+  // AI-04: 답을 기다리는 질문 수. 그룹 = 그 그룹의 pending 질문, 프로젝트 = 봇 질문 + 소속 그룹 합. 선택과 무관하게 모든 머리에 보인다.
+  function groupPending(gid) {
+    if (state.harnessMissing) return 0;
+    return M.questions.filter(function (q) { return q.group === gid && q.status === "pending"; }).length;
+  }
+  function projectPending(pid) {
+    if (state.harnessMissing) return 0;
+    var own = M.botQuestions.filter(function (q) { return q.project === pid && q.status === "pending"; }).length;
+    return projectGroups(pid).reduce(function (sum, g) { return sum + groupPending(g.id); }, own);
+  }
+  function pendingBadge(n) {
+    return n > 0 ? '<span class="grp-q" data-question-count="' + n + '" title="답을 기다리는 질문 ' + n + '건">질문 ' + n + "</span>" : "";
+  }
+
   function renderSidebar() {
     var selSess = state.selected.type === "session" ? byId(M.sessions, state.selected.id) : null;
     function groupHTML(g) {
@@ -1214,6 +1229,7 @@
         + '<button class="grp-head" data-grp="' + g.id + '"><span class="chev">▾</span><span class="grp-name">' + esc(g.name) + "</span>"
         + '<em>' + esc(g.note) + "</em>"
         + groupSlots(g.id)
+        + pendingBadge(groupPending(g.id))
         + '<span class="grp-more" data-grp-edit="' + g.id + '" title="그룹 편집">⋯</span>'
         + "<b>" + wts.length + "</b></button>"
         + '<div class="grp-body">' + body + "</div></div>";
@@ -1229,6 +1245,7 @@
       return '<div class="proj' + (state.project === p.id ? " is-active" : "") + '">'
         + '<button class="proj-head" data-proj="' + p.id + '"><span class="proj-name">' + esc(p.name) + "</span>"
         + (p.deleting ? '<span class="proj-flag" title="삭제 실패">!</span>' : p.bot === "failed" ? '<span class="proj-flag" title="봇 시작 실패">!</span>' : "")
+        + pendingBadge(projectPending(p.id))
         + '<span class="grp-more" data-proj-edit="' + p.id + '" title="프로젝트 편집" aria-label="' + esc(p.name) + ' 편집">⋯</span>'
         + "<b>" + gs.length + "</b></button>"
         + '<div class="proj-body">' + (p.deleting ? '<button type="button" class="proj-retry" data-proj-retry="' + p.id + '" title="' + esc(p.deleting.lastError) + '">삭제 실패 · 다시 시도</button>' : "")
@@ -2928,13 +2945,7 @@
       return m ? { at: e.at, from: m.from, to: m.to, text: m.body, status: m.status, error: m.error } : null;
     }).filter(Boolean);
   }
-  function botsPending(pid) {
-    return roomEntries(pid).filter(function (e) {
-      var q = e.q ? findQuestion(e.q) : null;
-      return q && q.status === "pending";
-    }).length;
-  }
-  function updateBotsNav() { $("n-bots").textContent = botsPending(state.project); }
+  function updateBotsNav() { $("n-bots").textContent = projectPending(state.project); }
 
   function roomLineHTML(e) {
     var cls = "room-line" + (e.from === "user" ? " from-user" : "") + (e.to === "user" ? " to-user" : "") + (e.status === "failed" ? " failed" : "");
