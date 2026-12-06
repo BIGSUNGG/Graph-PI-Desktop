@@ -239,6 +239,14 @@ tags: [ux, ax, a11y, audit]
 | AI-06 | 질문 카드 | 동작·외형 | `ask --multi` 로 만든 다중 선택 질문도 옵션 하나를 누르면 그 하나로 답이 끝난다(`src/renderer/src/chat/QuestionCards.tsx:99` 클릭 즉시 답, `multiSelect` 미사용, 캡처 `ax/01b-bots-p1-top.yml`). 인스펙터·인라인·Bots 방 세 곳이 같은 컴포넌트를 쓴다 | `multiSelect` 이면 토글 + `답하기` 버튼 하나. 목업을 먼저 고친다(AGENTS 목업 우선) | 다중 선택 카드에서 두 옵션을 고르고 `답하기` 를 누르면 답에 두 값이 기록되는 e2e 가 통과한다 | M | 중간 |
 | UX-16 | 화면 전환 탭 | 동작 | 탭의 `aria-label={item.label}`(`src/renderer/src/shell/ViewSwitch.tsx:129`)이 내용을 덮어 수 배지(예: Bots 대기 질문 수)가 접근 이름에 없다. 수는 `title` 에만 있다(`:135`) | `aria-label` 을 빼거나 수를 함께 넣는다 | `e2e/keyboard-tabs.spec.ts` 에 Bots 탭 접근 이름이 대기 질문 수를 포함한다는 단언이 있고 통과한다 | S | 낮음 |
 
+### 처리 기록
+
+새 항목을 고친 기록이다. 새 항목 표는 감사 시점 그대로 두고, 고친 뒤의 근거는 여기에 쌓는다. 리뷰 칸은 코디네이터가 채운다.
+
+| ID | 커밋 | 증거 | 리뷰 |
+| --- | --- | --- | --- |
+| UX-11 | `64fe8bf` | `e2e/chat-send.spec.ts` 3건(워크트리 세션·역할 세션·허브 세션에 대화 화면에서 보내면 가짜 Orca 가 `terminal send --terminal <기록한 핸들> --text <보낸 글> --enter` 를 받고 상태가 `전달됨 · 터미널 입력 대기`), `src/main/state/groups.test.ts` 의 `sessionTerminalOf` 단위 테스트 5건. 고치기 전 코드에서 e2e 3건 모두 `터미널을 찾을 수 없습니다` 로 실패함을 확인했다 | 대기 |
+
 ### 항목으로 올리지 않은 관측
 
 - 봇이 사용자에게 레코드 id 를 말한다는 인계 관측: 로그에서 id 가 보이는 곳은 봇·허브의 터미널 최종 출력이다(`C:/tmp/gpd-bots/main-scenario-bots.log:2`, `scenario-bots-pass.log` 허브b). 사용자에게 보이는 `say --to 사용자` 본문에 id 가 들어갔는지는 로그로 확인하지 못했다. 확인되면 봇·허브 지시문에 "레코드 id 를 사용자에게 말하지 않는다" 를 넣는 항목으로 올린다.
