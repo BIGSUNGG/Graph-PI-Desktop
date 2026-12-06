@@ -55,8 +55,8 @@ tags: [adr, launch, pi, orca, terminal]
 
 ## 후속 작업
 
-- 구현 단계 실측: 실제 모델로 같은 `--session-id` 재개, `pi:send`가 허브에 동작하는지(모두 [미실측]). Windows PowerShell 5.1은 `Restricted` 실행 정책에서 `pi.ps1`이 막히고 `pi.cmd`는 된다(실측). `pi.cmd`는 cmd.exe가 인자를 다시 해석해 인용 보장이 깨질 수 있어 `pi`를 그대로 쓰고 Restricted PC는 알려진 제한으로 둔다(SPEC-bots 결정 26). 확장·MCP 도구는 결정 20의 `--no-extensions --no-mcp`로 끈다.
-- Orca에 `repo rm`이 없다. 프로젝트 삭제 때 앱이 만든 폴더 작업공간은 `orca repo hide`로 숨긴다(폴더가 이미 지워진 상태에서의 동작은 [미실측]).
+- 구현 단계 실측: 같은 `--session-id` 재개는 시나리오 1b·3b에서 실제 모델로 확인했고(2026-12-06, [[10-architecture/projects-and-bots#단위 20~21 시나리오 실행과 판정 (작업 04f)]]), `createTerminal`로 띄운 pi 가 실제로 시작해 지정 폴더에 세션 파일을 남기는 것도 4단계에서 확인했다. `pi:send`가 **허브**에 동작하는지는 [미실측]이다(역할 세션 터미널로는 5단계가 전달했다). pi 의 세션 폴더는 `PI_CODING_AGENT_SESSION_DIR`로 바꾸고 Orca 터미널은 환경 변수를 물려받지 않아 명령 앞에 `$env:…`를 붙여야 한다(시나리오가 그렇게 한다). Windows PowerShell 5.1은 `Restricted` 실행 정책에서 `pi.ps1`이 막히고 `pi.cmd`는 된다(실측). `pi.cmd`는 cmd.exe가 인자를 다시 해석해 인용 보장이 깨질 수 있어 `pi`를 그대로 쓰고 Restricted PC는 알려진 제한으로 둔다(SPEC-bots 결정 26). 확장·MCP 도구는 결정 20의 `--no-extensions --no-mcp`로 끈다.
+- Orca에 `repo rm`이 없다. 프로젝트 삭제 때 앱이 만든 폴더 작업공간은 `orca repo hide`로 숨긴다(숨긴 뒤 폴더를 지우는 순서는 시나리오 8단계에서 끝까지 갔다. 폴더가 이미 지워진 상태에서의 동작은 [미실측]).
 
 ## 관련 문서
 

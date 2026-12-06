@@ -1,7 +1,7 @@
 ---
 type: guide
 status: active
-updated: 2026-11-24
+updated: 2026-12-06
 tags: [guide, build, verification]
 ---
 
@@ -30,6 +30,7 @@ npm install          # 루트에서 1회. npm workspaces(packages/*) 를 함께 
 | `npm run smoke:orca` | ① 실제 `orca` CLI 계약(`ok`/`result`) ② 임시 레포 → 워크트리 → 실제 Pi 세션 → 계약 계층이 모델·시작 시각·토큰을 읽고 잔여 워크트리 0 | ① PASS(실패 0건) ② PASS(steps failed=0, remaining=0) |
 | `npm run smoke:integration` | `smoke:orca` 의 ②단계만 따로 실행 | PASS (steps failed=0) |
 | `npm run smoke:chat` | 실제 PTY 세션 + `sendPrompt` 문장이 세션 파일에 남는지 | PASS (steps failed=0) |
+| `npm run scenario:bots` | 실제 pi·Orca 로 봇 → 그룹·허브 → 역할 세션 → 사용자 답 → 방 → 프로젝트 삭제를 끝까지 판정(6~11분, 모델 호출·Orca 워크트리 생성) | 출력 끝 `scenario PASS` 와 exit 0. 절차는 [[40-guides/hub-scenario-check]] |
 | `npm run scenario:audit-chain` | Goal→Audit→승인/거부→다음 항목 배정 CLI 체인 | PASS (체크 전부 PASS) |
 | `GRAPH_PI_ENABLE_GPU=1 npm run dev` | 기본은 소프트웨어 렌더링. GPU 가속은 이 변수로만 켠다(E2E 전체 실행에서 렌더러 크래시 재현) | 선택 |
 
@@ -48,6 +49,9 @@ npm run typecheck && npm run build && npm test && npx playwright test
 | `GRAPH_PI_DATA_DIR` | 앱·하네스 데이터 루트(그룹/설정/상태/인덱스) | `~/.graph-pi/data` |
 | `PI_SESSIONS_DIR` | Pi 세션 JSONL 루트(읽기 전용) | `~/.pi/agent/sessions` |
 | `GP_ORCA_BIN` | Orca CLI 실행 파일 경로 | Windows 기본 설치 경로 후보 |
+| `GRAPH_PI_WORKSPACES_DIR` | 앱이 프로젝트·그룹 폴더를 만드는 작업 폴더 루트 | `~/orca/workspaces` |
+| `PI_CODING_AGENT_SESSION_DIR` | **pi 자신이** 세션 파일을 쓰는 루트(`PI_SESSIONS_DIR`는 앱만 읽는다). 시나리오가 임시 폴더로 준다 | `~/.pi/agent/sessions` |
+| `SCENARIO_MODEL`·`SCENARIO_THINKING` | `scripts/scenario-bots.mjs`의 역할 모델·사고 수준 | `opencode-go/deepseek-v4.1-flash`·`max` |
 
 E2E 는 `GRAPH_PI_DATA_DIR` 를 임시 디렉터리로 준다. 실제 사용자 데이터를 건드리지 않는다.
 

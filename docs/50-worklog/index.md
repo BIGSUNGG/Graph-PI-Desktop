@@ -23,7 +23,7 @@ tags: []
 | [[50-worklog/2026-11/2026-11-26]] | done | 보드 배경 그라디언트(4항목 선택) + `Settings.background` + ADR-0010 · 감사 지적 3건 처리(계보 E2E·`smoke:orca` 위임·ADR 표) + 판정표 e2e 근거 필수화 |
 | [[50-worklog/2026-11/2026-11-27]] | done | UI/UX·AX 개선 감사 항목을 이어서 검증·커밋(항목별 결과는 문서 표) |
 | [[50-worklog/2026-12/2026-12-01]] | done | UI/UX·AX 개선 감사 항목을 이어서 검증·커밋(항목별 결과는 문서 표) |
-| [[50-worklog/2026-12/2026-12-06]] | done | 프로젝트·봇(Bots) 기획(SPEC-bots·ADR-0011~0013·설계 문서) + 목업(Bots 방·프로젝트 대화상자·역할별 모델) + Orca·pi 실측 |
+| [[50-worklog/2026-12/2026-12-06]] | done | 프로젝트·봇(Bots) 기획(SPEC-bots·ADR-0011~0013·설계 문서) + 목업(Bots 방·프로젝트 대화상자·역할별 모델) + Orca·pi 실측, 구현 배치 A~F(마지막은 `npm run scenario:bots` 통과 기록과 SPEC-bots 판정) |
 
 ## 월별 문서
 

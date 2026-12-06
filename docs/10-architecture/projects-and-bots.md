@@ -344,10 +344,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 | 파일 | 검증 |
 | --- | --- |
-| `e2e/bots-nav.spec.ts` | `Bots` 버튼이 목록 맨 위, 누르면 방, 화면 탭이 5개이고 순서가 규칙대로 |
-| `e2e/bots-room.spec.ts` | 줄 형식, `-` 이름, 시간순 혼합, 명령 `--prompt`에서 만든 줄이 다른 메시지 줄과 같은 모양, 도구·사고 로그 없음, **프로젝트 두 개를 시드하고 전환하면 방이 따로 보임** |
-| `e2e/bots-composer.spec.ts` | `@` 팝업, `@Bot` 자동, 알 수 없는 이름·`@사용자` 차단 |
-| `e2e/bots-question.spec.ts` | 방의 질문 카드 답변이 인스펙터 카드·인라인 카드와 함께 갱신, **선택하지 않은 그룹의 푸시가 선택된 그룹의 인스펙터 카드를 덮어쓰지 않음**, 봇(프로젝트 범위) 질문은 방에만 |
+| `e2e/bots-room.spec.ts` | 5건. `Bots` 버튼이 목록 맨 위·화면 탭 5개, 프로젝트 두 개를 시드하고 전환하면 방이 따로 보임, 모든 층의 줄이 같은 모양(줄 형식, `-` 이름, 시간순 혼합, 명령 `--prompt`에서 만든 줄, 도구·사고 로그 없음). `@` 후보 메뉴와 키보드 선택, `@` 없이 보내면 `@Bot`이 붙고 전달 실패 사유가 줄 아래에 남음, 방의 질문 카드 답변 → `답변함`과 프로젝트 상태의 `answered` 기록, 프로젝트가 없을 때 안내(작업 04f에서 파일 이름을 실제 이름으로 고쳤다: 설계 단계의 `bots-nav`·`bots-composer`·`bots-question` 세 파일은 만들지 않고 이 파일 하나로 합쳤다) |
+| `src/renderer/src/state/harness-push.test.ts` | 선택하지 않은 그룹의 푸시가 선택된 그룹의 스냅샷을 덮어쓰지 않음. 방의 카드 답변이 인스펙터·인라인 카드와 **같이** 갱신되는지를 보는 전용 e2e는 없다(SPEC-bots 판정 9번, 체크하지 않음) |
 | `e2e/project-dialogs.spec.ts` | 생성(저장소 하나씩, 오류 문구, Orca 등록 실패 때 폴더·기록 되돌림), 편집(이름 변경·저장소 추가·사용 중 저장소 제거 불가·마지막 저장소), 삭제 대화상자(수·미커밋·미병합·제외·남겨 둘 항목·이름 입력, `삭제 실패 · 다시 시도`). `project:delete`가 `changed`를 돌려주는 경우의 다시 그리기는 `electronApp.evaluate`로 메인의 `ipcMain` 처리기를 바꿔 확인한다 |
 | `e2e/project-sidebar.spec.ts` | 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음`, 선택한 프로젝트 연동, 그룹 이동·불일치 오류, 그룹 이름 오류, 그룹 삭제, 앱이 만든 폴더 저장소가 목록에 없음. **`새 그룹` 버튼이 없고 `group:create` 채널 등록 자체가 없어 `window.api.invoke('group:create', …)`가 거부됨**은 `e2e/flows.spec.ts`가 검사한다(단위 19) |
 | `e2e/role-models.spec.ts` | 설정 대화상자 5칸 저장·복원, 빈칸, 모델 목록 로딩 문구 |
@@ -362,12 +360,14 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - 판정은 상태 파일 레코드의 **종류와 필드**, `orca worktree list --json`·`git` 출력, 세션 파일로만 한다. 모델이 쓴 문장은 판정에 쓰지 않는다.
 - 이어서 하기는 `-c`가 아니라 **같은 `--session-id` + 새 프롬프트**다(`buildPiArgs`가 `--session-id`를 항상 붙이고 `-c`와 함께 쓸 수 없다, pi 문서 `cli.md:109`). 봇·허브가 `ask`를 고르면(1·3단계 모두 허용) 스크립트가 고정 답을 `answered` 레코드로 append하고 같은 세션을 이어서 한 번 더 실행한다.
 - 단계마다 시간 제한과 최대 시도 횟수를 둔다. 시도를 시작할 때 상태 파일의 마지막 `seq`를 기록해 이전 시도의 레코드를 판정에서 뺀다. 재시도는 모델이 정하는 단계(1·3·5)에만 하고 최대 2회다. 전체 제한은 60분이다.
-- 모든 역할 모델은 `opencode-go/deepseek-v4.1-flash`다(`scenario-hub.mjs`와 같다). 역할 세션이 실제 일을 하는 데 걸리는 시간과 비용은 [미실측]이다.
+- 모든 역할 모델의 기본값은 `opencode-go/deepseek-v4.1-flash`·`max`다(`scenario-hub.mjs`와 같다). 환경 변수 `SCENARIO_MODEL`·`SCENARIO_THINKING`으로 바꾼다. 2026-12-06에는 deepseek 가 월 사용 한도(HTTP 429 `GoUsageLimitError`, 약 12월 10일에 풀림)로 막혀 `anthropic/claude-haiku-5-5` 사고 수준 `xhigh`로 실행했다. 역할 세션이 실제 일을 하는 데 걸린 시간은 [실측] 아래 절에 적었다.
+- pi는 `-p`로 한 번만 돌고 결과를 기다리지 못한다. 그래서 1·3단계의 사용자 메시지 끝에 "명령을 기록한 뒤 결과를 기다리지 말고 끝낸다"는 문장을 덧붙인다(시스템 프롬프트는 앱이 만든 그대로다).
+- pi는 세션 폴더를 `PI_SESSIONS_DIR`이 아니라 `PI_CODING_AGENT_SESSION_DIR`로 바꾼다(앱 전용 변수는 앱만 읽는다). 시나리오는 둘 다 임시 폴더로 준다. Orca 터미널은 환경 변수를 물려받지 않으므로 실제 역할 세션 터미널의 명령 앞에 `$env:PI_CODING_AGENT_SESSION_DIR='<임시>'; `를 붙인다.
 - 앱 생성 폴더 저장소(프로젝트 폴더·허브 폴더)는 워크트리 수·차집합 판정에서 뺀다(검토 M8).
 
 | 단계 | 하는 일 | 관측값(판정 근거) | 실패 판정 | 시간·시도 |
 | --- | --- | --- | --- | --- |
-| 0 준비 | `orca status` 확인. 임시 `GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`, 임시 git 저장소(커밋 1개), 프로젝트 레코드 시드와 `registerFolder`, 대조군 세션 파일 2개(cwd = 이후 워크트리의 상위 폴더 · 그룹 워크트리 폴더 안, 결정 22. 뒤의 것은 4단계에서 워크트리 경로가 정해진 뒤 만든다) | Orca 연결, 프로젝트 폴더가 작업공간으로 등록됨 | `orca status` 실패, 등록 실패 | 60초 × 1 |
+| 0 준비 | `orca status` 확인. 임시 `GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`, 임시 git 저장소(커밋 1개), 프로젝트 레코드 시드와 `registerFolder`, 대조군 세션 파일 2개(cwd = 이후 워크트리의 상위 폴더 · 그룹 워크트리 폴더 안, 결정 22. **둘 다 4단계에서** 워크트리 경로가 정해진 뒤 만든다. Orca가 워크트리를 자기 작업공간 폴더에 만들어 0단계에서는 상위 폴더를 알 수 없다) | Orca 연결, 프로젝트 폴더가 작업공간으로 등록됨 | `orca status` 실패, 등록 실패 | 60초 × 1 |
 | 1 봇 | `buildPiArgs({ role: 'bot' })` + `-p`로 봇 초기 프롬프트와 "새 기능: 로그인 화면 추가"를 준다 | 프로젝트 상태에 `command` 레코드 `action=create-group`이고 `value`가 비어 있지 않고 `preset`이 `feature`·`loop`·`manual` 중 하나(feature·loop면 `prompt`도 비어 있지 않음). 또는 `question` 레코드(→ 1b) | 제한 안에 위 레코드가 없음, CLI exit 2·`알 수 없는` | 300초 × 최대 2회 |
 | 1b 봇 질문 | `question`만 있으면 같은 id로 `status: "answered"`와 고정 `answer`를 append하고 같은 `--session-id`로 새 프롬프트를 줘 이어서 실행 | 1단계와 같은 `command` 레코드 | 이어서 실행한 뒤에도 없음 | 300초 × 1 |
 | 2 실행기: 그룹 | **실제 `runCommands`**로 그 `create-group`을 실행(실제 `registerFolder`, 그룹 레코드). 허브 시작(`launchRole`)은 인자를 기록하는 대역으로 바꾼다(3단계가 허브를 `-p`로 직접 돌린다) | 명령 `done`, 그룹 레코드에 `projectId`·`hubCwd`(프로젝트 폴더 아래)·허브 세션 id, 그룹 폴더 존재, 허브 시작 인자 기록 | 명령이 `failed`이거나 레코드·폴더 없음 | 120초 × 1 |
@@ -376,14 +376,14 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 4 실행기: 세션 | **실제 `runCommands`**로 `create-session` 실행 + 실제 `launchRoleSession`(Orca 터미널에서 pi 시작) | 명령 `done`, 결과 `session=<id> name=<표시 이름> worktree=<id>`. 전후 `orca worktree list --json` 차집합 = 결과의 워크트리 id 하나. 그룹 레코드의 `sessionRoles`·`sessionNames`·`sessionTerminals`와 워크트리 연결이 갱신됨. 세션 파일 첫 줄 `id` = 세션 id, `cwd` = 워크트리 경로 | 명령 `failed`, 차집합이 하나가 아님, 세션 파일이 제한 안에 안 생김 | 180초 × 1 |
 | 5 세션 응답 | 세션 파일이 20초 동안 바뀌지 않으면(최대 180초 대기) 실제 `BotsService.send`로 `@<그룹>/<이름> 지금 상태를 한 줄로 사용자에게 답하세요`를 보낸다 | 그룹 상태에 `say` 레코드: 보낸 쪽 = 그 세션 id, 받는 쪽 = `사용자`, 본문이 비어 있지 않음. 보낸 `사용자` 메시지는 `delivered` | 제한 안에 `say`가 없음(재전송 1회 뒤에도) | 300초 × 최대 2회 |
 | 6 방 | `buildRoom(projectId)` | (a) `사용자 : @<그룹>/<이름> …` (b) `<그룹>/<이름> : @사용자 …` (c) `Bot : @<그룹>/허브 …`(`create-group --prompt`) (d) `<그룹>/허브 : @<그룹>/<이름> …`(`create-session --prompt`). `at`이 오름차순이고 모든 줄이 `<보낸> : @<받는>` 모양. 대조군 세션은 참가자에 없음 | 네 줄 중 하나라도 없음, 순서 어긋남, 대조군이 참가자에 있음 | 즉시 |
-| 7 제한 | 봇·허브 세션 파일과 2단계의 허브 시작 인자 | 도구 목록에 `read`·`edit`·`write`가 없고 호출 0건. 허브 시작 인자에 `--exclude-tools read,edit,write --no-extensions --no-mcp`. 확장·MCP 도구 이름이 없음(목록의 형식은 실제 파일로 확정 [미실측]) | 제한 도구 호출, 인자 누락 | 즉시 |
+| 7 제한 | 봇·허브 세션 파일과 2단계의 허브 시작 인자 | 도구 목록에 `read`·`edit`·`write`가 없고 호출 0건. 허브 시작 인자에 `--exclude-tools read,edit,write --no-extensions --no-mcp`. 확장·MCP 도구 이름이 없음(목록은 세션 파일 첫 `system` 메시지의 `toolsAdded[].name`과 `sections.tools`의 `- <이름>:` 줄 두 곳에서 읽고 호출은 assistant 내용 블록의 `toolCall.name`으로 센다 [실측]) | 제한 도구 호출, 인자 누락 | 즉시 |
 | 8 삭제 | **실제 `deleteProject`**(`confirmedPreview` = 직전 미리보기). 앞 단계가 실패해도 `finally`에서 실행 | 시나리오 워크트리 id가 `orca worktree list`에 없음, `git branch`에 브랜치 없음, 시나리오 터미널 없음, 세션 파일·`groups/<gid>/`·`projects/<pid>/`·`launch/<sid>/`·프로젝트 폴더·프로젝트 레코드 없음. **대조군 세션 파일은 남음**(B2). 임시 저장소 본 체크아웃의 브랜치가 그대로 | 잔여 항목, 대조군 삭제, 본 체크아웃 변화 | 180초 × 1 |
 
 2·4·6·7·8단계는 모델과 무관해 재시도하지 않는다. 실패 조건 요약: 판정 레코드가 시간·시도 안에 없음, 제한 도구 사용, CLI exit 2(`알 수 없는`), 삭제 뒤 잔여 항목, 대조군 훼손.
 
 ### 실행 순서
 
-`npm run typecheck && npm run build && npm test && npx playwright test && npm run check:acceptance`, 이어서 `node --check scripts/scenario-bots.mjs && node scripts/scenario-bots.mjs`. 전체 관문은 [[40-guides/build-and-verify]].
+`npm run typecheck && npm run build && npm test && npx playwright test && npm run check:acceptance`, 이어서 `node --check scripts/scenario-bots.mjs && node scripts/scenario-bots.mjs`(`npm run scenario:bots`). 6~11분 걸리므로 백그라운드로 돌리고 로그를 본다. 통과하면 임시 폴더를 지우고 실패하면 경로를 출력하며 남긴다. 전체 관문은 [[40-guides/build-and-verify]]. 단위 20~21의 실행 결과는 아래 [[#단위 20~21 시나리오 실행과 판정 (작업 04f)]].
 
 ## 커밋 단위 구현 분할안
 
@@ -426,7 +426,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `e2e/dialog-focus.spec.ts:127`, `e2e/flows.spec.ts:54`, `e2e/sidebar-a11y.spec.ts:180-182` | `새 그룹` 버튼·대화상자에 기댄 단언 | 19 |
 | `scripts/acceptance-map.json` 16·17·62행 | 같은 흐름(`scripts/check-acceptance.mjs:148`이 행 번호를 검사) | 19 |
 | `src/main/preset.test.ts` 문자열 단언 | 프로젝트 그룹 허브 지시문의 워크트리 생성 안내 교체 | 12 [미실측: 단언이 걸리는 문구] |
-| `scripts/scenario-hub.mjs:58,:59`, `scenario-loop.mjs:6,:49,:98-100`, `scenario-manual.mjs:13,:58` | `hubInitialPrompt`·워크트리 수 기준. `프로젝트 없음` 그룹의 허브 지시문은 그대로라 기준이 바뀌지 않을 가능성이 크지만 확인하지 않았다 | 12(호출이 깨지지 않는지 `node --check`), 20(실행·`acceptance-map.json` 61·64행) [미실측] |
+| `scripts/scenario-hub.mjs:58,:59`, `scenario-loop.mjs:6,:49,:98-100`, `scenario-manual.mjs:13,:58` | `hubInitialPrompt`·워크트리 수 기준. `프로젝트 없음` 그룹의 허브 지시문은 그대로라 기준이 바뀌지 않을 가능성이 크지만 확인하지 않았다 | 12(호출이 깨지지 않는지 `node --check`), 20(실행·`acceptance-map.json` 61·64행). 2026-12-06 단위 21: 세 스크립트 모두 `node --check` 통과, 실행은 하지 않았다(모델 한도 때문에 deepseek 를 못 쓰고 Loop 는 30분 넘게 걸린다) [미실측] |
 
 ## 실측 결과 (2026-12-06)
 
@@ -503,9 +503,10 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 구현 단계 실측으로 남기는 것 [미실측]
 
-- 영향 분석 7.C 5번: 허브 세션에 앱의 `pi:send`가 동작하는지.
-- 영향 분석 7.C 6번: 허브가 bash로 만든 워크트리가 그룹에 연결되어 보이는지(설계는 `create-session` 실행기가 `linkWorktree`를 호출하므로 앱이 만든 워크트리만 연결한다).
-- 정상 모델로 `--session-id` 재개, 병합되지 않은 브랜치 판정 명령, 워크트리 경로 → 저장소 매핑 필드, 하위 폴더가 상위 폴더 작업공간으로 인식되는지, `repo hide` 뒤 폴더 삭제, `createTerminal`로 띄운 pi가 실제로 시작해 출력하는지(읽기 출력이 비었다), 앱 프로세스에서 만든 터미널의 수명(`--keep-open` 없이), pi 대화형 세션이 일하는 중에 받은 입력이 어떻게 처리되는지(시나리오 5단계), 가짜 Orca 실행 파일로 e2e 성공 경로를 만들 수 있는지.
+- 영향 분석 7.C 5번: 허브 세션에 앱의 `pi:send`가 동작하는지. 시나리오 5단계는 **역할 세션** 터미널로만 보냈다(허브로 보내는 경로는 재지 않았다) [미실측].
+- 영향 분석 7.C 6번: 허브가 bash로 만든 워크트리가 그룹에 연결되어 보이는지(설계는 `create-session` 실행기가 `linkWorktree`를 호출하므로 앱이 만든 워크트리만 연결한다) [미실측]. 시나리오 3단계는 허브가 워크트리를 만들지 않음만 본다.
+- 아직 재지 않은 것 [미실측]: 워크트리 경로 → 저장소 매핑 필드, 하위 폴더가 상위 폴더 작업공간으로 인식되는지, 앱 프로세스에서 만든 터미널의 수명(`--keep-open` 없이; 시나리오는 끝까지 살아 있었고 삭제가 닫았다), pi가 일하는 도중 받은 입력의 처리(시나리오 5단계는 20초 쉰 뒤에 보낸다), 가짜 Orca 실행 파일로 e2e 성공 경로를 만들 수 있는지, 병합되지 않은 브랜치가 **있는** 실제 저장소에서의 `git branch --no-merged HEAD` 결과.
+- 시나리오(단위 20, 아래 [실측])로 **재서 닫은 것**: 정상 모델로 `--session-id` 재개(1b·3b), `repo hide` 뒤 폴더 삭제(8단계), `createTerminal`로 띄운 pi가 실제로 시작해 세션 파일을 남기는지(4단계).
 
 ## 변경 시 영향 범위
 
@@ -874,9 +875,9 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 전달 실패 | `bots:send`가 실패한 줄은 방에도 `failed`와 사유로 남고, 입력창에는 `전달하지 못했습니다: <사유>`를 돌려준다. 입력 검사 오류(알 수 없는 이름·`@사용자`·빈 본문·Orca 없음·삭제 중)는 기록을 남기지 않는다 |
 | 그룹 범위 `say` | 프로젝트 그룹에서 `--to 사용자`는 방에 보이는 것이 곧 전달이라 `delivered`로 정리한다. 받는 세션이 꺼져 있으면 `resumer`로 같은 id를 재개한다(프로젝트 없음 그룹은 기존 `orca.launchPi` 경로 그대로). 질문 응답 뒤 재개(`resumeAfterAnswer`)도 프로젝트 그룹은 `tell`을 쓴다 |
 | 프로젝트 허브 재시작 | `ensureHub`는 프로젝트 그룹에서 새로 띄우지 않는다. 허브는 메시지를 받을 때(`planSend`가 `resume`) 같은 세션 id로 다시 뜬다(Q-A6) |
-| 방 참가자 후보 | 앱이 기록한 세션 가운데 지금 세션 파일이 있는 것만이다. 방금 만든 세션은 첫 턴 전이면 후보에 없다([미실측] 첫 파일이 생기기까지의 지연) |
+| 방 참가자 후보 | 앱이 기록한 세션 가운데 지금 세션 파일이 있는 것만이다. 방금 만든 세션은 첫 턴 전이면 후보에 없다(첫 파일이 생기기까지 시나리오에서 26초 이상 걸렸다 [실측]) |
 | 허브 id | 허브 세션 id가 아직 기록되지 않은 그룹은 참가자 id가 `hub:<groupId>`다 |
-| 사실 확인 | 허브·역할 세션을 실제 pi로 재개하는 흐름은 [미실측]이다(단위 19의 시나리오 스크립트에서 확인) |
+| 사실 확인 | 봇·허브를 실제 pi로 같은 `--session-id`로 이어 실행하는 흐름은 시나리오 1b·3b가 확인했다. 꺼진 역할 세션을 앱의 `tell`로 재개하는 흐름은 실제 모델로 재지 않았다 [미실측] |
 
 게이트: `node --test src/main/bots/*.test.ts`(room 15·service 23·resume 7), 그 밖의 `src/main/**` 단위 테스트, `npm run typecheck`.
 
@@ -904,7 +905,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 보내기 | `@`가 없으면 `@Bot`이 붙는다(화면 줄은 서비스가 만든다). 검사 오류(알 수 없는 이름·`@사용자`·빈 본문·Orca 없음·삭제 중)는 입력을 남겨 고치게 하고, 전달 실패는 줄에 사유가 남으므로 입력을 비운다 |
 | 키보드·접근성 | 입력창은 `combobox`(`aria-expanded`·`aria-activedescendant`·`aria-controls`), 후보는 `option`(`aria-selected`), 방은 `role=log`. 키 판정은 허브 채팅의 `@` 메뉴와 같은 `refMenuKeyAction`을 쓴다(한글 조합 중 Enter는 보내지 않는다) |
 | 질문 카드 | 답하면 `harness:answer`가 프로젝트 상태에 `answered`로 기록하고 질문한 세션을 `tell`로 잇는다. 세션을 잇지 못하면 `답은 기록했지만 세션을 이어 가지 못했습니다: …`가 방 아래에 보이고 카드는 `답변함`으로 바뀐다 |
-| 격리 e2e | `e2e/bots-room.spec.ts` 5건. 격리 데이터·세션 폴더·Orca 픽스처를 쓰고 `GP_ORCA_BIN`을 없는 파일로 두어 pi·Orca를 부르지 않는다. 전달은 결정적으로 실패해 `전달하지 못했습니다` 줄과 사유가 남는지만 확인한다. 실제 터미널 전달은 [미실측](단위 19 시나리오) |
+| 격리 e2e | `e2e/bots-room.spec.ts` 5건. 격리 데이터·세션 폴더·Orca 픽스처를 쓰고 `GP_ORCA_BIN`을 없는 파일로 두어 pi·Orca를 부르지 않는다. 전달은 결정적으로 실패해 `전달하지 못했습니다` 줄과 사유가 남는지만 확인한다. 실제 터미널 전달은 시나리오 5단계가 확인했다 |
 
 게이트: `node --test src/renderer/src/state/*.test.ts src/renderer/src/views/*.test.ts src/main/bots/*.test.ts src/main/state/*.test.ts`(117 통과), `npm run typecheck`, `npm run build` 뒤 `npx playwright test e2e/bots-room.spec.ts e2e/keyboard-tabs.spec.ts e2e/flows.spec.ts e2e/app.spec.ts`, `npm run check:acceptance`.
 
@@ -991,6 +992,54 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 이름 규칙 비교 대상 | 그룹 이름은 옮겨 갈 프로젝트(옮기지 않으면 지금 프로젝트)의 다른 그룹들과 비교한다. 이름을 바꾸지 않았으면 규칙을 다시 적용하지 않는다(옛 이름이어도 메모만 고칠 수 있다) |
 | 미리보기 폴더 | 만들기 대화상자의 `작업 폴더` 미리보기는 기존 프로젝트의 작업 폴더 부모에 슬러그를 붙여 보인다(프로젝트가 없으면 `<작업 폴더 루트>`). 실제 폴더는 main이 `GRAPH_PI_WORKSPACES_DIR` 또는 `~/orca/workspaces`에서 정한다. 이 미리보기는 근사이고 정확한 경로는 만든 뒤 프로젝트 편집의 `작업 폴더`에 보인다 |
 | 만들기 성공 e2e | `project:create` 성공은 Orca에 폴더 저장소를 등록하고 봇을 띄워 사용자의 Orca를 바꾸므로 e2e에서 돌리지 않는다. 검증 오류와 Orca 등록 실패 시 폴더·기록을 되돌리는 경로는 e2e로, 성공 경로는 `service.test.ts`로 확인한다 [미실측: 실제 Orca 연결에서의 end-to-end 생성] |
+
+## 구현 단계 기록 (작업 04f, 단위 20~21)
+
+### 단위 20~21 시나리오 실행과 판정 (작업 04f)
+
+`scripts/scenario-bots.mjs`(단위 20)와 그 결과를 문서에 옮긴 단위 21이다. 실행은 `npm run scenario:bots`(= `node scripts/scenario-bots.mjs`)이고 모델은 `SCENARIO_MODEL`·`SCENARIO_THINKING`으로 고른다. 이 PC 에서는 `anthropic/claude-haiku-5-5`·`xhigh`로 돌렸다(설계 기본값 deepseek 는 월 사용 한도 429). 전체 출력은 [[50-worklog/2026-12/2026-12-06]]에 있다.
+
+| 파일·함수 | 책임 | 의존 | 변경 이유 |
+| --- | --- | --- | --- |
+| `scripts/scenario-bots.mjs` | 0~8단계를 순서대로 돌리고 `scenario phaseN=ok|fail` 줄과 `PASS|FAIL`을 출력, exit 0/1. 임시 폴더는 통과 때만 지운다 | `../src/main/**.ts` 를 Node 26 이 직접 불러온다(`runCommands`, `executeCreateGroup/Session`, `createExecDeps`, `launchRoleSession`, `buildPiArgs`, `createBotsService`, `buildRoom`, `deleteProject`), 실제 pi(`cli.js`)와 Orca CLI | 시나리오가 만든 레코드가 아니라 앱 함수가 만든 레코드로 판정하려고 앱 코드를 그대로 쓴다 |
+| `package.json` `scenario:bots` | 위 스크립트의 npm 진입점 | 없음 | 다른 시나리오(`scenario:audit-*`)와 같은 방식 |
+
+실행 기록(같은 스크립트, 같은 모델):
+
+| 실행 | 결과 | 걸린 시간 | 메모 |
+| --- | --- | --- | --- |
+| 1 | 0단계 실패 | — | 직전에 등록한 프로젝트 폴더가 Orca 스냅샷에 아직 없었다(오래된 스냅샷). 판정 전에 `orca.refresh()`를 부르도록 스크립트를 고쳤다(앱 코드 문제 아님) |
+| 2 | PASS | 308초 | |
+| 3 | PASS | 653초 | 5단계에서 첫 전송이 답을 못 받아 재전송 1회 |
+| 4 | PASS | 390초 | |
+| 5 | PASS | 346초 | 이 실행이 마지막이고 기록으로 남긴 것이다 |
+
+마지막 실행의 단계별 값 [실측]:
+
+| 단계 | 시간 | 관측 |
+| --- | --- | --- |
+| 0 준비 | 25초 | 프로젝트 생성(실제 `projectService.create`), 폴더가 Orca 작업공간으로 등록됨, 봇 시작 인자 기록 |
+| 1 봇 | 11초 | `create-group`, 프리셋 `feature`, 그룹 이름 `로그인 화면` (질문 없이 첫 시도) |
+| 2 실행기: 그룹 | 12초 | 명령 `done`, 그룹 폴더가 프로젝트 폴더 아래 생김, 허브 시작 인자 기록 |
+| 3 허브 | 87초 | Feature 프리셋이라 허브가 먼저 질문 5개를 `ask` 하고 멈춤 → 3b 고정 답(첫 선택지) → 같은 `--session-id`로 이어서 `create-session`(역할 `implementer`, 표시 이름 `로그인 구현`) 기록. 허브가 만든 워크트리 없음 |
+| 4 실행기: 세션 | 41초 | 실제 워크트리 1개와 Orca 터미널의 pi. 세션 파일은 터미널을 만든 뒤 22초 이상 지나 처음 보였다(앞선 실행은 26초 이상) |
+| 5 세션 응답 | 108초 | 세션 파일이 20초 쉰 뒤 `BotsService.send` → 터미널 전송 성공 → 그 세션이 `say --to 사용자` 기록 |
+| 6 방 | 0초 | `buildRoom` 13줄에서 (a)(b)(c)(d) 네 종류가 모두 있고(`c`는 `create-group --prompt` 줄, `d`는 `create-session --prompt` 줄) `at` 오름차순, 대조군은 참가자에 없음 |
+| 7 제한 | 0초 | 봇·허브 모두 도구 목록 `[bash]`, `read`·`edit`·`write` 호출 0건(봇 `bash` 호출 2건, 허브 6건), 허브 시작 인자에 `--exclude-tools read,edit,write --no-extensions --no-mcp` |
+| 8 삭제 | 50초 | 미리보기 그룹 1·워크트리 1·미커밋 1·미병합 0, 세션 파일 3개·터미널 3개 삭제, 워크트리·브랜치·상태 폴더·작업 폴더·프로젝트 기록 모두 사라지고 대조군 세션 파일 2개는 남음, 본 체크아웃 브랜치 그대로. 시나리오 뒤처리 뒤 `orca worktree list`에 시나리오 워크트리가 없다 |
+
+실측으로 알게 된 것 [실측, 2026-12-06]:
+
+- **pi 의 세션 폴더 변수.** `PI_SESSIONS_DIR`는 이 앱만 읽는다. pi 는 `PI_CODING_AGENT_SESSION_DIR`(pi 문서 `docs/environment-variables.md`) 또는 `--session-dir`로 바꾼다. 시나리오가 한 변수만 주면 실제 pi 세션 파일이 `~/.pi/agent/sessions/`에 생긴다. Orca 터미널은 환경 변수를 물려주지 않으므로 명령 앞에 `$env:…=…; `를 붙여야 한다(앱 자체 변수는 `toShellCommand`가 `GRAPH_PI_DATA_DIR`만 붙인다).
+- **세션 파일 안의 도구 목록.** 첫 `system` 메시지에 `toolsAdded[].name` 배열과 `sections.tools` 문자열(`- <이름>: …` 줄)이 둘 다 있다. 도구 호출은 assistant 메시지의 내용 블록 `type: "toolCall"`, `name`이다. `--exclude-tools read,edit,write --no-extensions --no-mcp`로 띄운 봇·허브는 `bash`만 갖는다.
+- **이어 실행.** 같은 `--session-id`로 새 사용자 문장을 주면 pi 는 같은 세션을 이어 쓴다(1b·3b가 이 경로로 통과했다). 처음 쓰는 id 에는 `Warning: No project session found with id '…'; creating a new session with that id.`가 stderr 에 나온다(무해).
+- **Orca 의 워크트리 위치.** `~/orca/workspaces/<저장소 폴더 이름>/<워크트리 이름>`에 만든다. 같은 이름의 폴더가 이미 있으면 거기에 섞인다(처음 임시 저장소 폴더 이름이 `repo`라서 실제 `~/orca/workspaces/repo/`와 겹쳤다 → 임시 저장소 폴더 이름을 `gpd-scn-repo`로 바꾸고 끝날 때 빈 상위 폴더를 지운다).
+- **터미널에서 시작한 pi.** `createTerminal`로 띄운 pi 는 powershell 에서 실제로 시작해 지정한 폴더(`cwd`)에 세션 파일을 남긴다. 단위 6에서 못 읽었던 부분이다.
+- **삭제 순서.** `repo hide` 다음 폴더 삭제가 끝까지 간다. 숨긴 저장소(`hiddenAt`)는 Orca 에 계속 남는다(`repo rm`이 없다).
+- **실행 중 후보 3.** `runningSessions`는 터미널 핸들이 기록된 세션 수(봇·허브·역할 세션)였다. 세션이 실제로 일하는지는 재지 않는다.
+- **미커밋 1.** 삭제 미리보기가 새 워크트리 하나를 미커밋으로 보았다. 어떤 파일 때문인지는 지운 뒤라 확인하지 못했다.
+
+시나리오가 재지 못한 것 [미실측]: 허브 터미널로 보내는 `pi:send`, 꺼진 역할 세션의 재개(`tell`), 병합되지 않은 브랜치가 있는 삭제 미리보기(단위 테스트만), `scenario-hub`·`scenario-loop`·`scenario-manual`의 재실행, deepseek 모델.
 
 ## 관련 문서
 
