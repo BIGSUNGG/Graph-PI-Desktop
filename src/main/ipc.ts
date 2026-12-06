@@ -59,6 +59,7 @@ import type { ProjectStore } from './state/projects.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
 import type { DeleteProjectDeps } from './projects/delete.ts';
 import type { GroupEditor } from './projects/group-edit.ts';
+import type { ProjectHub } from './projects/hub.ts';
 import type { ProjectService } from './projects/service.ts';
 import {
   createChangeGate,
@@ -84,6 +85,8 @@ export type IpcDeps = {
   projects: ProjectStore;
   /** 프로젝트 만들기·편집·봇 시작(단위 13). */
   projectService: ProjectService;
+  /** 프로젝트 그룹 허브 재시작(결정 43). */
+  projectHub: ProjectHub;
   /** 프로젝트 삭제(단위 14). 실제 조회·집행 의존성은 projects/delete-wire.ts. */
   projectDelete: DeleteProjectDeps;
   /** 그룹 이동·편집(단위 14). */
@@ -109,7 +112,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness } = deps;
+  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   let bannerDismissed = false;
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
@@ -485,9 +488,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       return;
     }
     if (plan.action !== 'launch') return;
-    // 프로젝트 그룹의 허브는 create-group 이 role 세션으로 띄운다. 시작 직후 세션 파일이 생기기 전에 옛 방식 허브를 또 띄우지 않는다.
-    if (group.projectId !== null) return;
     hubAttempts.set(groupId, new Date().toISOString());
+    // 결정 43: 프로젝트 그룹의 허브는 기록된 세션 id 로 다시 시작한다(세션 파일이 있으면 이어서, 없으면 같은 id 로 새로). 옛 방식 허브는 띄우지 않는다.
+    if (group.projectId !== null) {
+      await projectHub.relaunch(groupId);
+      return;
+    }
     const receipt = await orca.launchPi({ cwd: group.hubCwd, prompt: hubPromptFor(group), model: HUB_MODEL });
     if (!receipt.ok || receipt.result.terminalId === null) return;
     await groups.setHubTerminal(groupId, receipt.result.terminalId);

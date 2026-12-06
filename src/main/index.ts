@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { harnessCliPath, registerIpc } from './ipc.ts';
 import { createRoleResumer } from './bots/resume.ts';
 import { launchRoleSession } from './pi/launch.ts';
+import { createProjectHub } from './projects/hub.ts';
 import { createProjectService } from './projects/service.ts';
 import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
@@ -97,7 +98,9 @@ void app.whenReady().then(() => {
   const pi = createPiService();
   const index = createIndexService({ dbPath: indexDbPath() });
 
-  const projectService = createProjectService(projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath }));
+  const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath });
+  const projectService = createProjectService(serviceDeps);
+  const projectHub = createProjectHub({ ...serviceDeps, projects, groups });
   const harness = {
     readSnapshot,
     readProjectSnapshot,
@@ -126,7 +129,7 @@ void app.whenReady().then(() => {
       launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
     sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
   });
-  const ipc = registerIpc({ groups, projects, projectService, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness });
+  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness });
 
   orca.start();
   pi.start();
