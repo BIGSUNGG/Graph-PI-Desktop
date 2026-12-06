@@ -105,7 +105,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | `models:pi` | → `{ ok: true, models } \| { ok: false, error }` | `pi --list-models` |
 | `harness:answer` | 요청에 `projectId?` 추가 | 프로젝트 범위 질문 답변 |
 | 제거 | `group:create` | 결정 7 |
-| 확장 | `app:status`(`projects`), `app:settings:set`(`roleModels`, `lastProjectId`) | |
+| 확장 | `app:status`(`projects`, `pendingQuestions`), `app:settings:set`(`roleModels`, `lastProjectId`) | |
 
 ### 하네스 CLI
 
@@ -243,6 +243,19 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | --- | --- | --- |
 | 그룹(허브·세션의 `ask`) | 방, 인스펙터 카드, 세션 채팅 인라인 카드 | `{ type: 'harness', groupId, snapshot }` 푸시. 렌더러는 **선택된 그룹의 것만** 적용한다(`app-store.tsx:105-106`의 `case 'harness'`가 지금 스냅샷 하나를 덮어쓰기 때문이다). 선택이 바뀌면 그 그룹을 다시 읽는다 |
 | 프로젝트(봇의 `ask`) | 방만(인스펙터·채팅에는 봇의 자리가 없다) | `{ type: 'bots', projectId }` 푸시 + `bots:room`. 앱의 기존 질문 카드 방식(D13)과 같다 |
+
+### 질문 대기 수 (AI-04)
+
+`AppStatus.pendingQuestions = { byGroup, byProject }` 가 그룹·프로젝트별 `pending` 질문 수를 싣는다. 렌더러(사이드바 머리 배지, Bots 탭 수)는 이 값만 읽고 그룹마다 스냅샷을 읽지 않는다. 값이 없는 항목은 0 이다. 정의(그룹 = 그 그룹의 `pending`, 프로젝트 = 프로젝트 범위 질문 + 소속 그룹 합)는 순수 모듈 `src/main/state/question-counts.ts` 한 곳에 있고 Bots 방(`bots/room.ts`)도 그 `countPending` 을 쓴다.
+
+| 갱신 지점 | 하는 일 |
+| --- | --- |
+| `ipc.ts` `pushHarness(groupId)` | 그룹 스냅샷을 밀 때마다(`deliverMessages`·`executePendingCommands`·`deliverAudits`·`syncGroup`·`harness:answer` 그룹 경로) 그 그룹의 수를 갱신하고, 바뀌었으면 `{ type: 'status' }` 를 한 번 더 민다 |
+| `harness:snapshot` | 그룹을 고르며 읽은 스냅샷으로 수를 갱신한다 |
+| `syncRoom`(3초 주기)·`harness:answer` 프로젝트 경로 | 프로젝트 상태 파일을 다시 읽어 프로젝트 범위 수를 갱신한다 |
+| `statusOf()` | 지금 있는 그룹·프로젝트로만 합을 만든다. 그룹을 옮기면 합이 새 프로젝트로 따라가고 지운 그룹은 빠진다 |
+
+앱을 막 켠 때는 첫 동기화가 상태 파일을 읽기 전까지 0 이다.
 
 ## 봇·허브 실행 인자 조립 위치
 
