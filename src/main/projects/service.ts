@@ -1,0 +1,275 @@
+/**
+ * 프로젝트 수명: 만들기·편집·봇 시작과 재시작(결정 9·10·11, 설계 `projects-and-bots.md` §모듈별 변경 `projects/service.ts`).
+ *
+ * Orca·파일·git·pi 는 모두 `ProjectServiceDeps` 로 받는다. `ipc.ts` 는 이미 채널이 많아 긴 순서를 더 얹지 않고,
+ * 순서(폴더 등록 → 레코드 → 봇 시작)와 실패 처리를 주입한 가짜로 테스트하기 위해서다(검토 H8).
+ * 모든 실패는 throw 가 아니라 결과 객체다(IPC 계약).
+ */
+import { randomUUID } from 'node:crypto';
+import { basename, join } from 'node:path';
+import { slugify } from '../../shared/slug.ts';
+import type {
+  Project,
+  ProjectCreateRequest,
+  ProjectCreateResult,
+  ProjectRepo,
+  ProjectUpdateRequest,
+} from '../../shared/contract/bots.ts';
+import type { MutationResult } from '../../shared/contract/index.ts';
+import type { PiSession } from '../../shared/contract/pi.ts';
+import type { OrcaRunResult } from '../orca/cli.ts';
+import { planHub } from '../pi/hub.ts';
+import type { LaunchRequest } from '../pi/launch.ts';
+import { botFirstPrompt, botSystemPrompt } from '../preset.ts';
+import type { GroupRecord } from '../state/groups.ts';
+import {
+  normalizeRepoPath,
+  repoPathKey,
+  takenFolderNames,
+  validateProjectName,
+  validateRepoAdd,
+  validateRepoList,
+  type ProjectStore,
+} from '../state/projects.ts';
+
+export const ORCA_REQUIRED_CREATE_MESSAGE = 'Orca 연결이 없어 만들 수 없습니다';
+export const NOT_GIT_MESSAGE = 'git 저장소가 아닙니다.';
+export const PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니다.';
+export const PROJECT_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
+export const BOT_RESUME_PROMPT = '봇을 다시 시작했다. 이어서 사용자의 요청을 기다려라.';
+
+export const botStartError = (reason: string): string => `봇을 시작하지 못했습니다: ${reason}`;
+
+/** Orca 에 등록된 저장소 하나. `repoId` 는 워크트리 생성의 `--repo` 선택자로 쓰는 값이다. */
+export type OrcaRepoRef = { path: string; repoId: string | null };
+
+export type ProjectServiceDeps = {
+  projects: ProjectStore;
+  /** 프로젝트 폴더의 부모(`<루트>/<슬러그>`, 결정 9). */
+  workspaceRoot: string;
+  orcaReachable(): boolean;
+  orcaRepos(): OrcaRepoRef[];
+  /** 작업 폴더 루트에 이미 있는 항목 이름. 루트가 없으면 빈 목록. 같은 이름의 폴더가 Orca 워크트리 폴더일 수 있다(검토 B3). */
+  listFolderNames(): Promise<string[]>;
+  /** `git -C <path> rev-parse --show-toplevel`. git 저장소가 아니면 null. */
+  gitTopLevel(path: string): Promise<string | null>;
+  /** 폴더를 만든다(이미 있으면 `existed`). */
+  ensureFolder(path: string): Promise<{ existed: boolean }>;
+  /** 우리가 방금 만든 빈 폴더를 되돌린다. 비어 있지 않으면 건드리지 않는다. */
+  removeFolderIfEmpty(path: string): Promise<void>;
+  registerFolder(path: string): Promise<OrcaRunResult<{ repoId: string }>>;
+  /** 이 프로젝트의 워크트리가 쓰는 저장소 경로(워크트리 하나에 항목 하나). 사용 중 저장소 제거를 막는 데 쓴다. */
+  usedRepoPaths(project: Project): string[];
+  launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
+  closeTerminal(terminalId: string): Promise<unknown>;
+  sessionFileExists(sessionId: string): boolean;
+  cliPath(): string;
+  now(): number;
+  newSessionId(): string;
+};
+
+export type ProjectService = {
+  create(request: ProjectCreateRequest): Promise<ProjectCreateResult>;
+  update(request: ProjectUpdateRequest): Promise<MutationResult>;
+  restartBot(projectId: string): Promise<MutationResult>;
+  /**
+   * 봇이 없으면 띄운다(앱이 꺼졌다 켜져도 봇이 있어야 한다). 허브와 같은 판정(`planHub`)이라 1분 안에는 다시 시도하지 않는다.
+   * 삭제 중인 프로젝트는 건너뛴다(검토 M7).
+   */
+  ensureBot(projectId: string, active: readonly PiSession[]): Promise<void>;
+};
+
+const fail = (error: string): MutationResult => ({ ok: false, error });
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 워크트리 id → 그 워크트리를 만든 저장소 경로(찾지 못하면 null). 그룹의 워크트리만 센다. */
+export function usedRepoPathsOf(
+  project: Pick<Project, 'id'>,
+  groups: readonly Pick<GroupRecord, 'projectId' | 'worktreeIds'>[],
+  repoPathOfWorktree: (worktreeId: string) => string | null,
+): string[] {
+  const used: string[] = [];
+  for (const group of groups) {
+    if (group.projectId !== project.id) continue;
+    for (const worktreeId of group.worktreeIds) {
+      const path = repoPathOfWorktree(worktreeId);
+      if (path !== null) used.push(path);
+    }
+  }
+  return used;
+}
+
+export function createProjectService(deps: ProjectServiceDeps): ProjectService {
+  const { projects } = deps;
+  /** 프로젝트별 마지막 봇 시작 시도(ISO). `planHub` 의 재시도 간격에 쓴다. */
+  const attempts = new Map<string, string>();
+
+  const orcaRepoIdOf = (path: string): string | null => {
+    const key = repoPathKey(path);
+    return deps.orcaRepos().find((repo) => repoPathKey(repo.path) === key)?.repoId ?? null;
+  };
+
+  /** 이미 있는 작업 폴더 이름: Orca 저장소 폴더 + 작업 폴더 루트에 있는 항목. `own` 은 이름 변경 때 자기 폴더를 뺀다. */
+  const folderNamesFor = async (own?: Project): Promise<string[]> => {
+    const fromOrca = deps.orcaRepos().map((repo) => basename(normalizeRepoPath(repo.path)));
+    const names = [...fromOrca, ...(await deps.listFolderNames())];
+    if (own === undefined) return names;
+    const ownSlug = own.slug.toLowerCase();
+    return names.filter((name) => name.toLowerCase() !== ownSlug);
+  };
+
+  /** 저장소 경로를 정규화하고 git 저장소 루트인지 확인한다. 오류 문구는 SPEC 상태·오류 표 그대로다. */
+  const checkRepos = async (paths: readonly string[]): Promise<string | null> => {
+    for (const path of paths) {
+      const top = await deps.gitTopLevel(path);
+      if (top === null || repoPathKey(top) !== repoPathKey(path)) return NOT_GIT_MESSAGE;
+    }
+    return null;
+  };
+
+  const toRepo = (path: string, previous: readonly ProjectRepo[]): ProjectRepo => {
+    const key = repoPathKey(path);
+    const kept = previous.find((repo) => repoPathKey(repo.path) === key);
+    const normalized = normalizeRepoPath(path);
+    return { path: normalized, orcaRepoId: kept?.orcaRepoId ?? orcaRepoIdOf(path) };
+  };
+
+  /**
+   * 봇을 띄운다. 세션 id 는 시작 전에 저장한다 — 시작이 실패해도 계보에서 봇 세션을 제외하는 기준이 남고(검토 L5),
+   * 다시 시도할 때 같은 id 를 쓴다. `resume` 이면 같은 `--session-id` 로 이어 시작한다.
+   */
+  const startBot = async (project: Project, resume: boolean): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>> => {
+    attempts.set(project.id, new Date(deps.now()).toISOString());
+    const sessionId = project.botSessionId ?? deps.newSessionId();
+    if (project.botSessionId !== sessionId) await projects.setBot(project.id, { sessionId, terminalId: project.botTerminalId });
+    const context = (id: string) => ({
+      projectId: project.id,
+      projectName: project.name,
+      projectFolder: project.folder,
+      repos: project.repos.map((repo) => repo.path),
+      cliPath: deps.cliPath(),
+      sessionId: id,
+    });
+    const request: LaunchRequest = {
+      role: 'bot',
+      cwd: project.folder,
+      title: `${project.name} · Bot`,
+      sessionId,
+      systemPrompt: (id) => botSystemPrompt(context(id)),
+      firstPrompt: (id) => botFirstPrompt(context(id)),
+      ...(resume ? { resume: { prompt: BOT_RESUME_PROMPT } } : {}),
+    };
+    const launched = await deps.launch(request);
+    if (launched.ok) await projects.setBot(project.id, { sessionId: launched.result.sessionId, terminalId: launched.result.terminalId });
+    return launched;
+  };
+
+  return {
+    async create(request) {
+      const failed = (error: string): ProjectCreateResult => ({ ok: false, projectId: null, error, botError: null });
+      try {
+        const name = request.name.trim();
+        const all = projects.list();
+        const nameError = validateProjectName(name, all, takenFolderNames(all, await folderNamesFor()));
+        if (nameError !== null) return failed(nameError);
+        const listError = validateRepoList(request.repos, [], 'create');
+        if (listError !== null) return failed(listError);
+        for (const path of request.repos) {
+          const addError = validateRepoAdd(path, all);
+          if (addError !== null) return failed(addError);
+        }
+        const gitError = await checkRepos(request.repos);
+        if (gitError !== null) return failed(gitError);
+        if (!deps.orcaReachable()) return failed(ORCA_REQUIRED_CREATE_MESSAGE);
+
+        const slug = slugify(name);
+        const folder = join(deps.workspaceRoot, slug);
+        const { existed } = await deps.ensureFolder(folder);
+        const registered = await deps.registerFolder(folder);
+        if (!registered.ok) {
+          if (!existed) await deps.removeFolderIfEmpty(folder);
+          return failed(`프로젝트 폴더를 Orca에 등록하지 못했습니다: ${registered.error}`);
+        }
+        const project = await projects.create({
+          name,
+          slug,
+          folder,
+          folderRepoId: registered.result.repoId,
+          repos: request.repos.map((path) => toRepo(path, [])),
+        });
+        const started = await startBot(project, false);
+        return { ok: true, projectId: project.id, error: null, botError: started.ok ? null : botStartError(started.error) };
+      } catch (error) {
+        return failed(errorText(error));
+      }
+    },
+
+    async update(request) {
+      try {
+        const project = projects.get(request.projectId);
+        if (project === null) return fail(PROJECT_MISSING_MESSAGE);
+        if (project.deleting !== null) return fail(PROJECT_DELETING_MESSAGE);
+        const name = request.name.trim();
+        const all = projects.list();
+        // 이름을 바꿔도 슬러그·폴더·봇 세션은 그대로다. 자기 폴더 이름은 겹침 검사에서 뺀다.
+        const nameError = validateProjectName(name, all, takenFolderNames(all, await folderNamesFor(project), project.id), project.id);
+        if (nameError !== null) return fail(nameError);
+        const listError = validateRepoList(request.repos, deps.usedRepoPaths(project), 'edit');
+        if (listError !== null) return fail(listError);
+        const keptKeys = new Set(project.repos.map((repo) => repoPathKey(repo.path)));
+        const added = request.repos.filter((path) => !keptKeys.has(repoPathKey(path)));
+        for (const path of added) {
+          const addError = validateRepoAdd(path, all);
+          if (addError !== null) return fail(addError);
+        }
+        const gitError = await checkRepos(added);
+        if (gitError !== null) return fail(gitError);
+        await projects.update(project.id, { name, repos: request.repos.map((path) => toRepo(path, project.repos)) });
+        return { ok: true, error: null };
+      } catch (error) {
+        return fail(errorText(error));
+      }
+    },
+
+    async restartBot(projectId) {
+      try {
+        const project = projects.get(projectId);
+        if (project === null) return fail(PROJECT_MISSING_MESSAGE);
+        // 삭제 중인 프로젝트의 봇은 되살리지 않는다(검토 M7).
+        if (project.deleting !== null) return fail(PROJECT_DELETING_MESSAGE);
+        if (project.botTerminalId !== null) await deps.closeTerminal(project.botTerminalId).catch(() => undefined);
+        const resume = project.botSessionId !== null && deps.sessionFileExists(project.botSessionId);
+        const started = await startBot(project, resume);
+        return started.ok ? { ok: true, error: null } : fail(botStartError(started.error));
+      } catch (error) {
+        return fail(errorText(error));
+      }
+    },
+
+    async ensureBot(projectId, active) {
+      const project = projects.get(projectId);
+      if (project === null || project.deleting !== null || !deps.orcaReachable()) return;
+      const plan = planHub({
+        hubCwd: project.folder,
+        hubSessionId: project.botSessionId,
+        hubTerminalId: project.botTerminalId,
+        sessions: [...active],
+        now: deps.now(),
+        lastAttemptAt: attempts.get(projectId) ?? null,
+      });
+      if (plan.action === 'adopt') {
+        await projects.setBot(projectId, { sessionId: plan.sessionId, terminalId: project.botTerminalId });
+        return;
+      }
+      if (plan.action !== 'launch') return;
+      if (project.botTerminalId !== null) await deps.closeTerminal(project.botTerminalId).catch(() => undefined);
+      await startBot(project, false);
+    },
+  };
+}
+
+/** 실제 UUID 로 세션 id 를 정한다(`pi --session-id` 가 받는 형식, 설계 실측 7.C 2번). */
+export const newBotSessionId = (): string => randomUUID();

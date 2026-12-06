@@ -19,6 +19,8 @@ export type ProjectCreateInput = {
   /** `<작업 폴더 루트>\<slug>`. */
   folder: string;
   repos: ProjectRepo[];
+  /** 폴더를 Orca 에 등록한 결과. 등록 뒤에 레코드를 만들기 때문에 만들 때 함께 저장한다(삭제 때 `repo hide` 에 쓴다). */
+  folderRepoId?: string | null;
 };
 
 /** 이름·저장소·폴더 작업공간 id 만 바꿀 수 있다. `slug`·`folder`·`botSessionId` 는 만든 뒤 고정이다. */
@@ -67,7 +69,7 @@ export function createProjectStore(filePath: string = projectsFile()): ProjectSt
         name: input.name,
         slug: input.slug,
         folder: input.folder,
-        folderRepoId: null,
+        folderRepoId: input.folderRepoId ?? null,
         repos: input.repos.map((repo) => ({ ...repo })),
         botSessionId: null,
         botTerminalId: null,

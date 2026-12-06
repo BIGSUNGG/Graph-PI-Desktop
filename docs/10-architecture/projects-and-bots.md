@@ -697,7 +697,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | L2 | 고침 | `project-view.ts` 오류 문구를 `프로젝트 정의를 읽을 수 없습니다`·`그룹 정의를 읽을 수 없습니다`로 고쳤다 |
 | L3 | 고침 | `GroupStore`의 세터가 비동기 `read()`를 거치며 같은 틱에 부른 두 변경이 서로 덮어쓰던 것을 동기 읽기로 바꿔 막았다. 동시 세터 테스트가 네 변경이 모두 남는지 본다 |
 | L4 | 반영 안 함 | 사용자가 프로젝트 폴더에서 직접 띄운 pi 세션이 `ancestorOfRoot` 때문에 모든 그룹 허브로 보이는 문제는 정책이 정해지지 않았다(보드에 사용자 직접 세션을 어떻게 보일지). 설계 변경이므로 조정자에게 올린다. 방 후보·삭제 범위는 계보를 쓰지 않으므로(결정 22) 안전 문제는 아니다 |
-| L5 | 단위 13에서 | `setBot`의 호출부가 아직 없어 `excludedSessionIds`가 항상 빈 목록이다. 봇 세션을 만드는 단위 13이 `setBot`을 부르고 계보 제외를 같이 테스트한다 |
+| L5 | 고침(단위 13) | `setBot`의 호출부가 없어 `excludedSessionIds`가 항상 빈 목록이었다. 단위 13의 봇 시작이 시작 전에 `setBot`을 부르고, `service.test.ts`가 저장된 id와 계보 제외를 함께 고정한다 |
 | L6 | 단위 15·16에서 | `terminalIdFor`가 `group.sessionTerminals`를 먼저 보게 하는 것은 `setSessionTerminal`을 부르는 단위 15·16에서 같이 고친다 |
 | L7 | 고침 | 하네스 `paths.ts`의 `groupStateFile`·`projectStateFile`이 `store.ts`의 같은 이름 함수를 부른다. 경로 규칙의 정의는 한 곳이다 |
 
@@ -725,6 +725,29 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 역할 세션 결과 보고의 `--to` | 허브의 **세션 id** | 그룹 범위 `say --to`는 세션 id를 받는다(`cli.ts`가 `toSessionId`로 저장하고 사람이 읽는 이름은 방에서 앱이 푼다). SPEC 문구의 "허브에게 say"는 같은 뜻이며, 허브 이름 해석은 프로젝트 범위 `say`(단위 16)의 일이다 |
 | 봇 `create-group --prompt` | `manual`도 비우지 않는다고 안내 | 하네스 CLI가 빈 `--prompt`를 거부한다(`ACTION_FLAGS`). 비어 있어도 되는 Manual은 앱의 "새 그룹" 흐름에 있었고, 봇 명령은 한 줄이라도 보낸다 |
 | 명령의 `--writer` | 프로젝트 지시문은 세션 id를 쓴다(허브·봇) | 프로젝트 범위 메시지의 보낸 이를 `<그룹>/허브`·`Bot` 이름으로 풀려면 세션 id가 필요하다. `프로젝트 없음` 허브는 이전처럼 `--writer hub` |
+
+### 단위 13 — 프로젝트 서비스
+
+`src/main/projects/service.ts`에 만들기·편집·봇 시작·재시작을 넣었다. Orca·파일·git·pi는 `ProjectServiceDeps`로 받고(`wire.ts`가 실제 구현), 순서와 검증은 service에 있다. `ipc.ts`는 채널 `project:create`·`project:update`·`project:restart-bot`을 받아 서비스를 부르고 상태를 다시 보낸다. 주기 동기화(`sync`)는 그룹 뒤에 삭제 중이 아닌 프로젝트마다 `ensureBot`을 돈다.
+
+| 함수 | 동작 |
+| --- | --- |
+| `create({ name, repos })` | 이름(앞뒤 공백 제거)·저장소 목록·`git rev-parse --show-toplevel`(저장소 루트와 같은 경로) 검증 → Orca 연결 확인 → `<작업 폴더 루트>/<슬러그>` 만들기 → `registerFolder` → 레코드 저장 → 봇 시작. 봇 시작이 실패해도 프로젝트는 남고 `botError`를 준다(다시 시작 버튼으로 복구) |
+| `update({ projectId, name, repos })` | 이름과 저장소만 바꾼다. 슬러그·폴더·봇 세션은 그대로. 새로 넣는 저장소만 git 검사. 워크트리가 쓰는 저장소는 빼지 못한다(`워크트리 N개가 사용 중이라 제거할 수 없습니다`) |
+| `restartBot(projectId)` | 옛 터미널을 닫고 같은 세션 id로 시작한다. 세션 파일이 있으면 `resume`(같은 `--session-id` + `@resume-<n>.md`), 없으면 처음부터 |
+| `ensureBot(projectId, active)` | 허브와 같은 `planHub` 판정(프로젝트 폴더가 cwd인 세션 채택, 1분 재시도 간격). 삭제 중인 프로젝트·Orca 미연결이면 건너뛴다(검토 M7) |
+
+정한 것과 설계 문서와 다른 곳(근거):
+
+| 항목 | 정한 것 | 근거 |
+| --- | --- | --- |
+| 봇 세션 id 저장 시점 | 시작 **전**에 `setBot`으로 저장 | 시작이 실패해도 계보 제외(`excludedSessionIds`)와 재시도가 같은 id를 쓴다(검토 L5). 테스트가 저장된 id와 `groupSessions`의 제외를 함께 고정한다 |
+| 봇 세션 id 형식 | `randomUUID()` | `pi --session-id`가 받는 형식(설계 실측 7.C 2번) |
+| 이름 | 앞뒤 공백을 지우고 저장 | 이름 비교·슬러그가 공백에 흔들리지 않게 한다. SPEC는 공백 처리를 정하지 않았다 |
+| 작업 폴더 겹침 | 슬러그를 Orca 저장소 폴더 이름 + 작업 폴더 루트의 실제 폴더 이름과 비교 | 검토 B3. Orca 워크트리 폴더가 같은 루트에 있을 수 있다 |
+| 저장소의 Orca repo id | Orca `project list`의 `repoIds[0]`를 경로로 찾아 저장, 없으면 `null` | Orca에 없는 저장소는 단위 15 `create-session`이 처음 쓸 때 등록한다([미실측]: 폴더 저장소가 `project list`에 나오는지) |
+| 저장소 사용 여부 | `usedRepoPathsOf`: 이 프로젝트 그룹의 워크트리 id → Orca 워크트리 `repoId` → 프로젝트 `repoIds` → 경로 | 경로를 모르는 워크트리는 세지 못한다(한계). 단위 15가 `worktreeNames`·저장소 기록을 남기면 정확해진다 |
+| 프로젝트 편집 뒤 봇 | 알리지 않는다 | 봇 지시문은 시작할 때의 저장소 목록을 담는다. 바뀐 목록은 다음 다시 시작에서 반영된다. 즉시 알릴지는 사용자 결정이 필요하다 |
 
 ## 관련 문서
 

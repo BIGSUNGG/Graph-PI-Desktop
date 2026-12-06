@@ -69,3 +69,16 @@ export type Project = {
   deleting: { startedAt: string; lastError: string | null } | null;
   createdAt: string;
 };
+
+/** `project:create`. `repos` 는 사용자가 입력한 경로 목록이고 앱이 정규화해 저장한다. */
+export type ProjectCreateRequest = { name: string; repos: string[] };
+
+/**
+ * 검증 실패는 `error`(프로젝트를 만들지 않음). 프로젝트는 만들어졌지만 봇을 시작하지 못했으면 `ok: true` 와 `botError`(`봇을 시작하지 못했습니다: <사유>`)다.
+ */
+export type ProjectCreateResult = { ok: boolean; projectId: string | null; error: string | null; botError: string | null };
+
+/** `project:update`. 이름과 저장소 목록 전체를 보낸다(저장소는 하나씩 추가·제거한 결과). */
+export type ProjectUpdateRequest = { projectId: string; name: string; repos: string[] };
+
+export type ProjectRestartBotRequest = { projectId: string };

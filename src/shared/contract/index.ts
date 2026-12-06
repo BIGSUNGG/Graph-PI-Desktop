@@ -8,7 +8,7 @@ import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
 import type { HistoryEntry, HistoryListQuery, HistorySearchQuery, IndexProgress } from './history.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
-import type { PiModelsResult } from './bots.ts';
+import type { PiModelsResult, ProjectCreateRequest, ProjectCreateResult, ProjectRestartBotRequest, ProjectUpdateRequest } from './bots.ts';
 
 export const CONTRACT_VERSION = 1;
 
@@ -111,6 +111,11 @@ export type IpcRequests = {
   'models:list': { req: void; res: SelectOption[] };
   /** `pi --list-models` 로 읽은 역할별 모델 후보(설정 대화상자). 첫 성공 결과는 캐시된다. 실패는 결과 객체. */
   'models:pi': { req: void; res: PiModelsResult };
+
+  /** 프로젝트 만들기·편집·봇 다시 시작(결정 9·10·11). 실패는 결과 객체. */
+  'project:create': { req: ProjectCreateRequest; res: ProjectCreateResult };
+  'project:update': { req: ProjectUpdateRequest; res: MutationResult };
+  'project:restart-bot': { req: ProjectRestartBotRequest; res: MutationResult };
 
   'worktree:create': { req: CreateWorktreeRequest; res: MutationResult };
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };

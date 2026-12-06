@@ -49,6 +49,7 @@ import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import type { GroupRecord, GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
+import type { ProjectService } from './projects/service.ts';
 import {
   createChangeGate,
   createExclusiveRunner,
@@ -66,11 +67,13 @@ import type { SettingsStore } from './state/store.ts';
  * 하네스 CLI 경로. 앱과 같은 체크아웃에 있으므로 app.getAppPath() 기준 상대 경로를 쓴다.
  * 허브 지시문과 메시지 답장 명령이 같은 경로를 알려야 한다 — 두 곳에 적지 않는다.
  */
-const harnessCliPath = (): string => join(app.getAppPath(), 'packages/harness/src/cli.ts');
+export const harnessCliPath = (): string => join(app.getAppPath(), 'packages/harness/src/cli.ts');
 
 export type IpcDeps = {
   groups: GroupStore;
   projects: ProjectStore;
+  /** 프로젝트 만들기·편집·봇 시작(단위 13). */
+  projectService: ProjectService;
   settings: SettingsStore;
   orca: OrcaService;
   pi: PiService;
@@ -85,7 +88,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, settings, orca, pi, index, harness } = deps;
+  const { groups, projects, projectService, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   let bannerDismissed = false;
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
@@ -535,6 +538,13 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         await syncGroup(group.id, shouldEnsureHub(group, selected, projects.list()), scanned).catch(() => undefined);
         scanned = true;
       }
+      // 프로젝트 봇은 그룹과 별개로 돌본다(앱이 꺼졌다 켜져도 봇이 있어야 한다). 삭제 중인 프로젝트는 ensureBot 이 건너뛴다.
+      for (const project of projects.list()) {
+        if (project.deleting !== null) continue;
+        const found = await pi.sessions(project.id, [project.folder], project.botSessionId, [], { reuseScan: scanned }).catch(() => null);
+        scanned = true;
+        if (found !== null) await projectService.ensureBot(project.id, found.sessions).catch(() => undefined);
+      }
     })().finally(() => { syncing = false; });
   }, 3_000);
   sync.unref();
@@ -612,6 +622,27 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   /** 모델 선택지 — Pi 설정에서 읽는다(없으면 빈 배열, 렌더러는 그대로 빈 목록을 보여준다). */
   handle('models:list', () => readModelOptions());
   handle('models:pi', () => listPiModels());
+
+  // ── 프로젝트 ──────────────────────────────────────────────────
+  // 결과가 실패여도 상태는 바뀌었을 수 있다(예: 봇 시작 실패는 프로젝트가 만들어진 뒤다). 항상 상태를 다시 보낸다.
+  const pushStatus = async (): Promise<void> => {
+    push({ type: 'status', status: await statusOf() });
+  };
+  handle('project:create', async (request) => {
+    const result = await projectService.create(request);
+    await pushStatus();
+    return result;
+  });
+  handle('project:update', async (request) => {
+    const result = await projectService.update(request);
+    await pushStatus();
+    return result;
+  });
+  handle('project:restart-bot', async ({ projectId }) => {
+    const result = await projectService.restartBot(projectId);
+    await pushStatus();
+    return result;
+  });
 
   handle('history:index', (): IndexProgress => index.progress());
 
@@ -825,4 +856,7 @@ const ipcChannels = [
   'worktree:create',
   'worktree:remove',
   'models:pi',
+  'project:create',
+  'project:update',
+  'project:restart-bot',
 ] as const;

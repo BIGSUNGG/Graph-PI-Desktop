@@ -1,7 +1,9 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import type { WebContents } from 'electron';
 import { join } from 'node:path';
-import { registerIpc } from './ipc.ts';
+import { harnessCliPath, registerIpc } from './ipc.ts';
+import { createProjectService } from './projects/service.ts';
+import { projectServiceDeps } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
 import { createIndexService } from './db/index.ts';
@@ -89,7 +91,8 @@ void app.whenReady().then(() => {
   const pi = createPiService();
   const index = createIndexService({ dbPath: indexDbPath() });
 
-  const ipc = registerIpc({ groups, projects, settings, orca, pi, index, harness: {
+  const projectService = createProjectService(projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath }));
+  const ipc = registerIpc({ groups, projects, projectService, settings, orca, pi, index, harness: {
     readSnapshot,
     append: async (groupId, record) => {
       await appendAnswer(groupId, record);

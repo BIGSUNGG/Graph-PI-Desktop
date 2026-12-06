@@ -1,0 +1,86 @@
+/**
+ * `ProjectServiceDeps` 의 실제 구현: 파일·git·Orca·pi 를 서비스에 연결한다.
+ * 순서와 검증은 `service.ts` 에 있고 여기에는 판단이 없다(단위 테스트는 service.test.ts 가 가짜로 한다).
+ */
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readdir, rmdir, stat } from 'node:fs/promises';
+import type { OrcaSnapshot } from '../../shared/contract/orca.ts';
+import type { SessionFileInfo } from '../../shared/contract/pi.ts';
+import type { OrcaService } from '../orca/index.ts';
+import { launchRoleSession } from '../pi/launch.ts';
+import { dataDir, workspacesDir } from '../paths.ts';
+import type { GroupStore } from '../state/groups.ts';
+import type { ProjectStore } from '../state/projects.ts';
+import type { SettingsStore } from '../state/store.ts';
+import { usedRepoPathsOf, type ProjectServiceDeps } from './service.ts';
+
+const GIT_TIMEOUT_MS = 15_000;
+
+/** Orca 저장소 id → 그 저장소의 경로. 프로젝트 목록(`repoIds`)에서 찾고, 없으면 null. */
+export function repoPathOfRepoId(snapshot: Pick<OrcaSnapshot, 'projects'>, repoId: string): string | null {
+  const project = snapshot.projects.find((candidate) => candidate.repoIds?.includes(repoId) === true);
+  return project === undefined ? null : project.path;
+}
+
+export type ProjectWireInput = {
+  projects: ProjectStore;
+  groups: GroupStore;
+  settings: SettingsStore;
+  orca: OrcaService;
+  files(): SessionFileInfo[];
+  cliPath(): string;
+};
+
+export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps {
+  const { projects, groups, settings, orca } = input;
+  return {
+    projects,
+    workspaceRoot: workspacesDir(),
+    orcaReachable: () => orca.get().reachable,
+    orcaRepos: () =>
+      orca.get().projects.map((project) => ({ path: project.path, repoId: project.repoIds?.[0] ?? null })),
+    async listFolderNames() {
+      try {
+        const entries = await readdir(workspacesDir(), { withFileTypes: true });
+        return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+      } catch {
+        return [];
+      }
+    },
+    gitTopLevel: (path) =>
+      new Promise((resolve) => {
+        execFile('git', ['-C', path, 'rev-parse', '--show-toplevel'], { timeout: GIT_TIMEOUT_MS, windowsHide: true }, (error, stdout) => {
+          resolve(error === null && stdout.trim() !== '' ? stdout.trim() : null);
+        });
+      }),
+    async ensureFolder(path) {
+      const existed = await stat(path).then((info) => info.isDirectory(), () => false);
+      await mkdir(path, { recursive: true });
+      return { existed };
+    },
+    async removeFolderIfEmpty(path) {
+      // 비어 있지 않으면 rmdir 이 실패한다 — 그때는 건드리지 않는다.
+      await rmdir(path).catch(() => undefined);
+    },
+    registerFolder: (path) => orca.registerFolder(path),
+    usedRepoPaths(project) {
+      const snapshot = orca.get();
+      const worktreeRepo = new Map(snapshot.worktrees.map((worktree) => [worktree.id, worktree.repoId] as const));
+      return usedRepoPathsOf(project, groups.list(), (worktreeId) => {
+        const repoId = worktreeRepo.get(worktreeId);
+        return repoId === undefined ? null : repoPathOfRepoId(snapshot, repoId);
+      });
+    },
+    launch: (req) =>
+      launchRoleSession(
+        { dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) },
+        req,
+      ),
+    closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
+    sessionFileExists: (sessionId) => input.files().some((file) => file.sessionId === sessionId),
+    cliPath: input.cliPath,
+    now: () => Date.now(),
+    newSessionId: () => randomUUID(),
+  };
+}
