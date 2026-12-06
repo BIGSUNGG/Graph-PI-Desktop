@@ -45,13 +45,12 @@ function Shell(): ReactElement {
   const canLaunch = status === null || status.orca === 'ok';
   const launchHint = canLaunch ? undefined : 'Orca CLI 응답이 없어 실행할 수 없습니다';
   // 다이얼로그는 DialogHost 하나만 열고 닫는다. 레일·상단 액션은 이벤트만 던진다.
-  const onCreateGroup = (): void => openDialog('group');
 
   return (
     <div className="app">
       <RailHeader />
       <div className="workspace">
-        <Sidebar onCreateGroup={onCreateGroup} />
+        <Sidebar />
         {/* 화면 전환 탭(`ViewSwitch`)의 `aria-controls` 대상. 랜드마크 role(=main)을 덮어쓰지 않고 id 만 준다. */}
         <main className="main" id="view-panel">
           <AppBanner />

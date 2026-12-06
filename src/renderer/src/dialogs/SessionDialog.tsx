@@ -91,7 +91,7 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
         </p>
         <div className="form">
           <div className="field">
-            {/* GroupCreateDialog 와 같은 명시적 연결(span.lbl + htmlFor/id)로 통일한다. */}
+            {/* WorktreeDialog 와 같은 명시적 연결(span.lbl + htmlFor/id)로 통일한다. */}
             <label className="lbl" htmlFor="dlg-s-title">
               제목
             </label>

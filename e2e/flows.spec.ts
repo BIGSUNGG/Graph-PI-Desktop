@@ -1,6 +1,6 @@
 /**
  * 화면 흐름 E2E. `e2e/app.spec.ts` 와 같은 실행 관례(임시 데이터 디렉터리 + Electron launch)를 따른다.
- * 여기서는 뷰 전환·그룹 다이얼로그·대화 빈 상태·인스펙터 탭 4가지만 확인한다(선택자는 실제 컴포넌트 기준).
+ * 여기서는 뷰 전환·그룹 생성 UI 부재·대화 빈 상태·인스펙터 탭 4가지만 확인한다(선택자는 실제 컴포넌트 기준).
  */
 import { _electron as electron, expect, test } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -52,17 +52,29 @@ test('5개 화면 탭을 차례로 누르면 각 뷰 섹션이 보인다', async
   }
 });
 
-test('사이드바 "새 그룹" 은 #dialog 백드롭과 .dialog 를 열고 Esc 로 닫힌다', async () => {
+test('사용자가 직접 그룹을 만드는 UI·IPC 가 없다(결정 7)', async () => {
   const { app, window, dataDir } = await launchApp();
   try {
-    // 버튼의 접근 이름은 title="새 그룹" 이다(사이드바의 + 버튼).
-    await window.getByTitle('새 그룹').click();
-    await expect(window.locator('#dialog')).toBeVisible();
-    await expect(window.locator('#dialog .dialog')).toBeVisible();
-    await expect(window.locator('#dialog .dialog > h2')).toHaveText('새 그룹');
+    await expect(window.getByTitle('새 그룹')).toHaveCount(0);
+    await expect(window.getByRole('button', { name: '새 그룹' })).toHaveCount(0);
 
-    await window.keyboard.press('Escape');
+    // 옛 `group` 다이얼로그 이벤트를 보내도 다이얼로그가 열리지 않는다.
+    await window.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'group' } }));
+    });
     await expect(window.locator('#dialog')).toHaveCount(0);
+
+    // 그룹은 프로젝트 허브가 `create-group` 명령으로만 만든다. 옛 IPC 채널은 핸들러가 없다.
+    const rejected = await window.evaluate(async () => {
+      const api = (window as unknown as { api: { invoke: (channel: string, request: unknown) => Promise<unknown> } }).api;
+      try {
+        await api.invoke('group:create', {});
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(rejected).toBe(true);
   } finally {
     await closeApp(app, dataDir);
   }

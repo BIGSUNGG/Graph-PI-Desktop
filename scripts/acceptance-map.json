@@ -255,12 +255,11 @@
       "evidence": [
         "src/main/preset.ts",
         "src/main/preset.test.ts",
-        "src/main/ipc.ts",
-        "src/renderer/src/dialogs/GroupCreateDialog.tsx",
-        "e2e/group-create.spec.ts"
+        "src/main/harness/create-commands.ts",
+        "src/main/harness/create-commands.test.ts"
       ],
       "status": "done",
-      "note": "GroupCreateDialog 가 preset·firstPrompt 를 함께 보내고 group:create 가 워크트리 없이 허브 1개를 만들며, 허브 프롬프트에 프리셋 지시가 들어간다(presetInstruction). Manual 은 지시 없이 대기 문구만 받는다.",
+      "note": "사용자 그룹 생성 화면과 group:create 는 없어졌다(결정 7, 단위 19). 그룹은 봇의 create-group 명령이 만들고, executeCreateGroup 이 워크트리 없이 허브 1개를 띄우며 허브 프롬프트에 프리셋 지시가 들어간다(presetInstruction). Manual 은 지시 없이 대기 문구만 받는다.",
       "auditedAt": "2026-11-24"
     },
     {
@@ -269,13 +268,13 @@
       "package": "P11",
       "source": "H1",
       "requirement": "Feature·Loop 는 첫 프롬프트가 필수이고 Manual 은 비워도 생성된다",
-      "proof": "e2e",
+      "proof": "unit",
       "evidence": [
-        "e2e/group-create.spec.ts",
-        "src/renderer/src/dialogs/GroupCreateDialog.tsx"
+        "src/main/harness/create-commands.ts",
+        "src/main/harness/create-commands.test.ts"
       ],
       "status": "done",
-      "note": "Feature·Loop 는 프롬프트가 비면 생성 버튼이 비활성이고 안내가 뜨며, Manual 은 비워도 활성이다(e2e 1건).",
+      "note": "그룹 생성 화면이 없어지면서 같은 규칙이 create-group 명령 검사(planCreateGroup)로 옮겨졌다. Feature·Loop 는 첫 프롬프트가 비면 `이 프리셋은 첫 프롬프트가 필요합니다.` 로 실패하고 Manual 은 통과한다(create-commands.test.ts).",
       "auditedAt": "2026-11-24"
     },
     {
@@ -999,7 +998,7 @@
         "scripts/scenario-manual.mjs",
         "src/main/preset.ts",
         "src/main/preset.test.ts",
-        "src/renderer/src/dialogs/GroupCreateDialog.tsx"
+        "src/main/harness/create-commands.ts"
       ],
       "status": "done",
       "note": "실제 모델 실행 관찰(tag=mww9u7kj): Manual 프롬프트에 프리셋 단계 지시가 없고 첫 요청이 실렸으며, 허브가 스스로 구조를 정해 question 레코드를 남겼다.",

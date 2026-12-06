@@ -585,8 +585,8 @@ CLI 는 기록자(`--writer`)를 생략하면 Pi 가 도구 실행 환경에 넣
 
 완료 조건은 두 종류다. `[보장]`은 앱·하네스가 코드로 보장하는 조건이고, `[시나리오]`는 허브(LLM)가 프리셋 지시를 따르는지 목업·실행으로 확인하는 조건이다. `[시나리오]`는 결정적 보장이 아니며, 실패하면 프리셋 지시를 보강한다.
 
-- [x] [보장] Feature·Loop 그룹 생성 화면에서 첫 프롬프트가 비어 있으면 생성 버튼이 비활성이고, Manual은 비워도 생성된다(그룹 생성 화면은 [[30-specs/SPEC-bots]] 구현 때 사라지고 같은 규칙이 `create-group` 명령 검사로 옮겨진다). — 근거: src/renderer/src/dialogs/GroupCreateDialog.tsx(promptMissing → 생성 비활성), [[2026-11-25]]
-- [x] [보장] 그룹을 만들면(지금은 그룹 생성 화면, [[30-specs/SPEC-bots]] 구현 뒤에는 봇의 `create-group` 명령) 허브 세션 1개와 워크트리 0개가 생기고, 프리셋 지시가 허브 초기 컨텍스트로 전달된다. — 근거: src/main/ipc.ts(group:create → ensureHub), src/main/pi/hub.test.ts, [[2026-11-25]]
+- [x] [보장] Feature·Loop 그룹 생성 화면에서 첫 프롬프트가 비어 있으면 생성 버튼이 비활성이고, Manual은 비워도 생성된다(그룹 생성 화면은 [[30-specs/SPEC-bots]] 구현 때 사라졌고 같은 규칙이 `create-group` 명령 검사로 옮겨졌다). — 근거: src/main/harness/create-commands.test.ts(첫 프롬프트 필수 규칙), 옛 화면 근거 [[2026-11-25]]
+- [x] [보장] 그룹을 만들면(그룹 생성 화면이 없어진 지금은 봇의 `create-group` 명령, [[30-specs/SPEC-bots]]) 허브 세션 1개와 워크트리 0개가 생기고, 프리셋 지시가 허브 초기 컨텍스트로 전달된다. — 근거: src/main/harness/create-commands.ts(executeCreateGroup), src/main/preset.test.ts, src/main/pi/hub.test.ts, 옛 경로 [[2026-11-25]]
 - [x] [시나리오] Feature 그룹에서 허브가 사용자에게 명세 질문을 보내고, 답변 전에는 그 작업의 워크트리를 만들지 않는다. — 근거: 2026-11-25 관찰 실행 `graph-pi-scenario-BjSUko`(질문 4건·워크트리 0개), `scripts/scenario-hub.mjs`, [[2026-11-25]]
 - [x] [시나리오] 명세 답변 후 백엔드·프론트엔드 워크트리와 세션이 생기고, 프론트엔드 세션의 목업 선택 질문이 앱에 표시된다. — 근거: 같은 실행 2단계(워크트리 3개·목업 후보 3개·`ask-mock-select` 질문), [[2026-11-25]]
 - [x] [보장] 목업 선택 질문을 받은 세션이 `질문 대기`로 강조되고, 사용자가 시안을 고르면 답이 그 세션에 전달되어 재개된다. — 근거: src/renderer/src/chat/QuestionCards.tsx, src/renderer/src/state/selectors.test.ts, e2e/live.spec.ts, [[2026-11-25]]

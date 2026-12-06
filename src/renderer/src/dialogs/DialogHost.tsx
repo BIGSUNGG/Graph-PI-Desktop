@@ -1,7 +1,7 @@
 /**
  * 다이얼로그 호스트 — 어떤 다이얼로그를 열지 **로컬 상태**로만 관리한다(전역 상태를 만들지 않는다).
  * 열림 트리거는 window 커스텀 이벤트다:
- *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'group' | 'worktree' | 'session' } }))
+ *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree' | 'session' | 'settings' } }))
  *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree-delete', worktreeId } }))
  * 닫기는 배경 클릭과 Esc. 목업 골격 `#dialog.backdrop > .dialog`(mock/index.html:689-698)를 그대로 쓴다.
  * CSS 의 다이얼로그 규칙이 `#dialog …` 로 스코프돼 있으므로 컨테이너 id 는 반드시 `dialog` 다.
@@ -35,13 +35,12 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { FOCUSABLE_SELECTOR, isRendered, openerChain, pickReturnFocus, type FocusNode } from './focus.ts';
 import { watchDetachedTarget } from './returnFocusWatch.ts';
 import { DeleteWorktreeDialog } from './DeleteWorktreeDialog.tsx';
-import { GroupCreateDialog } from './GroupCreateDialog.tsx';
 import { SessionDialog } from './SessionDialog.tsx';
 import { SettingsDialog } from './SettingsDialog.tsx';
 import { WorktreeDialog } from './WorktreeDialog.tsx';
 
 /** 추가 인자 없이 여는 다이얼로그 종류. */
-export type PlainDialogKind = 'group' | 'worktree' | 'session' | 'settings';
+export type PlainDialogKind = 'worktree' | 'session' | 'settings';
 
 /** 열 수 있는 다이얼로그 종류 전부. */
 export type DialogKind = PlainDialogKind | 'worktree-delete';
@@ -70,7 +69,6 @@ export function openWorktreeDeleteDialog(worktreeId: string): void {
 
 /** 목업 `openDialog` 의 title·size(목업 :2331-2336, :2345, :2537, :2300, :2665). */
 const DIALOG_META: Record<DialogKind, { title: string; size: string }> = {
-  group: { title: '새 그룹', size: 'dialog-xl' },
   worktree: { title: '워크트리 추가', size: 'dialog-wide' },
   session: { title: '새 Pi 세션', size: '' },
   settings: { title: '앱 설정', size: 'dialog-wide' },
@@ -145,7 +143,7 @@ function cycleFocus(card: HTMLElement, backwards: boolean): boolean {
 }
 
 function isPlainDialogKind(value: unknown): value is PlainDialogKind {
-  return value === 'group' || value === 'worktree' || value === 'session' || value === 'settings';
+  return value === 'worktree' || value === 'session' || value === 'settings';
 }
 
 /**
@@ -181,7 +179,8 @@ function watchReturnTarget(chain: readonly FocusNode[], target: FocusNode): () =
   });
 }
 
-/** 이벤트 detail 을 검증해 연다. 알 수 없는 값은 무시한다(다이얼로그를 열지 않는다). */function toDialogRequest(detail: unknown): DialogRequest | null {
+/** 이벤트 detail 을 검증해 연다. 알 수 없는 값은 무시한다(다이얼로그를 열지 않는다). */
+function toDialogRequest(detail: unknown): DialogRequest | null {
   // 이전 호출부 호환: detail 이 종류 문자열이면 그대로 쓴다.
   if (isPlainDialogKind(detail)) return { kind: detail };
   if (typeof detail !== 'object' || detail === null) return null;
@@ -327,7 +326,6 @@ export function DialogHost(): ReactElement {
         onKeyDown={onCardKeyDown}
       >
         <h2 id={TITLE_ID}>{meta.title}</h2>
-        {open.kind === 'group' ? <GroupCreateDialog onClose={close} /> : null}
         {open.kind === 'worktree' ? <WorktreeDialog onClose={close} /> : null}
         {open.kind === 'session' ? <SessionDialog onClose={close} /> : null}
         {open.kind === 'settings' ? <SettingsDialog onClose={close} /> : null}

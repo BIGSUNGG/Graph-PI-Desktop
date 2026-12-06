@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { execFile } from 'node:child_process';
-import { mkdir, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   AnswerQuestionRequest,
@@ -8,8 +8,6 @@ import type {
   Banner,
   BotsRoomRequest,
   BotsSendRequest,
-  CreateGroupRequest,
-  CreateGroupResult,
   CreateWorktreeRequest,
   DeleteGroupRequest,
   HarnessAvailability,
@@ -39,7 +37,7 @@ import { hubInitialPrompt } from './preset.ts';
 const HUB_MODEL = 'opencode-go/deepseek-v4.1-flash';
 /** group.preset 이 비어 있는 구버전 레코드의 기본 프리셋. */
 const HUB_FALLBACK_PRESET: PresetKind = 'manual';
-import { groupStateFile, groupsDir, projectStateFile } from './paths.ts';
+import { groupStateFile, projectStateFile } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
 import { hubWorktreeRemover, runCommands } from './harness/commands.ts';
@@ -412,15 +410,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       push({ type: 'harness', groupId, snapshot: await harness.readSnapshot(groupId) });
       // 이름 변경은 그룹 파일 별칭이라, 상태를 다시 밀지 않으면 렌더러가 옛 이름을 계속 그린다.
       push({ type: 'status', status: await statusOf() });
-    }
-  };
-
-  /** 마지막 그룹 기억은 보조 저장이라 파일 쓰기가 실패해도 그룹 만들기를 막지 않는다. */
-  const saveLastGroup = (groupId: string): void => {
-    try {
-      settings.set({ lastGroupId: groupId });
-    } catch {
-      // 기억하지 못해도 다음 실행에서 첫 그룹이 선택될 뿐이다.
     }
   };
 
@@ -814,38 +803,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
 
   // ── 그룹·워크트리 ─────────────────────────────────────────────
-  handle('group:create', async (request: CreateGroupRequest): Promise<CreateGroupResult> => {
-    const hubCwd = join(groupsDir(), request.name.replace(/[^\w가-힣-]+/g, '-'));
-    await mkdir(hubCwd, { recursive: true });
-    const group = await groups.create({
-      name: request.name,
-      note: request.note,
-      parentRepo: request.parentRepo,
-      hubCwd,
-      preset: request.preset,
-      firstPrompt: request.firstPrompt,
-    });
-    // 첫 허브도 재생성 허브와 같은 초기 컨텍스트(프리셋 지시 + CLI 안내)를 받는다(SPEC H3).
-    const launch = await orca.launchPi({ cwd: hubCwd, prompt: hubPromptFor(group), model: request.model });
-    if (launch.ok) {
-      await recordLaunch(
-        group.id,
-        {
-          groupId: group.id,
-          worktreeId: null,
-          title: request.name,
-          model: request.model,
-          prompt: request.firstPrompt,
-        },
-        launch.result,
-        hubCwd,
-      );
-    }
-    saveLastGroup(group.id);
-    push({ type: 'status', status: await statusOf() });
-    return { ok: true, groupId: group.id, error: null };
-  });
-
   handle('group:delete', async ({ groupId }: DeleteGroupRequest): Promise<MutationResult> => {
     await groups.remove(groupId);
     push({ type: 'status', status: await statusOf() });
@@ -984,7 +941,6 @@ const ipcChannels = [
   'refs:candidates',
   'refs:resolve',
   'refs:create',
-  'group:create',
   'group:delete',
   'worktree:create',
   'worktree:remove',

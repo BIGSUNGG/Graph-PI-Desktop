@@ -908,6 +908,24 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 게이트: `node --test src/renderer/src/state/*.test.ts src/renderer/src/views/*.test.ts src/main/bots/*.test.ts src/main/state/*.test.ts`(117 통과), `npm run typecheck`, `npm run build` 뒤 `npx playwright test e2e/bots-room.spec.ts e2e/keyboard-tabs.spec.ts e2e/flows.spec.ts e2e/app.spec.ts`, `npm run check:acceptance`.
 
+## 구현 단계 기록 (작업 04e, 단위 18~19)
+
+배치 E는 단위 19를 먼저 하고 단위 18을 뒤에 한다. 단위 18이 `새 그룹` 사이드바 머리를 `새 프로젝트` 머리로 바꾸므로, 먼저 사용자 그룹 생성 경로를 걷어 내야 어느 커밋에서도 e2e가 깨진 채 남지 않는다.
+
+### 단위 19 — 사용자 그룹 생성 제거
+
+| 대상 | 변경 |
+| --- | --- |
+| `src/renderer/src/dialogs/GroupCreateDialog.tsx` | 삭제 |
+| `src/renderer/src/dialogs/DialogHost.tsx` | `PlainDialogKind`에서 `'group'`, `DIALOG_META.group`, `isPlainDialogKind`의 `'group'`, `GroupCreateDialog` 렌더 줄 제거. 옛 `group` 이벤트는 `toDialogRequest`가 `null`로 걸러 아무것도 열지 않는다. 주석과 `function toDialogRequest`가 한 줄에 붙어 있던 것을 갈랐다 |
+| `src/renderer/src/App.tsx`·`shell/Sidebar.tsx` | `onCreateGroup`과 사이드바 머리의 `새 그룹` `+` 버튼 제거(머리는 단위 18이 `프로젝트` 머리로 다시 만든다) |
+| `src/main/ipc.ts`·`src/shared/contract/index.ts` | `group:create` 핸들러·채널·`ipcChannels` 항목, `CreateGroupRequest`·`CreateGroupResult`, 그 핸들러만 쓰던 `saveLastGroup`·`mkdir`·`groupsDir` import 제거. 허브를 띄우는 `hubPromptFor`·`recordLaunch`는 다른 곳에서 쓰므로 남긴다 |
+| `e2e/group-create.spec.ts` | 삭제. 첫 프롬프트 필수 규칙은 `src/main/harness/create-commands.test.ts`(`planCreateGroup`)가 이미 검사한다. 저장소 콤보 검사는 같은 `ComboSelect`를 쓰는 `워크트리 추가` 대화상자로 옮겼다 |
+| `e2e/dialog-focus.spec.ts` | `새 그룹` 포커스 시험을 지우고(포커스 진입·Tab 순환·Esc 복귀·`role=alert`는 `워크트리 추가`·`워크트리 삭제 확인` 시험이 같은 규칙으로 이미 검사한다), `ComboSelect` Esc 시험(⑦)과 콤보 클릭·필터 시험을 `워크트리 추가` 대화상자로 옮겼다. 새 프로젝트 대화상자가 생기면(단위 18) 같은 규칙을 거기에도 건다 |
+| `e2e/flows.spec.ts`·`e2e/sidebar-a11y.spec.ts` | `새 그룹` 대화상자 시험을 `사용자가 직접 그룹을 만드는 UI·IPC가 없다` 시험으로 바꾼다(`새 그룹` 버튼 없음, 옛 `group` 이벤트로 대화상자가 안 열림, `group:create` 호출이 거부됨). 사이드바 시험의 `새 그룹` 버튼 단언은 `0개` 단언으로 바꾼다 |
+| `scripts/acceptance-map.json` 16·17·62행 | 16행 근거를 `create-commands.ts`·`create-commands.test.ts`로, 17행은 증거 종류를 `unit`으로 바꿔 `planCreateGroup`의 첫 프롬프트 규칙으로, 62행은 근거 파일을 `create-commands.ts`로 옮겼다. `npm run check:acceptance` 64/64 통과 |
+| `docs/30-specs` | `SPEC-hub-orchestration`의 첫 프롬프트·허브 생성 완료 조건 근거를 `create-commands`로, `SPEC-bots`의 `GroupCreateDialog.tsx:45` 인용을 `옛 그룹 생성 화면` 문구로 바꿨다 |
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]

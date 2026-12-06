@@ -189,7 +189,7 @@ tags: [bots, project, hub, room, role-models]
 | 프로젝트 이름에 `"`·제어 문자가 있음 | 생성·이름 변경 막음 | `쓸 수 없는 이름입니다. " 줄바꿈은 쓸 수 없습니다.` |
 | 프로젝트·그룹 이름의 슬러그가 Windows 예약 장치 이름(결정 29) | 생성·이름 변경 막음 | `Windows에서 쓸 수 없는 이름입니다.` |
 | 사용자가 그룹 이름을 바꿈(결정 24): 빈 값 / 같은 프로젝트 안에서 겹침(`-` 형식·슬러그, 대소문자 무시) / 위 이름 규칙 위반 | 저장 막음, 오류는 `role="alert"` | `그룹 이름을 입력하세요.` / `이미 있는 그룹 이름입니다.` / `쓸 수 없는 이름입니다. Bot·사용자와 / " 줄바꿈은 쓸 수 없습니다.`(Windows 예약 장치 이름이면 `Windows에서 쓸 수 없는 이름입니다.`) |
-| 저장소를 하나도 추가하지 않고 생성 | 생성 막음 | `저장소를 하나 이상 추가하세요.` (GroupCreateDialog.tsx:45 필수 입력 오류 패턴) |
+| 저장소를 하나도 추가하지 않고 생성 | 생성 막음 | `저장소를 하나 이상 추가하세요.` (옛 그룹 생성 화면에서 이어 온 필수 입력 오류 패턴) |
 | 저장소 경로가 비어 있음 | 추가 막음 | `저장소 경로를 입력하세요.` |
 | 경로가 git 저장소 루트가 아님 | 추가 막음 | `git 저장소가 아닙니다.` |
 | 이미 추가한 저장소 | 추가 막음 | `이미 추가한 저장소입니다.` |
@@ -274,7 +274,7 @@ tags: [bots, project, hub, room, role-models]
 | --- | --- | --- |
 | Q-A1 | 작업 폴더 루트 | `os.homedir()/orca/workspaces`(= `C:\Users\DAESUNG\orca\workspaces`), 테스트용 덮어쓰기 환경변수 `GRAPH_PI_WORKSPACES_DIR`. 근거: 결정 9의 경로가 사용자 경로 고정이고, 데이터 폴더를 `GRAPH_PI_DATA_DIR`로 덮어쓰는 기존 패턴(`src/main/paths.ts:8`). |
 | Q-A2 | 프로젝트 이름 검증 | 빈 이름, 슬러그가 빈 문자열, 이름 중복, 이미 있는 폴더(Orca 저장소 폴더 포함, 대소문자 구분 없음)는 오류. 저장소를 추가할 때도 그 폴더 이름이 어떤 프로젝트의 슬러그와 같으면 막는다(저장소 워크트리가 프로젝트 폴더 안에 생기는 것을 막는다). 문구는 그룹 이름 검증 패턴을 따른다. 근거: 삭제된 그룹 만들기 이름 검증(`0eb691d:mock/index.html:2505-2507`, 지금은 `mock/index.html`의 `projectNameError`), `docs/30-specs/SPEC-graph-pi-ade.md:98`, Orca 기본 워크트리 위치 `workspaces/<저장소 폴더>/<이름>`(Q-A15). |
-| Q-A3 | 저장소 최소 수 | 생성 때 저장소 1개 이상 필수. 근거: `src/renderer/src/dialogs/GroupCreateDialog.tsx:45` 필수 입력 오류 패턴, 허브가 만들 워크트리의 저장소가 있어야 한다. |
+| Q-A3 | 저장소 최소 수 | 생성 때 저장소 1개 이상 필수. 근거: 옛 그룹 생성 화면(단위 19에서 삭제)의 필수 입력 오류 패턴, 허브가 만들 워크트리의 저장소가 있어야 한다. |
 | Q-A4 | 저장소 검증 | `git rev-parse --show-toplevel`이 입력 경로와 같아야 한다. 경로 비교는 `path.resolve`로 정규화하고 끝 구분자를 떼며 Windows에서는 대소문자를 무시한다(git이 `C:/…`로 돌려주기 때문). 중복 저장소 판정도 같은 규칙이다. Orca에 없으면 `orca repo add --path`로 등록. 근거: `docs/30-specs/SPEC-graph-pi-ade.md:97`(프로젝트 추가), `src/main/orca/projects.ts`. |
 | Q-A5 | 봇 시작 시점 | 프로젝트를 만들면 바로 시작한다. 첫 프롬프트는 봇 지시문 + 대기 문구. 근거: `src/main/preset.ts:21`(`MANUAL_WAIT_LINE`)과 `hubInitialPrompt` 구조. |
 | Q-A6 | 꺼진 대상에게 메시지 | 기존 전달 계획의 자동 재개 정책을 따르고, 재개에 실패하면 실패로 표시한다. 근거: `src/main/pi/messages.ts:44`, `docs/30-specs/SPEC-hub-orchestration.md` §7. |

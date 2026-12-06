@@ -39,7 +39,7 @@ function worktreeDot(rows: SessionTreeRow[]): 'running' | 'failed' | 'done' {
   return 'done';
 }
 
-export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
+export function Sidebar(): ReactElement {
   const { harness, orca, selection } = useApp();
   const actions = useDispatch();
   const groups = useGroups();
@@ -204,15 +204,6 @@ export function Sidebar(props: { onCreateGroup: () => void }): ReactElement {
       <div className="side-sec">
         <div className="side-head">
           워크스페이스<span>{groups.length}</span>
-          <button
-            className="side-add"
-            type="button"
-            title="새 그룹"
-            aria-label="새 그룹"
-            onClick={props.onCreateGroup}
-          >
-            +
-          </button>
         </div>
         <div>
           {groups.map((group) => {

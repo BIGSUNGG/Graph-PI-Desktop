@@ -46,7 +46,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
   const [parentWorktreeId, setParentWorktreeId] = useState('');
   const [model, setModel] = useState<string>('');
   const [models, setModels] = useState<SelectOption[]>([]);
-  // 모델 목록은 그룹 생성과 같은 출처(Pi 설정)를 쓴다.
+  // 모델 목록은 새 세션 다이얼로그와 같은 출처(Pi 설정)를 쓴다.
   useEffect(() => {
     const client = readApi();
     if (client === null) return;
@@ -114,7 +114,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
         <div className="form">
           <div className="grid2">
             {/* ComboSelect 는 버튼(`.combo-btn`)이 컨트롤이라 label 로 감싸면 잘못된 짝이 된다.
-                GroupCreateDialog 처럼 span.lbl 로 보이고 이름은 버튼의 aria-label 이 제공한다. */}
+                SessionDialog 처럼 span.lbl 로 보이고 이름은 버튼의 aria-label 이 제공한다. */}
             <div className="field">
               <span className="lbl">레포지토리</span>
               <ComboSelect

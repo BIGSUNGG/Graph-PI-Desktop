@@ -52,18 +52,6 @@ export type AnswerQuestionRequest = {
 /** 선택 목록 한 줄. `value` 는 IPC 로 넘길 값, `label` 은 화면에 보이는 이름이다. */
 export type SelectOption = { value: string; label: string };
 
-export type CreateGroupRequest = {
-  name: string;
-  note: string;
-  parentRepo: string;
-  preset: PresetKind;
-  /** 프리셋 지시 텍스트가 들어간 첫 프롬프트. Feature·Loop 는 필수. */
-  firstPrompt: string;
-  model: string | null;
-};
-
-export type CreateGroupResult = { ok: boolean; groupId: string | null; error: string | null };
-
 export type CreateWorktreeRequest = {
   groupId: string;
   repo: string;
@@ -121,7 +109,6 @@ export type IpcRequests = {
   'refs:resolve': { req: { groupId: string; tokens: RefToken[] }; res: RefValidation };
   'refs:create': { req: { groupId: string; kind: RefKind; handle: string }; res: { candidate: RefCandidate | null; error: string | null } };
 
-  'group:create': { req: CreateGroupRequest; res: CreateGroupResult };
   'group:delete': { req: DeleteGroupRequest; res: MutationResult };
 
   /** Pi 설정(`~/.pi/agent/models-store.json`)에서 읽은 모델 목록. 읽지 못하면 빈 배열. */
