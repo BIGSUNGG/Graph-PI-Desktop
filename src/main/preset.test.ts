@@ -179,6 +179,21 @@ test('프로젝트 그룹 허브 지시문에는 도구 제한·say 의무·병�
   assert.ok(text.includes('고객-온보딩/허브'), '공백 → - 이름 규칙 예시 누락');
 });
 
+test('프로젝트 그룹 허브는 정리 전에 묻지 않는다: 결정 23 문장과 "ask 로 묻는다" 정리 규칙이 함께 있지 않다(검토 04c R-05)', () => {
+  const hub = hubSystemPrompt(makeProjectHub());
+  assert.ok(hub.includes('사용자 확인은 따로 받지 않는다'));
+  assert.ok(!hub.includes('정리(삭제)는 하기 전에'), '허브 지시문에 정리 전 질문 규칙이 남아 있다');
+  // 봇은 정리를 직접 하지 않고 사용자에게 먼저 묻는다.
+  assert.ok(botSystemPrompt(makeBot()).includes('정리(삭제)는 하기 전에 `ask` 로 묻는다'));
+});
+
+test('봇·프로젝트 허브·역할 세션 지시문에는 명령 인자 따옴표 규칙이 있다(검토 04c R-13)', () => {
+  for (const text of [botSystemPrompt(makeBot()), hubSystemPrompt(makeProjectHub()), roleSystemPrompt(makeRole())]) {
+    assert.ok(text.includes('명령 인자(--text·--prompt·--value 등)는 큰따옴표로 감싼다'), '따옴표 규칙 누락');
+    assert.ok(text.includes('셸이 해석해 내용이 달라진다'), '이유 누락');
+  }
+});
+
 test('프로젝트 없음 그룹 허브 지시문은 이전과 같다: orca worktree create 유지, 사용자 say 규칙·create-session 없음', () => {
   for (const kind of PRESET_KINDS) {
     const prompt = hubInitialPrompt(makeContext({ preset: kind }));

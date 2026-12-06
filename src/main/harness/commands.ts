@@ -75,6 +75,22 @@ export function failPendingCommands(
     .map((record) => ({ ...record, status: 'failed' as const, result: reason, executedAt: at }))
 }
 
+/**
+ * 허브의 `remove-worktree` 실행: 커밋하지 않은 변경이 있어도 강제로 지운다(결정 23·36 — 허브가 판단하고 사용자 확인을 따로 받지 않는다).
+ * 강제 없이 호출하면 Orca 가 변경이 있는 워크트리를 거부해 허브 지시문과 어긋난다(검토 04c R-06).
+ * 사용자가 화면에서 지우는 `worktree:remove` 는 이 함수를 쓰지 않는다(확인 대화상자가 따로 있다).
+ */
+export function hubWorktreeRemover(
+  orca: { removeWorktree(worktreeId: string, options?: { force?: boolean }): Promise<OrcaRunResult<void>> },
+  groups: { unlinkWorktree(worktreeId: string): Promise<unknown> },
+): (worktreeId: string) => Promise<OrcaRunResult<void>> {
+  return async (worktreeId) => {
+    const removed = await orca.removeWorktree(worktreeId, { force: true })
+    if (removed.ok) await groups.unlinkWorktree(worktreeId)
+    return removed
+  }
+}
+
 export type CommandDeps = {
   removeWorktree: (worktreeId: string) => Promise<OrcaRunResult<void>>;
   closeTerminal: (terminalId: string) => Promise<OrcaRunResult<void>>;

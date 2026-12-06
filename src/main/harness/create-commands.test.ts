@@ -271,6 +271,11 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
       launches.push(req);
       return ok({ sessionId: req.sessionId ?? 'none', terminalId: `term-${launches.length}` });
     },
+    async closeTerminal(terminalId) {
+      log.push(`closeTerminal ${terminalId}`);
+      return undefined;
+    },
+    isOpen: () => true,
     cliPath: () => join('C:', 'app', 'cli.ts'),
     newSessionId: () => `sess-${(counter += 1)}`,
     ...overrides,
@@ -363,18 +368,63 @@ test('executeCreateGroup: 폴더 등록이 실패하면 그룹을 만들지 않�
   }
 });
 
-test('executeCreateGroup: 이미 있던 폴더는 되돌릴 때 건드리지 않는다', async () => {
+test('executeCreateGroup: 이미 있는 폴더는 쓰지 않고 실패하며 그 폴더를 건드리지 않는다(결정 37)', async () => {
   const h = harness({
     async ensureFolder() {
       return { existed: true };
     },
-    async launch() {
-      return { ok: false, error: 'x' };
+  });
+  try {
+    const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
+    assert.deepEqual(outcome, { ok: false, error: `같은 이름의 폴더가 이미 있습니다: ${GROUP_PLAN.folder}. 다른 이름을 쓰세요.` });
+    assert.deepEqual(h.store.list(), []);
+    assert.ok(!h.log.includes('registerFolder'));
+    assert.ok(!h.log.includes('removeFolderIfEmpty'));
+    assert.ok(!h.log.includes('launch'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateGroup: 시작하는 동안 삭제가 시작되면 띄운 허브를 닫고 그룹을 남기지 않는다(R-03)', async () => {
+  let open = true;
+  const h = harness({
+    isOpen: () => open,
+    async launch(req) {
+      open = false;
+      return { ok: true, result: { sessionId: req.sessionId ?? 'none', terminalId: 'term-late' } };
     },
   });
   try {
-    await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
-    assert.ok(!h.log.includes('removeFolderIfEmpty'));
+    const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
+    assert.deepEqual(outcome, { ok: false, error: '프로젝트를 삭제하는 중이라 중단했습니다.' });
+    assert.deepEqual(h.store.list(), []);
+    assert.ok(h.log.includes('closeTerminal term-late'));
+    assert.ok(h.log.includes('removeFolderIfEmpty'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateGroup: 삭제 중인 프로젝트에는 폴더도 만들지 않는다(R-03)', async () => {
+  const h = harness({ isOpen: () => false });
+  try {
+    const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
+    assert.equal(outcome.ok, false);
+    assert.deepEqual(h.log, []);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateGroup: 허브를 띄운 뒤 기록이 실패하면 띄운 허브 터미널도 닫는다(R-12)', async () => {
+  const h = harness();
+  const failing = { ...h.deps.groups, async setHubTerminal(): Promise<never> { throw new Error('write failed'); } };
+  try {
+    const outcome = await executeCreateGroup({ ...h.deps, groups: failing as typeof h.deps.groups }, PROJECT, GROUP_PLAN);
+    assert.deepEqual(outcome, { ok: false, error: 'write failed' });
+    assert.ok(h.log.includes('closeTerminal term-1'));
+    assert.deepEqual(h.store.list(), []);
   } finally {
     h.cleanup();
   }
@@ -490,6 +540,55 @@ test('executeCreateSession: 세션 시작이 실패해도 만든 워크트리는
     assert.deepEqual(stored?.sessionRoles, {});
   } finally {
     h.cleanup();
+  }
+});
+
+test('executeCreateSession: 세션 기록이 실패하면 만들어진 워크트리·세션 id 를 오류에 싣는다(R-11)', async () => {
+  const h = harness();
+  try {
+    const group = await groupWithHub(h);
+    const failing = { ...h.deps.groups, async setSessionRole(): Promise<never> { throw new Error('write failed'); } };
+    const outcome = await executeCreateSession({ ...h.deps, groups: failing as typeof h.deps.groups }, group, PROJECT, sessionPlan());
+    assert.equal(outcome.ok, false);
+    const error = outcome.ok ? '' : outcome.error;
+    assert.ok(error.startsWith('write failed'));
+    assert.ok(error.includes('워크트리 r-web::wt-login-gucheonja2'));
+    assert.ok(error.includes('세션 sess-1'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateSession: 삭제 중이면 아무것도 만들지 않고, 만드는 동안 삭제가 시작되면 띄운 세션을 닫는다(R-03)', async () => {
+  const closed = harness({ isOpen: () => false });
+  try {
+    const group = await groupWithHub(closed);
+    const outcome = await executeCreateSession(closed.deps, group, PROJECT, sessionPlan());
+    assert.equal(outcome.ok, false);
+    assert.ok(!closed.log.includes('createWorktree'));
+    assert.ok(!closed.log.includes('launch'));
+  } finally {
+    closed.cleanup();
+  }
+  let open = true;
+  const late = harness({
+    isOpen: () => open,
+    async launch(req) {
+      open = false;
+      return { ok: true, result: { sessionId: req.sessionId ?? 'none', terminalId: 'term-late' } };
+    },
+  });
+  try {
+    const group = await groupWithHub(late);
+    const outcome = await executeCreateSession(late.deps, group, PROJECT, sessionPlan());
+    assert.equal(outcome.ok, false);
+    const error = outcome.ok ? '' : outcome.error;
+    assert.ok(error.includes('프로젝트를 삭제하는 중이라 중단했습니다.'));
+    assert.ok(error.includes('r-web::wt-login-gucheonja2'));
+    assert.ok(late.log.includes('closeTerminal term-late'));
+    assert.deepEqual(late.store.get(group.id)?.sessionRoles, {});
+  } finally {
+    late.cleanup();
   }
 });
 

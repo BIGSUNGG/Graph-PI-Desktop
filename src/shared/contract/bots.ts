@@ -96,6 +96,12 @@ export type ProjectDeletePreview = {
   dirty: { name: string; branch: string; path: string }[];
   unmerged: { repo: string; branch: string }[];
   excluded: { kind: 'main-worktree' | 'main-branch'; name: string }[];
+  /**
+   * 확인 불가(검토 04c R-01): git 조회가 실패해 미커밋 변경·미병합 여부를 알 수 없는 워크트리·저장소.
+   * 이 항목은 강제로 지우지 않는다: 워크트리는 `--force` 없이, 브랜치는 `git branch -d`(병합 안 된 것은 거부)로 지운다.
+   * `kind: 'worktree'` 는 `path` 가 워크트리 경로, `'branches'` 는 `path` 가 저장소 경로다.
+   */
+  unchecked: { kind: 'worktree' | 'branches'; name: string; path: string; reason: string }[];
   /** 남겨 둘 항목(결정 33): 프로젝트 작업 폴더 안에 있지만 앱이 만들지 않은 파일·폴더의 전체 경로. 삭제는 이것과 이것을 담은 폴더를 지우지 않는다. */
   kept: string[];
   runningSessions: number;

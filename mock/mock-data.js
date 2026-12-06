@@ -521,6 +521,8 @@ window.MOCK.worktrees.forEach(function (w) {
   M.projects.forEach(function (p) { p.slug = M.slug(p.name); p.folder = M.workspacesRoot + "\\" + p.slug; });
   // 결정 33: 프로젝트 폴더 안에 앱이 만들지 않은 파일·폴더(kept)가 있으면 삭제 미리보기가 "남겨 둘 항목"으로 보이고, 삭제는 그것만 남기고 성공으로 끝난다.
   M.projects.forEach(function (p) { p.kept = p.id === "p-nimbus" ? [p.folder + "\\notes.txt"] : []; });
+  // 검토 04c R-01: git 상태를 읽지 못한 워크트리·저장소(unchecked)는 미리보기에 `확인 불가`로 보인다. 삭제는 이것을 강제로 지우지 않는다.
+  M.projects.forEach(function (p) { p.unchecked = p.id === "p-nimbus" ? [{ name: "web-결제", reason: "git: 저장소를 읽을 수 없습니다(종료 코드 128)" }] : []; });
   // 그룹 폴더(결정 9): 봇이 만든 그룹은 <프로젝트 폴더>\<그룹 슬러그>(hubCwd). 위 groups 의 parentRepo 는 프로젝트가 생기기 전 사용자가 만든 그룹의 옛 부모 저장소 값이고
   // 프로젝트 없음 그룹의 `부모 저장소` 입력만 이 값을 쓴다(결정 24). g-infra 는 옮겨 온 옛 그룹이라 폴더를 옮기지 않아 hubCwd 가 없다.
   M.groups.forEach(function (g) {

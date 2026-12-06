@@ -60,6 +60,21 @@ function deleteGroupOf(group: ReturnType<GroupStore['list']>[number]): DeleteGro
   };
 }
 
+/** 폴더 안 항목 이름. 폴더가 없을 때(ENOENT·ENOTDIR)만 null 이고 권한·잠금 같은 오류는 던진다(검토 04c R-09). */
+async function listDirOrNull(path: string): Promise<string[] | null> {
+  try {
+    return await readdir(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw error;
+  }
+}
+
+function gitFailure(result: GitResult): string {
+  return `git: ${result.stderr.trim() || (result.code === -1 ? '실행하지 못했습니다' : `종료 코드 ${result.code}`)}`;
+}
+
 const ok = (): OrcaRunResult<void> => ({ ok: true, result: undefined });
 const failed = (error: string): OrcaRunResult<void> => ({ ok: false, error });
 
@@ -83,11 +98,14 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
     const repoPathOf = (repoId: string): string | null => repoPathOfRepoId(snapshot, repoId);
 
     const dirtyPaths = new Set<string>();
+    // git 이 실패하면 "깨끗하다"로 읽지 않고 확인 불가로 남긴다(검토 04c R-01). 확인 불가는 강제로 지우지 않는다.
+    const uncheckedPaths = new Map<string, string>();
     for (const row of linked) {
       // 폴더가 이미 없으면 미커밋 변경도 없다.
       if (!(await stat(row.path).then((info) => info.isDirectory(), () => false))) continue;
       const status = await git(['-C', row.path, 'status', '--porcelain']);
-      if (status.code === 0 && status.stdout.trim() !== '') dirtyPaths.add(row.path);
+      if (status.code !== 0) uncheckedPaths.set(row.path, gitFailure(status));
+      else if (status.stdout.trim() !== '') dirtyPaths.add(row.path);
     }
 
     const unmerged: { repoPath: string; branch: string }[] = [];
@@ -96,17 +114,21 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
       const repoPath = repoPathOf(row.repoId);
       if (repoPath !== null) repoPaths.set(repoPathKey(repoPath), repoPath);
     }
+    const uncheckedRepos = new Map<string, string>();
     for (const repoPath of repoPaths.values()) {
       const listed = await git(['-C', repoPath, 'branch', '--no-merged', 'HEAD', '--format=%(refname:short)']);
-      if (listed.code !== 0) continue;
+      if (listed.code !== 0) {
+        uncheckedRepos.set(repoPathKey(repoPath), gitFailure(listed));
+        continue;
+      }
       for (const line of listed.stdout.split(/\r?\n/)) {
         const branch = line.trim();
         if (branch !== '') unmerged.push({ repoPath, branch });
       }
     }
 
-    // 앱이 만들지 않은 항목을 남겨 둘 목록으로 미리 보이려고 폴더 바로 아래 이름을 읽는다(결정 33). 폴더가 없으면 null.
-    const entriesOf = (path: string): Promise<string[] | null> => readdir(path).catch(() => null);
+    // 앱이 만들지 않은 항목을 남겨 둘 목록으로 미리 보이려고 폴더 바로 아래 이름을 읽는다(결정 33). 폴더가 없으면 null, 그 밖의 오류는 던진다(R-09).
+    const entriesOf = listDirOrNull;
     const groupFolderEntries: Record<string, string[] | null> = {};
     for (const group of mine) if (group.hubCwd !== '') groupFolderEntries[group.id] = await entriesOf(group.hubCwd);
 
@@ -118,6 +140,8 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
       sessionFiles: input.files().map((file) => ({ id: file.sessionId, filePath: file.filePath })),
       dirtyPaths,
       unmerged,
+      uncheckedPaths,
+      uncheckedRepos,
       sessionsRoot: sessionsRoot(),
       workspacesRoot: workspacesDir(),
       dataDir: dataDir(),
@@ -145,17 +169,19 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
     now: () => new Date().toISOString(),
 
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
-    removeWorktree: (worktreeId) => orca.removeWorktree(worktreeId, { force: true }),
+    removeWorktree: (worktreeId, force) => orca.removeWorktree(worktreeId, { force }),
     async listWorktreeIds() {
       const listed = await orca.listWorktrees();
       return listed.ok ? { ok: true, result: listed.result.map((worktree) => worktree.id) } : listed;
     },
-    async deleteBranch(repoPath, branch) {
+    async deleteBranch(repoPath, branch, force) {
+      // `-` 로 시작하는 이름은 git 옵션으로 읽힐 수 있다(검토 04c R-10). 브랜치 이름은 Orca 가 알려 준 값이지만 한 번 더 막는다.
+      if (branch.startsWith('-')) return failed(`브랜치 이름이 올바르지 않습니다: ${branch}`);
       const ref = `refs/heads/${branch}`;
       const exists = await git(['-C', repoPath, 'rev-parse', '--verify', '--quiet', ref]);
       if (exists.code === 1) return ok();
       if (exists.code !== 0) return failed(`git: ${exists.stderr.trim() || '실행하지 못했습니다'}`);
-      const removed = await git(['-C', repoPath, 'branch', '-D', branch]);
+      const removed = await git(['-C', repoPath, 'branch', force ? '-D' : '-d', '--', branch]);
       return removed.code === 0 ? ok() : failed(`git: ${removed.stderr.trim() || '브랜치를 지우지 못했습니다'}`);
     },
     async removePath(path) {
@@ -166,13 +192,7 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
         return failed(error instanceof Error ? error.message : String(error));
       }
     },
-    async listDir(path) {
-      try {
-        return await readdir(path);
-      } catch {
-        return null;
-      }
-    },
+    listDir: listDirOrNull,
     hideRepo: (repoId) => orca.hideRepo(repoId),
     removeGroup: (groupId) => groups.remove(groupId),
     removeProject: (projectId) => projects.remove(projectId),

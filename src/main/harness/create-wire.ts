@@ -36,7 +36,7 @@ async function resolveRepoId(orca: OrcaService, path: string): Promise<{ ok: tru
 }
 
 export function createExecDeps(input: CreateWireInput): CreateExecDeps {
-  const { groups, settings, orca } = input;
+  const { projects, groups, settings, orca } = input;
   return {
     groups,
     ensureFolder: ensureFolderOnDisk,
@@ -52,6 +52,12 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     createWorktree: (req) => orca.createWorktree(req),
     launch: (req) =>
       launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+    closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
+    isOpen(projectId, groupId) {
+      const project = projects.get(projectId);
+      if (project === null || project.deleting !== null) return false;
+      return groupId === null || groups.get(groupId) !== null;
+    },
     cliPath: input.cliPath,
     newSessionId: () => randomUUID(),
   };

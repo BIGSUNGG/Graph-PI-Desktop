@@ -6,9 +6,9 @@
  *   저장소가 쓰기를 거부하게 한다.
  * - 쓰기: 순차 큐 + tmp·rename 이다. 한 번 실패해도 큐가 거부 상태로 남지 않는다(검토 04b M3).
  */
-import { copyFileSync, readFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, readdirSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 export type LoadedJson =
   /** 파일이 없다 — 처음 실행. */
@@ -42,14 +42,35 @@ export function brokenShape(filePath: string, error: string, now: () => number =
   return { kind: 'broken', error, backup: copyAside(filePath, now) };
 }
 
+/**
+ * 손상 파일의 복사본을 옆에 남긴다. 같은 내용의 복사본이 이미 있으면 그것을 쓴다 —
+ * 고치지 않고 앱을 다시 켤 때마다 복사본이 쌓이지 않게 한다(검토 04c R-16).
+ */
 function copyAside(filePath: string, now: () => number): string | null {
-  const target = brokenCopyPath(filePath, now());
   try {
+    const existing = identicalCopy(filePath);
+    if (existing !== null) return existing;
+    const target = brokenCopyPath(filePath, now());
     copyFileSync(filePath, target);
     return target;
   } catch {
     return null;
   }
+}
+
+function identicalCopy(filePath: string): string | null {
+  const prefix = `${basename(filePath)}.broken-`;
+  const current = readFileSync(filePath);
+  for (const name of readdirSync(dirname(filePath))) {
+    if (!name.startsWith(prefix)) continue;
+    const candidate = join(dirname(filePath), name);
+    try {
+      if (readFileSync(candidate).equals(current)) return candidate;
+    } catch {
+      // 읽을 수 없는 복사본은 건너뛴다.
+    }
+  }
+  return null;
 }
 
 function errorText(error: unknown): string {

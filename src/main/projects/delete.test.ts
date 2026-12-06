@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
+import { repoPathKey as repoKey } from '../state/projects.ts';
 import type { Project, ProjectDeletePreview } from '../../shared/contract/bots.ts';
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
@@ -81,6 +82,8 @@ function facts(overrides: Partial<DeleteFacts> = {}): DeleteFacts {
     ],
     dirtyPaths: new Set<string>(),
     unmerged: [],
+    uncheckedPaths: new Map<string, string>(),
+    uncheckedRepos: new Map<string, string>(),
     sessionsRoot: SESSIONS,
     workspacesRoot: ROOT,
     dataDir: DATA,
@@ -166,6 +169,33 @@ test('계획: 상태 폴더에 .. 가 든 세션 id 는 데이터 폴더 밖이�
   assert.ok(!plan.stateDirs.some((dir) => dir.replaceAll('\\', '/').includes('outside')));
 });
 
+test('계획(검토 04c R-08): 그룹 id·세션 id 의 .. 는 그 종류의 루트 밖이라 빠지고 다른 종류의 루트로도 못 간다', () => {
+  const plan = planProjectDelete(
+    facts({ groups: [group({ id: '../projects/other', hubSessionId: '../groups/g1', sessionRoles: { '../../x': 'planner' } })] }),
+  );
+  const dirs = plan.stateDirs.map((dir) => dir.replaceAll('\\', '/').replace(/^[A-Za-z]:/, ''));
+  assert.deepEqual(dirs.sort(), ['/data/launch/bot-1', '/data/projects/p1'].sort());
+});
+
+test('계획(검토 04c R-01): git 조회가 실패한 워크트리·저장소는 확인 불가로 보이고 강제로 지우지 않는다', () => {
+  const plan = planProjectDelete(
+    facts({
+      uncheckedPaths: new Map([['C:/wt/wt-web', 'git: fatal: not a git repository']]),
+      uncheckedRepos: new Map([[repoKey('C:/repos/api'), 'git: 실행하지 못했습니다']]),
+    }),
+  );
+  assert.deepEqual(plan.worktrees.map((item) => [item.id, item.force]), [['wt-web', false], ['wt-api', true]]);
+  assert.deepEqual(plan.branches.map((item) => [item.branch, item.force]), [['feat/login', true], ['feat/login-api', false]]);
+  assert.deepEqual(plan.preview.unchecked, [
+    { kind: 'worktree', name: '웹', path: 'C:/wt/wt-web', reason: 'git: fatal: not a git repository' },
+    { kind: 'branches', name: 'api', path: 'C:/repos/api', reason: 'git: 실행하지 못했습니다' },
+  ]);
+  // 확인 불가 목록이 바뀌면 사용자가 본 목록과 달라진 것이다(결정 21).
+  const clean = planProjectDelete(facts()).preview;
+  assert.equal(samePreview(clean, plan.preview), false);
+  assert.deepEqual(clean.unchecked, []);
+});
+
 test('계획: 터미널은 봇·허브·역할 세션 핸들 모두', () => {
   assert.deepEqual(planProjectDelete(facts()).terminals.sort(), ['term-bot', 'term-hub', 'term-impl']);
 });
@@ -202,9 +232,9 @@ function execDeps(calls: Call[], overrides: Partial<DeleteProjectDeps> = {}): De
   let deleting: Project['deleting'] = null;
   const deps: DeleteProjectDeps = {
     closeTerminal: async (id) => (calls.push(`close ${id}`), ok()),
-    removeWorktree: async (id) => (calls.push(`rm-worktree ${id}`), ok()),
+    removeWorktree: async (id, force) => (calls.push(force ? `rm-worktree ${id}` : `rm-worktree ${id} no-force`), ok()),
     listWorktreeIds: async () => ({ ok: true, result: [] }),
-    deleteBranch: async (repo, branch) => (calls.push(`branch ${repo} ${branch}`), ok()),
+    deleteBranch: async (repo, branch, force) => (calls.push(force ? `branch ${repo} ${branch}` : `branch ${repo} ${branch} safe`), ok()),
     removePath: async (path) => (calls.push(`rm ${path.replaceAll('\\', '/')}`), ok()),
     listDir: async () => [],
     hideRepo: async (id) => (calls.push(`hide ${id}`), ok()),
@@ -309,6 +339,36 @@ test('삭제: 한 단계가 실패하면 그룹·프로젝트 기록을 남기�
   const second = await deleteProject(deps, request(planProjectDelete(facts()).preview));
   assert.deepEqual(second, { ok: true, error: null, kept: [] });
   assert.deepEqual(deps.removedProjects, ['p1']);
+});
+
+test('삭제(검토 04c R-01): 확인 불가 워크트리는 --force 없이, 확인 불가 저장소의 브랜치는 안전 삭제(-d)로 지운다', async () => {
+  const calls: Call[] = [];
+  const plan = planProjectDelete(
+    facts({
+      uncheckedPaths: new Map([['C:/wt/wt-web', 'git: 실패']]),
+      uncheckedRepos: new Map([[repoKey('C:/repos/api'), 'git: 실패']]),
+    }),
+  );
+  await executeProjectDelete(execDeps(calls), plan);
+  assert.ok(calls.includes('rm-worktree wt-web no-force'));
+  assert.ok(calls.includes('rm-worktree wt-api'));
+  assert.ok(calls.includes('branch C:/repos/web feat/login'));
+  assert.ok(calls.includes('branch C:/repos/api feat/login-api safe'));
+});
+
+test('삭제(검토 04c R-02): 워크트리를 못 지우면 세션 파일·상태 폴더·그룹 기록을 하나도 지우지 않는다', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls, {
+    removeWorktree: async (id) => (calls.push(`rm-worktree ${id}`), id === 'wt-api' ? { ok: false, error: 'busy' } : { ok: true, result: undefined }),
+    listWorktreeIds: async () => ({ ok: true, result: ['wt-api'] }),
+  });
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? '', /^삭제하지 못했습니다: 워크트리 API: busy/);
+  assert.ok(!calls.some((call) => call.startsWith('rm ') || call.startsWith('branch') || call.startsWith('hide') || call.startsWith('group') || call.startsWith('project')), calls.join(' | '));
+  assert.deepEqual(deps.removedGroups, []);
+  assert.deepEqual(deps.removedProjects, []);
+  assert.ok(calls.some((call) => call.startsWith('deleting on 삭제하지 못했습니다')));
 });
 
 test('삭제: 워크트리가 남아 있으면 브랜치는 건드리지 않고 실패로 돌려준다', async () => {
@@ -428,6 +488,17 @@ test('미리보기: 없는 프로젝트는 오류, 있으면 계획의 미리보
   assert.ok(view.ok && view.preview.groups === 1 && view.preview.worktrees === 2);
 });
 
+test('미리보기: 목록을 만들다 던져도 오류 결과로 돌려준다(검토 04c R-09)', async () => {
+  const deps = execDeps([]);
+  const failing = {
+    ...deps,
+    plan: async (): Promise<never> => {
+      throw new Error('EACCES: permission denied');
+    },
+  };
+  assert.deepEqual(await previewProjectDelete(failing, 'p1'), { ok: false, error: '삭제 목록을 만들지 못했습니다: EACCES: permission denied' });
+});
+
 test('집행: 계획에 없는 것은 어떤 의존성도 부르지 않는다(빈 계획)', async () => {
   const calls: Call[] = [];
   const empty: ProjectDeletePlan = {
@@ -443,7 +514,7 @@ test('집행: 계획에 없는 것은 어떤 의존성도 부르지 않는다(�
     rejectedFolders: [],
     folderRepoId: null,
     projectFolder: null,
-    preview: { groups: 0, worktrees: 0, groupIds: [], worktreeIds: [], dirty: [], unmerged: [], excluded: [], kept: [], runningSessions: 0 },
+    preview: { groups: 0, worktrees: 0, groupIds: [], worktreeIds: [], dirty: [], unmerged: [], excluded: [], unchecked: [], kept: [], runningSessions: 0 },
   };
   const result = await executeProjectDelete(execDeps(calls), empty);
   assert.deepEqual(result, { ok: true, errors: [], kept: [] });

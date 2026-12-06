@@ -158,6 +158,7 @@ type ProjectDeletePreview = {
   dirty: { name: string; branch: string; path: string }[];
   unmerged: { repo: string; branch: string }[];
   excluded: { kind: 'main-worktree' | 'main-branch'; name: string }[];
+  unchecked: { kind: 'worktree' | 'branches'; name: string; path: string; reason: string }[]; // git 상태를 읽지 못함(확인 불가). 강제로 지우지 않는다(검토 04c R-01)
   kept: string[];                                          // 남겨 둘 항목(앱이 만들지 않은 것, 전체 경로, 결정 33). samePreview 가 비교한다
   runningSessions: number;                                 // 비교(samePreview)에서 제외한다: 멈춘 뒤 줄어드는 값
 };
@@ -826,6 +827,30 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 34 `say --to` 표기 | 기록만. 그룹 범위는 세션 id, 방은 표시 이름으로 바꿔 보인다(`### 단위 12` 표 참고). |
 | 35 세션 채택 범위 | `planHub`에 `adoptByCwd`(기본 true)를 더했다. 프로젝트 봇(`ProjectService.ensureBot`)과 프로젝트 그룹 허브(`ipc.ts` `ensureHub`)는 `false`로 불러 같은 폴더의 다른 세션을 채택하지 않는다. 기록된 세션 파일이 없으면 봇은 같은 id로 새로 시작한다(`startBot`가 id를 먼저 저장한다). 프로젝트 허브의 재시작은 단위 16(`bots/service.ts`)이 같은 id로 한다. `hub.test.ts`, `service.test.ts` |
 | 36~38 | 배치 C 리뷰 반영에서 처리한다(`### 배치 C 검토 반영 (review-04c)`). |
+
+### 배치 C 검토 반영 (review-04c)
+
+`C:/tmp/gpd-bots/review-04c.md`(높음 1·중간 6·낮음 10)를 반영했다. 코드로 재현되는 것은 단위 테스트를 먼저 두었다. 결정 35~38은 이 검토에서 나온 사용자 결정이다.
+
+| ID | 결과 | 내용 |
+| --- | --- | --- |
+| R-01 | 고침 | git 상태를 읽지 못한 워크트리·저장소를 "깨끗하다"로 보고 강제로 지우던 것을 막았다. `delete-wire.ts`가 `git status`·`branch --no-merged` 실패를 `uncheckedPaths`·`uncheckedRepos`로 모으고, 미리보기 `unchecked`(`확인 불가`, 계약 `ProjectDeletePreview.unchecked`)에 사유와 함께 보인다. 확인 불가 워크트리는 `--force` 없이 지우고(`removeWorktree(id, false)`), 확인 불가 저장소의 브랜치는 `git branch -d`(병합된 것만)로 지운다. 변경이 남아 있으면 그 단계가 실패해 `삭제 실패 · 다시 시도`로 남는다. `samePreview`가 `unchecked`도 비교한다. 목업 `#dlg-pdel-unchecked`. `delete.test.ts`·`delete-wire.test.ts`(실제 git: git 저장소가 아닌 폴더, `-d`가 미병합을 거부) |
+| R-02 | 고침 | 워크트리 삭제가 하나라도 실패하면 브랜치·세션 파일·상태 폴더·그룹 기록을 지우지 않고 거기서 멈춘다(그 그룹의 변경 내용이 든 워크트리가 남아 있는데 기록만 지우는 일이 없다). 다시 시도하면 남은 워크트리부터 지운다. `delete.test.ts` |
+| R-03 | 고침 | 삭제와 겹친 `create-group`·`create-session`·봇 시작이 고아 워크트리·세션을 만들던 것을 줄였다. `CreateExecDeps.isOpen(projectId, groupId)`(프로젝트가 있고 삭제 중이 아니며 그룹이 있다)를 시작 전·워크트리 생성 뒤·세션 시작 뒤에 확인한다. 시작이 끝난 뒤 삭제 중이면 방금 띄운 허브·세션 터미널을 닫고 그룹 기록·등록·폴더를 되돌리며, 이미 만든 워크트리는 지우지 않고 id를 오류에 싣는다(데이터 보호). 봇 시작(`startBot`)도 같은 방식이다. 남는 틈은 마지막 확인과 기록 사이다. [미실측: 동시 실행 스트레스] |
+| R-04 | 고침(결정 35) | 같은 폴더의 사용자 세션을 봇·허브로 채택하던 것을 `adoptByCwd: false`로 막았다(`### 결정 31~38 반영`) |
+| R-05 | 고침 | 프로젝트 허브 지시문이 "정리는 ask 로 묻는다"와 "사용자 확인은 따로 받지 않는다(결정 23)"를 함께 말하던 것을 고쳤다. 병합 규칙(`MERGE_RULE_LINES`)에서 정리 질문 문장을 빼고 봇만 `BOT_CLEANUP_LINE`을 쓴다. `preset.test.ts`가 허브에 정리 전 질문 문장이 없고 결정 23 문장이 있음을 고정한다 |
+| R-06 | 고침(결정 36) | 허브의 `remove-worktree`가 `--force` 없이 지워 커밋하지 않은 변경이 있으면 실패하던 것을 `hubWorktreeRemover`(`commands.ts`)가 `{ force: true }`로 부르게 했다. 사용자가 화면에서 지우는 `worktree:remove`(확인 대화상자가 따로 있음)는 그대로다. `commands.test.ts` |
+| R-07 | 고침(결정 37) | `create-group`이 이미 있는 폴더를 채택하면 삭제가 앱이 만들지 않은 폴더를 통째로 지울 수 있었다. 폴더가 이미 있으면 `같은 이름의 폴더가 이미 있습니다: <경로>. 다른 이름을 쓰세요.`로 실패한다(등록·그룹 기록 없음). 그룹 기록의 폴더는 늘 앱이 만든 것이다. `create-commands.test.ts` |
+| R-08 | 고침 | 삭제 계획의 상태 폴더 계산이 `recordedSessionIds`를 쓰고, 폴더마다 자기 뿌리(`projects/`·`groups/`·`launch/`) 안인지 따로 검사한다(세션 id `..`가 다른 뿌리로 새지 않는다) |
+| R-09 | 고침 | `listDir`가 모든 읽기 오류를 "폴더 없음"으로 보던 것을 `ENOENT`·`ENOTDIR`만 없음으로 하고 나머지는 던지게 했다. 삭제 실행은 실패로 보고, 미리보기는 `삭제 목록을 만들지 못했습니다: <사유>` 오류 결과를 돌려준다(던지지 않는다) |
+| R-10 | 고침 | `git branch -D/-d`에 `--`를 붙이고 `-`로 시작하는 브랜치 이름은 거부한다(`브랜치 이름이 올바르지 않습니다`) |
+| R-11 | 고침 | 세션 만들기가 워크트리·세션을 만든 뒤 실패하면 오류에 `만들어진 것: 워크트리 <id>, 세션 <id>.`를 싣는다 |
+| R-12 | 고침 | 허브를 띄운 뒤 기록이 실패해도 롤백이 띄운 허브 터미널을 닫는다(`CreateExecDeps.closeTerminal`) |
+| R-13 | 고침 | 봇·프로젝트 허브·역할 세션 지시문에 명령 인자 따옴표 규칙(`QUOTING_LINE`: 큰따옴표로 감싸고, 내용의 큰따옴표·`$`·백틱·`!`·줄바꿈을 피한다)을 더했다. 결정 15의 터미널 명령 인용과는 별개로 모델이 쓰는 CLI 인자의 규칙이다. `preset.test.ts` |
+| R-14 | 문서(결정 38) | `--target`으로 다른 그룹의 워크트리를 다시 쓰는 것은 허용한다. 세션은 요청한 그룹에 기록되고 워크트리 소유는 원래 그룹에 남는다. 그룹·프로젝트 삭제는 자기가 소유한 워크트리만 지운다. SPEC 결정 38 |
+| R-15 | 고침 | `ProjectService.create`가 폴더 등록 뒤 프로젝트 기록을 만들지 못하면 등록을 숨기고(`hideRepo`) 우리가 만든 폴더를 되돌린다. 다시 시도할 때 "같은 이름의 폴더"로 막히지 않는다. `service.test.ts` |
+| R-16 | 고침 | 손상 파일을 읽을 때마다 `.broken-<ms>` 복사본이 새로 쌓이던 것을, 같은 내용의 복사본이 이미 있으면 그것을 쓰게 했다. `json-file.test.ts` |
+| R-17 | 고침(결정 31) | 표시 이름이 달라도 슬러그가 같으면 워크트리 이름이 겹치던 것을 `-2`, `-3`…으로 구분한다. `create-commands.test.ts` |
 
 ## 관련 문서
 

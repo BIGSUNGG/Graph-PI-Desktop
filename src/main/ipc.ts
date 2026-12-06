@@ -40,7 +40,7 @@ const HUB_FALLBACK_PRESET: PresetKind = 'manual';
 import { groupStateFile, groupsDir } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
-import { runCommands } from './harness/commands.ts';
+import { hubWorktreeRemover, runCommands } from './harness/commands.ts';
 import type { CreateCommandDeps } from './harness/create-commands.ts';
 import { resumePrompt, resumeSession } from './harness/resume.ts';
 import { deliveryInputFor, deliveryText, planDelivery } from './pi/messages.ts';
@@ -348,11 +348,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         terminalForSession,
       },
       {
-        removeWorktree: async (worktreeId) => {
-          const removed = await orca.removeWorktree(worktreeId);
-          if (removed.ok) await groups.unlinkWorktree(worktreeId);
-          return removed;
-        },
+        removeWorktree: hubWorktreeRemover(orca, groups),
         closeTerminal: (terminalId) => orcaJson(['terminal', 'close', '--terminal', terminalId]),
         renameWorktree: (worktreeId, name) => groups.setAlias('worktree', worktreeId, name),
         renameSession: (sessionId, name) => groups.setAlias('session', sessionId, name),

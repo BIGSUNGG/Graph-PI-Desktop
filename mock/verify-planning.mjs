@@ -112,6 +112,7 @@ await contains('#dialog', '병합되지 않은 브랜치', 'project delete unmer
 await contains('#dlg-pdel-excluded', '제외한 항목', 'project delete excluded heading');
 await contains('#dialog', '메인 워크트리', 'project delete excluded main worktree');
 await contains('#dlg-pdel-kept', '남겨 둘 항목', 'project delete kept heading');
+await contains('#dlg-pdel-unchecked', '확인 불가', 'project delete unchecked heading');
 await contains('#dialog', 'notes.txt', 'project delete kept path');
 if (!(await page.locator('#dlg-ok').isDisabled())) errs.push('project delete enabled without name');
 await shot('planning-project-delete.png');

@@ -224,6 +224,10 @@ export type CreateExecDeps = {
   baseBranchOf(repoId: string): string | null;
   createWorktree(req: { repo: string; name: string; branch: string; base: string }): Promise<OrcaRunResult<OrcaWorktree | null>>;
   launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
+  /** 시작한 터미널을 닫는다. 롤백·삭제와의 경합 정리에 쓴다. */
+  closeTerminal(terminalId: string): Promise<unknown>;
+  /** 프로젝트·그룹이 아직 있고 삭제 중이 아니면 true. 삭제와 겹친 실행을 걸러 낸다(검토 04c R-03). */
+  isOpen(projectId: string, groupId: string | null): boolean;
   cliPath(): string;
   newSessionId(): string;
 };
@@ -233,6 +237,12 @@ export const DEFAULT_BASE_BRANCH = 'main';
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** 삭제와 겹쳐 실행을 멈출 때의 사유. */
+export const DELETING_RACE_MESSAGE = '프로젝트를 삭제하는 중이라 중단했습니다.';
+
+/** 같은 이름의 폴더가 이미 있을 때(결정 37). 우리가 만든 폴더만 지우므로 있던 폴더를 쓰지 않는다. */
+export const groupFolderExistsMessage = (folder: string): string => `같은 이름의 폴더가 이미 있습니다: ${folder}. 다른 이름을 쓰세요.`;
+
 /**
  * 그룹 만들기 실행: 폴더 → Orca 폴더 작업공간 등록 → 그룹 기록 → 허브 시작.
  * 허브를 못 띄우면 그룹 기록·등록·(우리가 만든) 폴더를 되돌린다. 다시 시도할 때 "이미 있는 그룹 이름" 이 되지 않게 하기 위해서다.
@@ -241,14 +251,19 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
   let created = false;
   let groupId: string | null = null;
   let repoId: string | null = null;
+  let terminalId: string | null = null;
   const rollback = async (): Promise<void> => {
+    if (terminalId !== null) await deps.closeTerminal(terminalId).catch(() => undefined);
     if (groupId !== null) await deps.groups.remove(groupId).catch(() => undefined);
     if (repoId !== null) await deps.hideRepo(repoId).catch(() => undefined);
     if (created) await deps.removeFolderIfEmpty(plan.folder).catch(() => undefined);
   };
   try {
+    if (!deps.isOpen(project.id, null)) return { ok: false, error: DELETING_RACE_MESSAGE };
     const folder = await deps.ensureFolder(plan.folder);
-    created = !folder.existed;
+    // 결정 37: 이미 있는 폴더는 쓰지 않는다. 그래야 그룹 기록의 폴더는 늘 앱이 만든 것이고 삭제가 통째로 지울 수 있다.
+    if (folder.existed) return { ok: false, error: groupFolderExistsMessage(plan.folder) };
+    created = true;
     const registered = await deps.registerFolder(plan.folder);
     if (!registered.ok) {
       await rollback();
@@ -280,6 +295,12 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
     if (!launched.ok) {
       await rollback();
       return { ok: false, error: `허브를 시작하지 못했습니다: ${launched.error}` };
+    }
+    terminalId = launched.result.terminalId;
+    // 시작하는 동안 삭제가 시작됐으면 방금 띄운 허브를 거두고 그룹을 남기지 않는다.
+    if (!deps.isOpen(project.id, group.id)) {
+      await rollback();
+      return { ok: false, error: DELETING_RACE_MESSAGE };
     }
     await deps.groups.setHubTerminal(group.id, launched.result.terminalId);
     return { ok: true, result: `group=${group.id} hub=${launched.result.sessionId} name=${plan.name}` };
@@ -319,7 +340,17 @@ export async function executeCreateSession(
   const hubSessionId = group.hubSessionId;
   if (hubSessionId === null) return { ok: false, error: NO_HUB_MESSAGE };
   let worktreeId: string | null = null;
+  let terminalId: string | null = null;
+  let sessionId: string | null = null;
+  // 워크트리·세션을 만든 뒤의 실패는 만들어진 것을 알려야 사용자가 이어서 처리할 수 있다(검토 04c R-11).
+  const createdNote = (): string => {
+    const parts: string[] = [];
+    if (plan.target === null && worktreeId !== null) parts.push(`워크트리 ${worktreeId}`);
+    if (sessionId !== null) parts.push(`세션 ${sessionId}`);
+    return parts.length === 0 ? '' : ` 만들어진 것: ${parts.join(', ')}.`;
+  };
   try {
+    if (!deps.isOpen(project.id, group.id)) return { ok: false, error: DELETING_RACE_MESSAGE };
     let cwd: string;
     if (plan.target !== null) {
       worktreeId = plan.target.id;
@@ -337,9 +368,10 @@ export async function executeCreateSession(
       if (made.result === null) return { ok: false, error: '워크트리 생성 결과를 해석하지 못했습니다' };
       worktreeId = made.result.id;
       cwd = made.result.path;
+      if (!deps.isOpen(project.id, group.id)) return { ok: false, error: `${DELETING_RACE_MESSAGE}${createdNote()}` };
       await deps.groups.linkWorktree(group.id, worktreeId, cwd);
     }
-    const sessionId = deps.newSessionId();
+    sessionId = deps.newSessionId();
     const launched = await deps.launch({
       role: plan.role,
       cwd,
@@ -362,12 +394,17 @@ export async function executeCreateSession(
       const kept = plan.target === null && worktreeId !== null ? ` 워크트리 ${worktreeId} 는 만들어져 있습니다. --target 으로 다시 시도하세요.` : '';
       return { ok: false, error: `세션을 시작하지 못했습니다: ${launched.error}${kept}` };
     }
+    terminalId = launched.result.terminalId;
+    if (!deps.isOpen(project.id, group.id)) {
+      await deps.closeTerminal(terminalId).catch(() => undefined);
+      return { ok: false, error: `${DELETING_RACE_MESSAGE}${createdNote()}` };
+    }
     await deps.groups.setSessionRole(group.id, launched.result.sessionId, plan.role);
     await deps.groups.setSessionName(group.id, launched.result.sessionId, plan.displayName);
     await deps.groups.setSessionTerminal(group.id, launched.result.sessionId, launched.result.terminalId);
     return { ok: true, result: `session=${launched.result.sessionId} name=${plan.displayName} worktree=${worktreeId}` };
   } catch (error) {
-    return { ok: false, error: messageOf(error) };
+    return { ok: false, error: `${messageOf(error)}${createdNote()}` };
   }
 }
 

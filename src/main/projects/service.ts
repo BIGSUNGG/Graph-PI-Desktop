@@ -58,6 +58,8 @@ export type ProjectServiceDeps = {
   /** 우리가 방금 만든 빈 폴더를 되돌린다. 비어 있지 않으면 건드리지 않는다. */
   removeFolderIfEmpty(path: string): Promise<void>;
   registerFolder(path: string): Promise<OrcaRunResult<{ repoId: string }>>;
+  /** 등록했던 폴더 작업공간을 숨긴다. 프로젝트 기록을 못 만든 뒤 되돌릴 때만 쓴다(검토 04c R-15). */
+  hideRepo(repoId: string): Promise<OrcaRunResult<void>>;
   /** 이 프로젝트의 워크트리가 쓰는 저장소 경로(워크트리 하나에 항목 하나). 사용 중 저장소 제거를 막는 데 쓴다. */
   usedRepoPaths(project: Project): string[];
   launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
@@ -137,12 +139,19 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     return { path: normalized, orcaRepoId: kept?.orcaRepoId ?? orcaRepoIdOf(path) };
   };
 
+  const isGone = (projectId: string): boolean => {
+    const current = projects.get(projectId);
+    return current === null || current.deleting !== null;
+  };
+
   /**
    * 봇을 띄운다. 세션 id 는 시작 전에 저장한다 — 시작이 실패해도 계보에서 봇 세션을 제외하는 기준이 남고(검토 L5),
    * 다시 시도할 때 같은 id 를 쓴다. `resume` 이면 같은 `--session-id` 로 이어 시작한다.
    */
   const startBot = async (project: Project, resume: boolean): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>> => {
     attempts.set(project.id, new Date(deps.now()).toISOString());
+    // 삭제가 시작됐으면 봇을 띄우지 않는다(검토 04c R-03). 삭제는 `deleting` 을 먼저 저장하고 시작하므로 여기서 읽는다.
+    if (isGone(project.id)) return { ok: false, error: PROJECT_DELETING_MESSAGE };
     const sessionId = project.botSessionId ?? deps.newSessionId();
     if (project.botSessionId !== sessionId) await projects.setBot(project.id, { sessionId, terminalId: project.botTerminalId });
     const context = (id: string) => ({
@@ -163,7 +172,13 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       ...(resume ? { resume: { prompt: BOT_RESUME_PROMPT } } : {}),
     };
     const launched = await deps.launch(request);
-    if (launched.ok) await projects.setBot(project.id, { sessionId: launched.result.sessionId, terminalId: launched.result.terminalId });
+    if (!launched.ok) return launched;
+    // 띄우는 동안 삭제가 시작됐으면 방금 띄운 봇을 닫고 기록하지 않는다.
+    if (isGone(project.id)) {
+      await deps.closeTerminal(launched.result.terminalId).catch(() => undefined);
+      return { ok: false, error: PROJECT_DELETING_MESSAGE };
+    }
+    await projects.setBot(project.id, { sessionId: launched.result.sessionId, terminalId: launched.result.terminalId });
     return launched;
   };
 
@@ -193,13 +208,21 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
           if (!existed) await deps.removeFolderIfEmpty(folder);
           return failed(`프로젝트 폴더를 Orca에 등록하지 못했습니다: ${registered.error}`);
         }
-        const project = await projects.create({
-          name,
-          slug,
-          folder,
-          folderRepoId: registered.result.repoId,
-          repos: request.repos.map((path) => toRepo(path, [])),
-        });
+        let project: Project;
+        try {
+          project = await projects.create({
+            name,
+            slug,
+            folder,
+            folderRepoId: registered.result.repoId,
+            repos: request.repos.map((path) => toRepo(path, [])),
+          });
+        } catch (error) {
+          // 프로젝트 기록을 못 만들면 방금 한 등록과 (우리가 만든) 폴더를 되돌린다. 다시 시도할 때 "같은 이름의 폴더" 로 막히지 않게 한다.
+          await deps.hideRepo(registered.result.repoId).catch(() => undefined);
+          if (!existed) await deps.removeFolderIfEmpty(folder).catch(() => undefined);
+          throw error;
+        }
         const started = await startBot(project, false);
         return { ok: true, projectId: project.id, error: null, botError: started.ok ? null : botStartError(started.error) };
       } catch (error) {

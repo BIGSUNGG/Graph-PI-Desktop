@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentCommandRecord } from '../../shared/contract/harness.ts'
-import { failPendingCommands, planCommand, PROJECT_DELETING_FAILURE, type CommandContext } from './commands.ts'
+import { failPendingCommands, hubWorktreeRemover, planCommand, PROJECT_DELETING_FAILURE, type CommandContext } from './commands.ts'
 
 const CONTEXT: CommandContext = {
   worktreeName: (worktreeId) => (worktreeId === 'wt-1' ? '기능 A' : null),
@@ -96,4 +96,23 @@ test('삭제 시작 시 pending 명령만 실패 처리한다(이미 처리된 �
   )
   assert.deepEqual(failed.map((item) => item.id), ['a', 'd'])
   assert.ok(failed.every((item) => item.status === 'failed' && item.result === '프로젝트를 삭제하는 중입니다.' && item.executedAt === at))
+})
+
+test('허브의 remove-worktree 는 강제로 지우고 성공했을 때만 그룹에서 연결을 끊는다(결정 36)', async () => {
+  const calls: string[] = []
+  const orca = {
+    async removeWorktree(id: string, options?: { force?: boolean }) {
+      calls.push(`rm ${id} force=${options?.force === true}`)
+      return id === 'bad' ? { ok: false as const, error: 'busy' } : { ok: true as const, result: undefined }
+    },
+  }
+  const groups = {
+    async unlinkWorktree(id: string) {
+      calls.push(`unlink ${id}`)
+    },
+  }
+  const remove = hubWorktreeRemover(orca, groups)
+  assert.deepEqual(await remove('wt1'), { ok: true, result: undefined })
+  assert.deepEqual(await remove('bad'), { ok: false, error: 'busy' })
+  assert.deepEqual(calls, ['rm wt1 force=true', 'unlink wt1', 'rm bad force=true'])
 })

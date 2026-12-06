@@ -142,12 +142,21 @@ const TOOL_LIMIT_LINES = [
 const NAME_RULE_LINE =
   '이름의 공백은 - 로 바꿔 쓴다(예: 그룹 "고객 온보딩" 의 허브는 고객-온보딩/허브). 방의 이름은 Bot · <그룹>/허브 · <그룹>/<이름> · 사용자 다.';
 
-/** 병합·정리 규칙(DOD 조율자 방식). 봇·허브가 같이 따른다. */
+/**
+ * 병합 규칙(DOD 조율자 방식). 봇·허브가 같이 따른다.
+ * 정리(삭제) 확인은 넣지 않는다: 허브는 결정 23 으로 확인 없이 지우고, 봇은 정리를 직접 하지 않으므로 `BOT_CLEANUP_LINE` 을 따로 둔다(검토 04c R-05).
+ */
 const MERGE_RULE_LINES = [
-  '## 병합·정리',
+  '## 병합',
   '병합은 사용자가 요청했거나 승인한 뒤에만 한다. 충돌이 나면 `git merge --abort` 로 되돌리고 사용자에게 알린다.',
-  '워크트리·브랜치 정리(삭제)는 하기 전에 `ask` 로 묻는다.',
 ];
+
+/** 봇은 워크트리·브랜치 정리를 사용자에게 먼저 묻는다(허브의 결정 23 과 다르다). */
+const BOT_CLEANUP_LINE = '워크트리·브랜치 정리(삭제)는 하기 전에 `ask` 로 묻는다.';
+
+/** 셸이 해석하는 글자 때문에 명령 인자(--text·--prompt·--value)의 내용이 달라지지 않게 하는 규칙(검토 04c R-13, 결정 15). */
+const QUOTING_LINE =
+  '명령 인자(--text·--prompt·--value 등)는 큰따옴표로 감싼다. 내용에 큰따옴표·`$`·백틱(`)·`!` 가 있으면 빼거나 다른 말로 바꿔 쓴다(셸이 해석해 내용이 달라진다). 줄바꿈은 쓰지 말고 문장으로 이어 쓴다.';
 
 /** 프로젝트 그룹 허브의 시스템 지시(결정 5·6·14·23, SPEC-bots 지시문 요건). Orca 워크트리 직접 생성 안내가 없다. */
 function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): string {
@@ -166,6 +175,7 @@ function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): st
     `${ROOM_BOT} 에게 보고하거나 묻는 것은 say --to ${ROOM_BOT} 다. ${NAME_RULE_LINE}`,
     `  ${cli} say --group ${ctx.groupId} --writer ${writer} --to ${ROOM_USER} --text "<내용>"`,
     `  ${cli} say --project ${project.projectId} --writer ${writer} --to ${ROOM_BOT} --text "<내용>"`,
+    QUOTING_LINE,
     '',
     '## 상태 기록 규칙',
     '상태(goal·list·loop·todo·audit·ask·say·command)는 반드시 CLI 로만 기록한다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',
@@ -266,6 +276,7 @@ export function botSystemPrompt(ctx: BotContext): string {
     `사용자에게 결정을 물을 때는 ask 를 쓴다:`,
     `  ${cli} ask --project ${ctx.projectId} --writer ${writer} --header "<제목>" --question "<질문>" --option "<선택지>" ...`,
     NAME_RULE_LINE,
+    QUOTING_LINE,
     '',
     '## 새 기능 요청',
     '새 기능이 필요하면 그룹을 만든다. 그룹 하나가 허브 하나다. 프리셋 하나로 위임한다: feature(명세 확인 뒤 저장소별 세션), loop(검토 축별 Loop), manual(허브가 구조를 정함).',
@@ -281,6 +292,7 @@ export function botSystemPrompt(ctx: BotContext): string {
     `현재 상태는 ${cli} show --project ${ctx.projectId} 로 본다. 이 프로젝트의 그룹만 다룬다.`,
     '',
     ...MERGE_RULE_LINES,
+    BOT_CLEANUP_LINE,
     '결정할 수 없는 것은 추측하지 말고 ask 로 묻는다.',
   ].join(LF);
 }
@@ -311,6 +323,7 @@ export function roleSystemPrompt(ctx: RoleContext): string {
     `사용자가 이 세션에 직접 말을 걸면 사용자에게 보이는 답은 반드시 say --to ${ROOM_USER} 로 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
     `  ${cli} say --group ${ctx.groupId} --writer ${ctx.sessionId} --from ${ctx.sessionId} --to ${ROOM_USER} --text "<내용>"`,
     NAME_RULE_LINE,
+    QUOTING_LINE,
     '',
     '## 상태 기록 규칙',
     '하네스 상태는 반드시 CLI 로만 기록한다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',

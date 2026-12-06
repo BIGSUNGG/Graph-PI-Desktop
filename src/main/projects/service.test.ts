@@ -83,6 +83,10 @@ function harness(): Harness {
       calls.push(`registerFolder ${path}`);
       return state.registerError === null ? { ok: true, result: { repoId: 'folder-repo' } } : { ok: false, error: state.registerError };
     },
+    hideRepo: async (repoId) => {
+      calls.push(`hideRepo ${repoId}`);
+      return { ok: true, result: undefined };
+    },
     usedRepoPaths: () => state.used,
     launch: async (req) => {
       calls.push(`launch ${req.role}`);
@@ -244,6 +248,22 @@ test('만들기: 폴더를 Orca 에 등록하지 못하면 우리가 만든 빈 
   }
 });
 
+test('만들기: 프로젝트 기록을 못 만들면 등록을 숨기고 우리가 만든 폴더를 되돌린다(검토 04c R-15)', async () => {
+  const h = harness();
+  try {
+    const failing = { ...h.projects, async create(): Promise<never> { throw new Error('projects.json 을 읽을 수 없어 저장하지 않습니다'); } };
+    const service = createProjectService({ ...h.deps, projects: failing as typeof h.projects });
+    const result = await service.create({ name: 'Nimbus', repos: [REPO_A] });
+    assert.equal(result.ok, false);
+    assert.ok(result.error?.includes('저장하지 않습니다'));
+    assert.ok(h.calls.includes('hideRepo folder-repo'));
+    assert.ok(h.calls.some((call) => call.startsWith('removeFolder ')));
+    assert.ok(!h.calls.includes('launch bot'));
+  } finally {
+    h.cleanup();
+  }
+});
+
 async function created(h: Harness) {
   const service = createProjectService(h.deps);
   const result = await service.create({ name: 'Nimbus 웹', repos: [REPO_A, REPO_B] });
@@ -348,6 +368,29 @@ test('봇 다시 시작: 시작 실패·없는 프로젝트·삭제 중 프로�
     await h.projects.setDeleting(projectId, { startedAt: '2026-12-06T10:00:00Z', lastError: null });
     assert.equal((await service.restartBot(projectId)).error, PROJECT_DELETING_MESSAGE);
     assert.equal(h.launches.length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('봇 시작: 띄우는 동안 삭제가 시작되면 띄운 봇을 닫고 기록하지 않는다(검토 04c R-03)', async () => {
+  const h = harness();
+  try {
+    const { projectId } = await created(h);
+    const before = h.projects.get(projectId)?.botTerminalId ?? null;
+    const deps: ProjectServiceDeps = {
+      ...h.deps,
+      launch: async (req) => {
+        await h.projects.setDeleting(projectId, { startedAt: '2026-12-06T10:00:00Z', lastError: null });
+        return h.deps.launch(req);
+      },
+    };
+    const racing = createProjectService(deps);
+    const result = await racing.restartBot(projectId);
+    assert.equal(result.ok, false);
+    assert.ok(result.error?.includes(PROJECT_DELETING_MESSAGE));
+    assert.equal(h.closed.length >= 1, true);
+    assert.equal(h.projects.get(projectId)?.botTerminalId ?? null, before);
   } finally {
     h.cleanup();
   }

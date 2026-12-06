@@ -78,6 +78,7 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
     ensureFolder: ensureFolderOnDisk,
     removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
     registerFolder: (path) => orca.registerFolder(path),
+    hideRepo: (repoId) => orca.hideRepo(repoId),
     usedRepoPaths(project) {
       const snapshot = orca.get();
       const worktreeRepo = new Map(snapshot.worktrees.map((worktree) => [worktree.id, worktree.repoId] as const));

@@ -39,6 +39,24 @@ test('loadJsonFile: 깨진 JSON 은 broken 이고 원본은 두고 옆에 복사
   }
 });
 
+test('loadJsonFile: 같은 손상 파일을 다시 읽어도 복사본이 늘지 않고, 내용이 바뀌면 새 복사본을 만든다(검토 04c R-16)', () => {
+  const { dir, cleanup } = tempDir();
+  try {
+    const file = join(dir, 'a.json');
+    writeFileSync(file, '{ not json', 'utf8');
+    const first = loadJsonFile(file, () => 1);
+    const second = loadJsonFile(file, () => 2);
+    const copies = (): string[] => readdirSync(dir).filter((name) => name.includes('.broken-'));
+    assert.equal(copies().length, 1);
+    assert.equal(first.kind === 'broken' ? first.backup : null, second.kind === 'broken' ? second.backup : 'x');
+    writeFileSync(file, '{ other broken', 'utf8');
+    loadJsonFile(file, () => 3);
+    assert.equal(copies().length, 2);
+  } finally {
+    cleanup();
+  }
+});
+
 test('loadJsonFile: 읽을 수 없는 경로(파일 자리가 폴더)도 missing 이 아니라 broken 이다', () => {
   const { dir, cleanup } = tempDir();
   try {
