@@ -7,7 +7,7 @@ import { slugify } from '../../shared/slug.ts';
 import { EMPTY_USAGE, type PiSession, type SessionFileInfo } from '../../shared/contract/pi.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
-import { createProjectStore, type ProjectStore } from '../state/projects.ts';
+import { createProjectStore, repoPathKey, type ProjectStore } from '../state/projects.ts';
 import { excludedSessionIds } from '../state/pump-targets.ts';
 import { groupSessions } from '../pi/lineage.ts';
 import {
@@ -309,6 +309,38 @@ test('편집: 워크트리가 쓰는 저장소는 빼지 못하고, 이름·저�
     assert.equal((await service.update({ projectId, name: 'other', repos: [REPO_A] })).error, '같은 이름의 작업 폴더가 이미 있습니다.', '대소문자만 다른 이름은 슬러그가 같아 폴더가 겹친다');
     assert.equal((await service.update({ projectId, name: 'Other', repos: [REPO_A] })).error, '이미 있는 프로젝트 이름입니다.');
     assert.equal((await service.update({ projectId: 'nope', name: 'x', repos: [REPO_A] })).error, PROJECT_MISSING_MESSAGE);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('저장소 검사: 대화상자가 추가 즉시 보이는 오류와 정규화된 경로를 돌려준다', async () => {
+  const h = harness();
+  try {
+    const { service } = await created(h);
+    assert.deepEqual(await service.checkRepo({ path: '  ', repos: [] }), { ok: false, error: '저장소 경로를 입력하세요.' });
+    assert.deepEqual(await service.checkRepo({ path: REPO_B, repos: [REPO_B] }), { ok: false, error: '이미 추가한 저장소입니다.' });
+    h.state.notGit.add('C:/code/docs');
+    assert.deepEqual(await service.checkRepo({ path: 'C:/code/docs', repos: [] }), { ok: false, error: NOT_GIT_MESSAGE });
+    assert.deepEqual(await service.checkRepo({ path: 'C:/code/nimbus-wep', repos: [] }), { ok: false, error: '같은 이름의 작업 폴더가 이미 있습니다.' });
+    const ok = await service.checkRepo({ path: ` ${REPO_B}/ `, repos: [REPO_A] });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.ok ? repoPathKey(ok.path) : '', repoPathKey(REPO_B));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('저장소 사용 수: 워크트리가 쓰는 프로젝트 저장소만 개수와 함께 돌려준다', async () => {
+  const h = harness();
+  try {
+    const { service, projectId } = await created(h);
+    assert.deepEqual(await service.repoUsage(projectId), { ok: true, used: [] });
+    h.state.used = [REPO_A, `${REPO_A}/`, 'C:/code/elsewhere'];
+    const usage = await service.repoUsage(projectId);
+    assert.equal(usage.ok, true);
+    assert.deepEqual(usage.ok ? usage.used.map((entry) => entry.count) : [], [2]);
+    assert.deepEqual(await service.repoUsage('nope'), { ok: false, error: PROJECT_MISSING_MESSAGE });
   } finally {
     h.cleanup();
   }

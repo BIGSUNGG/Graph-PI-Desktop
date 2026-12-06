@@ -426,6 +426,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         projectId: group.projectId,
         worktreeNames: group.worktreeNames,
         sessionNames: group.sessionNames,
+        worktreeIds: group.worktreeIds,
+        parentRepo: group.parentRepo,
+        hubCwd: group.hubCwd,
+        hubRepoId: group.hubRepoId,
       })),
       projects: projects.list(),
       harness: harnessState,
@@ -764,6 +768,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     await pushStatus();
     return result;
   });
+  handle('project:check-repo', (request) => projectService.checkRepo(request));
+  handle('project:repo-usage', ({ projectId }) => projectService.repoUsage(projectId));
   handle('project:delete-preview', ({ projectId }) => previewProjectDelete(projectDelete, projectId));
   handle('project:delete', async (request) => {
     const result = await deleteProject(projectDelete, request);
@@ -805,9 +811,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   // ── 그룹·워크트리 ─────────────────────────────────────────────
   handle('group:delete', async ({ groupId }: DeleteGroupRequest): Promise<MutationResult> => {
-    await groups.remove(groupId);
+    const result = await groupEditor.remove(groupId);
     push({ type: 'status', status: await statusOf() });
-    return { ok: true, error: null };
+    return result;
   });
 
   handle('worktree:create', async (request: CreateWorktreeRequest): Promise<MutationResult> => {
@@ -956,6 +962,8 @@ const ipcChannels = [
   'project:create',
   'project:update',
   'project:restart-bot',
+  'project:check-repo',
+  'project:repo-usage',
   'project:delete-preview',
   'project:delete',
   'group:move',

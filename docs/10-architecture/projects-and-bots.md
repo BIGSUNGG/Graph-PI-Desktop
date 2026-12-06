@@ -347,9 +347,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `e2e/bots-room.spec.ts` | 줄 형식, `-` 이름, 시간순 혼합, 명령 `--prompt`에서 만든 줄이 다른 메시지 줄과 같은 모양, 도구·사고 로그 없음, **프로젝트 두 개를 시드하고 전환하면 방이 따로 보임** |
 | `e2e/bots-composer.spec.ts` | `@` 팝업, `@Bot` 자동, 알 수 없는 이름·`@사용자` 차단 |
 | `e2e/bots-question.spec.ts` | 방의 질문 카드 답변이 인스펙터 카드·인라인 카드와 함께 갱신, **선택하지 않은 그룹의 푸시가 선택된 그룹의 인스펙터 카드를 덮어쓰지 않음**, 봇(프로젝트 범위) 질문은 방에만 |
-| `e2e/project-dialog.spec.ts` | 생성(저장소 하나씩, 오류 문구), 저장소 추가·이름 변경 때 작업 폴더 이름 겹침 오류 |
-| `e2e/project-edit-delete.spec.ts` | 편집(사용 중 저장소 제거 불가), 삭제 대화상자(수·미커밋·미병합·제외 항목·이름 입력). `project:delete`가 `changed`를 돌려주는 경우의 다시 그리기는 메인 프로세스의 IPC 핸들러를 바꿔 확인한다 [미실측: 기존 e2e가 `electronApp.evaluate`로 `ipcMain` 핸들러를 바꾸는지] |
-| `e2e/project-sidebar.spec.ts` | 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음`, 그룹 이동·불일치 오류, 시드한 `deleting.lastError`가 `삭제 실패 · 다시 시도`로 보임, **`새 그룹` 버튼이 없고 `group:create` 채널 등록 자체가 없어 `window.api.invoke('group:create', …)`가 거부됨** |
+| `e2e/project-dialogs.spec.ts` | 생성(저장소 하나씩, 오류 문구, Orca 등록 실패 때 폴더·기록 되돌림), 편집(이름 변경·저장소 추가·사용 중 저장소 제거 불가·마지막 저장소), 삭제 대화상자(수·미커밋·미병합·제외·남겨 둘 항목·이름 입력, `삭제 실패 · 다시 시도`). `project:delete`가 `changed`를 돌려주는 경우의 다시 그리기는 `electronApp.evaluate`로 메인의 `ipcMain` 처리기를 바꿔 확인한다 |
+| `e2e/project-sidebar.spec.ts` | 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음`, 선택한 프로젝트 연동, 그룹 이동·불일치 오류, 그룹 이름 오류, 그룹 삭제, 앱이 만든 폴더 저장소가 목록에 없음. **`새 그룹` 버튼이 없고 `group:create` 채널 등록 자체가 없어 `window.api.invoke('group:create', …)`가 거부됨**은 `e2e/flows.spec.ts`가 검사한다(단위 19) |
 | `e2e/role-models.spec.ts` | 설정 대화상자 5칸 저장·복원, 빈칸, 모델 목록 로딩 문구 |
 
 ### 시나리오
@@ -533,7 +532,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | H6 | 높음 | 삭제를 시작하면 `ProjectRecord.deleting`을 저장하고 펌프·실행기·`bots:send`·`ensureBot`·`ensureHub`·전달이 건너뛴다. 대기 명령은 `failed`로 정리한다. 미리보기와 확인 사이의 변화는 결정 21로 처리한다 | 삭제·이동, 모듈별 변경(`ipc.ts`) |
 | H7 | 높음 | 삭제에서 `isMainWorktree`와 본 체크아웃의 현재 브랜치를 제외하고 `excluded`로 보인다. `create-session --target`은 같은 그룹의 워크트리이거나 프로젝트 저장소의 메인이 아닌 워크트리만 받는다(`쓸 수 없는 워크트리입니다`) | 삭제·이동, 모듈별 변경(`harness/commands.ts`) |
 | H8 | 높음 | 생성·편집·이동은 `projects/service.ts`, 삭제는 `projects/delete.ts`로 두고 Orca·파일·git을 주입해 단위 테스트한다(`service.test.ts`, `delete.test.ts`) | 모듈별 변경, 검증 설계 |
-| H9 | 높음 | `bots-room.spec.ts`에 프로젝트 둘 전환, `project-sidebar.spec.ts`에 `새 그룹` 버튼 없음·`group:create` 채널 등록 없음(호출 거부)을 더했다(SPEC 완료 조건과 spec 이름을 맞춤) | 검증 설계 › e2e |
+| H9 | 높음 | `bots-room.spec.ts`에 프로젝트 둘 전환, `flows.spec.ts`에 `새 그룹` 버튼 없음·`group:create` 채널 등록 없음(호출 거부)을 더했다(SPEC 완료 조건과 spec 이름을 맞춤) | 검증 설계 › e2e |
 | H10 | 높음 | 시나리오의 이어서 하기를 같은 `--session-id` + 새 프롬프트로 정했다. 봇·허브 `ask`는 고정 답으로 이어 간다. 단계마다 시간·시도·증거(레코드 종류·필드)를 정했고 출력 문장으로 판정하지 않는다 | 검증 설계 › 시나리오 |
 | M1 | 중간 | `GroupStore.setSessionName(groupId, sessionId, name)`을 새로 두어 그 그룹에만 쓴다(`setAlias('session')`은 모든 그룹에 써서 수동 이름 바꾸기에만 남긴다). `taken`은 그 그룹에 저장된 모든 이름이고 번호를 다시 쓰지 않는다 | 모듈별 변경(`state/groups.ts`), 데이터 모델 |
 | M2 | 중간 | 방 참가자를 `recordedSessions`로만 만든다 | 메시지 흐름 › 방 합성 |
@@ -898,8 +897,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 | 항목 | 내용 |
 | --- | --- |
-| 프로젝트 고르기 | 프로젝트 사이드바는 단위 18이다. 그때까지 Bots 화면 참가자 열 맨 위의 `프로젝트` 선택 상자(`<select>`)로 고르고 `Settings.lastProjectId`에 저장한다. 단위 18에서 사이드바 선택이 같은 `selectProject`를 부른다(목업과 다른 임시 위치) |
-| 빈 상태 | 프로젝트가 없으면 안내 문구만 보이고 입력은 막힌다. 목업의 `새 프로젝트` 버튼은 프로젝트 대화상자(단위 18)가 있어야 해서 넣지 않았다 |
+| 프로젝트 고르기 | 처음에는 Bots 화면 참가자 열 맨 위의 `프로젝트` 선택 상자(`<select>`)를 임시로 두었다. 단위 18에서 없앴다: 프로젝트는 사이드바의 프로젝트 줄·그룹·워크트리·세션을 눌러 고르고(`selectProject`·`select`) `Settings.lastProjectId`에 저장한다 |
+| 빈 상태 | 프로젝트가 없으면 안내 문구와 `새 프로젝트` 버튼(`#bots-project-new`, 사이드바 `+`와 같은 대화상자)이 보이고 입력은 막힌다. 버튼은 프로젝트 대화상자가 생긴 단위 18에서 넣었다 |
 | 알약·배너 | 프로젝트 기록만으로 계산한다(`botTerminalId`가 없으면 `대기`와 시작 못 함 배너, 삭제 중·삭제 실패 문구). 실제 데이터에는 봇 시작 오류가 남지 않아 `봇을 시작하지 못했습니다` 배너의 사유는 `봇 다시 시작`을 눌러 얻은 오류나 `실행 중인 봇 터미널이 없습니다`다 |
 | 보내기 | `@`가 없으면 `@Bot`이 붙는다(화면 줄은 서비스가 만든다). 검사 오류(알 수 없는 이름·`@사용자`·빈 본문·Orca 없음·삭제 중)는 입력을 남겨 고치게 하고, 전달 실패는 줄에 사유가 남으므로 입력을 비운다 |
 | 키보드·접근성 | 입력창은 `combobox`(`aria-expanded`·`aria-activedescendant`·`aria-controls`), 후보는 `option`(`aria-selected`), 방은 `role=log`. 키 판정은 허브 채팅의 `@` 메뉴와 같은 `refMenuKeyAction`을 쓴다(한글 조합 중 Enter는 보내지 않는다) |
@@ -943,6 +942,40 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | L-4 | 고침 | 화면의 `'사용자'` 리터럴을 `ROOM_USER`로, `keepsDraft`의 `전달하지 못했습니다` 접두어 비교와 줄 아래 문구를 `shared/bots/delivery.ts`(`DELIVERY_FAILED_PREFIX`·`deliveryFailedMessage`·`DELIVERY_UNKNOWN_REASON`)로 모아 메인·화면이 같은 글자를 쓰게 했다 |
 | L-5 | 고침 | `resume.ts`가 `service.ts`에서 문구를 가져오던 순환 의존 방향을 `bots/messages.ts`(`NO_SESSION_MESSAGE`·`NO_TERMINAL_MESSAGE`·`NO_CWD_MESSAGE`·`answerResumeFailedMessage`)로 바로잡았다. `service.ts`는 기존 이름을 다시 내보낸다. `messages.test.ts` |
 | L-6 | 고침 | 전달 루프에서 결과 기록(`deps.append`) 하나가 던지면 뒤 메시지가 처리되지 않았다. 기록 실패를 로그로 남기고 계속한다(그 메시지는 `pending`으로 남아 다음 주기에 다시 시도). `service.test.ts` |
+
+### 단위 18 — 프로젝트 트리·프로젝트 대화상자·그룹 편집
+
+사이드바를 `프로젝트 ⊃ 그룹 ⊃ 워크트리` 트리로 바꾸고, 프로젝트 만들기·편집·삭제와 그룹 편집·삭제 대화상자를 붙였다. 배치 D에서 미룬 Bots 빈 상태의 `새 프로젝트` 버튼도 넣고 임시 프로젝트 선택 상자는 없앴다. 목업(`mock/index.html`의 `renderSidebar`·`projectCreateDialog`·`projectEditDialog`·`projectDeleteDialog`·`groupEditDialog`·`groupDeleteDialog`)이 기준이다.
+
+| 대상 | 책임·변경 |
+| --- | --- |
+| `src/renderer/src/state/project-tree.ts` (순수) | `buildProjectTree(projects, groups)`(프로젝트별 그룹과 `프로젝트 없음` 그룹), `projectIdOfGroup`, `appFolderRepoIds(projects, groups)`(프로젝트 폴더·그룹 폴더로 앱이 Orca에 등록한 저장소 id), `visibleOrcaProjects`·`visibleOrcaWorktrees`(앱 폴더 저장소를 뺀 목록. 프로젝트 그룹은 자기 `worktreeIds`만), `projectFlag`(`삭제 중`·`삭제 실패`·`봇 시작 실패`). `project-tree.test.ts` |
+| `shell/Sidebar.tsx` | 머리 `프로젝트 N` + `+`(이름 `새 프로젝트`). 프로젝트 줄(`.proj-head`, 선택은 `aria-pressed`)·`⋯`(`<프로젝트 이름> 편집`)·`.proj-flag`·`삭제 실패 · 다시 시도`(`.proj-retry`, 삭제 대화상자를 연다)·그룹 없음 문구, 그 아래 그룹 줄(`.grp`)과 워크트리·세션. 그룹 정의가 없는(세션·하네스로만 알게 된) 그룹은 `프로젝트 없음` 구역에 이름만 그린다. 어느 프로젝트에도 속하지 않은 그룹이 없으면 구역을 그리지 않는다. 하단 `워크스페이스` 선택 상자는 그대로 둔다 |
+| `dialogs/ProjectDialog.tsx` | 만들기(`새 프로젝트`, `프로젝트 만들기`)·편집(`프로젝트 편집`, `저장`) 한 컴포넌트. 저장소는 하나씩 `project:check-repo`로 검사해 더하고, 편집에서는 `project:repo-usage`로 워크트리가 쓰는 저장소의 `제거`를 끈다. 만들기 성공 뒤 `selectProject`와 `setView('bots')`로 새 방을 연다(결정 25: 토스트 없음, 봇 시작 실패 사유는 방 배너가 보인다). 편집에는 `프로젝트 삭제`가 있다 |
+| `dialogs/ProjectDeleteDialog.tsx` | 열 때 `project:delete-preview`로 그룹·워크트리 수, 미커밋·병합되지 않은 브랜치, 확인 불가·제외·남겨 둘 항목을 보인다. 이름을 그대로 쳐야 `삭제`가 켜진다. `changed` 결과는 닫지 않고 새 목록·알림(`#dlg-pdel-changed`)으로 다시 그리고 입력을 비운다(결정 21). 앱이 만들지 않은 항목이 남으면 성공으로 끝나며 `프로젝트 삭제 완료`로 바뀌어 남긴 경로를 보인다(결정 33). 첫 포커스는 `취소` |
+| `dialogs/GroupEditDialog.tsx` | `그룹 이름`·`프로젝트`(그룹을 옮기는 유일한 화면)·`메모`, `프로젝트 없음` 그룹만 `부모 저장소`, 프로젝트 그룹은 `그룹 폴더` 안내. 이름은 옮겨 갈 프로젝트의 그룹들과 `validateGroupName`으로, 옮기기는 `group:move`의 `dryRun`으로 고르는 즉시 검사해 `role=alert`로 보이고 저장을 끈다. 저장은 `group:move` 다음 `group:update` |
+| `dialogs/GroupDeleteDialog.tsx` | 그룹의 워크트리 목록·수를 보이고 `삭제`를 누르면 워크트리를 하나씩 `worktree:remove`로 지운 뒤 `group:delete`를 부른다. 실패하면 거기서 멈추고 오류를 보인다. 첫 포커스는 `취소` |
+| `dialogs/DialogHost.tsx`·`dialogs/invoke.ts` | 대화상자 종류 `project-create`·`project-edit`·`project-delete`·`group-edit`·`group-delete`와 열기 도우미(`openProjectDialog`·`openGroupDialog`). 대화상자 제목을 바꿔야 하는 삭제 완료 화면용 `titleOverride`. `invoke.ts`는 대화상자들이 쓰는 `invokeApi`·`baseName`·공통 오류 문구 |
+| `state/app-store.tsx`·`state/hooks.ts` | `select`가 그룹·워크트리·세션을 고를 때 소유 프로젝트를 `lastProjectId`로 함께 고른다(`프로젝트 없음` 그룹은 선택을 바꾸지 않는다). `useVisibleWorktrees`와 `WorktreeDialog`의 저장소 목록은 앱이 만든 폴더 저장소를 뺀다 |
+| `views/BotsView.tsx` | 임시 `프로젝트` 선택 상자를 없애고 빈 상태에 `새 프로젝트` 버튼(`#bots-project-new`)을 넣었다 |
+| `src/main/projects/service.ts` | `checkRepo({path, repos})`(경로 다듬기·`validateRepoAdd`·git 최상위 확인 → 정규화한 경로)와 `repoUsage(projectId)`(저장소 경로별 사용 워크트리 수) 추가 |
+| `src/main/projects/group-edit.ts`·`ipc.ts` | `GroupMoveRequest.dryRun`(검사만 하고 저장하지 않는다), `GroupEditor.remove(groupId)`, `group:delete`가 `remove`를 부른다 |
+| `src/shared/contract/*` | `GroupSummary`에 `worktreeIds`·`parentRepo`·`hubCwd`·`hubRepoId`, 채널 `project:check-repo`·`project:repo-usage`, `ProjectCheckRepo*`·`ProjectRepoUsage*` 타입 |
+| `styles/mock.css` | 목업의 `.proj*`, 대화상자 `.addrow`·`.del-sub`·`.del-item .btn` 규칙과 `⋯` 편집 버튼 위치 |
+| e2e | `e2e/project-fixture.ts`(공용 시드: 임시 진짜 git 저장소·격리 폴더·Orca 픽스처, `GP_ORCA_BIN`은 없는 파일), `project-dialogs.spec.ts`(8건, 포커스·Tab·Esc 복귀 포함), `project-sidebar.spec.ts`(5건). `bots-room.spec.ts`는 프로젝트 전환을 사이드바로, 빈 상태는 `새 프로젝트` 버튼으로 고쳤고 `sidebar-a11y.spec.ts`는 `⋯`가 머리 안이 아니라 형제 버튼이 된 것을 반영했다 |
+
+#### 목업·설계와 다르게 한 것, 해석한 것
+
+| 항목 | 내용 |
+| --- | --- |
+| 새 채널·필드 | 목업은 저장소를 추가하는 즉시 오류를 보이고(`git 저장소가 아닙니다.` 등) 편집에서 사용 중인 저장소의 `제거`를 끄며, 그룹 옮기기 오류를 고르는 즉시 보인다. 이를 위해 설계 IPC 표에 없던 `project:check-repo`·`project:repo-usage`와 `group:move`의 `dryRun`을 더했다. 사용자가 보는 동작은 목업 그대로이고 검사 규칙은 만들기·저장이 쓰는 것과 같다(같은 `validateRepoAdd`·git 확인·`moveError`) |
+| `GroupSummary` 필드 | 그룹 편집·삭제 대화상자가 `hubCwd`·`parentRepo`·`worktreeIds`를 보이려면 사이드바 상태에 있어야 해서 `GroupSummary`에 더했다. 기록 파일 모양은 바뀌지 않는다 |
+| 그룹 삭제 | 설계·SPEC은 "기존 그룹 삭제 기획"만 말한다(확인 대화상자가 대상 이름을 보이고 허브가 시킨 삭제는 확인을 건너뛴다, 결정 23). 목업 `groupDeleteDialog`대로 그룹의 워크트리를 Orca에서 먼저 지우고(`worktree:remove`, 강제 아님·기존 워크트리 삭제 대화상자와 같은 호출) 그룹 기록을 지운다. `group:delete`는 그룹의 허브·세션 터미널을 닫고 프로젝트 그룹의 폴더가 프로젝트 폴더 바로 아래의 빈 폴더이면 지운다(그룹 이름을 다시 쓸 수 있게, 결정 37). 세션 기록(JSONL)·하네스 상태는 히스토리에 남는다. 미커밋 변경 표시는 워크트리 삭제 대화상자와 같은 한계(Orca 스냅샷에 변경 여부가 없음)로 보이지 않는다 |
+| 프로젝트 그룹의 워크트리 | 프로젝트 그룹은 사이드바에서 자기 `worktreeIds`의 워크트리만 본다(하네스·허브가 만든 것). `프로젝트 없음` 그룹은 옛 동작대로 Orca의 나머지 워크트리를 모두 본다. 앱이 만든 폴더 저장소(프로젝트 폴더·그룹 폴더)의 워크트리와 저장소는 어느 목록에서도 뺀다(설계 `앱이 만든 폴더 저장소는 목록에서 뺀다`) |
+| 접근성 | 프로젝트 줄의 선택은 `aria-current`가 아니라 `aria-pressed`다(사이드바의 `aria-current`는 선택한 그룹·워크트리·세션 하나뿐이라는 기존 규칙, UX-08). `⋯`는 머리 버튼 안에 둘 수 없어 형제 버튼으로 머리 오른쪽 끝에 얹는다. 이름은 `<이름> 편집`·`<그룹> 그룹 편집` |
+| 이름 규칙 비교 대상 | 그룹 이름은 옮겨 갈 프로젝트(옮기지 않으면 지금 프로젝트)의 다른 그룹들과 비교한다. 이름을 바꾸지 않았으면 규칙을 다시 적용하지 않는다(옛 이름이어도 메모만 고칠 수 있다) |
+| 미리보기 폴더 | 만들기 대화상자의 `작업 폴더` 미리보기는 기존 프로젝트의 작업 폴더 부모에 슬러그를 붙여 보인다(프로젝트가 없으면 `<작업 폴더 루트>`). 실제 폴더는 main이 `GRAPH_PI_WORKSPACES_DIR` 또는 `~/orca/workspaces`에서 정한다. 이 미리보기는 근사이고 정확한 경로는 만든 뒤 프로젝트 편집의 `작업 폴더`에 보인다 |
+| 만들기 성공 e2e | `project:create` 성공은 Orca에 폴더 저장소를 등록하고 봇을 띄워 사용자의 Orca를 바꾸므로 e2e에서 돌리지 않는다. 검증 오류와 Orca 등록 실패 시 폴더·기록을 되돌리는 경로는 e2e로, 성공 경로는 `service.test.ts`로 확인한다 [미실측: 실제 Orca 연결에서의 end-to-end 생성] |
 
 ## 관련 문서
 

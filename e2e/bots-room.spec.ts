@@ -219,7 +219,11 @@ test('Bots 탭이 맨 위이고 프로젝트마다 방이 나뉘며 모든 층�
     await expect(page.locator('#bots-meta')).toHaveText('그룹 1 · 세션 2')
 
     // 다른 프로젝트의 방은 그 프로젝트 기록만 보인다.
-    await page.getByLabel('프로젝트').selectOption('p2')
+    // 프로젝트는 사이드바에서 고른다(방 안에는 따로 고르는 상자가 없다).
+    await expect(page.locator('#view-bots select')).toHaveCount(0)
+    await expect(page.locator('.proj-head[data-proj="p1"]')).toHaveAttribute('aria-pressed', 'true')
+    await page.locator('.proj-head[data-proj="p2"]').click()
+    await expect(page.locator('.proj-head[data-proj="p2"]')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('#bots-who')).toHaveText('Zeta')
     await expect(log).toContainText('사용자 : @Bot 결제 모듈을 시작하자')
     await expect(log).not.toContainText('로그인')
@@ -332,7 +336,10 @@ test('프로젝트가 없으면 안내만 보이고 입력은 막힌다', async 
     await expect(page.locator('#bots-input')).toBeDisabled()
     await expect(page.locator('#bots-input')).toHaveAttribute('placeholder', '프로젝트가 없습니다')
     await expect(page.locator('#bots-send')).toBeDisabled()
-    await expect(page.getByLabel('프로젝트')).toHaveCount(0)
+    // 빈 상태에는 방 안에 `새 프로젝트` 버튼이 있고(결정 10), 사이드바도 같은 안내를 보인다.
+    await expect(page.locator('#view-bots select')).toHaveCount(0)
+    await expect(page.locator('#bots-project-new')).toHaveText('새 프로젝트')
+    await expect(page.locator('.sidebar')).toContainText('프로젝트가 없습니다')
   } finally {
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })

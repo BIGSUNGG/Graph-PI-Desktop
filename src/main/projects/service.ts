@@ -10,9 +10,12 @@ import { basename, join } from 'node:path';
 import { slugify } from '../../shared/slug.ts';
 import type {
   Project,
+  ProjectCheckRepoRequest,
+  ProjectCheckRepoResult,
   ProjectCreateRequest,
   ProjectCreateResult,
   ProjectRepo,
+  ProjectRepoUsageResult,
   ProjectUpdateRequest,
 } from '../../shared/contract/bots.ts';
 import type { MutationResult } from '../../shared/contract/index.ts';
@@ -73,6 +76,10 @@ export type ProjectServiceDeps = {
 export type ProjectService = {
   create(request: ProjectCreateRequest): Promise<ProjectCreateResult>;
   update(request: ProjectUpdateRequest): Promise<MutationResult>;
+  /** 저장소를 하나 추가할 때의 즉시 검사(대화상자가 오류를 바로 보이게). 저장하지 않는다. */
+  checkRepo(request: ProjectCheckRepoRequest): Promise<ProjectCheckRepoResult>;
+  /** 프로젝트 저장소마다 워크트리가 몇 개 쓰는지(편집 대화상자가 `제거` 를 막는 근거). */
+  repoUsage(projectId: string): Promise<ProjectRepoUsageResult>;
   restartBot(projectId: string): Promise<MutationResult>;
   /**
    * 봇이 없으면 띄운다(앱이 꺼졌다 켜져도 봇이 있어야 한다). 허브와 같은 판정(`planHub`)이라 1분 안에는 다시 시도하지 않는다.
@@ -254,6 +261,37 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         return { ok: true, error: null };
       } catch (error) {
         return fail(errorText(error));
+      }
+    },
+
+    async checkRepo(request) {
+      try {
+        const path = request.path.trim();
+        const addError = validateRepoAdd(path, projects.list(), request.repos);
+        if (addError !== null) return { ok: false, error: addError };
+        const gitError = await checkRepos([path]);
+        if (gitError !== null) return { ok: false, error: gitError };
+        return { ok: true, path: normalizeRepoPath(path) };
+      } catch (error) {
+        return { ok: false, error: errorText(error) };
+      }
+    },
+
+    async repoUsage(projectId) {
+      try {
+        const project = projects.get(projectId);
+        if (project === null) return { ok: false, error: PROJECT_MISSING_MESSAGE };
+        const counts = new Map<string, number>();
+        for (const path of deps.usedRepoPaths(project)) {
+          const key = repoPathKey(path);
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        const used = project.repos
+          .map((repo) => ({ path: repo.path, count: counts.get(repoPathKey(repo.path)) ?? 0 }))
+          .filter((entry) => entry.count > 0);
+        return { ok: true, used };
+      } catch (error) {
+        return { ok: false, error: errorText(error) };
       }
     },
 

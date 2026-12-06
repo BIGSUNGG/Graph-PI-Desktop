@@ -131,7 +131,23 @@ export type ProjectDeleteResult =
   | { ok: false; changed: true; preview: ProjectDeletePreview; error: string };
 
 /** `group:move`. `projectId` 가 `null` 이면 `프로젝트 없음` 으로 뺀다(결정 17). */
-export type GroupMoveRequest = { groupId: string; projectId: string | null };
+export type GroupMoveRequest = {
+  groupId: string;
+  projectId: string | null;
+  /** true 면 검사만 하고 옮기지 않는다. 그룹 편집 대화상자가 고르는 즉시 오류를 보이려고 쓴다. */
+  dryRun?: boolean;
+};
+
+/**
+ * `project:check-repo`. 저장소를 하나 추가할 때 대화상자가 즉시 보이는 오류(경로 비었음·git 아님·중복·폴더 이름 충돌)를 낸다.
+ * `repos` 는 이미 추가한 경로 목록이다. 성공하면 앱이 저장할 정규화된 경로를 돌려준다.
+ */
+export type ProjectCheckRepoRequest = { path: string; repos: string[] };
+export type ProjectCheckRepoResult = { ok: true; path: string } | { ok: false; error: string };
+
+/** `project:repo-usage`. 프로젝트 편집에서 저장소마다 워크트리가 몇 개 쓰는지(쓰는 저장소는 제거할 수 없다). */
+export type ProjectRepoUsageRequest = { projectId: string };
+export type ProjectRepoUsageResult = { ok: true; used: { path: string; count: number }[] } | { ok: false; error: string };
 
 /** `group:update`(결정 24). `parentRepo` 는 `프로젝트 없음` 그룹에서만 받는다. */
 export type GroupUpdateRequest = { groupId: string; name: string; note: string; parentRepo?: string };

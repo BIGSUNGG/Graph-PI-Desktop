@@ -689,3 +689,21 @@
   #bots-menu .ref-item[aria-disabled="true"]{cursor:default;opacity:.65}
   #bots-menu .ri-t{font-size:10.5px}
   #bots-menu .ri-d{font-size:9px;color:var(--dim)}
+  /* 프로젝트 트리(결정 9) — 목업 mock/index.html:423-439. ⋯ 편집 버튼은 머리 버튼의 형제라 머리 오른쪽 끝에 얹는다. */
+  .proj{position:relative;border-bottom:1px solid var(--line)}
+  .proj-head{display:flex;align-items:center;gap:6px;width:100%;padding:8px 28px 4px 10px;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:600;text-align:left;cursor:pointer}
+  .proj-head:hover,.proj.is-active .proj-head{color:var(--text)}
+  .proj-head.static{padding-right:10px;color:var(--dim);cursor:default}
+  .proj-head b{font-size:10px;font-weight:500;color:var(--dim);margin-left:auto}
+  .proj-flag{color:var(--red);font-size:10px}
+  .proj-retry{display:block;width:100%;text-align:left;background:none;border:0;color:var(--red);font-size:11px;padding:4px 8px;cursor:pointer}
+  .proj-body{padding-left:8px}
+  .grp{position:relative}
+  .grp-edit,.proj-edit{position:absolute;top:4px;right:6px;margin:0;padding:2px 5px;border:0;border-radius:5px;background:transparent;cursor:pointer}
+  .grp-edit{top:5px}
+  .grp.has-edit .grp-head{padding-right:28px}
+  #dialog .addrow{display:flex;align-items:center;gap:6px}
+  #dialog .addrow .btn{flex:0 0 auto}
+  #dialog .del-item .btn{height:22px;margin-left:auto;padding:0 8px;font-size:10.5px}
+  #dialog .del-item .mono{font-size:10px}
+  #dialog .del-sub{margin:8px 0 0;font-size:10.5px;color:var(--dim)}

@@ -1,8 +1,10 @@
 /**
  * 다이얼로그 호스트 — 어떤 다이얼로그를 열지 **로컬 상태**로만 관리한다(전역 상태를 만들지 않는다).
  * 열림 트리거는 window 커스텀 이벤트다:
- *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree' | 'session' | 'settings' } }))
+ *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree' | 'session' | 'settings' | 'project-create' } }))
  *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree-delete', worktreeId } }))
+ *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'project-edit' | 'project-delete', projectId } }))
+ *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'group-edit' | 'group-delete', groupId } }))
  * 닫기는 배경 클릭과 Esc. 목업 골격 `#dialog.backdrop > .dialog`(mock/index.html:689-698)를 그대로 쓴다.
  * CSS 의 다이얼로그 규칙이 `#dialog …` 로 스코프돼 있으므로 컨테이너 id 는 반드시 `dialog` 다.
  *
@@ -35,20 +37,32 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { FOCUSABLE_SELECTOR, isRendered, openerChain, pickReturnFocus, type FocusNode } from './focus.ts';
 import { watchDetachedTarget } from './returnFocusWatch.ts';
 import { DeleteWorktreeDialog } from './DeleteWorktreeDialog.tsx';
+import { GroupDeleteDialog } from './GroupDeleteDialog.tsx';
+import { GroupEditDialog } from './GroupEditDialog.tsx';
+import { ProjectDeleteDialog } from './ProjectDeleteDialog.tsx';
+import { ProjectDialog } from './ProjectDialog.tsx';
 import { SessionDialog } from './SessionDialog.tsx';
 import { SettingsDialog } from './SettingsDialog.tsx';
 import { WorktreeDialog } from './WorktreeDialog.tsx';
 
 /** 추가 인자 없이 여는 다이얼로그 종류. */
-export type PlainDialogKind = 'worktree' | 'session' | 'settings';
+export type PlainDialogKind = 'worktree' | 'session' | 'settings' | 'project-create';
+
+/** 대상 프로젝트 id 가 필요한 종류. */
+export type ProjectDialogKind = 'project-edit' | 'project-delete';
+
+/** 대상 그룹 id 가 필요한 종류. */
+export type GroupDialogKind = 'group-edit' | 'group-delete';
 
 /** 열 수 있는 다이얼로그 종류 전부. */
-export type DialogKind = PlainDialogKind | 'worktree-delete';
+export type DialogKind = PlainDialogKind | ProjectDialogKind | GroupDialogKind | 'worktree-delete';
 
-/** 열림 이벤트의 detail. `worktree-delete` 만 대상 id 가 필요하다. */
+/** 열림 이벤트의 detail. 삭제·편집 다이얼로그는 대상 id 가 필요하다. */
 export type DialogRequest =
   | { kind: PlainDialogKind }
-  | { kind: 'worktree-delete'; worktreeId: string };
+  | { kind: 'worktree-delete'; worktreeId: string }
+  | { kind: ProjectDialogKind; projectId: string }
+  | { kind: GroupDialogKind; groupId: string };
 
 /** 열림 이벤트 채널 이름. 호출부는 `openDialog()` 를 쓰면 문자열을 몰라도 된다. */
 export const DIALOG_EVENT = 'graph-pi:dialog';
@@ -67,12 +81,29 @@ export function openWorktreeDeleteDialog(worktreeId: string): void {
   );
 }
 
+/** 프로젝트 편집·삭제 대화상자를 연다(사이드바 `⋯`·`삭제 실패 · 다시 시도`). */
+export function openProjectDialog(kind: ProjectDialogKind, projectId: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<DialogRequest>(DIALOG_EVENT, { detail: { kind, projectId } }));
+}
+
+/** 그룹 편집·삭제 대화상자를 연다(사이드바 그룹 `⋯`). */
+export function openGroupDialog(kind: GroupDialogKind, groupId: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<DialogRequest>(DIALOG_EVENT, { detail: { kind, groupId } }));
+}
+
 /** 목업 `openDialog` 의 title·size(목업 :2331-2336, :2345, :2537, :2300, :2665). */
 const DIALOG_META: Record<DialogKind, { title: string; size: string }> = {
   worktree: { title: '워크트리 추가', size: 'dialog-wide' },
   session: { title: '새 Pi 세션', size: '' },
   settings: { title: '앱 설정', size: 'dialog-wide' },
   'worktree-delete': { title: '워크트리 삭제', size: '' },
+  'project-create': { title: '새 프로젝트', size: 'dialog-xl' },
+  'project-edit': { title: '프로젝트 편집', size: 'dialog-wide' },
+  'project-delete': { title: '프로젝트 삭제', size: 'dialog-wide' },
+  'group-edit': { title: '그룹 편집', size: '' },
+  'group-delete': { title: '그룹 삭제', size: 'dialog-wide' },
 };
 
 /** 제목 요소 id. 다이얼로그는 한 번에 하나만 열리므로 고정 id 로 충분하다(aria-labelledby 대상). */
@@ -143,7 +174,7 @@ function cycleFocus(card: HTMLElement, backwards: boolean): boolean {
 }
 
 function isPlainDialogKind(value: unknown): value is PlainDialogKind {
-  return value === 'worktree' || value === 'session' || value === 'settings';
+  return value === 'worktree' || value === 'session' || value === 'settings' || value === 'project-create';
 }
 
 /**
@@ -185,7 +216,7 @@ function toDialogRequest(detail: unknown): DialogRequest | null {
   if (isPlainDialogKind(detail)) return { kind: detail };
   if (typeof detail !== 'object' || detail === null) return null;
   // SAFETY: 이벤트 detail 은 unknown 이다. 필드 존재를 런타임에 확인한 뒤에만 좁힌다.
-  const record = detail as { kind?: unknown; worktreeId?: unknown };
+  const record = detail as { kind?: unknown; worktreeId?: unknown; projectId?: unknown; groupId?: unknown };
   if (
     record.kind === 'worktree-delete' &&
     typeof record.worktreeId === 'string' &&
@@ -193,12 +224,20 @@ function toDialogRequest(detail: unknown): DialogRequest | null {
   ) {
     return { kind: 'worktree-delete', worktreeId: record.worktreeId };
   }
+  if ((record.kind === 'project-edit' || record.kind === 'project-delete') && typeof record.projectId === 'string' && record.projectId !== '') {
+    return { kind: record.kind, projectId: record.projectId };
+  }
+  if ((record.kind === 'group-edit' || record.kind === 'group-delete') && typeof record.groupId === 'string' && record.groupId !== '') {
+    return { kind: record.kind, groupId: record.groupId };
+  }
   if (isPlainDialogKind(record.kind)) return { kind: record.kind };
   return null;
 }
 
 export function DialogHost(): ReactElement {
   const [open, setOpen] = useState<DialogRequest | null>(null);
+  /** 대화상자가 제목을 바꾸고 싶을 때(예: 프로젝트 삭제 완료). 다른 대화상자가 열리면 비운다. */
+  const [titleOverride, setTitleOverride] = useState<string | null>(null);
   /** 포커스 순환 범위이자 진입점인 카드(`.dialog`). */
   const cardRef = useRef<HTMLDivElement | null>(null);
   /** 배경 차단 대상(`#dialog`) — 그 형제들을 inert 로 만든다. */
@@ -224,6 +263,7 @@ export function DialogHost(): ReactElement {
           active instanceof HTMLElement && active !== document.body && active !== document.documentElement;
         openerChainRef.current = usable ? openerChain(active) : [];
       }
+      setTitleOverride(null);
       setOpen(request);
     };
     window.addEventListener(DIALOG_EVENT, onOpen);
@@ -325,8 +365,13 @@ export function DialogHost(): ReactElement {
         tabIndex={-1}
         onKeyDown={onCardKeyDown}
       >
-        <h2 id={TITLE_ID}>{meta.title}</h2>
+        <h2 id={TITLE_ID}>{titleOverride ?? meta.title}</h2>
         {open.kind === 'worktree' ? <WorktreeDialog onClose={close} /> : null}
+        {open.kind === 'project-create' ? <ProjectDialog mode="create" onClose={close} /> : null}
+        {open.kind === 'project-edit' ? <ProjectDialog mode="edit" projectId={open.projectId} onClose={close} /> : null}
+        {open.kind === 'project-delete' ? <ProjectDeleteDialog projectId={open.projectId} onClose={close} onTitle={setTitleOverride} /> : null}
+        {open.kind === 'group-edit' ? <GroupEditDialog groupId={open.groupId} onClose={close} /> : null}
+        {open.kind === 'group-delete' ? <GroupDeleteDialog groupId={open.groupId} onClose={close} /> : null}
         {open.kind === 'session' ? <SessionDialog onClose={close} /> : null}
         {open.kind === 'settings' ? <SettingsDialog onClose={close} /> : null}
         {open.kind === 'worktree-delete' ? (

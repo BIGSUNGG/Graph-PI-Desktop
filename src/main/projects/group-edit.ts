@@ -3,7 +3,7 @@
  * 이동은 상태 기록만 바꾼다: 그룹 폴더(`<프로젝트 폴더>/<그룹 슬러그>`)·허브 세션·워크트리는 그대로다.
  * 이름 변경도 폴더를 옮기지 않는다(허브 세션의 cwd 가 폴더이기 때문).
  */
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { GROUP_NAME_DUPLICATE_MESSAGE, GROUP_NAME_EMPTY_MESSAGE, validateGroupName } from '../../shared/bots/names.ts';
 import type { GroupMoveRequest, GroupUpdateRequest } from '../../shared/contract/bots.ts';
 import type { MutationResult } from '../../shared/contract/index.ts';
@@ -27,11 +27,23 @@ export type GroupEditDeps = {
   projects: ProjectStore;
   /** 워크트리 id → 그 워크트리를 만든 저장소 경로. 모르면 null(그 워크트리는 저장소 검사에서 빠진다). */
   repoPathOfWorktree(worktreeId: string): string | null;
+  /** 그룹 삭제가 허브·세션 터미널을 닫는다(이미 없으면 무시). */
+  closeTerminal(terminalId: string): Promise<unknown>;
+  /** 앱이 Orca 에 등록한 그룹 폴더 저장소를 숨긴다(이미 없으면 무시). */
+  hideRepo(repoId: string): Promise<unknown>;
+  /** 빈 폴더만 지운다. 앱이 만들지 않은 파일이 있으면 그대로 둔다. */
+  removeFolderIfEmpty(path: string): Promise<void>;
 };
 
 export type GroupEditor = {
   move(request: GroupMoveRequest): Promise<MutationResult>;
   update(request: GroupUpdateRequest): Promise<MutationResult>;
+  /**
+   * 그룹 기록을 지운다. 워크트리는 호출한 쪽이 먼저 `worktree:remove` 로 지운다(Orca 가 지우지 못하면 여기까지 오지 않는다).
+   * 허브·세션 터미널을 닫고, 앱이 만든 그룹 폴더(프로젝트 폴더 아래의 빈 폴더)와 폴더 저장소 등록을 걷는다.
+   * 세션 기록(JSONL)과 하네스 상태는 히스토리에 남긴다.
+   */
+  remove(groupId: string): Promise<MutationResult>;
 };
 
 export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
@@ -69,7 +81,7 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
           return fail(moveNameClashMessage(target.name));
         }
       }
-      await groups.setProject(group.id, request.projectId);
+      if (request.dryRun !== true) await groups.setProject(group.id, request.projectId);
       return { ok: true, error: null };
     },
 
@@ -88,6 +100,25 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
       // 부모 저장소는 `프로젝트 없음` 그룹만 고친다(프로젝트 그룹은 프로젝트 편집에서 저장소를 관리한다, 결정 24).
       const parentRepo = group.projectId === null ? request.parentRepo : undefined;
       await groups.update(group.id, { name, note: request.note, ...(parentRepo === undefined ? {} : { parentRepo }) });
+      return { ok: true, error: null };
+    },
+
+    async remove(groupId) {
+      const group = groups.get(groupId);
+      if (group === null) return fail(GROUP_MISSING_MESSAGE);
+      const project = group.projectId === null ? null : projects.get(group.projectId);
+      if (project !== null && project.deleting !== null) return fail(GROUP_PROJECT_DELETING_MESSAGE);
+      // 터미널·폴더 정리는 부수 작업이다. 실패해도 그룹 기록 삭제를 막지 않는다(다시 지울 그룹이 남지 않게).
+      const terminals = [group.hubTerminalId, ...Object.values(group.sessionTerminals), ...Object.values(group.worktreeTerminals)];
+      for (const terminalId of new Set(terminals)) {
+        if (terminalId !== null) await deps.closeTerminal(terminalId).catch(() => undefined);
+      }
+      await groups.remove(groupId);
+      if (group.hubRepoId !== null) await deps.hideRepo(group.hubRepoId).catch(() => undefined);
+      // 앱이 만든 그룹 폴더(프로젝트 폴더 바로 아래)만 걷는다. 옛 그룹 폴더나 사용자 폴더는 건드리지 않는다.
+      if (project !== null && group.hubCwd !== '' && repoPathKey(dirname(group.hubCwd)) === repoPathKey(project.folder)) {
+        await deps.removeFolderIfEmpty(group.hubCwd).catch(() => undefined);
+      }
       return { ok: true, error: null };
     },
   };

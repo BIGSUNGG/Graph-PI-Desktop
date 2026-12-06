@@ -8,6 +8,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, SelectOption } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
+import { appFolderRepoIds, visibleOrcaProjects } from '../state/project-tree.ts';
 import { ComboSelect } from './ComboSelect.tsx';
 // 순환 import 처럼 보이지만, 이 함수는 클릭 시점에만 쓰인다(모듈 평가 중에는 접근하지 않는다).
 import { openWorktreeDeleteDialog } from './DialogHost.tsx';
@@ -36,10 +37,12 @@ async function invoke<K extends IpcChannel>(
 }
 
 export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
-  const { orca, selection } = useApp();
+  const { orca, selection, status } = useApp();
   const group = useSelectedGroup();
   const worktrees = useVisibleWorktrees();
-  const [repo, setRepo] = useState<string>(orca.projects[0]?.id ?? '');
+  // 앱이 만든 프로젝트·그룹 폴더 저장소는 사용자의 저장소가 아니라서 고르는 목록에서 뺀다.
+  const repos = visibleOrcaProjects(orca.projects, appFolderRepoIds(status?.projects ?? [], status?.groups ?? []));
+  const [repo, setRepo] = useState<string>(repos[0]?.id ?? '');
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('');
   const [base, setBase] = useState('main');
@@ -120,11 +123,11 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
               <ComboSelect
                 label="레포지토리"
                 value={repo}
-                options={orca.projects.map((project) => ({
+                options={repos.map((project) => ({
                   value: project.id,
                   label: `${project.displayName} · ${project.path}`,
                 }))}
-                placeholder={orca.projects.length === 0 ? '프로젝트 없음' : '저장소 선택'}
+                placeholder={repos.length === 0 ? '프로젝트 없음' : '저장소 선택'}
                 onChange={(next) => {
                   setRepo(next);
                   setError(null);

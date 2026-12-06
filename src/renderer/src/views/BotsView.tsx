@@ -14,13 +14,13 @@ import { clockOf } from '../board/layout.ts';
 import { QuestionCardBody } from '../chat/QuestionCards.tsx';
 import { readApi } from '../chat/MessageStream.tsx';
 import { refMenuKeyAction } from '../chat/refMenuKeys.ts';
-import { useApp, useDispatch } from '../state/hooks.ts';
+import { openDialog } from '../dialogs/DialogHost.tsx';
+import { useApp } from '../state/hooks.ts';
 import { botBanner, botPill, composerPlaceholder, selectedProjectId } from '../state/projects.ts';
 import { insertMention, keepsDraft, mentionCandidates, mentionToken, participantKindLabel, replaceLeadingMention } from './bots-input.ts';
 
 export function BotsView(): ReactElement {
   const { status, settings, rooms } = useApp();
-  const actions = useDispatch();
   const projects = status?.projects ?? [];
   const projectId = selectedProjectId(projects, settings.lastProjectId);
   const project = projects.find((candidate) => candidate.id === projectId) ?? null;
@@ -151,21 +151,6 @@ export function BotsView(): ReactElement {
     <div className="chat">
       <div className="chat-side">
         <div className="side-head">참가자</div>
-        {projects.length === 0 ? null : (
-          <select
-            aria-label="프로젝트"
-            value={projectId ?? ''}
-            onChange={(event) => {
-              actions.selectProject(event.target.value);
-            }}
-          >
-            {projects.map((candidate) => (
-              <option key={candidate.id} value={candidate.id}>
-                {candidate.name}
-              </option>
-            ))}
-          </select>
-        )}
         <div id="bots-list">
           {participants
             .filter((participant) => participant.kind !== 'user')
@@ -224,7 +209,20 @@ export function BotsView(): ReactElement {
         )}
         <div className="chat-log room-log" id="bots-log" role="log" aria-label="Bots 방" ref={logRef}>
           {project === null ? (
-            <p className="empty">프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.</p>
+            <p className="empty">
+              프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.
+              <br />
+              <button
+                className="btn primary"
+                type="button"
+                id="bots-project-new"
+                onClick={() => {
+                  openDialog('project-create');
+                }}
+              >
+                새 프로젝트
+              </button>
+            </p>
           ) : room === null || room.entries.length === 0 ? (
             <p className="empty">아직 대화가 없습니다. 봇에게 무엇을 만들지 알려 주세요.</p>
           ) : (

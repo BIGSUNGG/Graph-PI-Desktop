@@ -21,6 +21,10 @@ import type {
   ProjectDeletePreviewResult,
   ProjectDeleteRequest,
   ProjectDeleteResult,
+  ProjectCheckRepoRequest,
+  ProjectCheckRepoResult,
+  ProjectRepoUsageRequest,
+  ProjectRepoUsageResult,
   ProjectRestartBotRequest,
   ProjectUpdateRequest,
 } from './bots.ts';
@@ -120,6 +124,8 @@ export type IpcRequests = {
   'project:create': { req: ProjectCreateRequest; res: ProjectCreateResult };
   'project:update': { req: ProjectUpdateRequest; res: MutationResult };
   'project:restart-bot': { req: ProjectRestartBotRequest; res: MutationResult };
+  'project:check-repo': { req: ProjectCheckRepoRequest; res: ProjectCheckRepoResult };
+  'project:repo-usage': { req: ProjectRepoUsageRequest; res: ProjectRepoUsageResult };
   'project:delete-preview': { req: ProjectDeletePreviewRequest; res: ProjectDeletePreviewResult };
   'project:delete': { req: ProjectDeleteRequest; res: ProjectDeleteResult };
   'group:move': { req: GroupMoveRequest; res: MutationResult };

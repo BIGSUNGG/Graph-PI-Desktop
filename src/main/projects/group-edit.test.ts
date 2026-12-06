@@ -34,8 +34,20 @@ async function setup() {
     repos: [{ path: WEB, orcaRepoId: 'r-web' }, { path: API, orcaRepoId: 'r-api' }],
   });
   const repoOf: Record<string, string> = { 'wt-web': WEB, 'wt-api': API };
-  const editor = createGroupEditor({ groups, projects, repoPathOfWorktree: (id) => repoOf[id] ?? null });
-  return { groups, projects, nimbus, ops, editor, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  const calls: string[] = [];
+  const cleanupDeps = {
+    closeTerminal: async (terminalId: string) => {
+      calls.push(`close ${terminalId}`);
+    },
+    hideRepo: async (repoId: string) => {
+      calls.push(`hide ${repoId}`);
+    },
+    removeFolderIfEmpty: async (path: string) => {
+      calls.push(`rmdir ${path}`);
+    },
+  };
+  const editor = createGroupEditor({ groups, projects, repoPathOfWorktree: (id) => repoOf[id] ?? null, ...cleanupDeps });
+  return { groups, projects, nimbus, ops, editor, calls, cleanupDeps, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const BASE = { name: '로그인', note: '', parentRepo: 'C:/legacy', hubCwd: 'C:/ws/nimbus/login' };
@@ -82,10 +94,10 @@ test('이동: 워크트리가 쓰는 저장소가 대상 프로젝트에 없으�
 });
 
 test('이동: 저장소 경로 비교는 대소문자·끝 구분자를 무시한다(Windows)', async () => {
-  const { groups, nimbus, ops, projects, cleanup } = await setup();
+  const { groups, nimbus, ops, projects, cleanupDeps, cleanup } = await setup();
   try {
     void ops;
-    const editor = createGroupEditor({ groups, projects, repoPathOfWorktree: () => 'C:/Repos/Web/' });
+    const editor = createGroupEditor({ groups, projects, repoPathOfWorktree: () => 'C:/Repos/Web/', ...cleanupDeps });
     const group = await groups.create(BASE);
     await groups.linkWorktree(group.id, 'wt-web', 'C:/wt/web');
     const result = await editor.move({ groupId: group.id, projectId: nimbus.id });
@@ -225,6 +237,83 @@ test('편집: 없는 그룹·삭제 중인 프로젝트의 그룹은 막는다',
     const group = await groups.create({ ...BASE, projectId: nimbus.id });
     await projects.setDeleting(nimbus.id, { startedAt: 'x', lastError: null });
     assert.deepEqual(await editor.update({ groupId: group.id, name: '새', note: '' }), { ok: false, error: GROUP_PROJECT_DELETING_MESSAGE });
+  } finally {
+    cleanup();
+  }
+});
+
+test('이동: dryRun 은 같은 검사를 하고 옮기지는 않는다(그룹 편집 대화상자의 즉시 오류)', async () => {
+  const { groups, nimbus, editor, cleanup } = await setup();
+  try {
+    const group = await groups.create(BASE);
+    await groups.linkWorktree(group.id, 'wt-api', 'C:/wt/api');
+    assert.deepEqual(await editor.move({ groupId: group.id, projectId: nimbus.id, dryRun: true }), {
+      ok: false,
+      error: moveRepoMissingMessage(['api'], 'Nimbus'),
+    });
+    const other = await groups.create({ ...BASE, name: '결제' });
+    assert.deepEqual(await editor.move({ groupId: other.id, projectId: nimbus.id, dryRun: true }), { ok: true, error: null });
+    assert.equal(groups.get(other.id)?.projectId, null, 'dryRun 은 프로젝트를 바꾸지 않는다');
+  } finally {
+    cleanup();
+  }
+});
+
+test('삭제: 허브·세션 터미널을 닫고 폴더 저장소를 숨기고 빈 그룹 폴더를 걷은 뒤 기록을 지운다', async () => {
+  const { groups, nimbus, editor, calls, cleanup } = await setup();
+  try {
+    const group = await groups.create({ ...BASE, projectId: nimbus.id, hubCwd: 'C:/ws/nimbus/login' });
+    await groups.setHubTerminal(group.id, 't-hub');
+    await groups.setSessionTerminal(group.id, 's-1', 't-s1');
+    await groups.setHubRepo(group.id, 'r-hub');
+    assert.deepEqual(await editor.remove(group.id), { ok: true, error: null });
+    assert.equal(groups.get(group.id), null);
+    assert.deepEqual(calls.slice().sort(), ['close t-hub', 'close t-s1', 'hide r-hub', 'rmdir C:/ws/nimbus/login']);
+  } finally {
+    cleanup();
+  }
+});
+
+test('삭제: 프로젝트 폴더 바로 아래가 아닌 그룹 폴더와 프로젝트 없음 그룹의 폴더는 건드리지 않는다', async () => {
+  const { groups, nimbus, editor, calls, cleanup } = await setup();
+  try {
+    const nested = await groups.create({ ...BASE, name: 'a', projectId: nimbus.id, hubCwd: 'C:/ws/nimbus/a/b' });
+    const legacy = await groups.create({ ...BASE, name: 'b', hubCwd: 'C:/ws/nimbus/legacy' });
+    await editor.remove(nested.id);
+    await editor.remove(legacy.id);
+    assert.deepEqual(calls, []);
+    assert.equal(groups.list().length, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('삭제: 없는 그룹과 삭제 중인 프로젝트의 그룹은 지우지 않고, 정리 실패는 기록 삭제를 막지 않는다', async () => {
+  const { groups, projects, nimbus, cleanupDeps, cleanup } = await setup();
+  try {
+    const failing = createGroupEditor({
+      groups,
+      projects,
+      repoPathOfWorktree: () => null,
+      closeTerminal: () => Promise.reject(new Error('닫지 못함')),
+      hideRepo: () => Promise.reject(new Error('숨기지 못함')),
+      removeFolderIfEmpty: () => Promise.reject(new Error('지우지 못함')),
+    });
+    assert.deepEqual(await failing.remove('nope'), { ok: false, error: GROUP_MISSING_MESSAGE });
+
+    const group = await groups.create({ ...BASE, projectId: nimbus.id, hubCwd: 'C:/ws/nimbus/login' });
+    await groups.setHubTerminal(group.id, 't-hub');
+    await groups.setHubRepo(group.id, 'r-hub');
+    await projects.setDeleting(nimbus.id, { startedAt: 's', lastError: null });
+    assert.deepEqual(await createGroupEditor({ groups, projects, repoPathOfWorktree: () => null, ...cleanupDeps }).remove(group.id), {
+      ok: false,
+      error: GROUP_PROJECT_DELETING_MESSAGE,
+    });
+    assert.ok(groups.get(group.id));
+
+    await projects.setDeleting(nimbus.id, null);
+    assert.deepEqual(await failing.remove(group.id), { ok: true, error: null });
+    assert.equal(groups.get(group.id), null);
   } finally {
     cleanup();
   }

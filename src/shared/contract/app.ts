@@ -68,6 +68,14 @@ export type GroupSummary = {
   worktreeNames: Record<string, string>;
   /** 허브가 바꾼 세션 표시 이름. */
   sessionNames: Record<string, string>;
+  /** 이 그룹이 쓰는 워크트리 id(프로젝트 그룹은 이것만 사이드바에 보인다). */
+  worktreeIds: string[];
+  /** `프로젝트 없음` 그룹의 부모 저장소(그룹 편집에서 고친다). 프로젝트 그룹은 비어 있다. */
+  parentRepo: string;
+  /** 그룹 폴더(허브 세션의 cwd). 그룹 편집이 안내 문구로 보여 준다. */
+  hubCwd: string;
+  /** 앱이 Orca 에 등록한 그룹 폴더 저장소. 사이드바·워크트리 목록에서 숨긴다. */
+  hubRepoId: string | null;
 };
 
 export type AppStatus = {

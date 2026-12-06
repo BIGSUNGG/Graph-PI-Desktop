@@ -7,7 +7,7 @@ import { launchRoleSession } from './pi/launch.ts';
 import { createProjectService } from './projects/service.ts';
 import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
-import { projectServiceDeps, worktreeRepoPathOf } from './projects/wire.ts';
+import { projectServiceDeps, removeFolderIfEmptyOnDisk, worktreeRepoPathOf } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
 import { createIndexService } from './db/index.ts';
@@ -109,7 +109,14 @@ void app.whenReady().then(() => {
     },
   };
   const projectDelete = projectDeleteDeps({ projects, groups, orca, files: () => pi.files(), harness });
-  const groupEditor = createGroupEditor({ groups, projects, repoPathOfWorktree: worktreeRepoPathOf(orca) });
+  const groupEditor = createGroupEditor({
+    groups,
+    projects,
+    repoPathOfWorktree: worktreeRepoPathOf(orca),
+    closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
+    hideRepo: (repoId) => orca.hideRepo(repoId),
+    removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
+  });
   const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath });
   const resumer = createRoleResumer({
     projects,

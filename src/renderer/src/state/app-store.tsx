@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -30,6 +31,7 @@ import type {
 } from '../../../shared/contract/index.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
 import { acceptsHarnessPush } from './harness-push.ts';
+import { projectIdOfGroup } from './project-tree.ts';
 import { selectedProjectId } from './projects.ts';
 import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
@@ -198,6 +200,9 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
   const groupId = state.settings.lastGroupId;
   const projectId = selectedProjectId(state.status?.projects ?? [], state.settings.lastProjectId);
   const roomRevision = projectId === null ? 0 : (state.botsRevision[projectId] ?? 0);
+  // 액션은 한 번만 만든다. 그룹을 고를 때 소속 프로젝트를 찾으려면 최신 상태가 필요해 ref 로 읽는다.
+  const latest = useRef(state);
+  latest.current = state;
 
   useEffect(() => {
     const client = readApi();
@@ -276,6 +281,13 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         if (selection.kind === 'group') {
           dispatch({ type: 'patchSettings', patch: { lastGroupId: selection.groupId } });
           persistSettings({ lastGroupId: selection.groupId });
+        }
+        // 프로젝트의 그룹·워크트리·세션을 고르면 그 프로젝트도 고른 것이다. `프로젝트 없음` 그룹은 고른 프로젝트를 그대로 둔다(결정 9).
+        const groupId = selection.kind === 'group' ? selection.groupId : latest.current.settings.lastGroupId;
+        const owner = projectIdOfGroup(latest.current.status?.groups ?? [], groupId);
+        if (owner !== null && owner !== latest.current.settings.lastProjectId) {
+          dispatch({ type: 'patchSettings', patch: { lastProjectId: owner } });
+          persistSettings({ lastProjectId: owner });
         }
       },
       setView: (view) => {
