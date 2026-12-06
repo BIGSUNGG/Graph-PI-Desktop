@@ -1,6 +1,6 @@
 /**
  * 좌측 레일 내비게이션. 목업 `nav.nav` + 5× `button.nav-item` + 개수 배지(mock/index.html:608-613).
- * `Bots` 는 목업처럼 목록 맨 위다(프로젝트 봇과 대화하는 진입점). 배지는 지금 프로젝트의 답을 기다리는 질문 수다.
+ * `Bots` 는 목업처럼 목록 맨 위다(프로젝트 봇과 대화하는 진입점). 배지는 지금 프로젝트의 답을 기다리는 질문 수다(main 이 `AppStatus.pendingQuestions` 에 싣는다. 방을 열지 않아도 센다).
  *
  * - 탭 라벨은 e2e 계약대로 `보드`/`대화`/`오케스트레이션`/`히스토리` 를 유지한다
  *   (e2e/app.spec.ts:24-26, e2e/flows.spec.ts:11-16). 목업 문구(`상태 보드`/`채팅`) 대신 고정 라벨을 쓴다.
@@ -87,7 +87,7 @@ const NAV_ITEMS: readonly NavItem[] = [
 const NAV_IDS: readonly ViewId[] = NAV_ITEMS.map((item) => item.id);
 
 export function ViewSwitch(): ReactElement {
-  const { settings, index, orca, status, rooms } = useApp();
+  const { settings, index, orca, status } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
   const sessions = useSessions(group === null ? null : group.id);
@@ -95,7 +95,7 @@ export function ViewSwitch(): ReactElement {
   // 실데이터에서만 계산한다. 그룹·Orca·인덱스가 없으면 0 이다(목업처럼 0 을 표시).
   const projectId = selectedProjectId(status?.projects ?? [], settings.lastProjectId);
   const counts: Record<ViewId, number> = {
-    bots: projectId === null ? 0 : (rooms[projectId]?.pendingQuestions ?? 0),
+    bots: projectId === null ? 0 : (status?.pendingQuestions.byProject[projectId] ?? 0),
     board: sessions.length,
     chat: sessions.filter((session) => session.state === 'running').length,
     orchestration: orca.orchestration.runs.length,

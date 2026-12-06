@@ -20,6 +20,7 @@ import {
 import type { AgentCommandRecord, AgentMessageRecord, HarnessSnapshot, QuestionRecord } from '../../shared/contract/harness.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import { hubName, ROOM_BOT, ROOM_USER, sessionName } from '../../shared/bots/names.ts';
+import { countPending } from '../state/question-counts.ts';
 
 export type RoomGroup = {
   id: string;
@@ -270,6 +271,6 @@ export function buildRoom(input: RoomInput): BotsRoomView {
     projectId: input.project.id,
     participants: roster.participants,
     entries,
-    pendingQuestions: questions.filter(({ record }) => record.status === 'pending').length,
+    pendingQuestions: countPending(questions.map(({ record }) => record)),
   };
 }

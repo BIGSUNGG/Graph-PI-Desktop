@@ -41,6 +41,16 @@ function worktreeDot(rows: SessionTreeRow[]): 'running' | 'failed' | 'done' {
   return 'done';
 }
 
+/** 답을 기다리는 질문 수 배지(AI-04). 그룹·프로젝트 머리에 선택과 무관하게 붙는다. 0 이면 그리지 않는다. */
+function QuestionBadge({ count }: { count: number }): ReactElement | null {
+  if (count <= 0) return null;
+  return (
+    <span className="grp-q" data-question-count={count} title={`답을 기다리는 질문 ${String(count)}건`}>
+      {`질문 ${String(count)}`}
+    </span>
+  );
+}
+
 /** 사이드바에 그리는 그룹 한 줄. 편집(⋯)은 그룹 정의가 있는 그룹만 한다. */
 type SidebarGroup = { id: string; name: string; note: string; editable: boolean };
 
@@ -183,6 +193,7 @@ export function Sidebar(): ReactElement {
   const status = useApp().status;
   const settings = useApp().settings;
   const projects = status?.projects ?? [];
+  const pendingQuestions = status?.pendingQuestions ?? { byGroup: {}, byProject: {} };
   const summaries = status?.groups ?? [];
   const selectedProject = selectedProjectId(projects, settings.lastProjectId);
   const tree = buildProjectTree(projects, summaries);
@@ -240,6 +251,7 @@ export function Sidebar(): ReactElement {
           ) : (
             <SlotBadges slots={[]} />
           )}
+          <QuestionBadge count={pendingQuestions.byGroup[group.id] ?? 0} />
           {/* UX-08: 선택하지 않은 그룹은 워크트리 목록을 읽지 않고, Orca 미연결(reachable=false)
               이면 활성 그룹도 읽지 못한다. 모르는 수(0)는 그리지 않는다. */}
           {isActive && orca.reachable ? <b>{groupWorktrees.length}</b> : null}
@@ -307,6 +319,7 @@ export function Sidebar(): ReactElement {
               !
             </span>
           )}
+          <QuestionBadge count={pendingQuestions.byProject[project.id] ?? 0} />
           <b>{node.groups.length}</b>
         </button>
         <button

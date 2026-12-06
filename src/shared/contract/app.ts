@@ -78,6 +78,15 @@ export type GroupSummary = {
   hubRepoId: string | null;
 };
 
+/**
+ * 답을 기다리는(`pending`) 질문 수(AI-04). main 이 상태 파일을 읽을 때마다 갱신해 상태에 싣는다. 항목이 없으면 0 이다.
+ * 그룹 = 그 그룹의 질문, 프로젝트 = 프로젝트 범위 질문(봇의 `ask`) + 소속 그룹의 합(Bots 방의 `pendingQuestions` 와 같은 정의).
+ */
+export type PendingQuestionCounts = {
+  byGroup: Record<string, number>;
+  byProject: Record<string, number>;
+};
+
 export type AppStatus = {
   /** Orca CLI 응답 여부. 마지막 폴링 결과. */
   orca: 'ok' | 'offline' | 'unknown';
@@ -86,6 +95,8 @@ export type AppStatus = {
   /** 저장된 프로젝트 목록(`projects.json`). 삭제 중인 프로젝트도 포함한다(`deleting`). */
   projects: Project[];
   harness: HarnessAvailability;
+  /** 선택과 무관하게 모든 그룹·프로젝트의 질문 대기 수. 사이드바 머리와 Bots 탭이 읽는다. */
+  pendingQuestions: PendingQuestionCounts;
   /** Orca CLI 실행 파일 경로(설정·환경변수 반영). */
   orcaBin: string;
   banner: Banner | null;

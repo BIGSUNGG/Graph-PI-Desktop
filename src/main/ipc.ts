@@ -56,6 +56,7 @@ import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import { sessionTerminalOf, type GroupRecord, type GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
+import { createQuestionCounts } from './state/question-counts.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
 import type { DeleteProjectDeps } from './projects/delete.ts';
 import type { GroupEditor } from './projects/group-edit.ts';
@@ -294,7 +295,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       }
 
       // 전달·실패가 두 채팅에 바로 보여야 하므로 전이가 끝난 스냅샷을 민다.
-      push({ type: 'harness', groupId, snapshot: await harness.readSnapshot(groupId) });
+      await pushHarness(groupId);
       if (projectId !== null) push({ type: 'bots', projectId });
     } finally {
       delivering.delete(groupId);
@@ -404,7 +405,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       },
     );
     if (executed > 0) {
-      push({ type: 'harness', groupId, snapshot: await harness.readSnapshot(groupId) });
+      await pushHarness(groupId);
       // 이름 변경은 그룹 파일 별칭이라, 상태를 다시 밀지 않으면 렌더러가 옛 이름을 계속 그린다.
       push({ type: 'status', status: await statusOf() });
     }
@@ -429,9 +430,28 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       })),
       projects: projects.list(),
       harness: harnessState,
+      pendingQuestions: questionCounts.snapshot(groups.list(), projects.list()),
       orcaBin: orcaBin(),
       banner: bannerFor(snapshot, harnessState),
     };
+  };
+
+  /** 질문 대기 수(AI-04). 모든 그룹·프로젝트 상태 파일의 `pending` 질문을 센다 — 렌더러가 그룹마다 스냅샷을 읽지 않는다. */
+  const questionCounts = createQuestionCounts();
+  /** 바뀐 수를 화면에 알린다. 상태가 같으면 다시 밀지 않는다. */
+  const pushStatusIf = async (changed: boolean): Promise<void> => {
+    if (changed) push({ type: 'status', status: await statusOf() });
+  };
+  /** 그룹 스냅샷을 밀고, 질문 대기 수가 바뀌었으면 상태도 한 번 민다. 그룹 스냅샷을 미는 모든 곳이 이것을 쓴다. */
+  const pushHarness = async (groupId: string): Promise<void> => {
+    const snapshot = await harness.readSnapshot(groupId);
+    push({ type: 'harness', groupId, snapshot });
+    await pushStatusIf(questionCounts.setGroup(groupId, snapshot.questions));
+  };
+  /** 프로젝트 상태 파일(봇의 질문)의 수를 다시 읽는다. */
+  const refreshProjectQuestions = async (projectId: string): Promise<void> => {
+    const snapshot = await harness.readProjectSnapshot(projectId);
+    await pushStatusIf(questionCounts.setProject(projectId, snapshot.questions));
   };
 
   const handle = <K extends IpcChannel>(
@@ -574,7 +594,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       },
     );
     if (started.length === 0) return;
-    push({ type: 'harness', groupId, snapshot: await harness.readSnapshot(groupId) });
+    await pushHarness(groupId);
   };
 
   // 선택된 그룹 하나가 아니라 모든 그룹을 돌본다 — 봇이 만든 그룹은 선택되지 않아도 전달·실행되어야 한다(검토 C5).
@@ -608,7 +628,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (current !== previous) {
       seenState.set(groupId, current);
       // 렌더러는 선택된 그룹의 푸시만 적용한다(검토 H4) — 다른 그룹의 푸시는 무시되므로 그룹 id 를 싣는다.
-      if (current >= 0) push({ type: 'harness', groupId, snapshot: await harness.readSnapshot(groupId) });
+      if (current >= 0) await pushHarness(groupId);
     }
     await rememberSessions(groupId, ensure, reuseScan);
   };
@@ -622,6 +642,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const signature = (await Promise.all(files.map((file) => mtimeOf(file)))).join('|');
     if (seenRoom.get(projectId) === signature) return;
     seenRoom.set(projectId, signature);
+    await refreshProjectQuestions(projectId);
     push({ type: 'bots', projectId });
   };
   // 그룹이 여럿이면 한 주기가 3초를 넘을 수 있어 겹치지 않게 한다. 그룹 하나의 실패가 나머지를 막지 않는다.
@@ -709,6 +730,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // ── 하네스(Goal/List/Loop/Audit/TODO/질문/메시지) ──────────────
   handle('harness:snapshot', async ({ groupId }) => {
     const snapshot = await harness.readSnapshot(groupId);
+    await pushStatusIf(questionCounts.setGroup(groupId, snapshot.questions));
     // 화면이 스냅샷을 받은 뒤 대기 메시지를 전달한다(수용기준 24). 응답을 막지 않으려고 기다리지 않는다.
     void deliverMessages(groupId).catch(() => undefined);
     void deliverCommands(groupId).catch((error: unknown) => { console.error('[deliverCommands]', error); });
@@ -720,11 +742,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     // 답변은 기록만 하고 끝나지 않는다 — 질문한 세션이 이어서 진행해야 한다(SPEC-hub §26).
     if (answered.scope.kind === 'project') {
       const failure = await resumeProjectAsker(answered.scope.projectId, answered.question);
+      await refreshProjectQuestions(answered.scope.projectId);
       push({ type: 'bots', projectId: answered.scope.projectId });
       return answerResult(failure);
     }
     const failure = await resumeAfterAnswer(answered.scope.groupId, answered.question);
-    push({ type: 'harness', groupId: answered.scope.groupId, snapshot: await harness.readSnapshot(answered.scope.groupId) });
+    await pushHarness(answered.scope.groupId);
     const owner = groups.get(answered.scope.groupId)?.projectId ?? null;
     if (owner !== null) push({ type: 'bots', projectId: owner });
     // 프로젝트 그룹의 허브·세션을 이어 가지 못한 사유도 방 답변과 같이 알린다(검토 M-2).

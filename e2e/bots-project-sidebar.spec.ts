@@ -2,8 +2,10 @@
  * 사이드바 프로젝트 트리·`프로젝트 없음` 구역·그룹 편집(옮기기)·그룹 삭제(결정 9·17·24, 단위 18).
  * 격리 데이터와 진짜 git 저장소를 쓴다(공용 시드: e2e/project-fixture.ts). Orca CLI 는 없는 파일이라 호출이 결정적으로 실패한다.
  */
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { defaultOrca, readGroups, withProjectApp, type SeedOptions } from './project-fixture.ts'
+import { defaultOrca, launchProjectApp, makeProjectFixture, readGroups, withProjectApp, type SeedOptions } from './project-fixture.ts'
 
 const dialog = '#dialog .dialog'
 
@@ -164,4 +166,69 @@ test('그룹 삭제: 워크트리가 없으면 그룹이 지워지고, Orca 가 
     await page.getByRole('button', { name: '취소' }).click()
     expect(readGroups(fx).map((group) => group.id)).toContain('g1')
   })
+})
+
+// AI-04: 질문 대기는 선택하지 않은 그룹·프로젝트의 머리에도 보인다. 상태 파일을 앱을 띄우기 전에 심고(그룹 g2·프로젝트 p2), 띄운 뒤 `프로젝트 없음` 그룹의 상태 파일을 새로 만든다.
+const AT = '2026-12-06T10:00:00.000Z'
+
+function writeJsonl(file: string, records: unknown[]): void {
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, `${records.map((record) => JSON.stringify(record)).join('\n')}\n`)
+}
+
+function question(scope: { groupId: string } | { projectId: string }, id: string, seq: number, status: 'pending' | 'answered'): unknown {
+  return {
+    type: 'question',
+    id,
+    ...scope,
+    seq,
+    at: AT,
+    schemaVersion: 1,
+    writer: 'fixture',
+    sessionId: 'sess-asker',
+    sequence: 1,
+    questions: [{ header: '저장소', question: '어느 저장소에 만들까요?', multiSelect: false, options: [{ label: 'web', description: '프런트엔드' }] }],
+    status,
+    answer: status === 'answered' ? { 0: ['web'] } : null,
+    createdAt: AT,
+    deliveredAt: null,
+    answeredAt: status === 'answered' ? AT : null,
+    answerAppliedAt: null,
+  }
+}
+
+test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가 보이고, Bots 탭은 고른 프로젝트의 합을 센다(AI-04)', async () => {
+  const fx = makeProjectFixture(SEED)
+  // g2(프로젝트 p2): 대기 1 + 답한 질문 1(세지 않는다). p2 의 봇 질문 대기 1. g1(선택된 그룹, 프로젝트 p1)은 질문 없음.
+  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending'), question({ groupId: 'g2' }, 'q-g2-done', 2, 'answered')])
+  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
+  const { app, page } = await launchProjectApp(fx)
+  try {
+    const wait = { timeout: 10_000 }
+    const groupBadge = (id: string) => page.locator(`.grp[data-group="${id}"] .grp-head .grp-q`)
+    const projectBadge = (id: string) => page.locator(`.proj-head[data-proj="${id}"] .grp-q`)
+    const botsTab = page.locator('.nav-item[data-view="bots"] b')
+
+    // 선택은 g1(p1)이다. 다른 프로젝트의 그룹 머리와 프로젝트 머리에 대기 수가 보인다.
+    await expect(groupBadge('g2')).toHaveText('질문 1', wait)
+    await expect(groupBadge('g2')).toHaveAttribute('title', '답을 기다리는 질문 1건')
+    await expect(projectBadge('p2')).toHaveText('질문 2', wait) // 그룹 1 + 프로젝트 봇 질문 1
+    await expect(groupBadge('g1')).toHaveCount(0)
+    await expect(projectBadge('p1')).toHaveCount(0)
+    await expect(page.locator('.proj.proj-none .proj-head .grp-q')).toHaveCount(0) // 구역 머리에는 붙이지 않는다.
+
+    // Bots 탭 수는 방을 열지 않아도 고른 프로젝트의 합이다(p1 = 0, p2 = 2). 모든 프로젝트의 합이 아니다.
+    await expect(botsTab).toHaveText('0')
+    await page.locator('.proj-head[data-proj="p2"]').click()
+    await expect(botsTab).toHaveText('2', wait)
+
+    // 앱이 떠 있는 동안 `프로젝트 없음` 그룹에 질문이 생기면 주기 동기화가 그 그룹 머리에 보인다. 프로젝트 합에는 들어가지 않는다.
+    writeJsonl(join(fx.data, 'groups', 'g0', 'state.jsonl'), [question({ groupId: 'g0' }, 'q-g0-open', 1, 'pending')])
+    await expect(groupBadge('g0')).toHaveText('질문 1', { timeout: 15_000 })
+    await expect(projectBadge('p1')).toHaveCount(0)
+    await expect(botsTab).toHaveText('2')
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
 })

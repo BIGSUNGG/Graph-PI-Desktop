@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { countPending, createQuestionCounts } from './question-counts.ts';
+
+const q = (status: 'pending' | 'answered' | 'canceled') => ({ status });
+
+const PROJECTS = [{ id: 'p1' }, { id: 'p2' }];
+const GROUPS = [
+  { id: 'g-a', projectId: 'p1' },
+  { id: 'g-b', projectId: 'p1' },
+  { id: 'g-c', projectId: 'p2' },
+  { id: 'g-loose', projectId: null },
+];
+
+test('pending 만 센다: 답한 질문·취소한 질문은 세지 않는다', () => {
+  assert.equal(countPending([q('pending'), q('answered'), q('canceled'), q('pending')]), 2);
+  assert.equal(countPending([]), 0);
+});
+
+test('그룹 수는 그 그룹의 pending 이고, 프로젝트 수는 프로젝트 범위 질문과 소속 그룹 수의 합이다', () => {
+  const counts = createQuestionCounts();
+  counts.setGroup('g-a', [q('pending'), q('answered')]);
+  counts.setGroup('g-b', [q('pending'), q('pending')]);
+  counts.setGroup('g-c', [q('answered')]);
+  counts.setGroup('g-loose', [q('pending')]);
+  counts.setProject('p1', [q('pending')]);
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS), {
+    byGroup: { 'g-a': 1, 'g-b': 2, 'g-loose': 1 },
+    byProject: { p1: 4 },
+  });
+});
+
+test('값이 바뀐 때만 true 를 돌려준다(없던 그룹이 0 이면 변화 없음)', () => {
+  const counts = createQuestionCounts();
+  assert.equal(counts.setGroup('g-a', []), false);
+  assert.equal(counts.setGroup('g-a', [q('pending')]), true);
+  assert.equal(counts.setGroup('g-a', [q('pending'), q('answered')]), false);
+  assert.equal(counts.setGroup('g-a', [q('answered')]), true);
+  assert.equal(counts.setProject('p1', [q('pending')]), true);
+  assert.equal(counts.setProject('p1', [q('pending')]), false);
+  assert.equal(counts.setProject('p1', []), true);
+});
+
+test('질문이 없으면 항목을 싣지 않는다', () => {
+  const counts = createQuestionCounts();
+  counts.setGroup('g-a', [q('answered')]);
+  counts.setProject('p1', []);
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS), { byGroup: {}, byProject: {} });
+});
+
+test('그룹을 다른 프로젝트로 옮기면 합이 따라가고, 프로젝트 없음으로 옮기면 어느 프로젝트 합에도 들지 않는다', () => {
+  const counts = createQuestionCounts();
+  counts.setGroup('g-a', [q('pending')]);
+  counts.setProject('p2', [q('pending')]);
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS).byProject, { p1: 1, p2: 1 });
+
+  const moved = GROUPS.map((group) => (group.id === 'g-a' ? { ...group, projectId: 'p2' } : group));
+  assert.deepEqual(counts.snapshot(moved, PROJECTS).byProject, { p2: 2 });
+
+  const loose = GROUPS.map((group) => (group.id === 'g-a' ? { ...group, projectId: null } : group));
+  const looseCounts = counts.snapshot(loose, PROJECTS);
+  assert.deepEqual(looseCounts.byProject, { p2: 1 });
+  assert.deepEqual(looseCounts.byGroup, { 'g-a': 1 });
+});
+
+test('지운 그룹·프로젝트는 빠지고, 없는 프로젝트를 가리키는 그룹은 그룹 수만 남는다', () => {
+  const counts = createQuestionCounts();
+  counts.setGroup('g-a', [q('pending')]);
+  counts.setGroup('g-c', [q('pending')]);
+  counts.setProject('p2', [q('pending')]);
+  assert.deepEqual(counts.snapshot(GROUPS.filter((group) => group.id !== 'g-a'), PROJECTS), {
+    byGroup: { 'g-c': 1 },
+    byProject: { p2: 2 },
+  });
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS.filter((project) => project.id !== 'p2')), {
+    byGroup: { 'g-a': 1, 'g-c': 1 },
+    byProject: { p1: 1 },
+  });
+});
+
+test('그룹을 다시 읽으면 새 값으로 바뀐다(답을 기록하면 줄어든다)', () => {
+  const counts = createQuestionCounts();
+  counts.setGroup('g-a', [q('pending'), q('pending')]);
+  counts.setGroup('g-a', [q('pending'), q('answered')]);
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS).byGroup, { 'g-a': 1 });
+});
