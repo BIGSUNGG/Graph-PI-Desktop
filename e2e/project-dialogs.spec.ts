@@ -2,12 +2,21 @@
  * 프로젝트 만들기·편집·삭제 대화상자(결정 10·11·16·21·33, 단위 18). 목업 `projectCreateDialog`·`projectEditDialog`·
  * `projectDeleteDialog` 와 같은 문구·동작을 격리 데이터로 확인한다(공용 시드: e2e/project-fixture.ts).
  *
- * 만들기의 성공 경로(Orca 에 폴더 저장소를 등록하고 봇을 띄움)는 사용자의 Orca 를 건드리므로 여기서 돌리지 않는다.
- * 대신 검증 오류와, Orca 등록이 실패했을 때 폴더를 되돌리고 프로젝트를 만들지 않는 경로를 확인한다(성공 경로는 service.test.ts).
+ * 사용자의 Orca 를 건드리지 않는다. 첫 테스트는 검증 오류와, Orca 등록이 실패했을 때 폴더를 되돌리고 프로젝트를 만들지 않는 경로를
+ * 본다(CLI 가 없는 파일이다). 만들기의 성공 경로(폴더 저장소 등록 → 봇 시작)는 가짜 Orca CLI(e2e/fake-orca.cjs)로 돌린다.
  */
 import { rmSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { exists, launchProjectApp, makeProjectFixture, readProjects, withProjectApp, type SeedOptions } from './project-fixture.ts'
+import { readFileSync } from 'node:fs'
+import {
+  exists,
+  launchProjectApp,
+  makeProjectFixture,
+  readFakeOrcaCalls,
+  readProjects,
+  withProjectApp,
+  type SeedOptions,
+} from './project-fixture.ts'
 
 const dialog = '#dialog .dialog'
 
@@ -75,6 +84,56 @@ test('새 프로젝트: 검증 오류를 보이고, Orca 등록이 실패하면 
     await page.getByRole('button', { name: '취소' }).click()
     await expect(page.locator('#dialog')).toBeHidden()
   })
+})
+
+test('새 프로젝트: 만들기에 성공하면 폴더·Orca 등록·프로젝트 기록·봇 시작이 모두 남고 사이드바에 보인다', async () => {
+  await withProjectApp(
+    SEED,
+    async (page, fx) => {
+      await page.getByRole('button', { name: '새 프로젝트', exact: true }).click()
+      await page.locator('#dlg-pname').fill('Fresh App')
+      await page.locator('#dlg-prepo').fill(fx.repoA)
+      await page.locator('#dlg-prepo-add').click()
+      await expect(page.locator('.del-item[data-repo]')).toHaveCount(1)
+      await page.locator('#dlg-ok').click()
+      await expect(page.locator('#dialog')).toBeHidden()
+
+      // 사이드바에 새 프로젝트가 보이고 선택된다(Bots 방이 그 프로젝트를 가리킨다).
+      await expect(page.locator('.proj-head[aria-pressed="true"]')).toContainText('Fresh App')
+      await expect(page.locator('#bots-who')).toHaveText('Fresh App')
+
+      // 프로젝트 기록: 작업 폴더(이름에서 만든 슬러그)·저장소·폴더 저장소 id·봇 세션과 터미널.
+      const created = readProjects(fx).find((project) => project.name === 'Fresh App')
+      expect(created).toBeDefined()
+      const norm = (value: string): string => value.replaceAll('\\', '/')
+      const folder = norm(`${fx.workspaces}/fresh-app`)
+      expect(created?.slug).toBe('fresh-app')
+      expect(norm(created?.folder ?? '')).toBe(folder)
+      expect(created?.repos.map((repo) => norm(repo.path))).toEqual([norm(fx.repoA)])
+      expect(created?.folderRepoId).toMatch(/^fake-repo-/)
+      expect(created?.botSessionId).toMatch(/^[0-9a-f-]{36}$/)
+      expect(created?.botTerminalId).toMatch(/^fake-term-/)
+      expect(exists(folder)).toBe(true)
+
+      // 봇 시작 지시문은 앱이 `launch/<세션 id>/` 에 쓴다. 시스템 프롬프트에 프로젝트 이름이 들어간다.
+      const system = readFileSync(`${fx.data}/launch/${created?.botSessionId}/system.md`, 'utf8')
+      expect(system).toContain('Fresh App')
+      expect(exists(`${fx.data}/launch/${created?.botSessionId}/first.md`)).toBe(true)
+
+      // 가짜 Orca 가 받은 호출: 작업 폴더를 폴더 저장소로 등록하고, 그 폴더에서 봇 터미널을 만든다(둘 다 하나 이상).
+      const calls = readFakeOrcaCalls(fx)
+      const added = calls.filter((args) => args[0] === 'repo' && args[1] === 'add')
+      expect(added.map((args) => norm(args[args.indexOf('--path') + 1] ?? ''))).toContain(folder)
+      expect(added.every((args) => args.includes('--kind') && args[args.indexOf('--kind') + 1] === 'folder')).toBe(true)
+      // 시드한 프로젝트 그룹의 허브도 꺼져 있어 펌프가 다시 띄운다(결정 43) — 새 프로젝트의 봇 터미널만 고른다.
+      const bot = calls.find((args) => args[0] === 'terminal' && args[1] === 'create' && norm(args[args.indexOf('--worktree') + 1] ?? '') === `path:${folder}`)
+      expect(bot).toBeDefined()
+      const command = bot?.[(bot?.indexOf('--command') ?? -2) + 1] ?? ''
+      expect(command).toContain("'--exclude-tools' 'read,edit,write' '--no-extensions' '--no-mcp'") // 봇은 파일을 건드리지 못한다(결정 14).
+      expect(command).toContain(`'--session-id' '${created?.botSessionId}'`)
+    },
+    { fakeOrca: true },
+  )
 })
 
 test('프로젝트 편집: 이름을 바꾸고 저장소를 더하며, 워크트리가 쓰는 저장소는 뺄 수 없다', async () => {

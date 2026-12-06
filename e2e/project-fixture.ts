@@ -162,16 +162,25 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
   return fx
 }
 
-export async function launchProjectApp(fx: ProjectFixture): Promise<{ app: ElectronApplication; page: Page }> {
+export type LaunchOptions = {
+  /** 없는 Orca CLI 대신 가짜 Orca CLI(e2e/fake-orca.cjs)를 쓴다. 호출 기록은 `readFakeOrcaCalls`. */
+  fakeOrca?: boolean
+}
+
+export async function launchProjectApp(fx: ProjectFixture, options: LaunchOptions = {}): Promise<{ app: ElectronApplication; page: Page }> {
+  const fakeCwd = options.fakeOrca === true ? installFakeOrca(fx) : undefined
   const app = await electron.launch({
-    args: ['.'],
+    // 가짜 Orca 는 앱의 cwd 에 스텁을 둔다. 앱 경로는 cwd 와 상관없이 절대 경로로 준다(`app.getAppPath()`).
+    args: [fakeCwd === undefined ? '.' : process.cwd()],
+    ...(fakeCwd === undefined ? {} : { cwd: fakeCwd }),
     env: {
       ...process.env,
       GRAPH_PI_DATA_DIR: fx.data,
       GRAPH_PI_WORKSPACES_DIR: fx.workspaces,
       PI_SESSIONS_DIR: fx.sessions,
       GP_ORCA_FIXTURE: fx.orcaFixture,
-      GP_ORCA_BIN: fx.missingOrca,
+      GP_ORCA_BIN: fakeCwd === undefined ? fx.missingOrca : process.execPath,
+      GP_FAKE_ORCA_LOG: fakeOrcaLog(fx),
       NODE_ENV: 'production',
     },
   })
@@ -180,9 +189,13 @@ export async function launchProjectApp(fx: ProjectFixture): Promise<{ app: Elect
   return { app, page }
 }
 
-export async function withProjectApp(options: SeedOptions, run: (page: Page, fx: ProjectFixture) => Promise<void>): Promise<void> {
+export async function withProjectApp(
+  options: SeedOptions,
+  run: (page: Page, fx: ProjectFixture) => Promise<void>,
+  launch: LaunchOptions = {},
+): Promise<void> {
   const fx = makeProjectFixture(options)
-  const { app, page } = await launchProjectApp(fx)
+  const { app, page } = await launchProjectApp(fx, launch)
   try {
     await run(page, fx)
   } finally {
@@ -192,7 +205,18 @@ export async function withProjectApp(options: SeedOptions, run: (page: Page, fx:
 }
 
 /** 디스크에 저장된 프로젝트 목록(앱이 쓰는 `projects.json`). */
-export function readProjects(fx: ProjectFixture): { id: string; name: string; slug: string; folder: string; repos: { path: string }[] }[] {
+export type StoredProject = {
+  id: string
+  name: string
+  slug: string
+  folder: string
+  folderRepoId: string | null
+  repos: { path: string; orcaRepoId: string | null }[]
+  botSessionId: string | null
+  botTerminalId: string | null
+}
+
+export function readProjects(fx: ProjectFixture): StoredProject[] {
   const parsed = JSON.parse(readFileSync(join(fx.data, 'projects.json'), 'utf8')) as { projects: never[] }
   return parsed.projects
 }
@@ -200,6 +224,37 @@ export function readProjects(fx: ProjectFixture): { id: string; name: string; sl
 export function readGroups(fx: ProjectFixture): { id: string; name: string; projectId: string | null; hubCwd: string }[] {
   const parsed = JSON.parse(readFileSync(join(fx.data, 'groups.json'), 'utf8')) as { groups: never[] }
   return parsed.groups
+}
+
+/** 가짜 Orca 가 흉내 내는 `orca <그룹> …` 의 그룹 이름. 그룹마다 `<그룹>.js` 스텁이 cwd 에 생긴다. */
+const FAKE_ORCA_GROUPS = ['repo', 'terminal', 'worktree', 'project', 'orchestration']
+
+/**
+ * 가짜 Orca CLI 를 깐다: `GP_ORCA_BIN`(node 실행 파일)이 `node repo add --path … --json` 으로 불리면 node 는 cwd 의
+ * `repo.js` 를 실행한다. 스텁 폴더를 만들어 돌려주고(앱의 cwd 가 된다), 스텁은 e2e/fake-orca.cjs 를 읽는다.
+ * (`NODE_OPTIONS` 로 끼워 넣는 길은 Electron 이 환경 변수를 지워서 막혀 있다. 실측.)
+ * 호출 기록은 `<base>/fake-orca.log`(한 줄에 인자 배열 하나)다.
+ */
+function installFakeOrca(fx: ProjectFixture): string {
+  const dir = join(fx.base, 'fake-orca-cwd')
+  mkdirSync(dir, { recursive: true })
+  const script = join(process.cwd(), 'e2e', 'fake-orca.cjs').replaceAll('\\', '/')
+  for (const group of FAKE_ORCA_GROUPS) writeFileSync(join(dir, `${group}.js`), `require(${JSON.stringify(script)})\n`)
+  return dir
+}
+
+export function fakeOrcaLog(fx: ProjectFixture): string {
+  return join(fx.base, 'fake-orca.log')
+}
+
+/** 가짜 Orca 가 받은 호출들(인자 배열). */
+export function readFakeOrcaCalls(fx: ProjectFixture): string[][] {
+  const log = fakeOrcaLog(fx)
+  if (!existsSync(log)) return []
+  return readFileSync(log, 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as string[])
 }
 
 export function exists(path: string): boolean {
