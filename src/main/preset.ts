@@ -204,7 +204,7 @@ function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): st
     ...MERGE_RULE_LINES,
     '',
     '## 질문 응답 확인',
-    `질문의 답은 ${cli} show --group ${ctx.groupId} 출력에서 status:"answered" 인 question 레코드의 answer 로 확인한다.`,
+    `질문의 답은 ${cli} show --group ${ctx.groupId} --type question --status answered 로 확인한다. 출력은 답이 온 question 레코드 배열이고 각 레코드의 answer 가 답이다.`,
     '답이 아직 없으면 기다린다. 같은 질문을 중복 생성하지 않는다.',
   ].join(LF);
 }
@@ -232,7 +232,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
     'orca worktree create --name <이름> --repo <repoRef> --agent pi --prompt "<지시>" 로 만든다.',
     '',
     '## 질문 응답 확인',
-    `질문의 답은 node "${ctx.cliPath}" show --group ${ctx.groupId} 출력에서 status:"answered" 인 question 레코드의 answer 로 확인한다.`,
+    `질문의 답은 node "${ctx.cliPath}" show --group ${ctx.groupId} --type question --status answered 로 확인한다. 출력은 답이 온 question 레코드 배열이고 각 레코드의 answer 가 답이다.`,
     '답이 아직 없으면 기다린다. 같은 질문을 중복 생성하지 않는다.',
   ].join(LF);
 }
@@ -283,7 +283,7 @@ export function botSystemPrompt(ctx: BotContext): string {
     `  ${cli} command --project ${ctx.projectId} --writer ${writer} --action create-group --value "<그룹 이름>" --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
     '- --value 는 그룹 이름이다. 이 프로젝트 안에서 겹치면 안 되고 Bot·사용자·/·"·줄바꿈은 쓸 수 없다.',
     '- --prompt 는 허브가 처음 받는 요청이다. feature·loop 는 첫 프롬프트가 필수이고, manual 도 비우지 않는다.',
-    '- 결과는 show --project 의 command 레코드 result 에 남는다. status 가 failed 이면 result 의 사유를 고쳐 다시 요청한다.',
+    `- 결과는 ${cli} show --project ${ctx.projectId} --type command 가 내는 command 레코드 배열의 result 에 남는다. status 가 failed 이면 result 의 사유를 고쳐 다시 요청한다.`,
     '',
     '## 이미 있는 그룹',
     '기존 그룹의 후속 요청은 그 허브에게 보낸다(새 그룹을 만들지 않는다).',

@@ -10,7 +10,9 @@ import type {
   AgentCommandAction,
   AgentCommandArgs,
   AgentCommandRecord,
+  AgentCommandStatus,
   AgentMessageRecord,
+  AgentMessageStatus,
   AuditGate,
   AuditRecord,
   AuditScope,
@@ -20,6 +22,8 @@ import type {
   GroupEnvelope,
   HarnessEnvelope,
   HarnessRecord,
+  HarnessRecordType,
+  HarnessSnapshot,
   ListItemRecord,
   ListItemState,
   LoopDirection,
@@ -29,6 +33,7 @@ import type {
   PauseReason,
   ProjectEnvelope,
   QuestionRecord,
+  QuestionStatus,
   TodoRecord,
   TodoScope,
   TodoStatus,
@@ -147,6 +152,37 @@ const TODO_STATUSES = contractValues<TodoStatus>()(['todo', 'doing', 'done'] as 
 const TODO_SCOPES = contractValues<TodoScope>()(['session', 'group'] as const);
 const AUDIT_VERDICTS = contractValues<AuditVerdict>()(['approved', 'rejected', 'impossible', 'error'] as const);
 const AUDIT_SCOPES = contractValues<AuditScope>()(['session', 'parent', 'group'] as const);
+const QUESTION_STATUSES = contractValues<QuestionStatus>()(['pending', 'answered', 'canceled'] as const);
+const MESSAGE_STATUSES = contractValues<AgentMessageStatus>()(['pending', 'delivered', 'failed'] as const);
+const COMMAND_STATUSES = contractValues<AgentCommandStatus>()(['pending', 'done', 'failed'] as const);
+const RECORD_TYPES = contractValues<HarnessRecordType>()([
+  'goal',
+  'list_item',
+  'loop',
+  'audit',
+  'todo',
+  'question',
+  'message',
+  'command',
+] as const);
+
+/**
+ * `show --type` 별 `--status` 허용 값. 키가 계약 유니언이라 레코드 종류가 늘면 여기서 컴파일 오류가 난다.
+ * list_item·audit 는 `status` 가 아니라 `state` 를 가지므로 비워 둔다(`--status` 에 걸리는 레코드가 없다).
+ */
+const STATUS_VALUES: Record<HarnessRecordType, readonly string[]> = {
+  goal: GOAL_STATUSES,
+  list_item: [],
+  loop: LOOP_STATUSES,
+  audit: [],
+  todo: TODO_STATUSES,
+  question: QUESTION_STATUSES,
+  message: MESSAGE_STATUSES,
+  command: COMMAND_STATUSES,
+};
+
+/** `--type` 없이 `--status` 만 줄 때 허용하는 값 — 모든 종류의 상태 값 합집합. */
+const ANY_STATUS_VALUES: readonly string[] = [...new Set(Object.values(STATUS_VALUES).flat())];
 
 /** 명령별 값 검증 규칙 — 계약 유니언 값을 받는 플래그를 모두 적는다(build() 를 읽어 확인한 목록). */
 const VALUE_RULES: Partial<Record<CommandName, readonly (readonly [string, readonly string[]])[]>> = {
@@ -294,6 +330,7 @@ function validateUsage(args: Args): string[] | null {
     multiWordFlagLines(command, args) ??
     refusedVerdictLines(command, sub, args) ??
     contractValueLines(command, args) ??
+    showFilterLines(command, args) ??
     scopeFlagLines(command, args) ??
     requiredFlagLines(command, sub, args) ??
     askOptionLines(command, args) ??
@@ -364,6 +401,37 @@ function contractValueLines(command: CommandName, args: Args): string[] | null {
     }
   }
   return null;
+}
+
+/**
+ * `show` 필터(`--type`·`--status`·`--id`) — 주어졌다면 비어 있지 않아야 하고, `--type` 은 레코드 종류,
+ * `--status` 는 그 종류(`--type` 이 없으면 모든 종류)의 상태 값이어야 한다. 허용 값은 계약 유니언에서 온다.
+ */
+function showFilterLines(command: CommandName, args: Args): string[] | null {
+  if (command !== 'show') return null;
+  for (const name of ['type', 'status', 'id']) {
+    if (args.flags.has(name) && blank(one(args, name))) return [`--${name} 값이 필요합니다`, helpLine(command)];
+  }
+  const rawType = one(args, 'type');
+  const type = enumFlag(args, 'type', RECORD_TYPES);
+  if (rawType !== null && type === null) {
+    return [`--type 값 '${rawType}' 는 쓸 수 없습니다. 허용 값: ${RECORD_TYPES.join('|')}`, helpLine(command)];
+  }
+  const status = one(args, 'status');
+  if (status === null) return null;
+  if (type === null) {
+    return ANY_STATUS_VALUES.includes(status)
+      ? null
+      : [`--status 값 '${status}' 는 쓸 수 없습니다. 허용 값: ${ANY_STATUS_VALUES.join('|')}`, helpLine(command)];
+  }
+  const allowed = STATUS_VALUES[type];
+  if (allowed.length === 0) {
+    const withStatus = RECORD_TYPES.filter((kind) => STATUS_VALUES[kind].length > 0);
+    return [`--type ${type} 는 status 가 없습니다 (status 가 있는 종류: ${withStatus.join('|')})`, helpLine(command)];
+  }
+  return allowed.includes(status)
+    ? null
+    : [`--status 값 '${status}' 는 ${type} 에서 쓸 수 없습니다. 허용 값: ${allowed.join('|')}`, helpLine(command)];
 }
 
 /**
@@ -860,6 +928,46 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
 function fail(message: string): number {
   process.stderr.write(`${message}\n`);
   return 1;
+}
+
+type ShowFilter = { type: HarnessRecordType | null; status: string | null; id: string | null };
+
+/** `show` 필터 플래그를 읽는다 — 하나도 없으면 null(스냅샷 전체를 그대로 낸다). showFilterLines 를 통과한 뒤에만 부른다. */
+function showFilterOf(args: Args): ShowFilter | null {
+  const filter: ShowFilter = { type: enumFlag(args, 'type', RECORD_TYPES), status: one(args, 'status'), id: one(args, 'id') };
+  return filter.type === null && filter.status === null && filter.id === null ? null : filter;
+}
+
+/**
+ * 스냅샷의 모든 레코드를 seq 순으로 펴서 필터(AND)에 맞는 것만 남긴다.
+ * status 가 없는 종류(list_item·audit)는 `--status` 가 있으면 걸리지 않는다.
+ */
+function filterSnapshot(snapshot: HarnessSnapshot, filter: ShowFilter): HarnessRecord[] {
+  const all: HarnessRecord[] = [
+    ...snapshot.goals,
+    ...snapshot.listItems,
+    ...snapshot.loops,
+    ...snapshot.audits,
+    ...snapshot.todos,
+    ...snapshot.questions,
+    ...snapshot.messages,
+    ...snapshot.commands,
+  ].sort((a, b) => a.seq - b.seq);
+  return all.filter(
+    (record) =>
+      (filter.type === null || record.type === filter.type) &&
+      (filter.id === null || record.id === filter.id) &&
+      (filter.status === null || ('status' in record && record.status === filter.status)),
+  );
+}
+
+/** 필터한 레코드를 JSON 배열로 낸다. 다른 스키마 버전의 파일은 앱이 해석할 수 없으므로 빈 배열처럼 보이지 않게 상태 오류(1)로 알린다. */
+function printFiltered(snapshot: HarnessSnapshot, filter: ShowFilter): number {
+  if (snapshot.availability === 'version-mismatch') {
+    return fail(`상태 파일의 스키마 버전이 달라 필터링할 수 없습니다: ${snapshot.warnings.join('; ')}`);
+  }
+  process.stdout.write(`${JSON.stringify(filterSnapshot(snapshot, filter), null, 2)}\n`);
+  return 0;
 }
 
 /** 사용법 오류의 마지막 줄 — 세션이 바로 도움말을 찾아가게 실행 경로를 그대로 알려준다. */
@@ -1418,6 +1526,8 @@ async function run(argv: string[]): Promise<number> {
     if (args.command === 'show') {
       const view = await projectView({ dataDir: dir, projectId: scope.id, projectStore });
       if (!view.ok) return fail(view.error);
+      const filter = showFilterOf(args);
+      if (filter !== null) return printFiltered(view.view.snapshot, filter);
       process.stdout.write(`${JSON.stringify(view.view, null, 2)}
 `);
       return 0;
@@ -1429,7 +1539,10 @@ async function run(argv: string[]): Promise<number> {
   const groupId = scope.id;
 
   if (args.command === 'show') {
-    process.stdout.write(`${JSON.stringify(await store.snapshot(groupId), null, 2)}\n`);
+    const snapshot = await store.snapshot(groupId);
+    const filter = showFilterOf(args);
+    if (filter !== null) return printFiltered(snapshot, filter);
+    process.stdout.write(`${JSON.stringify(snapshot, null, 2)}\n`);
     return 0;
   }
 

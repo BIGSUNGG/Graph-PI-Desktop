@@ -84,7 +84,10 @@ test('ask·say·command 사용법과 answered 응답 확인 방법이 들어간�
       text.includes('rename-session'),
     'command --action 목록 누락',
   );
-  assert.ok(text.includes('status:"answered"'), 'answered 상태 표기 누락');
+  assert.ok(
+    text.includes(`node "${ctx.cliPath}" show --group ${ctx.groupId} --type question --status answered`),
+    '답변 확인은 show 필터(--type question --status answered) 로 안내해야 한다',
+  );
   assert.ok(text.includes('answer'), 'answer 필드 안내 누락');
   assert.ok(text.includes('orca worktree create'), 'orca worktree create 사용법 누락');
   assert.ok(text.includes('중복 생성하지 않는다'), '중복 질문 금지 안내 누락');
@@ -163,6 +166,7 @@ test('프로젝트 그룹 허브 지시문에는 orca worktree create 가 없고
     assert.ok(text.includes(part), `create-session 항목 누락: ${part}`);
   }
   for (const repo of ['C:/repos/web', 'C:/repos/api']) assert.ok(text.includes(repo), `프로젝트 저장소 목록 누락: ${repo}`);
+  assert.ok(text.includes('show --group g_alpha1 --type question --status answered'), '프로젝트 허브의 답변 확인은 show 필터로 안내해야 한다');
 });
 
 test('프로젝트 그룹 허브 지시문에는 도구 제한·say 의무·병합 규칙·결정 23 문장이 있다', () => {
@@ -234,6 +238,8 @@ test('봇 지시문: 도구 제한, create-group 사용법, say --to 사용자 �
   assert.ok(text.includes('--to "<그룹>/허브"'), '기존 그룹 허브 이름 누락');
   assert.ok(text.includes('git merge --abort'), '병합 규칙 누락');
   assert.ok(text.includes('--project p_nimbus') && text.includes('--writer bot-session-1'), '범위·writer 누락');
+  assert.ok(text.includes('show --project p_nimbus --type command'), '명령 결과 확인은 show 필터(--type command) 로 안내해야 한다');
+  assert.ok(text.includes('show --project p_nimbus 로 본다'), '현재 상태는 필터 없는 show --project 로 본다');
   assert.ok(text.includes(ctx.projectFolder), '프로젝트 폴더 누락');
   assert.ok(!text.includes('orca worktree create'), '봇 지시문에 orca worktree create 가 있다');
   assert.ok(botFirstPrompt(ctx).includes('기다려라'), '봇 첫 입력은 요청을 기다린다');

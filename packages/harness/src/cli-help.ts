@@ -271,10 +271,28 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     ],
   },
   show: {
-    summary: '그룹·프로젝트 상태 스냅샷(JSON) 출력',
-    usage: [`show --group <id>`, `show --project <id>`],
-    flags: [],
-    examples: [`show --group g1`, `show --project p1`],
+    summary: '그룹·프로젝트 상태 스냅샷(JSON) 출력 — 필터를 주면 맞는 레코드 배열만 출력',
+    usage: [
+      `show --group <id> [--type <종류>] [--status <상태>] [--id <id>]`,
+      `show --project <id> [--type <종류>] [--status <상태>] [--id <id>]`,
+    ],
+    flags: [
+      [
+        '--type <종류>',
+        'goal | list_item | loop | audit | todo | question | message | command — 그 종류의 레코드만. 필터(--type·--status·--id)를 하나라도 주면 스냅샷 대신 맞는 레코드의 JSON 배열만 내고, 없으면 []',
+      ],
+      [
+        '--status <상태>',
+        '그 status 를 가진 레코드만. --type 이 있으면 그 종류의 값만 쓴다 — goal: active | auditing | complete | paused | aborted, loop: idle | running | waiting | paused | done | stopped, todo: todo | doing | done, question: pending | answered | canceled, message: pending | delivered | failed, command: pending | done | failed. --type 이 없으면 위 모든 값. list_item·audit 는 status 가 없다',
+      ],
+      ['--id <id>', '그 id 의 레코드만 (필터 세 개는 모두 만족해야 한다 — AND)'],
+    ],
+    examples: [
+      `show --group g1`,
+      `show --project p1`,
+      `show --group g1 --type question --status pending`,
+      `show --project p1 --type command`,
+    ],
   },
   archive: {
     summary: '아카이브된 Goal 과 Audit 이력 출력',
