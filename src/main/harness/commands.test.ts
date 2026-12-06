@@ -10,6 +10,7 @@ import {
   runCommands,
   worktreeRemoveRefusal,
   WORKTREE_NOT_OWNED,
+  WORKTREE_UNKNOWN,
   type CommandContext,
 } from './commands.ts'
 
@@ -195,6 +196,27 @@ test('worktree:remove 소속 확인(결정 44): 프로젝트 그룹은 자기 �
   assert.equal(ask('gp', 'wt-b'), `${WORKTREE_NOT_OWNED}: wt-b`); // 다른 프로젝트 그룹의 워크트리
   assert.equal(ask('gp', 'wt-main'), `${WORKTREE_NOT_OWNED}: wt-main`); // 소유 목록에 있어도 본 체크아웃은 거부
   assert.equal(ask('nope', 'wt-a'), `${WORKTREE_NOT_OWNED}: wt-a`);
+});
+
+test('worktree:remove 소속 확인(결정 50): Orca 스냅샷에 행이 없으면 본 체크아웃인지 알 수 없어 거부한다', () => {
+  const groups = [
+    { id: 'gp', projectId: 'p1', worktreeIds: ['wt-ghost'] },
+    { id: 'g0', projectId: null, worktreeIds: [] as string[] },
+  ];
+  const worktrees = [{ id: 'wt-other', displayName: 'o' }];
+  const ask = (groupId: string, worktreeId: string): string | null => worktreeRemoveRefusal({ groupId, worktreeId, groups, worktrees });
+  assert.equal(ask('gp', 'wt-ghost'), WORKTREE_UNKNOWN); // 소유하지만 스냅샷에 없음
+  assert.equal(ask('g0', 'wt-ghost2'), WORKTREE_UNKNOWN); // 프로젝트 없음 그룹, 소유 확인은 통과하지만 스냅샷에 없음
+  assert.equal(ask('gp', 'wt-other'), `${WORKTREE_NOT_OWNED}: wt-other`); // 소유 확인이 먼저다
+  assert.equal(ask('g0', 'wt-other'), null);
+});
+
+test('허브 remove-worktree 는 모든 그룹에서 소유한 워크트리만 허용한다(결정 50)', () => {
+  const worktrees = [{ id: 'wt-a', displayName: 'a' }, { id: 'wt-b', displayName: 'b' }];
+  const name = ownedWorktreeName(['wt-a', 'wt-ghost'], worktrees);
+  assert.equal(name('wt-a'), 'a');
+  assert.equal(name('wt-b'), null); // 소유하지 않은 워크트리
+  assert.equal(name('wt-ghost'), null); // 스냅샷에 없음
 });
 
 test('worktree:remove 소속 확인(결정 44): 프로젝트 없음 그룹은 프로젝트 그룹이 쓰지 않는 워크트리만 다룬다', () => {

@@ -138,7 +138,9 @@ test('결정 43: 시작에 실패하면 터미널을 기록하지 않고, 띄우
   const failed = fixture();
   failed.state.launchOk = false;
   await failed.hub.relaunch('g1');
-  assert.deepEqual(failed.hubTerminals, []);
+  // 옛 터미널은 이미 닫았으므로 기록의 터미널 id 를 비운다(새 터미널 id 는 기록하지 않는다, 검토 04g F5).
+  assert.deepEqual(failed.hubTerminals, [null]);
+  assert.deepEqual(failed.closed, ['old-term']);
 
   const racing = fixture();
   const original = racing.hub;

@@ -263,5 +263,12 @@ test('validateRepoAdd(결정 46): 상대 경로·~ 는 거부하고 절대 경�
     assert.equal(validateRepoAdd(path, projects), REPO_PATH_RELATIVE_MESSAGE, path);
   }
   assert.equal(validateRepoAdd('  C:/r/web  ', projects), null, '앞뒤 공백은 떼고 본다');
+  // 검토 04g F7: Windows 의 드라이브 없는 경로(`/x`·`\x`)는 현재 드라이브 기준이라 절대 경로로 보지 않는다. UNC 는 절대다.
+  if (process.platform === 'win32') {
+    for (const path of ['/r/web', '\\r\\web']) assert.equal(validateRepoAdd(path, projects), REPO_PATH_RELATIVE_MESSAGE, path);
+    assert.equal(validateRepoAdd('\\\\server\\share\\web', projects), null);
+  } else {
+    assert.equal(validateRepoAdd('/r/web', projects), null);
+  }
   assert.equal(REPO_PATH_RELATIVE_MESSAGE, '저장소 경로는 절대 경로로 입력하세요.');
 });

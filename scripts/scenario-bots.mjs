@@ -11,11 +11,6 @@ const cwd = process.cwd()
 // pi 번들·Orca 실행 파일 위치는 이 PC 기준 기본값이다. 다른 PC 는 SCENARIO_PI_CLI·SCENARIO_ORCA_BIN 으로 바꾼다.
 const PI_ENTRY = process.env['SCENARIO_PI_CLI'] ?? 'C:/Users/DAESUNG/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
 const ORCA = process.env['SCENARIO_ORCA_BIN'] ?? join(process.env['LOCALAPPDATA'] ?? '', 'Programs/Orca/resources/bin/orca.exe')
-// 저장소의 package.json 에는 "type" 이 없어 .ts 를 읽을 때마다 MODULE_TYPELESS 경고가 나온다(동작에는 영향 없음). 이 경고만 숨기고 나머지는 그대로 보인다.
-process.removeAllListeners('warning')
-process.on('warning', (warning) => {
-  if (warning.code !== 'MODULE_TYPELESS_PACKAGE_JSON') console.warn(warning)
-})
 // 설계는 deepseek 이다. 쿼터·장애로 못 쓸 때만 환경 변수로 바꾼다(실행 로그 첫 줄에 쓴 값이 찍힌다).
 const MODEL = process.env['SCENARIO_MODEL'] ?? 'opencode-go/deepseek-v4.1-flash'
 const THINKING = process.env['SCENARIO_THINKING'] ?? 'max'
@@ -712,7 +707,17 @@ try {
   // ── 뒤처리: 어느 단계가 실패했든 Orca·임시 폴더에 시나리오 흔적을 남기지 않는다.
   try {
     await orca.refresh()
-    const strays = worktreeRows().filter((row) => !beforeWorktrees.has(String(row.id)) && row.repoId === state.repoId)
+    // repoId 를 못 구했으면(typeof 가 문자열이 아니면) 어느 워크트리가 이 실행의 것인지 알 수 없으므로 지우지 않는다. 지울 때도 경로가 이 실행의 폴더 안인지 함께 본다.
+    const strays =
+      typeof state.repoId === 'string'
+        ? worktreeRows().filter(
+            (row) =>
+              !beforeWorktrees.has(String(row.id)) &&
+              row.isMainWorktree !== true &&
+              row.repoId === state.repoId &&
+              (inside(root, String(row.path ?? '')) || basename(dirname(String(row.path ?? ''))) === REPO_NAME),
+          )
+        : []
     for (const row of strays) {
       await orca.removeWorktree(String(row.id), { force: true })
       const branch = String(row.branch ?? '').replace(/^refs\/heads\//u, '')

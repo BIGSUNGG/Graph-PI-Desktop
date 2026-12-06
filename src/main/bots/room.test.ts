@@ -374,3 +374,35 @@ test('같은 시각의 줄은 합친 순서를 지키고 같은 id 가 범위마
   );
   assert.deepEqual(room.entries.map((e) => e.id), ['project/same', 'g1/same']);
 });
+
+test('보낸 쪽 이름(결정 51): 옮겨진 그룹은 다른 그룹의 세션 이름으로, 그래도 없으면 삭제된 참가자로 보이고 id 는 드러나지 않는다', () => {
+  const moved: RoomGroup = {
+    id: 'g9',
+    name: '옮겨진',
+    hubSessionId: 'moved-hub',
+    sessionNames: { 'moved-impl': '구현자' },
+    sessionRoles: { 'moved-impl': 'implementer' },
+  };
+  const messages = [
+    projectMessage({ id: 'm1', fromSessionId: 'moved-impl', toSessionId: 'Bot', createdAt: '2026-12-06T10:00:01.000Z' }),
+    projectMessage({ id: 'm2', fromSessionId: 'moved-hub', toSessionId: 'Bot', createdAt: '2026-12-06T10:00:02.000Z' }),
+    projectMessage({ id: 'm3', fromSessionId: '3f0c2d7e-0000-4000-8000-000000000001', toSessionId: 'Bot', createdAt: '2026-12-06T10:00:03.000Z' }),
+    projectMessage({ id: 'm4', fromSessionId: 'impl-1', toSessionId: 'Bot', createdAt: '2026-12-06T10:00:04.000Z' }),
+  ];
+  const froms = (room: ReturnType<typeof buildRoom>): string[] =>
+    room.entries.map((entry) => (entry.kind === 'message' ? entry.from : ''));
+  const withOthers = buildRoom(input({ otherGroups: [moved], projectSnapshot: { ...EMPTY, messages } }));
+  assert.deepEqual(froms(withOthers), ['옮겨진/구현자', '옮겨진/허브', '삭제된 참가자', '로그인-화면/구현자']);
+  // 다른 그룹을 모르면(삭제된 그룹) 앞의 둘도 삭제된 참가자다. 이 프로젝트의 참가자는 그대로 현재 이름이다.
+  const without = buildRoom(input({ projectSnapshot: { ...EMPTY, messages } }));
+  assert.deepEqual(froms(without), ['삭제된 참가자', '삭제된 참가자', '삭제된 참가자', '로그인-화면/구현자']);
+  // 다른 그룹의 세션은 참가자가 아니다(방은 이 프로젝트의 것이다).
+  assert.equal(withOthers.participants.some((p) => p.name.startsWith('옮겨진')), false);
+});
+
+test('보낸 쪽 이름: 이 프로젝트 참가자가 같은 id 를 가지면 그쪽이 먼저다', () => {
+  const clash: RoomGroup = { id: 'gx', name: '다른', hubSessionId: null, sessionNames: { 'impl-1': '엉뚱' }, sessionRoles: { 'impl-1': 'planner' } };
+  const messages = [projectMessage({ id: 'm1', fromSessionId: 'impl-1', toSessionId: 'Bot' })];
+  const room = buildRoom(input({ otherGroups: [clash], projectSnapshot: { ...EMPTY, messages } }));
+  assert.equal(room.entries[0]?.kind === 'message' ? room.entries[0].from : '', '로그인-화면/구현자');
+});

@@ -5,9 +5,8 @@
  * 사용자의 Orca 를 건드리지 않는다. 첫 테스트는 검증 오류와, Orca 등록이 실패했을 때 폴더를 되돌리고 프로젝트를 만들지 않는 경로를
  * 본다(CLI 가 없는 파일이다). 만들기의 성공 경로(폴더 저장소 등록 → 봇 시작)는 가짜 Orca CLI(e2e/fake-orca.cjs)로 돌린다.
  */
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 import {
   exists,
   launchProjectApp,
@@ -125,7 +124,7 @@ test('새 프로젝트: 만들기에 성공하면 폴더·Orca 등록·프로젝
       const added = calls.filter((args) => args[0] === 'repo' && args[1] === 'add')
       expect(added.map((args) => norm(args[args.indexOf('--path') + 1] ?? ''))).toContain(folder)
       expect(added.every((args) => args.includes('--kind') && args[args.indexOf('--kind') + 1] === 'folder')).toBe(true)
-      // 시드한 프로젝트 그룹의 허브도 꺼져 있어 펌프가 다시 띄운다(결정 43) — 새 프로젝트의 봇 터미널만 고른다.
+      // 터미널 생성은 봇 하나가 아니다: 시드한 프로젝트 그룹의 꺼진 허브도 펌프가 다시 띄운다(결정 43). 새 프로젝트 폴더(`--worktree path:<folder>`)에서 만든 것만 봇으로 본다.
       const bot = calls.find((args) => args[0] === 'terminal' && args[1] === 'create' && norm(args[args.indexOf('--worktree') + 1] ?? '') === `path:${folder}`)
       expect(bot).toBeDefined()
       const command = bot?.[(bot?.indexOf('--command') ?? -2) + 1] ?? ''

@@ -23,6 +23,9 @@ export const moveRepoMissingMessage = (repos: readonly string[], projectName: st
 export const moveNameClashMessage = (projectName: string): string =>
   `이동할 수 없습니다: ${projectName} 프로젝트에 같은 이름의 그룹이 있습니다.`;
 
+/** 이동 저장 자체가 실패했을 때(저장된 것이 없다). 예외로 새지 않고 대화상자에 오류로 보인다(검토 04g F4). */
+export const groupMoveFailedMessage = (reason: string): string => `그룹을 옮기지 못했습니다: ${reason}`;
+
 /** 이동은 저장됐는데 이름·메모 저장이 실패했을 때(결정 45): 무엇이 저장됐는지 먼저 알린다. */
 export const groupSavePartialMessage = (reason: string): string =>
   `프로젝트 이동은 저장됐지만 이름·메모는 저장하지 못했습니다: ${reason}`;
@@ -98,7 +101,13 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
       if (group === null) return fail(GROUP_MISSING_MESSAGE);
       const refusal = moveRefusal(group, request.projectId);
       if (refusal !== null) return fail(refusal);
-      if (request.dryRun !== true && group.projectId !== request.projectId) await groups.setProject(group.id, request.projectId);
+      if (request.dryRun !== true && group.projectId !== request.projectId) {
+        try {
+          await groups.setProject(group.id, request.projectId);
+        } catch (error) {
+          return fail(groupMoveFailedMessage(error instanceof Error ? error.message : String(error)));
+        }
+      }
       return { ok: true, error: null };
     },
 
@@ -127,7 +136,13 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
       // 부모 저장소는 `프로젝트 없음` 에 속하게 되는 그룹만 고친다(프로젝트 그룹은 프로젝트 편집에서 저장소를 관리한다, 결정 24).
       const parentRepo = target === null ? request.parentRepo : undefined;
 
-      if (moving) await groups.setProject(group.id, target);
+      if (moving) {
+        try {
+          await groups.setProject(group.id, target);
+        } catch (error) {
+          return fail(groupMoveFailedMessage(error instanceof Error ? error.message : String(error)));
+        }
+      }
       try {
         await groups.update(group.id, { name, note: request.note, ...(parentRepo === undefined ? {} : { parentRepo }) });
       } catch (error) {

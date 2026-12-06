@@ -21,23 +21,30 @@ export const worktreeRows = () => orcaJson(['worktree', 'list'])?.worktrees ?? [
 
 /** 임시 git 저장소를 Orca 에 등록하고 저장소 id 를 돌려준다(못 하면 null). */
 function registerRepo(repoPath) {
-  orcaJson(['repo', 'add', '--path', repoPath])
+  if (orcaJson(['repo', 'add', '--path', repoPath]) === null) return null
   const repos = orcaJson(['repo', 'list'])?.repos ?? []
-  return repos.find((repo) => norm(repo.path) === norm(repoPath))?.id ?? null
+  const id = repos.find((repo) => norm(repo.path) === norm(repoPath))?.id
+  return typeof id === 'string' && id !== '' ? id : null
 }
 
 // pi 는 세션 파일을 cwd 를 이름으로 한 폴더(`--C--Users-…--`)에 둔다. 시나리오가 만든 cwd 의 폴더만 지운다.
 const sessionDirOf = (cwd) => `--${String(cwd).replace(/\\/gu, '/').replace(/^\//u, '').replace(/[/:]/gu, '-')}--`
 
-/** before(시작 전 워크트리 id 집합) 이후 생긴 워크트리·터미널과 repoId 등록, 세션 폴더, 임시 폴더를 치운다. 지운 것을 돌려준다. */
+/**
+ * before(시작 전 워크트리 id 집합) 이후 생긴 워크트리·터미널과 repoId 등록, 세션 폴더, 임시 폴더를 치운다. 지운 것을 돌려준다.
+ * 지우는 조건은 항상 이 실행의 임시 저장소(`row.repoId === repoId`)이면서 경로가 임시 폴더 안이거나 `<작업공간>/<임시 저장소 폴더 이름>/` 아래일 때다.
+ * `repoId` 는 등록에 성공한 문자열이어야 한다(`useOrcaRepo` 가 못 구하면 시작하지 않는다).
+ */
 function cleanup({ before, repoId, repoPath, tempRoots, keepTemp }) {
   const removed = []
   const sessionsRoot = process.env['PI_CODING_AGENT_SESSION_DIR'] ?? join(homedir(), '.pi', 'agent', 'sessions')
   const cwds = [repoPath]
+  const mine = (row) =>
+    row.repoId === repoId && (basename(dirname(String(row.path ?? ''))) === basename(repoPath) || tempRoots.some((root) => norm(row.path).startsWith(`${norm(root)}/`)))
   for (const row of worktreeRows()) {
     const id = String(row.id ?? '')
     if (before.has(id) || row.isMainWorktree === true || id === '') continue
-    if (repoId !== null && row.repoId !== repoId) continue
+    if (!mine(row)) continue
     cwds.push(row.path)
     orcaJson(['terminal', 'close', '--worktree', `id:${id}`, '--all'])
     orcaJson(['worktree', 'rm', '--worktree', `id:${id}`, '--force', '--delete-branch'])
@@ -46,10 +53,8 @@ function cleanup({ before, repoId, repoPath, tempRoots, keepTemp }) {
     const parent = dirname(row.path)
     if (basename(parent) === basename(repoPath) && existsSync(parent) && readdirSync(parent).length === 0) rmdirSync(parent)
   }
-  if (repoId !== null) {
-    orcaJson(['repo', 'hide', '--repo', `id:${repoId}`])
-    removed.push(`repo ${repoId}`)
-  }
+  orcaJson(['repo', 'hide', '--repo', `id:${repoId}`])
+  removed.push(`repo ${repoId}`)
   if (existsSync(sessionsRoot)) {
     const names = new Set(readdirSync(sessionsRoot))
     for (const cwd of cwds) {
@@ -75,10 +80,16 @@ function cleanup({ before, repoId, repoPath, tempRoots, keepTemp }) {
 /**
  * 임시 저장소를 Orca 에 등록하고, 프로세스가 끝날 때(통과·실패·예외 모두) 시나리오가 만든 것만 치운다.
  * 실패하면 임시 폴더는 남기고 경로를 출력한다. 호출은 시나리오가 `worktreeIds()` 로 시작 전 집합을 잡은 뒤에 한다.
+ * 등록에 실패하면(Orca 가 없거나 저장소를 못 찾음) 아무것도 지우지 않고 경고한 뒤 시나리오를 실패로 끝낸다 —
+ * 어느 저장소의 것인지 알 수 없으면 사용자의 워크트리와 구분할 수 없다.
  */
 export function useOrcaRepo({ repoPath, tempRoots }) {
   const before = new Set(worktreeRows().map((row) => String(row.id ?? '')))
   const repoId = registerRepo(repoPath)
+  if (repoId === null) {
+    console.error(`scenario 경고: 임시 저장소 ${repoPath} 를 Orca 에 등록하지 못했습니다. 아무것도 지우지 않고 끝냅니다(임시 폴더 유지: ${tempRoots.join(', ')}).`)
+    process.exit(1)
+  }
   process.on('exit', (code) => {
     const removed = cleanup({ before, repoId, repoPath, tempRoots, keepTemp: code !== 0 })
     console.log(`scenario cleanup: ${removed.length} items${code === 0 ? '' : ` (임시 폴더 유지: ${tempRoots.join(', ')})`}`)

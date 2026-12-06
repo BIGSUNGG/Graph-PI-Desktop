@@ -385,8 +385,15 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     await page.locator('#view-tab-board').click()
     await expect(page.locator('.insp-tabs')).toBeVisible()
     await expect(page.locator('.sup-question')).toHaveCount(0)
-    const answers = readFileSync(groupState, 'utf8').match(/"status":"answered"/g) ?? []
-    expect(answers).toHaveLength(2)
+    // 답은 레코드 id 로 확인한다: 질문 q2·q3 가 각각 answered 다(같은 id 는 뒤 기록이 이긴다).
+    const latest = new Map<string, string>()
+    for (const line of readFileSync(groupState, 'utf8').split('\n')) {
+      if (line.trim() === '') continue
+      const record = JSON.parse(line) as { type?: string; id?: string; status?: string }
+      if (record.type === 'question' && record.id !== undefined) latest.set(record.id, record.status ?? '')
+    }
+    expect(latest.get('q2')).toBe('answered')
+    expect(latest.get('q3')).toBe('answered')
   } finally {
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })

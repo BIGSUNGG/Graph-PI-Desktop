@@ -58,6 +58,7 @@ export function botsServiceDeps(input: BotsWireInput): BotsServiceDeps {
       return buildRoom({
         project,
         groups: projectGroups,
+        otherGroups: groups.list().filter((group) => group.projectId !== projectId),
         projectSnapshot: await harness.readProjectSnapshot(projectId),
         groupSnapshots,
         sessions: await sessionsOf(

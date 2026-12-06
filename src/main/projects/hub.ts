@@ -73,7 +73,11 @@ export function createProjectHub(deps: ProjectHubDeps): ProjectHub {
         firstPrompt: (id) => hubFirstPrompt(context(id)),
         ...(resume ? { resume: { prompt: HUB_RESUME_PROMPT } } : {}),
       });
-      if (!launched.ok) return;
+      if (!launched.ok) {
+        // 위에서 옛 터미널을 닫았으므로 기록에 닫힌 터미널 id 를 남기지 않는다(다음 시도는 세션 id 로 판정한다, 검토 04g F5).
+        if (group.hubTerminalId !== null) await deps.groups.setHubTerminal(group.id, null);
+        return;
+      }
 
       // 띄우는 동안 그룹이 지워졌거나 프로젝트 삭제가 시작됐으면 방금 띄운 허브를 거두고 기록하지 않는다.
       const current = deps.groups.get(group.id);

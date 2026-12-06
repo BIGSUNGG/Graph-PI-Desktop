@@ -93,8 +93,8 @@ function pathKey(path: string): string {
 /** `child` 가 `root` 의 **안쪽**(root 자신 제외)인지. 상대 경로로 판정해 `..` 탈출을 막는다. */
 export function isStrictlyInside(root: string, child: string): boolean {
   const rel = relative(pathKey(root), pathKey(child));
-  // 다른 드라이브면 relative 가 절대 경로를 돌려준다. `..` 로 시작하면 바깥이다.
-  return rel !== '' && rel !== '..' && !rel.startsWith('..' + '/') && !rel.startsWith('..' + String.fromCharCode(92)) && !isAbsolute(rel);
+  // 안쪽이 아닌 경우: 같은 경로(''), 첫 조각이 `..`(바깥, 구분자는 / 와 \ 둘 다), 다른 드라이브(relative 가 절대 경로를 돌려줌).
+  return rel !== '' && rel.split(/[\\/]/)[0] !== '..' && !isAbsolute(rel);
 }
 
 /**

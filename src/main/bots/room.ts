@@ -35,6 +35,11 @@ export type RoomInput = {
   project: Pick<Project, 'id' | 'botSessionId'>;
   /** 이 프로젝트의 그룹만. 다른 프로젝트·`프로젝트 없음` 그룹은 넣지 않는다. */
   groups: readonly RoomGroup[];
+  /**
+   * 이 프로젝트에 속하지 않는 그 밖의 앱이 기록한 그룹(다른 프로젝트·`프로젝트 없음`). 참가자·줄은 만들지 않고,
+   * 그룹이 옮겨진 뒤에도 보낸 쪽 세션 id 를 이름으로 풀 때만 쓴다(결정 51).
+   */
+  otherGroups?: readonly RoomGroup[];
   projectSnapshot: RoomSnapshot;
   /** 그룹 id 별 상태. 없는 그룹은 줄이 없는 것으로 본다. */
   groupSnapshots: Readonly<Record<string, RoomSnapshot>>;
@@ -46,6 +51,9 @@ export type RoomInput = {
 const GROUP_RESULT = /^group=(\S+) hub=(\S+) name=([\s\S]*)$/;
 /** `create-session` 결과: `session=<id> name=<표시 이름> worktree=<id>`. */
 const SESSION_RESULT = /^session=(\S+) name=([\s\S]*) worktree=(\S+)$/;
+
+/** 보낸 쪽 세션을 어느 그룹에서도 찾지 못했을 때 보이는 이름(결정 51). 세션 id 는 사용자에게 보이지 않는다. */
+const ROOM_DELETED_SENDER = '삭제된 참가자';
 
 /** 방에서 쓰는 사용자 참가자 id. 세션 id 와 겹치지 않는 고정 값이다. */
 export const ROOM_USER_ID = 'user';
@@ -80,8 +88,21 @@ type Roster = {
   participants: RoomParticipant[];
   /** 세션 id → 이름. 지워졌거나 아직 파일이 없는 세션도 저장된 표시 이름으로 푼다. */
   nameById: Map<string, string>;
+  /** 이 프로젝트 밖 그룹의 세션 id → 이름(결정 51). 보낸 쪽 풀이의 둘째 순서다. */
+  otherNameById: Map<string, string>;
   names: string[];
 };
+
+/** 그룹의 허브와 기록된 모든 세션(지워졌거나 아직 파일이 없는 것 포함)의 `id → 이름` 을 `into` 에 넣는다. */
+function addGroupNames(group: RoomGroup, titles: ReadonlyMap<string, string | null>, into: Map<string, string>): void {
+  if (group.hubSessionId !== null) into.set(group.hubSessionId, hubName(group.name));
+  // 지워진 세션의 줄도 저장된 이름으로 읽히도록 `sessionNames`·`sessionRoles` 의 모든 키를 이름 표에 넣는다.
+  const known = new Set([...Object.keys(group.sessionRoles), ...Object.keys(group.sessionNames)]);
+  for (const id of known) {
+    if (id === group.hubSessionId) continue;
+    into.set(id, sessionName(group.name, displayNameOf(group, id, titles.get(id) ?? null)));
+  }
+}
 
 export function roomRoster(input: RoomInput): Roster {
   const titles = new Map(input.sessions.map((session) => [session.id, session.title] as const));
@@ -92,17 +113,9 @@ export function roomRoster(input: RoomInput): Roster {
   if (botId !== null) nameById.set(botId, ROOM_BOT);
 
   for (const group of input.groups) {
-    const hub = hubName(group.name);
     const hubId = group.hubSessionId ?? hubPlaceholderId(group.id);
-    participants.push({ id: hubId, name: hub, kind: 'hub', groupId: group.id });
-    if (group.hubSessionId !== null) nameById.set(group.hubSessionId, hub);
-
-    // 지워진 세션의 줄도 저장된 이름으로 읽히도록 `sessionNames`·`sessionRoles` 의 모든 키를 이름 표에 넣는다.
-    const known = new Set([...Object.keys(group.sessionRoles), ...Object.keys(group.sessionNames)]);
-    for (const id of known) {
-      if (id === group.hubSessionId) continue;
-      nameById.set(id, sessionName(group.name, displayNameOf(group, id, titles.get(id) ?? null)));
-    }
+    participants.push({ id: hubId, name: hubName(group.name), kind: 'hub', groupId: group.id });
+    addGroupNames(group, titles, nameById);
     // 후보는 앱이 기록했고(`sessionRoles` 키) 지금 세션 파일이 있는 세션뿐이다.
     for (const id of Object.keys(group.sessionRoles)) {
       if (!titles.has(id)) continue;
@@ -110,22 +123,27 @@ export function roomRoster(input: RoomInput): Roster {
     }
   }
   participants.push({ id: ROOM_USER_ID, name: ROOM_USER, kind: 'user', groupId: null });
-  return { participants, nameById, names: [...new Set(participants.map((p) => p.name))] };
+  const otherNameById = new Map<string, string>();
+  for (const group of input.otherGroups ?? []) addGroupNames(group, titles, otherNameById);
+  return { participants, nameById, otherNameById, names: [...new Set(participants.map((p) => p.name))] };
 }
 
 /**
- * 이름 풀이: 현재 이름표(세션 id) → 저장된 이름(`storedName`, 결정 48) → 이름(예약어는 대소문자 무시) → 원문.
+ * 이름 풀이: 현재 이름표(세션 id) → 저장된 이름(`storedName`, 결정 48) → 다른 그룹의 세션 이름(결정 51) → 이름(예약어는 대소문자 무시) → 원문.
  * 그룹이 지워지거나 옮겨져 id 를 못 풀어도 보낼 때의 이름을 보이므로 사용자에게 id 가 드러나지 않는다.
+ * `sender` 는 보낸 쪽(결정 51)이다. 하네스가 보낸 쪽을 세션 id 로만 기록하므로, 끝내 못 풀면 원문 대신 `삭제된 참가자` 를 보인다.
  */
-function resolveName(raw: unknown, roster: Roster, storedName?: string): string {
+function resolveName(raw: unknown, roster: Roster, storedName?: string, sender = false): string {
   if (typeof raw !== 'string') return '';
   if (raw === ROOM_USER) return ROOM_USER;
   const byId = roster.nameById.get(raw);
   if (byId !== undefined) return byId;
   if (typeof storedName === 'string' && storedName.trim() !== '') return storedName;
+  const other = roster.otherNameById.get(raw);
+  if (other !== undefined) return other;
   // 프로젝트 범위 `--to` 는 이름이다. 예약어는 대소문자를 구분하지 않는다(결정 27)고 정했으므로 같은 기준으로 맞춘다.
   const lower = raw.toLowerCase();
-  return roster.names.find((name) => name.toLowerCase() === lower) ?? raw;
+  return roster.names.find((name) => name.toLowerCase() === lower) ?? (sender ? ROOM_DELETED_SENDER : raw);
 }
 
 type Scoped<T> = { scope: string; record: T };
@@ -139,7 +157,7 @@ function messageEntries(records: readonly Scoped<AgentMessageRecord>[], roster: 
       kind: 'message',
       id: `${scope}/${record.id}`,
       at: record.createdAt,
-      from: resolveName(record.fromSessionId, roster),
+      from: resolveName(record.fromSessionId, roster, undefined, true),
       to: resolveName(record.toSessionId, roster, record.toName),
       body: record.body,
       status: record.status,
@@ -158,7 +176,7 @@ function questionEntries(
     kind: 'question' as const,
     id: `${scope}/${record.id}`,
     at: record.createdAt,
-    from: resolveName(record.sessionId, roster),
+    from: resolveName(record.sessionId, roster, undefined, true),
     question: record,
     groupId: groupIdOf(scope),
   }));

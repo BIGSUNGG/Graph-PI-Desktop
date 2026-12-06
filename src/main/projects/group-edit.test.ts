@@ -12,6 +12,7 @@ import {
   MOVE_ORCA_REQUIRED_MESSAGE,
   MOVE_WORKTREE_UNKNOWN_MESSAGE,
   createGroupEditor,
+  groupMoveFailedMessage,
   groupSavePartialMessage,
   moveNameClashMessage,
   moveRepoMissingMessage,
@@ -335,6 +336,22 @@ test('저장(결정 45): 이름·메모 저장이 실패하면 이동은 저장�
     assert.deepEqual(result, { ok: false, error: groupSavePartialMessage('디스크 가득') });
     assert.equal(groups.get(group.id)?.projectId, nimbus.id, '이동은 저장됐다');
     assert.equal(groups.get(group.id)?.name, '로그인');
+  } finally {
+    cleanup();
+  }
+});
+
+test('이동 저장이 실패하면 예외로 새지 않고 아무것도 저장하지 않은 오류로 돌려준다(검토 04g F4)', async () => {
+  const { groups, projects, nimbus, cleanupDeps, cleanup } = await setup();
+  try {
+    const group = await groups.create(BASE);
+    const failing = { ...groups, setProject: () => Promise.reject(new Error('디스크 가득')) } as typeof groups;
+    const editor = createGroupEditor({ groups: failing, projects, repoPathOfWorktree: () => null, ...cleanupDeps });
+    const expected = { ok: false, error: groupMoveFailedMessage('디스크 가득') };
+    assert.deepEqual(await editor.update({ groupId: group.id, name: '새 이름', note: '', projectId: nimbus.id }), expected);
+    assert.deepEqual(await editor.move({ groupId: group.id, projectId: nimbus.id }), expected);
+    assert.equal(groups.get(group.id)?.projectId, null);
+    assert.equal(groups.get(group.id)?.name, '로그인', '이름도 저장하지 않았다');
   } finally {
     cleanup();
   }

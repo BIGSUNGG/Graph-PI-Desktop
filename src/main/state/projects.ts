@@ -239,12 +239,20 @@ export function validateRepoList(
 }
 
 /**
+ * 절대 경로인가. Windows 는 드라이브 문자(`C:\`·`C:/`)나 UNC(`\\`·`//`)만 절대로 본다 — 드라이브 없는 `/x`·`\x` 는
+ * 앱 프로세스의 현재 드라이브 기준으로 풀리므로 상대 경로와 같다(결정 46, 검토 04g F7). 그 밖의 OS 는 `path.isAbsolute`.
+ */
+function isAbsoluteRepoPath(path: string): boolean {
+  return process.platform === 'win32' ? /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(path) : isAbsolute(path);
+}
+
+/**
  * 저장소 하나를 추가할 수 있는지 본다(git 저장소 여부는 부수효과라 호출자가 먼저 `git rev-parse --show-toplevel` 로 확인한다).
  * 빈 경로, 절대 경로가 아닌 경로(상대 경로·`~`, 결정 46 — 상대 경로는 앱 프로세스의 작업 폴더 기준으로 풀려 엉뚱한 폴더를 가리킨다), 이미 추가한 저장소(`currentRepos`), 폴더 이름이 어떤 프로젝트의 작업 폴더(슬러그)와 같은 저장소(저장소의 워크트리가 프로젝트 폴더 안에 생기는 것을 막는다).
  */
 export function validateRepoAdd(repoPath: string, projects: readonly ProjectRecord[], currentRepos: readonly string[] = []): string | null {
   if (repoPath.trim() === '') return REPO_PATH_EMPTY_MESSAGE;
-  if (!isAbsolute(repoPath.trim())) return REPO_PATH_RELATIVE_MESSAGE;
+  if (!isAbsoluteRepoPath(repoPath.trim())) return REPO_PATH_RELATIVE_MESSAGE;
   const key = repoPathKey(repoPath);
   if (currentRepos.some((r) => repoPathKey(r) === key)) return REPO_DUPLICATE_MESSAGE;
   const folderName = basename(normalizeRepoPath(repoPath)).toLowerCase();
