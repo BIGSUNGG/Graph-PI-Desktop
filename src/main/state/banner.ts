@@ -1,0 +1,64 @@
+/**
+ * 앱 배너 판정과 닫기 기억(UX-02). 화면에는 배너가 한 번에 하나만 뜬다.
+ *
+ * - 후보는 우선순위 순서로 만든다: Orca 끊김(`orca-off`) → 고른 그룹의 하네스 문제(`harness-missing`·`harness-version`).
+ *   닫은 배너가 아닌 첫 후보를 보이므로, 하나를 닫아도 다른 문제는 보인다.
+ * - 고른 그룹이 없거나 목록에 없는 id 면 하네스 배너는 만들지 않는다. "이 그룹" 이 가리킬 대상이 없다.
+ * - 닫은 배너는 키로 기억한다. `orca-off` 는 `'orca-off'`, 하네스 배너는 `<kind>:<groupId>` 다.
+ *   그래서 다른 그룹의 같은 문제는 다시 보이고, 다른 그룹으로 옮겼다 돌아와도 닫은 배너는 숨은 채다.
+ * - 문제가 풀리면 그 키를 잊는다: Orca 가 연결되면 `orca-off`, 고른 그룹이 `ok` 거나 다른 종류의 문제가 되면 그 그룹의 하네스 키.
+ *   다른 그룹으로 옮긴 것만으로는 잊지 않는다. 기억은 메모리에만 있어 앱을 다시 켜면 비워진다.
+ */
+import type { Banner, BannerKind, HarnessAvailability } from '../../shared/contract/app.ts';
+
+export type BannerInput = {
+  /** Orca CLI 가 응답하는가(`OrcaSnapshot.reachable`). */
+  orcaReachable: boolean;
+  /** 사용자가 고른 그룹(`settings.lastGroupId`). 없으면 null. */
+  selectedGroupId: string | null;
+  /** 지금 있는 그룹 id. 고른 그룹이 여기 없으면 그룹이 없는 것으로 본다. */
+  groupIds: readonly string[];
+  /** 고른 그룹의 하네스 상태 파일 판정. */
+  harness: HarnessAvailability;
+};
+
+export type BannerTracker = {
+  /** 지금 보일 배너. 풀린 문제의 닫은 기록을 먼저 지우고, 닫지 않은 첫 후보를 돌려준다. */
+  pick(input: BannerInput): Banner | null;
+  /** 배너 닫기. 하네스 배너는 `selectedGroupId`(지금 고른 그룹) 기준 키로 기억하고, 그룹이 없으면 무시한다. */
+  dismiss(kind: BannerKind, selectedGroupId: string | null): void;
+};
+
+const HARNESS_KINDS: readonly BannerKind[] = ['harness-missing', 'harness-version'];
+
+const ORCA_OFF: Banner = { kind: 'orca-off', message: 'Orca CLI 응답 없음 · 세션 실행이 막혀 있습니다', actionLabel: '다시 시도' };
+const HARNESS_MISSING: Banner = { kind: 'harness-missing', message: '이 그룹에 하네스 상태 파일이 없습니다', actionLabel: null };
+const HARNESS_VERSION: Banner = { kind: 'harness-version', message: '하네스 스키마 버전이 앱과 다릅니다', actionLabel: null };
+
+const keyOf = (kind: BannerKind, groupId: string | null): string => (kind === 'orca-off' ? kind : `${kind}:${groupId ?? ''}`);
+
+function harnessBanner(harness: HarnessAvailability): Banner | null {
+  if (harness === 'missing') return HARNESS_MISSING;
+  if (harness === 'version-mismatch') return HARNESS_VERSION;
+  return null;
+}
+
+export function createBannerTracker(): BannerTracker {
+  const dismissed = new Set<string>();
+  return {
+    pick: (input) => {
+      const groupId = input.selectedGroupId !== null && input.groupIds.includes(input.selectedGroupId) ? input.selectedGroupId : null;
+      const harness = groupId === null ? null : harnessBanner(input.harness);
+      if (input.orcaReachable) dismissed.delete(keyOf('orca-off', null));
+      if (groupId !== null) for (const kind of HARNESS_KINDS) if (kind !== harness?.kind) dismissed.delete(keyOf(kind, groupId));
+      const candidates: Banner[] = [];
+      if (!input.orcaReachable) candidates.push(ORCA_OFF);
+      if (harness !== null) candidates.push(harness);
+      return candidates.find((banner) => !dismissed.has(keyOf(banner.kind, groupId))) ?? null;
+    },
+    dismiss: (kind, selectedGroupId) => {
+      if (kind !== 'orca-off' && selectedGroupId === null) return;
+      dismissed.add(keyOf(kind, selectedGroupId));
+    },
+  };
+}

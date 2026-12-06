@@ -14,6 +14,7 @@ import {
 import type {
   AppStatus,
   Banner,
+  BannerKind,
   GraphPiApi,
   HarnessSnapshot,
   IndexProgress,
@@ -69,7 +70,8 @@ export type AppActions = {
    * 다른 설정과 달리 저장 결과를 기다린다: 성공하면 null, 실패하면 사유(대화상자가 열린 채 알린다, 검토 04a M2). 실패하면 화면 상태도 바꾸지 않는다.
    */
   setRoleModels(models: RoleModels): Promise<string | null>;
-  dismissBanner(): void;
+  /** 지금 보이는 배너(`kind`)만 닫는다. main 이 닫은 배너를 기억하고 다른 문제의 배너는 그대로 보인다. */
+  dismissBanner(kind: BannerKind): void;
   refreshOrca(): void;
   loadSessions(groupId: string): void;
   loadHarness(groupId: string): void;
@@ -322,12 +324,12 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
           return saveFailureReason(error);
         }
       },
-      dismissBanner: () => {
+      dismissBanner: (kind) => {
         dispatch({ type: 'banner', banner: null });
         const client = readApi();
         if (client === null) return;
         void (async () => {
-          const status = await tryInvoke(client, 'app:banner:dismiss', undefined);
+          const status = await tryInvoke(client, 'app:banner:dismiss', { kind });
           if (status !== null) dispatch({ type: 'status', status });
         })();
       },

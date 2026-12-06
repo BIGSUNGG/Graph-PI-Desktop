@@ -2,7 +2,7 @@
  * 계약 배럴 + IPC 채널 정의. main·preload·renderer 가 모두 이 파일을 통해 타입을 공유한다.
  * 규칙: 렌더러는 이 디렉터리만 import 한다.
  */
-import type { AppStatus, Settings, PresetKind } from './app.ts';
+import type { AppStatus, BannerKind, Settings, PresetKind } from './app.ts';
 import type { OrcaSnapshot } from './orca.ts';
 import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
@@ -92,7 +92,7 @@ export type IpcRequests = {
   'app:status': { req: void; res: AppStatus };
   'app:settings:get': { req: void; res: Settings };
   'app:settings:set': { req: Partial<Settings>; res: Settings };
-  'app:banner:dismiss': { req: void; res: AppStatus };
+  'app:banner:dismiss': { req: { kind: BannerKind }; res: AppStatus };
 
   'orca:snapshot': { req: void; res: OrcaSnapshot };
   'orca:refresh': { req: void; res: OrcaSnapshot };

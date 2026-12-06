@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import type {
   AnswerQuestionRequest,
   AppStatus,
-  Banner,
   BotsRoomRequest,
   BotsSendRequest,
   CreateWorktreeRequest,
@@ -56,6 +55,7 @@ import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import { sessionTerminalOf, type GroupRecord, type GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
+import { createBannerTracker } from './state/banner.ts';
 import { createQuestionCounts } from './state/question-counts.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
 import type { DeleteProjectDeps } from './projects/delete.ts';
@@ -115,7 +115,8 @@ type SessionRef = { groupId: string; worktreeId: string | null };
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   const { groups, projects, projectService, projectHub, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
-  let bannerDismissed = false;
+  /** 배너 판정과 닫은 배너 기억(UX-02). 앱을 다시 켜면 비워진다. */
+  const banners = createBannerTracker();
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
   const execFileGit = (args: readonly string[], cwd: string): Promise<{ stdout: string }> =>
     new Promise((resolve, reject) => {
@@ -125,6 +126,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       });
     });
   const unsubscribers: Array<() => void> = [];
+  /** 마지막으로 화면에 알린 Orca 연결 상태. 같은 상태가 폴링마다 다시 밀리지 않게 한다. */
+  let pushedOrcaState: AppStatus['orca'] | null = null;
 
   const push = (event: PushEvent): void => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -308,20 +311,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return snapshot.availability;
   };
 
-  const bannerFor = (snapshot: OrcaSnapshot, harnessState: HarnessAvailability): Banner | null => {
-    if (bannerDismissed) return null;
-    if (!snapshot.reachable) {
-      return { kind: 'orca-off', message: 'Orca CLI 응답 없음 · 세션 실행이 막혀 있습니다', actionLabel: '다시 시도' };
-    }
-    if (harnessState === 'missing') {
-      return { kind: 'harness-missing', message: '이 그룹에 하네스 상태 파일이 없습니다', actionLabel: null };
-    }
-    if (harnessState === 'version-mismatch') {
-      return { kind: 'harness-version', message: '하네스 스키마 버전이 앱과 다릅니다', actionLabel: null };
-    }
-    return null;
-  };
-
   const orcaState = (snapshot: OrcaSnapshot): AppStatus['orca'] => {
     if (snapshot.reachable) return 'ok';
     return snapshot.stale ? 'unknown' : 'offline';
@@ -412,8 +401,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   };
 
   const statusOf = async (): Promise<AppStatus> => {
+    const selectedGroupId = settings.get().lastGroupId;
+    const harnessState = await availability(selectedGroupId);
+    // Orca 는 읽기가 끝난 뒤에 본다. 먼저 읽어 두면 그 사이에 끊긴 연결을 옛 값으로 되돌려 미는 상태가 나올 수 있다.
     const snapshot = orca.get();
-    const harnessState = await availability(settings.get().lastGroupId);
     return {
       orca: orcaState(snapshot),
       groups: groups.list().map((group) => ({
@@ -432,7 +423,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       harness: harnessState,
       pendingQuestions: questionCounts.snapshot(groups.list(), projects.list()),
       orcaBin: orcaBin(),
-      banner: bannerFor(snapshot, harnessState),
+      banner: banners.pick({
+        orcaReachable: snapshot.reachable,
+        selectedGroupId,
+        groupIds: groups.list().map((group) => group.id),
+        harness: harnessState,
+      }),
     };
   };
 
@@ -687,8 +683,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     push({ type: 'status', status: await statusOf() });
     return next;
   });
-  handle('app:banner:dismiss', async () => {
-    bannerDismissed = true;
+  handle('app:banner:dismiss', async ({ kind }) => {
+    banners.dismiss(kind, settings.get().lastGroupId);
     return statusOf();
   });
 
@@ -878,7 +874,16 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // ── 구독 ──────────────────────────────────────────────────────
   unsubscribers.push(
     () => clearInterval(sync),
-    orca.onChange((snapshot: OrcaSnapshot) => push({ type: 'orca', snapshot })),
+    orca.onChange((snapshot: OrcaSnapshot) => {
+      push({ type: 'orca', snapshot });
+      // 배너와 Orca 알약은 상태(`status`)에서 그린다. 연결 상태가 바뀔 때만 상태를 다시 밀어 실행 중에도 따라가게 한다.
+      const next = orcaState(snapshot);
+      if (next === pushedOrcaState) return;
+      pushedOrcaState = next;
+      void pushStatusIf(true).catch((error: unknown) => {
+        console.error('[orca status push]', error);
+      });
+    }),
     index.onChange((progress: IndexProgress) => push({ type: 'index', progress })),
   );
 

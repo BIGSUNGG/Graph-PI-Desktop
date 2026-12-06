@@ -68,7 +68,7 @@ export function AppBanner(): ReactElement | null {
   const actions = useDispatch();
   if (banner === null) return null;
   return (
-    <div className="banner">
+    <div className="banner" role="status">
       <span className="dot" />
       <span>{banner.message}</span>
       {banner.actionLabel === null ? null : (
@@ -87,7 +87,7 @@ export function AppBanner(): ReactElement | null {
         type="button"
         aria-label="배너 닫기"
         onClick={() => {
-          actions.dismissBanner();
+          actions.dismissBanner(banner.kind);
         }}
       >
         ×

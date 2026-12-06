@@ -2,11 +2,13 @@
  * 수용기준 2·4: Orca 가 응답하지 않으면 실행이 막히고, 하네스 상태가 없으면 4탭이 안내로 대체된다.
  *
  * 두 경우 모두 픽스처(`GP_ORCA_FIXTURE`)로 만든다 — 실제 CLI 상태에 의존하면 테스트가 환경을 탄다.
+ *
+ * UX-02: 그룹이 없으면 하네스 배너가 없고, 배너를 닫아도 다른 문제(Orca 끊김)는 보인다. 끊김·재연결은 픽스처 파일을 바꿔 만든다.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
 const SLUG = '-C-Projects-banner-fixture'
 
@@ -120,4 +122,95 @@ test('하네스 상태가 없으면 4탭이 안내 문구로 대체된다', asyn
   await expect(window.getByText('하네스 상태가 없어 Goal·List·Loop·Audit 을 표시할 수 없습니다.')).toBeVisible()
 
   await app.close()
+})
+
+/** 앱을 띄운다. Orca 는 픽스처 파일이고, 폴링(3초)마다 다시 읽으므로 파일을 바꿔 연결·끊김을 만든다. */
+async function launchWithFixture(base: string): Promise<{ app: ElectronApplication; window: Page; fixture: string }> {
+  const fixture = join(base, 'data', 'orca.json')
+  const app = await electron.launch({
+    args: ['.'],
+    env: {
+      ...process.env,
+      GRAPH_PI_DATA_DIR: join(base, 'data'),
+      PI_SESSIONS_DIR: join(base, 'sessions'),
+      GP_ORCA_FIXTURE: fixture,
+      NODE_ENV: 'production',
+    },
+  })
+  return { app, window: await app.firstWindow(), fixture }
+}
+
+/** 임시 파일에 써서 바꿔치기한다 — 반쯤 쓴 파일을 읽으면 서비스가 픽스처를 버리고 실제 Orca CLI 를 부르기 때문이다. */
+function setFixture(fixture: string, reachable: boolean, repo: string): void {
+  const next = `${fixture}.next`
+  writeFileSync(
+    next,
+    JSON.stringify({
+      reachable,
+      projects: [{ id: 'p-1', displayName: 'Banner', path: repo }],
+      worktrees: [{ id: 'wt-1', displayName: 'bn', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null }],
+      orchestration: null,
+    }),
+  )
+  renameSync(next, fixture)
+}
+
+test('그룹이 하나도 없으면 하네스 배너가 뜨지 않는다', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'graph-pi-nogroup-'))
+  const repo = join(base, 'repo')
+  mkdirSync(join(base, 'sessions'), { recursive: true })
+  mkdirSync(join(base, 'data'), { recursive: true })
+  mkdirSync(repo, { recursive: true })
+  // 같은 구성(Orca 연결됨, 하네스 파일 없음)에 그룹만 넣으면 배너가 뜬다 — 위 `하네스 상태가 없으면 …` 테스트가 그것을 본다.
+  setFixture(join(base, 'data', 'orca.json'), true, repo)
+
+  const { app, window } = await launchWithFixture(base)
+  try {
+    // 상태가 도착했다는 신호: Orca 알약이 연결됨이고 선택된 그룹이 없다.
+    await expect(window.locator('.tb-right .pill', { hasText: 'Orca 연결됨' })).toBeVisible()
+    await expect(window.locator('.tb-tag')).toHaveText('그룹 없음')
+    await expect(window.locator('.banner')).toHaveCount(0)
+
+    // 배너만 사라졌고 하네스 값은 그대로 `missing` 이다.
+    const status = await window.evaluate(async () => {
+      const api = (globalThis as unknown as { api: { invoke: (channel: string) => Promise<{ harness: string; banner: unknown }> } }).api
+      return api.invoke('app:status')
+    })
+    expect(status).toMatchObject({ harness: 'missing', banner: null })
+  } finally {
+    await app.close()
+  }
+})
+
+test('하네스 배너를 닫아도 Orca 가 끊기면 Orca 배너가 뜬다', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'graph-pi-dismiss-'))
+  const repo = join(base, 'repo')
+  mkdirSync(join(base, 'data'), { recursive: true })
+  mkdirSync(repo, { recursive: true })
+  writeSession(join(base, 'sessions'), new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Dismiss 관리')
+  seedGroup(join(base, 'data'), repo, 'hub')
+  setFixture(join(base, 'data', 'orca.json'), true, repo)
+
+  const { app, window, fixture } = await launchWithFixture(base)
+  try {
+    const banner = window.locator('.banner')
+    await expect(banner).toHaveCount(1)
+    await expect(banner).toHaveAttribute('role', 'status')
+    await expect(banner).toContainText('하네스 상태 파일이 없습니다')
+
+    await window.getByRole('button', { name: '배너 닫기' }).click()
+    await expect(banner).toHaveCount(0)
+
+    // 끊김은 폴링(3초)이 알아채고 main 이 상태를 밀어 준다.
+    setFixture(fixture, false, repo)
+    await expect(banner).toContainText('Orca CLI 응답 없음', { timeout: 15_000 })
+    await expect(banner).toHaveCount(1)
+
+    // 다시 연결되면 Orca 배너는 사라지고, 닫았던 하네스 배너는 돌아오지 않는다.
+    setFixture(fixture, true, repo)
+    await expect(window.locator('.tb-right .pill', { hasText: 'Orca 연결됨' })).toBeVisible({ timeout: 15_000 })
+    await expect(banner).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
 })

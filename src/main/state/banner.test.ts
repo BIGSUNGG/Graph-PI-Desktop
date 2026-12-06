@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createBannerTracker, type BannerInput } from './banner.ts';
+
+const GROUPS = ['g1', 'g2'];
+
+const input = (patch: Partial<BannerInput>): BannerInput => ({
+  orcaReachable: true,
+  selectedGroupId: 'g1',
+  groupIds: GROUPS,
+  harness: 'missing',
+  ...patch,
+});
+
+const kindOf = (banner: { kind: string } | null): string | null => (banner === null ? null : banner.kind);
+
+test('그룹이 없으면 하네스 배너를 만들지 않는다: 고른 그룹이 null 이거나 목록에 없는 id 일 때', () => {
+  const tracker = createBannerTracker();
+  assert.equal(tracker.pick(input({ selectedGroupId: null, groupIds: [] })), null);
+  assert.equal(tracker.pick(input({ selectedGroupId: null })), null);
+  assert.equal(tracker.pick(input({ selectedGroupId: 'gone' })), null);
+  assert.equal(tracker.pick(input({ selectedGroupId: null, harness: 'version-mismatch' })), null);
+});
+
+test('그룹이 없어도 Orca 끊김 배너는 뜬다', () => {
+  const tracker = createBannerTracker();
+  assert.equal(kindOf(tracker.pick(input({ selectedGroupId: null, groupIds: [], orcaReachable: false }))), 'orca-off');
+});
+
+test('하네스 문제의 종류에 맞는 배너가 뜬다', () => {
+  const tracker = createBannerTracker();
+  assert.equal(kindOf(tracker.pick(input({ harness: 'missing' }))), 'harness-missing');
+  assert.equal(kindOf(tracker.pick(input({ harness: 'version-mismatch' }))), 'harness-version');
+  assert.equal(tracker.pick(input({ harness: 'ok' })), null);
+});
+
+test('Orca 끊김이 하네스 문제보다 먼저 보인다', () => {
+  const tracker = createBannerTracker();
+  const banner = tracker.pick(input({ orcaReachable: false, harness: 'missing' }));
+  assert.equal(kindOf(banner), 'orca-off');
+  assert.equal(banner?.actionLabel, '다시 시도');
+});
+
+test('하네스 배너를 닫은 뒤 Orca 가 끊기면 orca-off 가 보인다', () => {
+  const tracker = createBannerTracker();
+  assert.equal(kindOf(tracker.pick(input({}))), 'harness-missing');
+  tracker.dismiss('harness-missing', 'g1');
+  assert.equal(tracker.pick(input({})), null);
+  assert.equal(kindOf(tracker.pick(input({ orcaReachable: false }))), 'orca-off');
+});
+
+test('orca-off 를 닫은 뒤 하네스 문제가 있으면 하네스 배너가 보인다', () => {
+  const tracker = createBannerTracker();
+  assert.equal(kindOf(tracker.pick(input({ orcaReachable: false }))), 'orca-off');
+  tracker.dismiss('orca-off', 'g1');
+  assert.equal(kindOf(tracker.pick(input({ orcaReachable: false }))), 'harness-missing');
+});
+
+test('문제가 풀리면 닫은 기록을 잊어 같은 문제가 다시 생기면 다시 보인다', () => {
+  const tracker = createBannerTracker();
+  tracker.dismiss('orca-off', 'g1');
+  assert.equal(kindOf(tracker.pick(input({ orcaReachable: false, harness: 'ok' }))), null);
+  assert.equal(tracker.pick(input({ harness: 'ok' })), null);
+  assert.equal(kindOf(tracker.pick(input({ orcaReachable: false, harness: 'ok' }))), 'orca-off');
+
+  tracker.dismiss('harness-missing', 'g1');
+  assert.equal(tracker.pick(input({ harness: 'missing' })), null);
+  assert.equal(tracker.pick(input({ harness: 'ok' })), null);
+  assert.equal(kindOf(tracker.pick(input({ harness: 'missing' }))), 'harness-missing');
+});
+
+test('하네스 문제의 종류가 바뀌면 닫은 기록을 잊는다', () => {
+  const tracker = createBannerTracker();
+  tracker.dismiss('harness-missing', 'g1');
+  assert.equal(kindOf(tracker.pick(input({ harness: 'version-mismatch' }))), 'harness-version');
+  assert.equal(kindOf(tracker.pick(input({ harness: 'missing' }))), 'harness-missing');
+});
+
+test('다른 그룹으로 옮겼다 돌아와도 닫은 하네스 배너는 숨은 채다', () => {
+  const tracker = createBannerTracker();
+  tracker.dismiss('harness-missing', 'g1');
+  assert.equal(tracker.pick(input({ selectedGroupId: 'g1' })), null);
+  // g2 는 정상이다. g1 에서 옮긴 것만으로는 g1 의 기록을 지우지 않는다.
+  assert.equal(tracker.pick(input({ selectedGroupId: 'g2', harness: 'ok' })), null);
+  assert.equal(tracker.pick(input({ selectedGroupId: 'g1', harness: 'missing' })), null);
+});
+
+test('다른 그룹의 같은 kind 는 보인다', () => {
+  const tracker = createBannerTracker();
+  tracker.dismiss('harness-missing', 'g1');
+  assert.equal(kindOf(tracker.pick(input({ selectedGroupId: 'g2', harness: 'missing' }))), 'harness-missing');
+  assert.equal(tracker.pick(input({ selectedGroupId: 'g1', harness: 'missing' })), null);
+});
+
+test('그룹 없이 하네스 배너를 닫는 요청은 무시하고 orca-off 닫기는 그룹과 무관하다', () => {
+  const tracker = createBannerTracker();
+  tracker.dismiss('harness-missing', null);
+  assert.equal(kindOf(tracker.pick(input({}))), 'harness-missing');
+  tracker.dismiss('orca-off', null);
+  assert.equal(kindOf(tracker.pick(input({ orcaReachable: false, harness: 'ok' }))), null);
+});
+
+test('닫기 기억은 트래커마다 따로다: 새 트래커는 비어 있다', () => {
+  const first = createBannerTracker();
+  first.dismiss('harness-missing', 'g1');
+  const second = createBannerTracker();
+  assert.equal(kindOf(second.pick(input({}))), 'harness-missing');
+});
