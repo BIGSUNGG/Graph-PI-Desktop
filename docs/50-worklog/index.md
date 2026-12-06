@@ -24,7 +24,7 @@ tags: []
 | [[50-worklog/2026-11/2026-11-27]] | done | UI/UX·AX 개선 감사 항목을 이어서 검증·커밋(항목별 결과는 문서 표) |
 | [[50-worklog/2026-12/2026-12-01]] | done | UI/UX·AX 개선 감사 항목을 이어서 검증·커밋(항목별 결과는 문서 표) |
 | [[50-worklog/2026-12/2026-12-06]] | done | 프로젝트·봇(Bots) 기획(SPEC-bots·ADR-0011~0013·설계 문서) + 목업(Bots 방·프로젝트 대화상자·역할별 모델) + Orca·pi 실측, 구현 배치 A~F(마지막은 `npm run scenario:bots` 통과 기록과 SPEC-bots 판정) |
-| [[50-worklog/2026-12/2026-12-07]] | done | `BIGSUNGG/bots` 로컬 main 병합(`535e7aa`·`18a7365`, push 안 함) + 관문 수치(npm test 739·playwright 62/1skip·acceptance 64/64·mock PASS) + 실제 모델(haiku) `scenario-bots` PASS 기록 + 2차 UI/UX·AX 감사 요약(새 항목 10, 재판정 유지 9·폐기 3) + AI-02 옵션 없는 `ask` 거부·빈 설명 선택지 라벨만 표시 + AX-04 `show` 의 `--type`·`--status`·`--id` 필터(허브·봇 지시문이 질문 답·명령 결과만 조회) |
+| [[50-worklog/2026-12/2026-12-07]] | done | `BIGSUNGG/bots` 로컬 main 병합(`535e7aa`·`18a7365`, push 안 함) + 관문 수치(npm test 739·playwright 62/1skip·acceptance 64/64·mock PASS) + 실제 모델(haiku) `scenario-bots` PASS 기록 + 2차 UI/UX·AX 감사 요약(새 항목 10, 재판정 유지 9·폐기 3) + AI-02 옵션 없는 `ask` 거부·빈 설명 선택지 라벨만 표시 + AX-04 `show` 의 `--type`·`--status`·`--id` 필터(허브·봇 지시문이 질문 답·명령 결과만 조회) + AX-07 봇·프로젝트 허브·역할 지시문에 `help` 안내, 역할 지시문에 `show --group` 안내 |
 
 ## 월별 문서
 
