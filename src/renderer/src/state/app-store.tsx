@@ -29,6 +29,7 @@ import type {
   ViewId,
 } from '../../../shared/contract/index.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
+import { acceptsHarnessPush } from './harness-push.ts';
 import type { RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
@@ -73,7 +74,7 @@ type Action =
   | { type: 'patchSettings'; patch: Partial<Settings> }
   | { type: 'orca'; snapshot: OrcaSnapshot }
   | { type: 'sessions'; groupId: string; sessions: PiSession[] }
-  | { type: 'harness'; snapshot: HarnessSnapshot }
+  | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   | { type: 'selection'; selection: Selection }
   | { type: 'banner'; banner: Banner | null }
   | { type: 'index'; progress: IndexProgress };
@@ -109,7 +110,8 @@ function reducer(state: AppState, action: Action): AppState {
         sessionsByGroup: { ...state.sessionsByGroup, [action.groupId]: action.sessions },
       };
     case 'harness':
-      return { ...state, harness: action.snapshot };
+      // 펌프가 모든 그룹을 읽어 푸시하므로 선택된 그룹의 스냅샷만 적용한다(검토 H4).
+      return acceptsHarnessPush(state.settings.lastGroupId, action.groupId) ? { ...state, harness: action.snapshot } : state;
     case 'selection':
       return { ...state, selection: action.selection };
     case 'banner':
@@ -168,7 +170,7 @@ function pushToAction(event: PushEvent): Action {
     case 'sessions':
       return { type: 'sessions', groupId: event.groupId, sessions: event.sessions };
     case 'harness':
-      return { type: 'harness', snapshot: event.snapshot };
+      return { type: 'harness', groupId: event.groupId, snapshot: event.snapshot };
     case 'index':
       return { type: 'index', progress: event.progress };
   }
@@ -225,7 +227,7 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       ]);
       if (!alive) return;
       if (sessions !== null) dispatch({ type: 'sessions', groupId, sessions: sessions.sessions });
-      if (harness !== null) dispatch({ type: 'harness', snapshot: harness });
+      if (harness !== null) dispatch({ type: 'harness', groupId, snapshot: harness });
     };
     void load();
     return () => {
@@ -308,7 +310,7 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         if (client === null) return;
         void (async () => {
           const snapshot = await tryInvoke(client, 'harness:snapshot', { groupId: target });
-          if (snapshot !== null) dispatch({ type: 'harness', snapshot });
+          if (snapshot !== null) dispatch({ type: 'harness', groupId: target, snapshot });
         })();
       },
     };

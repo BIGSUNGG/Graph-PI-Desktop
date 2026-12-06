@@ -648,6 +648,15 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - `cli-help.ts`: 공통 플래그에 `--project`, `command`·`say`·`ask`·`show` 사용법·플래그·예시를 더했다. `cli-help.test.ts`가 `command`·`say`·`ask` 도움말 예시를 그대로 실행해 성공하는지 본다.
 - 이름 `--to`: 프로젝트 범위의 `say --to`는 방 이름(`Bot`·`<그룹>/허브`·`사용자`)을 그대로 저장한다. 이름을 세션 id로 푸는 일은 앱의 방 모듈(단위 13 이후)이 한다.
 
+### 단위 11 — 봇 세션 제외·다중 펌프·푸시 그룹 태그
+- `lineage.ts` `GroupSessionsOptions.excludeSessionIds`: 목록에 든 세션 id는 계보에서 아예 뺀다(허브 지정이나 그룹 폴더 안에 있어도). `pi/index.ts`의 `sessions(groupId, roots, hubSessionId?, excludeSessionIds?)`가 그대로 넘긴다. 재현 테스트 `lineage.test.ts`: 제외하지 않으면 프로젝트 폴더의 봇 세션이 두 그룹 모두의 허브(`isHub`)로 잡힌다(B2). 앱은 `ipc.ts`의 `excludedFor(groupId)`로 그 그룹 프로젝트의 `botSessionId`를 넘긴다(`pi:sessions`·`rememberSessions`·`deliverMessages`·`resumeAfterAnswer`의 네 호출). 프로젝트 없음 그룹은 뺄 것이 없다. 사용자가 프로젝트 폴더에서 직접 시작한 pi 세션은 설계가 정한 대로 뺄 대상이 아니다(앱 기록 세션만 방 참가자, 결정 22 — 계보 표시만의 문제다).
+- 규칙은 새 파일 `src/main/state/pump-targets.ts`의 순수 함수로 두고 `pump-targets.test.ts`가 본다(설계 표에 없던 파일, `ipc.ts` 안의 클로저로는 테스트할 수 없어 뺐다): `pumpGroupIds`(삭제 중인 프로젝트의 그룹만 거른 모든 그룹), `isGroupPaused`, `excludedSessionIds`, `shouldEnsureHub`.
+- 펌프(`deliverCommands`·`deliverMessages`·`deliverAudits`)는 `lastGroupId` 하나가 아니라 `pumpGroupIds(groups.list(), projects.list())`의 모든 그룹을 돈다. 상태 파일 변경 감시(`sync`)도 같다. 한 주기가 3초를 넘을 수 있어 `syncing`으로 겹치지 않게 하고 그룹 하나의 실패(`catch`)가 나머지를 막지 않는다. 세 `deliver*`와 `ensureHub`는 `isPaused(groupId)`(삭제 중 `deleting`)면 바로 돌아온다. `deleting`을 켜는 쪽은 단위 14다.
+- **설계와 다르게 한 것 — 허브 재생성(`ensureHub`) 범위**: 설계 문구는 펌프를 모든 그룹으로 넓히는 것이지만 `rememberSessions`가 `ensureHub`도 부른다. 그대로 넓히면 프로젝트 없음(옛) 그룹의 허브가 사라진 상태일 때 앱을 켜자마자 그 그룹마다 새 pi 터미널을 띄울 수 있다. 그래서 `sync`는 `shouldEnsureHub`로 `ensureHub`를 가린다: 프로젝트 소속 그룹은 선택과 무관하게, 프로젝트 없음 그룹은 선택된 그룹만(이전 동작). `pi:sessions`·`recordLaunch`처럼 `rememberSessions`를 직접 부르는 기존 경로는 그대로 `ensureHub`한다. 프로젝트 소속 그룹의 허브 재생성은 단위 12 이후 `launchRoleSession`으로 바뀐다.
+- 푸시 계약: `PushEvent`의 `harness`는 `{ type: 'harness'; groupId; snapshot }`이다. 메인의 다섯 푸시(`deliverMessages`·`executePendingCommands`·`deliverAudits`·`syncGroup`·`harness:answer`)가 모두 그룹 id를 싣는다. 렌더러 리듀서(`app-store.tsx` `case 'harness'`)는 `acceptsHarnessPush(선택된 그룹, 푸시의 그룹)`(`state/harness-push.ts`, `harness-push.test.ts`)일 때만 스냅샷을 적용한다. 그룹이 바뀔 때의 `harness:snapshot` 읽기와 `loadHarness`도 그룹 id를 싣는다.
+- 비용: 그룹 N개이면 `sync` 한 주기에 `pi.sessions`(세션 디렉터리 스캔, 헤더 캐시 있음)를 N번 돈다. 그룹이 많을 때의 지연은 [미실측].
+- 프로젝트 범위 명령·메시지 전달(`deliverProjectMessages`)과 `executePendingCommands`의 프로젝트 범위 확장은 단위 15·16이다.
+
 ### 배치 A 검토 반영 (review-04a)
 
 `C:/tmp/gpd-bots/review-04a.md`(높음 0·중간 2·낮음 11)를 반영했다. 고친 것은 재현하는 단위 테스트를 먼저 두었다.

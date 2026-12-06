@@ -63,6 +63,11 @@ export type GroupSessionsOptions = {
   auditSessionIds?: readonly string[];
   /** `PiSession.groupId`. 없으면 매칭된 그룹 루트 경로를 쓴다. */
   groupId?: string;
+  /**
+   * 계보에서 뺄 세션 ID. 봇 세션은 프로젝트 폴더에서 돌아 모든 그룹 허브 폴더의 상위이므로 `ancestorOfRoot` 가
+   * 그것을 모든 그룹의 허브로 잡는다(검토 B2). 봇이 계보에 섞이지 않도록 호출자가 봇 세션 id 를 넘긴다.
+   */
+  excludeSessionIds?: readonly string[];
 };
 
 /**
@@ -76,9 +81,11 @@ export function groupSessions(files: SessionFileInfo[], opts: GroupSessionsOptio
     .filter((root) => root.length > 0);
   const auditIds = new Set<string>(opts.auditSessionIds ?? []);
   const primary = opts.primarySessionId ?? null;
+  const excluded = new Set<string>(opts.excludeSessionIds ?? []);
   const sessions: PiSession[] = [];
 
   for (const file of files) {
+    if (excluded.has(file.sessionId)) continue;
     const cwd = file.cwd === null ? null : normalizeComparePath(file.cwd);
     const matchedRoot = cwd === null ? null : (roots.find((root) => isUnder(cwd, root)) ?? null);
     const ancestorOfRoot = cwd !== null && roots.some((root) => isStrictAncestor(cwd, root));

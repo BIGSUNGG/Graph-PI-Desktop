@@ -134,7 +134,8 @@ export type PushEvent =
   | { type: 'status'; status: AppStatus }
   | { type: 'orca'; snapshot: OrcaSnapshot }
   | { type: 'sessions'; groupId: string; sessions: PiSession[]; warnings: PiWarning[] }
-  | { type: 'harness'; snapshot: HarnessSnapshot }
+  /** `groupId` 는 스냅샷의 그룹이다. 렌더러는 선택된 그룹의 푸시만 적용한다(검토 H4). */
+  | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   | { type: 'index'; progress: IndexProgress };
 
 /* ── 프리셋·모델 정적 목록(목업과 동일) ────────────────────────── */
