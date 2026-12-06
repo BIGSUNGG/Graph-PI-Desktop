@@ -20,6 +20,10 @@ import {
   type RoleContext,
 } from './preset.ts';
 
+/** 명령 목록의 show 항목: 필터를 주면 맞는 레코드 배열만 나온다는 안내(AX-04). */
+const SHOW_LINE = 'show: 현재 하네스 상태를 JSON 으로 출력한다.';
+const SHOW_FILTER_NOTE = '--type <종류> --status <상태> --id <id> 를 주면 맞는 레코드 배열만 출력한다';
+
 function makeContext(overrides: Partial<HubContext> = {}): HubContext {
   return {
     groupId: 'g_alpha1',
@@ -88,6 +92,7 @@ test('ask·say·command 사용법과 answered 응답 확인 방법이 들어간�
     text.includes(`node "${ctx.cliPath}" show --group ${ctx.groupId} --type question --status answered`),
     '답변 확인은 show 필터(--type question --status answered) 로 안내해야 한다',
   );
+  assert.ok(text.includes(SHOW_LINE) && text.includes(SHOW_FILTER_NOTE), '명령 목록의 show 에 필터(--type·--status·--id) 안내가 있어야 한다');
   assert.ok(text.includes('answer'), 'answer 필드 안내 누락');
   assert.ok(text.includes('orca worktree create'), 'orca worktree create 사용법 누락');
   assert.ok(text.includes('중복 생성하지 않는다'), '중복 질문 금지 안내 누락');
@@ -167,6 +172,9 @@ test('프로젝트 그룹 허브 지시문에는 orca worktree create 가 없고
   }
   for (const repo of ['C:/repos/web', 'C:/repos/api']) assert.ok(text.includes(repo), `프로젝트 저장소 목록 누락: ${repo}`);
   assert.ok(text.includes('show --group g_alpha1 --type question --status answered'), '프로젝트 허브의 답변 확인은 show 필터로 안내해야 한다');
+  assert.ok(text.includes(SHOW_LINE) && text.includes(SHOW_FILTER_NOTE), '프로젝트 허브의 명령 목록 show 에도 필터 안내가 있어야 한다');
+  assert.ok(text.includes('show --group g_alpha1 --type command 가 내는 command 레코드 배열의 result'), '세션 생성 결과는 show --type command 필터로 확인하게 안내해야 한다');
+  assert.ok(!text.includes('show 의 command 레코드 result'), '전체 JSON 에서 command 레코드를 찾게 하는 옛 안내가 남았다');
 });
 
 test('프로젝트 그룹 허브 지시문에는 도구 제한·say 의무·병합 규칙·결정 23 문장이 있다', () => {
@@ -223,7 +231,12 @@ test('프로젝트 그룹 허브의 프리셋 지시는 create-session 으로 �
     const lines = presetInstruction(kind, true).join('\n');
     assert.ok(lines.includes('create-session'), `${kind}: create-session 안내 누락`);
     assert.ok(!lines.includes('orca worktree create'), `${kind}: orca worktree create 가 들어 있다`);
+    assert.ok(!lines.includes('`show` 의 command 레코드'), `${kind}: 전체 JSON 에서 command 레코드를 찾게 하는 옛 안내가 남았다`);
   }
+  assert.ok(
+    presetInstruction('feature', true).join('\n').includes('`show --group <groupId> --type command` 가 내는 command 레코드의 result'),
+    'feature 단계 2 는 세션·워크트리 확인을 show --type command 필터로 안내해야 한다',
+  );
   assert.ok(!presetInstruction('manual', true).join('\n').includes('orca worktree create'));
 });
 
