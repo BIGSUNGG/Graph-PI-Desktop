@@ -369,9 +369,9 @@ tags: [bots, project, hub, room, role-models]
 - [x] [e2e] 사용자↔봇, 봇↔허브, 허브↔세션, 에이전트→사용자 메시지가 시간순으로 섞여 보인다.
 - [x] [단위·e2e] `@`를 입력하면 참가자 후보가 뜨고, `@` 없이 보내면 `@Bot`이 붙어 Bot에게 가며, 알 수 없는 이름이나 `@사용자`는 전송이 막힌다.
 - [x] [단위] 앞의 `@이름`을 뗀 나머지만 대상 에이전트의 입력으로 전달된다. 본문 중간의 `@`는 보존된다.
-- [ ] [e2e] 봇·허브·세션의 질문이 방에 카드로 뜨고, 방에서 답하면 인스펙터 카드와 세션 채팅 인라인 카드도 함께 갱신된다.
+- [x] [e2e] 봇·허브·세션의 질문이 방에 카드로 뜨고, 방에서 답하면 인스펙터 카드와 세션 채팅 인라인 카드도 함께 갱신된다.
 - [x] [단위] `say --to 사용자` 기록만 사용자 답으로 방에 나온다. 세션 JSONL은 읽지 않는다.
-- [ ] [e2e] 프로젝트 생성 대화상자에서 이름·저장소를 하나씩 추가해 만들 수 있고, 규칙 위반은 위 오류 문구로 막힌다.
+- [x] [e2e] 프로젝트 생성 대화상자에서 이름·저장소를 하나씩 추가해 만들 수 있고, 규칙 위반은 위 오류 문구로 막힌다.
 - [x] [e2e] 프로젝트 편집에서 이름 변경과 저장소 추가·제거가 되고, 워크트리가 쓰는 저장소는 제거할 수 없다.
 - [x] [e2e] 프로젝트 삭제 대화상자가 그룹·워크트리 수, 미커밋 워크트리 목록, 병합되지 않은 브랜치 목록, 되돌릴 수 없다는 경고를 보이고, 이름을 입력해야 삭제된다.
 - [x] [단위·시나리오] 프로젝트를 삭제하면 봇·그룹·워크트리·세션 터미널·세션 기록·하네스 상태 파일·작업 폴더·워크트리 브랜치가 모두 정리된다.
@@ -404,9 +404,9 @@ tags: [bots, project, hub, room, role-models]
 | 6 | 충족 | `e2e/bots-room.spec.ts`, `src/main/bots/room.test.ts` 시각순 합치기 |
 | 7 | 충족 | `src/shared/bots/route.test.ts`, `src/shared/bots/mention.test.ts`, `src/renderer/src/views/bots-input.test.ts`, `e2e/bots-room.spec.ts`(`@` 메뉴, `@Bot` 자동) |
 | 8 | 충족 | `src/shared/bots/mention.test.ts`, `src/main/bots/service.test.ts` `send` |
-| **9** | **부분(체크 안 함)** | 방 카드 답변 → `답변함`·`projects/p1/state.jsonl` 기록은 `e2e/bots-room.spec.ts`가 본다. 인스펙터 카드·인라인 카드가 **같이 갱신되는지**는 전용 검사가 없다(`src/renderer/src/state/harness-push.test.ts` 는 푸시가 선택한 그룹에만 적용됨을 본다) |
+| 9 | 충족(작업 04g) | `e2e/bots-room.spec.ts` 질문 카드 두 테스트: 방 카드 답변 → `답변함`·`projects/p1/state.jsonl` 기록, 세션 질문 둘(q2·q3)이 방·대화 화면 인라인 카드·보드 화면 인스펙터 카드에 같이 뜨고 한 곳에서 답하면 다른 곳 카드도 사라진다(인스펙터→인라인·방, 방→인라인·인스펙터). 인스펙터와 채팅은 서로 다른 화면이라 한 화면에 동시에 뜨지는 않는다 |
 | 10 | 충족 | `src/main/bots/room.test.ts`(방은 하네스 레코드만 읽는다), 시나리오 5단계(`say --to 사용자` 가 방에 나옴) |
-| **11** | **부분(체크 안 함)** | `e2e/project-dialogs.spec.ts` 첫 테스트가 저장소를 하나씩 추가·제거하고 규칙 위반 오류와 Orca 등록 실패 때 폴더·기록 되돌림을 본다. 만들기 **성공** 경로는 e2e 에 Orca CLI 가 없어 못 본다(`src/main/projects/service.test.ts` 단위와 시나리오 0단계의 실제 `projectService.create` 가 대신 본다) |
+| 11 | 충족(작업 04g) | `e2e/project-dialogs.spec.ts` 첫 테스트(저장소를 하나씩 추가·제거, 규칙 위반 오류, Orca 등록 실패 때 폴더·기록 되돌림)와 `새 프로젝트: 만들기에 성공하면 …` 테스트: 가짜 Orca CLI(`e2e/fake-orca.cjs`)로 만들기 성공 → 작업 폴더·`repo add --kind folder` 호출·프로젝트 기록(폴더 저장소 id·봇 세션·터미널)·`launch/<세션 id>/system.md`·사이드바 선택이 모두 남는다 |
 | 12 | 충족 | `e2e/project-dialogs.spec.ts` 편집 두 테스트 |
 | 13 | 충족 | `e2e/project-dialogs.spec.ts` 삭제 대화상자 테스트 둘 |
 | 14 | 충족 | `src/main/projects/delete.test.ts` 삭제 순서 테스트, 시나리오 8단계(워크트리·브랜치·세션 파일·상태 폴더·작업 폴더·기록이 실제로 사라짐) |

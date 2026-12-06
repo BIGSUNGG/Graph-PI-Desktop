@@ -51,7 +51,7 @@ npm run typecheck && npm run build && npm test && npx playwright test
 | `GP_ORCA_BIN` | Orca CLI 실행 파일 경로 | Windows 기본 설치 경로 후보 |
 | `GRAPH_PI_WORKSPACES_DIR` | 앱이 프로젝트·그룹 폴더를 만드는 작업 폴더 루트 | `~/orca/workspaces` |
 | `PI_CODING_AGENT_SESSION_DIR` | **pi 자신이** 세션 파일을 쓰는 루트(`PI_SESSIONS_DIR`는 앱만 읽는다). 시나리오가 임시 폴더로 준다 | `~/.pi/agent/sessions` |
-| `SCENARIO_MODEL`·`SCENARIO_THINKING` | `scripts/scenario-bots.mjs`의 역할 모델·사고 수준 | `opencode-go/deepseek-v4.1-flash`·`max` |
+| `SCENARIO_MODEL`·`SCENARIO_THINKING` | `scripts/scenario-bots.mjs`·`scenario-hub`·`scenario-loop`·`scenario-manual`의 모델·사고 수준 | `opencode-go/deepseek-v4.1-flash`·`max` |
 
 E2E 는 `GRAPH_PI_DATA_DIR` 를 임시 디렉터리로 준다. 실제 사용자 데이터를 건드리지 않는다.
 

@@ -22,7 +22,9 @@ tags: [guide, harness, scenario, acceptance]
    ```bash
    node scripts/scenario-hub.mjs     # Feature 프리셋: 질문 → 워크트리 → 목업 질문 → say 중계
    node scripts/scenario-loop.mjs    # Loop 프리셋: 6 loop·워크트리·하위 Goal
+   node scripts/scenario-manual.mjs  # Manual 프리셋: 단계 지시 없이 허브가 구조를 스스로 정한다
    ```
+   기본 모델 `opencode-go/deepseek-v4.1-flash`가 월 한도로 막히면 `SCENARIO_MODEL=anthropic/claude-haiku-5-5 SCENARIO_THINKING=xhigh`처럼 환경 변수로 바꾼다(세 스크립트와 `scenario-bots` 모두 같은 변수를 읽는다).
 2. 스크립트가 만드는 임시 데이터 폴더를 확인한다. 출력 첫 줄 `scenario data=…` 가 경로다.
 3. 관찰 결과를 [[SPEC-mvp-acceptance]] 표와 원본 SPEC 같은 항목에 근거와 함께 체크한다.
 4. 실패하면 **프리셋 지시를 보강**하고 다시 관찰한다(판정 규칙 2). 지시는 `src/main/preset.ts` 의 `PRESET_STEPS` 에 있다.
@@ -38,6 +40,7 @@ tags: [guide, harness, scenario, acceptance]
 - 워크트리 개수는 경로 접두 비교가 아니라 `orca worktree list --json` 의 **실행 전후 id 차집합**으로 센다(허브 워크트리는 `orca/workspaces/…` 에 생긴다).
 - 메시지 레코드 필드는 `fromSessionId`/`toSessionId` 다. `from`/`to` 로 읽으면 성공을 실패로 오판한다.
 - Loop 시나리오는 워크트리마다 실제 Pi 세션을 띄우므로 30분 이상 걸린다. `nohup` 으로 띄우고 로그 파일을 폴링한다.
+- hub·loop 의 임시 저장소는 시작할 때 Orca 에 등록하고(`scripts/scenario-orca.mjs` `useOrcaRepo`), 끝나면(통과·실패 모두) 시나리오가 만든 워크트리·터미널·저장소 등록(`repo hide`)·pi 세션 폴더만 치운다. 등록하지 않으면 모델이 Orca 저장소가 아니라며 워크트리를 만들지 않고 등록부터 물어 2단계가 실패한다 [실측, 2026-12-06 haiku]. 저장소 폴더 이름은 실행마다 달라서(Orca 가 `<작업공간>/<저장소 폴더 이름>/`에 워크트리를 만든다) 다른 실행·사용자 폴더와 섞이지 않는다. 실패하면 임시 폴더는 남기고 경로를 출력한다.
 
 ## 봇·허브·역할 세션 전체 흐름 (`scenario-bots`)
 

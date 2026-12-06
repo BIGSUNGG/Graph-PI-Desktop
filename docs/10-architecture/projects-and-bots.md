@@ -221,7 +221,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - `say`는 범위에 따라 프로젝트 또는 그룹 상태 파일에 `pending`으로 쌓인다. 앱 펌프가 읽는다.
   - 받는 쪽이 `사용자`이면 전달할 터미널이 없다. 프로젝트 그룹·봇의 메시지는 앱이 바로 `delivered`로 정리한다(방에서 보인다). 지금 `deliverMessages`(`ipc.ts:143`)는 받는 세션이 없으면 `failed`로 정리하므로 이 분기를 먼저 넣는다. `프로젝트 없음` 그룹은 방이 없어 이 분기를 타지 않는다. 받는 세션이 없으므로 지금처럼 `failed`로 정리하고, `프로젝트 없음` 그룹의 지시문에는 `say --to 사용자` 규칙을 넣지 않는다(검토 L6).
   - 받는 쪽이 세션이면 지금처럼 `planDelivery` + `deliveryText`(보낸 이름과 답장 명령 포함, AX-09)로 보낸다. 프로젝트 범위 메시지는 같은 로직을 `deliverProjectMessages(projectId)`가 처리하며 답장 명령은 `say --project … --session <받는 세션 id> --to "<보낸 이름>"`이다.
-- 프로젝트 범위의 `--to` 이름은 앱이 해석한다. 앱이 받는 쪽을 처리해 결과를 남길 때 `toSessionId`를 그 참가자의 세션 id로 바꿔 쓴다(`recordedSessionId`, 결정 40; 사용자와 세션이 아직 없는 자리표시 참가자는 이름 그대로). 이름이 참가자 목록에 없으면 메시지를 `failed`(`받는 이름을 찾을 수 없습니다: <이름>`)로 정리하고 보낸 쪽은 `show`로 읽는다.
+- 프로젝트 범위의 `--to` 이름은 앱이 해석한다. 앱이 받는 쪽을 처리해 결과를 남길 때 `toSessionId`를 그 참가자의 세션 id로 바꿔 쓴다(`recordedSessionId`, 결정 40; 사용자와 세션이 아직 없는 자리표시 참가자는 이름 그대로). 이름이 참가자 목록에 없으면 메시지를 `failed`(`받는 이름을 찾을 수 없습니다: <이름>`)로 정리하고 보낸 쪽은 `show`로 읽는다. 세션 id로 바꿔 쓸 때는 그 시점의 표시 이름도 `toName`에 함께 남긴다(결정 48, 그룹이 지워지거나 옮겨져 id를 못 풀 때 방이 저장된 이름을 보인다).
 
 ### 방 합성 (`buildRoom`)
 
@@ -340,13 +340,13 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### e2e (Playwright + Electron, 기존 방식)
 
-환경: `GRAPH_PI_DATA_DIR`(mkdtemp), `GRAPH_PI_WORKSPACES_DIR`(mkdtemp), `GP_ORCA_FIXTURE`, `PI_SESSIONS_DIR`, `NODE_ENV=production`, 창 1240×860. 상태 파일을 직접 시드한다. 실제 pi·Orca 생성은 e2e가 다루지 않는다. `GP_ORCA_FIXTURE`는 스냅샷 읽기만 고정하고 `execFile`로 부르는 쓰기는 고정하지 못한다. 가짜 Orca 실행 파일을 `GP_ORCA_BIN`(`src/main/orca/cli.ts:17-21`)으로 넘기는 방법은 `.cmd`가 `EINVAL`이라 실행 파일이 필요해 [미실측]이다. 그래서 생성·삭제의 성공 경로는 e2e에 두지 않고 단위(`projects/*.test.ts`)와 시나리오 8단계가 맡는다.
+환경: `GRAPH_PI_DATA_DIR`(mkdtemp), `GRAPH_PI_WORKSPACES_DIR`(mkdtemp), `GP_ORCA_FIXTURE`, `PI_SESSIONS_DIR`, `NODE_ENV=production`, 창 1240×860. 상태 파일을 직접 시드한다. 실제 pi·Orca 생성은 e2e가 다루지 않는다. `GP_ORCA_FIXTURE`는 스냅샷 읽기만 고정하고 `execFile`로 부르는 쓰기는 고정하지 못한다. 쓰기를 흉내 내려면 `GP_ORCA_BIN`(`src/main/orca/cli.ts:17-21`)에 가짜 실행 파일이 필요한데 `.cmd`는 셸 없이 `EINVAL`이라 못 쓴다. 작업 04g에서 재서 e2e에 넣었다: `GP_ORCA_BIN`을 node 실행 파일로 두고 앱 작업 폴더(cwd)에 `repo.js`·`terminal.js` 스텁을 두면 `node repo add --path … --json`이 그 스텁(= `e2e/fake-orca.cjs`)을 실행해 JSON 봉투를 찍는다(`e2e/project-fixture.ts`의 `installFakeOrca`, 호출은 `GP_FAKE_ORCA_LOG`에 기록). `NODE_OPTIONS=--require …`로 끼우는 길은 Electron 메인이 `NODE_OPTIONS`를 지워서(`process.env.NODE_OPTIONS === undefined`) 안 된다 [실측]. 그래서 만들기 **성공** 경로는 e2e(가짜 Orca)·단위·시나리오 0단계가 보고, 삭제 성공 경로는 단위와 시나리오 8단계가 맡는다.
 
 | 파일 | 검증 |
 | --- | --- |
-| `e2e/bots-room.spec.ts` | 5건. `Bots` 버튼이 목록 맨 위·화면 탭 5개, 프로젝트 두 개를 시드하고 전환하면 방이 따로 보임, 모든 층의 줄이 같은 모양(줄 형식, `-` 이름, 시간순 혼합, 명령 `--prompt`에서 만든 줄, 도구·사고 로그 없음). `@` 후보 메뉴와 키보드 선택, `@` 없이 보내면 `@Bot`이 붙고 전달 실패 사유가 줄 아래에 남음, 방의 질문 카드 답변 → `답변함`과 프로젝트 상태의 `answered` 기록, 프로젝트가 없을 때 안내(작업 04f에서 파일 이름을 실제 이름으로 고쳤다: 설계 단계의 `bots-nav`·`bots-composer`·`bots-question` 세 파일은 만들지 않고 이 파일 하나로 합쳤다) |
-| `src/renderer/src/state/harness-push.test.ts` | 선택하지 않은 그룹의 푸시가 선택된 그룹의 스냅샷을 덮어쓰지 않음. 방의 카드 답변이 인스펙터·인라인 카드와 **같이** 갱신되는지를 보는 전용 e2e는 없다(SPEC-bots 판정 9번, 체크하지 않음) |
-| `e2e/project-dialogs.spec.ts` | 생성(저장소 하나씩, 오류 문구, Orca 등록 실패 때 폴더·기록 되돌림), 편집(이름 변경·저장소 추가·사용 중 저장소 제거 불가·마지막 저장소), 삭제 대화상자(수·미커밋·미병합·제외·남겨 둘 항목·이름 입력, `삭제 실패 · 다시 시도`). `project:delete`가 `changed`를 돌려주는 경우의 다시 그리기는 `electronApp.evaluate`로 메인의 `ipcMain` 처리기를 바꿔 확인한다 |
+| `e2e/bots-room.spec.ts` | 6건. `Bots` 버튼이 목록 맨 위·화면 탭 5개, 프로젝트 두 개를 시드하고 전환하면 방이 따로 보임, 모든 층의 줄이 같은 모양(줄 형식, `-` 이름, 시간순 혼합, 명령 `--prompt`에서 만든 줄, 도구·사고 로그 없음). `@` 후보 메뉴와 키보드 선택, `@` 없이 보내면 `@Bot`이 붙고 전달 실패 사유가 줄 아래에 남음, 방의 질문 카드 답변 → `답변함`과 프로젝트 상태의 `answered` 기록, 같은 세션 질문 둘이 방·대화 화면 인라인 카드·보드 화면 인스펙터 카드에 함께 뜨고 어느 한 곳에서 답하면 나머지에서도 사라짐(작업 04g), 프로젝트가 없을 때 안내(작업 04f에서 파일 이름을 실제 이름으로 고쳤다: 설계 단계의 `bots-nav`·`bots-composer`·`bots-question` 세 파일은 만들지 않고 이 파일 하나로 합쳤다) |
+| `src/renderer/src/state/harness-push.test.ts` | 선택하지 않은 그룹의 푸시가 선택된 그룹의 스냅샷을 덮어쓰지 않음. 카드가 **같이** 갱신되는지는 `e2e/bots-room.spec.ts`의 질문 카드 테스트가 본다(SPEC-bots 판정 9번) |
+| `e2e/project-dialogs.spec.ts` | 생성(저장소 하나씩, 오류 문구, 상대 경로 거부, Orca 등록 실패 때 폴더·기록 되돌림; **성공**은 가짜 Orca CLI로: 작업 폴더·`repo add --kind folder`·프로젝트 기록·봇 세션과 터미널·`launch/<세션 id>/system.md`·사이드바 선택), 편집(이름 변경·저장소 추가·사용 중 저장소 제거 불가·마지막 저장소), 삭제 대화상자(수·미커밋·미병합·제외·남겨 둘 항목·이름 입력, `삭제 실패 · 다시 시도`). `project:delete`가 `changed`를 돌려주는 경우의 다시 그리기는 `electronApp.evaluate`로 메인의 `ipcMain` 처리기를 바꿔 확인한다 |
 | `e2e/project-sidebar.spec.ts` | 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음`, 선택한 프로젝트 연동, 그룹 이동·불일치 오류, 그룹 이름 오류, 그룹 삭제, 앱이 만든 폴더 저장소가 목록에 없음. **`새 그룹` 버튼이 없고 `group:create` 채널 등록 자체가 없어 `window.api.invoke('group:create', …)`가 거부됨**은 `e2e/flows.spec.ts`가 검사한다(단위 19) |
 | `e2e/role-models.spec.ts` | 설정 대화상자 5칸 저장·복원, 빈칸, 모델 목록 로딩 문구 |
 
@@ -565,7 +565,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 - H5: 보고서는 pwsh 7을 쓰거나 이름을 파일로 넘기라고 했다. 이름을 명령줄에서 빼고 다섯 문자를 이스케이프하는 쪽을 택했다. 근거: pwsh 7 설치는 보장되지 않고(이 PC에서 7.7만 확인), 이스케이프는 powershell.exe 5.1에서도 동작함을 확인했다. powershell.exe 5.1의 실행 정책이 Restricted인 경우는 [미실측].
 - H7: 보고서는 워크트리 레코드에 기록된 브랜치만 지우라고 했다. 미리보기 시점의 `orca worktree list`에서 얻은 브랜치(사용자가 확인하고 결정 21로 다시 확인한 목록)만 지우게 했다. 근거: 새 필드 없이 결정 16·21과 같은 목록을 쓰고, 직접 옮겨 온 워크트리(결정 17)도 같은 규칙으로 다룬다.
-- H8: 보고서는 e2e 성공 경로 1건을 검토하라고 했다. 가짜 Orca 실행 파일이 필요하고 가능한지 확인하지 못해(`GP_ORCA_BIN`, [미실측]) e2e에는 두지 않았다. 단위와 시나리오 8단계가 같은 경로를 검증한다.
+- H8: 보고서는 e2e 성공 경로 1건을 검토하라고 했다. 가짜 Orca 실행 파일이 필요하고 가능한지 확인하지 못해(`GP_ORCA_BIN`, [미실측]) e2e에는 두지 않았다. 단위와 시나리오 8단계가 같은 경로를 검증한다. → 작업 04g에서 cwd 스텁 방식으로 재서 e2e에 넣었다([[#e2e (Playwright + Electron, 기존 방식)]]).
 - M8: 거르는 규칙을 정했다. 폴더 작업공간이 `orca worktree list`에 나오는지는 단위 6에서 실측했다(나온다, 숨겨도 나온다 — 실측 절).
 - M9: 보고서의 두 선택지 중 터미널 id 기록을 택했다(세션을 워크트리 하나에 하나로 제한하지 않는다).
 - M10: 보고서는 기본이 아닐 때만 넣는 방식도 허용했다. 분기를 늘리지 않으려고 항상 붙인다.
@@ -806,7 +806,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 워크트리 이름·브랜치 | 이름 `<그룹 슬러그>-<표시 이름 슬러그>`, 같은 저장소에 같은 이름(워크트리 표시 이름·브랜치 마지막 조각·폴더 이름, 대소문자 무시)이 있으면 `-2`, `-3`… (`uniqueWorktreeName`), 브랜치는 Orca 기본 접두 브랜치(이름과 같게 넘김), 기준은 저장소 본 체크아웃의 현재 브랜치, 모르면 `main` | **결정 31로 확정.** 사람이 읽을 수 있고 그룹·세션과 1:1로 대응하며 사용자가 작업 중인 브랜치에서 갈라지는 것이 기존 워크트리 만들기 대화상자의 기본값과 같다 |
 | 그룹 `parentRepo` | 프로젝트 그룹은 빈 문자열 | 결정 24: 프로젝트 그룹은 부모 저장소를 편집하지 않는다. 저장소는 프로젝트가 가진다 |
 | 허브 세션 id | 시작 전에 정해 그룹에 저장하고(`setHubSession`) 그다음 시작한다 | 시작이 늦어도 계보 제외·재시도가 같은 id를 본다 |
-| 허브 재시작 | 프로젝트 그룹은 `ensureHub`가 옛 방식으로 허브를 다시 띄우지 않는다(`ipc.ts`) | 세션 파일이 생기기 전에 옛 `orca agent launch` 허브가 하나 더 뜨는 것을 막는다. 프로젝트 허브를 세션 id로 다시 여는 일은 단위 16에서 한다(`### 단위 16`) |
+| 허브 재시작 | 프로젝트 그룹은 `ensureHub`가 옛 방식으로 허브를 다시 띄우지 않는다(`ipc.ts`) | 세션 파일이 생기기 전에 옛 `orca agent launch` 허브가 하나 더 뜨는 것을 막는다. 프로젝트 허브를 세션 id로 다시 여는 일은 결정 43으로 `createProjectHub`(`src/main/projects/hub.ts`)가 맡는다(작업 04g 절) |
 | 세션 시작 실패 | 만든 워크트리는 지우지 않고 오류에 id를 담아 `--target`으로 다시 시도하게 한다 | 데이터 보호. 미커밋 변경이 없더라도 앱이 허브 대신 워크트리를 지우지 않는다 |
 | 발신자 확인 | 기록의 `fromSessionId`(하네스 `--writer`)로 비교한다 | 하네스 CLI는 호출자를 증명하지 못한다. 에이전트가 틀린 `--writer`를 쓰면 이 검사는 약해진다([미실측]: PI_SESSION_ID 환경 변수가 pi에서 세션마다 다른지) |
 | `--repo` 비교 | 프로젝트 저장소 경로(끝 구분자·대소문자 정규화)와만 비교 | 저장소 이름만 쓰는 호출은 받지 않는다. 오류 `프로젝트에 없는 저장소입니다: <저장소>` |
@@ -1039,7 +1039,64 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - **실행 중 후보 3.** `runningSessions`는 터미널 핸들이 기록된 세션 수(봇·허브·역할 세션)였다. 세션이 실제로 일하는지는 재지 않는다.
 - **미커밋 1.** 삭제 미리보기가 새 워크트리 하나를 미커밋으로 보았다. 어떤 파일 때문인지는 지운 뒤라 확인하지 못했다.
 
-시나리오가 재지 못한 것 [미실측]: 허브 터미널로 보내는 `pi:send`, 꺼진 역할 세션의 재개(`tell`), 병합되지 않은 브랜치가 있는 삭제 미리보기(단위 테스트만), `scenario-hub`·`scenario-loop`·`scenario-manual`의 재실행, deepseek 모델.
+시나리오가 재지 못한 것 [미실측]: 허브 터미널로 보내는 `pi:send`, 꺼진 역할 세션의 재개(`tell`), 병합되지 않은 브랜치가 있는 삭제 미리보기(단위 테스트만), deepseek 모델. (`scenario-hub`·`scenario-loop`·`scenario-manual`은 작업 04g에서 다시 돌렸다.)
+
+## 구현 단계 기록 (작업 04g, 결정 42~48)
+
+작업 04f 검토에서 남긴 낮은 항목과 배치 F 검토(`C:/tmp/gpd-bots/review-04f.md`)를 결정 42~48로 확정해 구현했다. 코드와 문구는 [[30-specs/SPEC-bots]] 결정 표·오류 표에 같은 번호로 있다.
+
+### 결정별 변경
+
+| 결정 | 파일·함수 | 책임 | 변경 이유 |
+| --- | --- | --- | --- |
+| 42 | `src/main/projects/service.ts` `update`·`repoUsage`·`usedRepoPathsOf` | 저장소 제거와 사용량 조회는 Orca 에 연결돼 있을 때만 한다(`ORCA_REQUIRED_REPO_REMOVE_MESSAGE`·`ORCA_REQUIRED_REPO_USAGE_MESSAGE`). 저장소를 못 푼 워크트리는 프로젝트의 모든 저장소를 쓰는 것으로 센다 | Orca 스냅샷이 비면 "쓰는 워크트리 없음"으로 보여 사용 중인 저장소를 지울 수 있었다(R-05) |
+| 42 | `src/main/projects/group-edit.ts` `move` | Orca 미연결이면 이동 거부(`MOVE_ORCA_REQUIRED_MESSAGE`), 프로젝트 안으로 옮길 때 저장소를 못 푸는 워크트리가 있으면 거부(`MOVE_WORKTREE_UNKNOWN_MESSAGE`). `프로젝트 없음`으로 빼는 이동은 저장소 검사가 없어 그대로 | 모르는 워크트리를 건너뛰어 불일치를 통과시키던 구멍(R-04) |
+| 42 | `src/renderer/src/dialogs/ProjectDialog.tsx` | `project:repo-usage`가 실패하면 그 문구를 보이고 저장된 저장소의 `제거`를 막는다 | 사용량을 모르면 제거도 막는다 |
+| 43 | `src/main/projects/hub.ts` `createProjectHub().relaunch` | 프로젝트 그룹 허브가 꺼져 있으면 기록된 세션 id 로 이어서(세션 파일이 있으면) 또는 같은 id 로 새로(없으면) 다시 띄운다. 삭제 중 프로젝트·Orca 미연결·`hubSessionId` 없음은 건너뛴다. `src/main/ipc.ts`의 `ensureHub`가 `group.projectId !== null`이면 이것을 부른다 | 펌프가 프로젝트 허브를 다시 띄우지 않던 점(R-06)과 틀린 주석 |
+| 44 | `src/main/harness/commands.ts` `worktreeRemoveRefusal` | `worktree:remove`가 요청한 그룹이 그 워크트리를 소유하는지, 메인 체크아웃이 아닌지 확인한다 | 다른 그룹·메인 체크아웃 워크트리를 지울 수 있던 IPC(R-07) |
+| 45 | `src/main/projects/group-edit.ts` `update`(+`moveRefusal`), `GroupEditDialog.tsx` | 이동·이름·메모를 한 요청(`GroupUpdateRequest.projectId`)으로 검사하고 저장한다. 이동은 저장됐는데 이름·메모가 실패하면 `groupSavePartialMessage`로 무엇이 저장됐는지 대화상자에 보인다 | 이동 뒤 부분 저장 상태를 사용자가 알 수 없던 점(R-08) |
+| 46 | `src/main/state/projects.ts` `validateRepoAdd` | 상대 경로·`~`로 시작하는 경로는 `저장소 경로는 절대 경로로 입력하세요.`로 거부한다 | 앱 작업 폴더 기준으로 풀려 엉뚱한 저장소가 등록될 수 있었다(R-11) |
+| 47 | `src/main/projects/group-edit.ts` `remove`, `GroupEditDeps.workspacesRoot` | 그룹을 지울 때 앱이 만든 그룹(프로젝트 그룹이거나 `hubRepoId` 있음)의 폴더를 작업 폴더 루트 아래이면 위치와 관계없이 지우고 등록을 숨긴다. 루트 밖·옛 `프로젝트 없음` 그룹·루트 자체는 건드리지 않는다 | 이동한 그룹의 폴더가 옛 프로젝트 폴더에 남던 점(04f 남은 점) |
+| 48 | `src/shared/contract/harness.ts` `AgentMessageRecord.toName`, `src/main/bots/service.ts` `storedRecipient`, `src/main/bots/room.ts` `resolveName` | 프로젝트 범위 메시지가 받는 쪽 세션 id 와 함께 그 시점의 표시 이름을 `toName`으로 저장한다. 방은 현재 이름을 찾으면 그것을, 못 찾으면(그룹 삭제·이동) 저장된 이름을 보인다. 세션 id(UUID)가 사용자에게 보이지 않는다 | 그룹이 지워지거나 옮겨지면 받는 쪽이 UUID 로 보이던 점(review-04f R-04) |
+
+### 배치 F 검토 반영 (review-04f)
+
+| 항목 | 처리 | 내용 |
+| --- | --- | --- |
+| R-01 | 고침 | 시나리오 5단계가 프로젝트 상태에서 사용자 메시지를 찾을 때 이번 시도 시작 뒤 기록(`seq > projectSince`)만 본다 |
+| R-02 | 고침 | 시나리오가 만드는 저장소 폴더 이름에 실행마다 다른 id 를 붙이고, 시작 전에 없던 빈 상위 폴더만 지운다(`~/orca/workspaces/` 안 사용자 폴더를 지우지 않는다) |
+| R-03 | 고침 | 1·3단계가 설계의 실패 조건("CLI exit 2 · `알 수 없는`")을 본다: 모델 세션 파일에서 하네스 CLI 호출의 결과에 `알 수 없는`이 있으면 시도를 실패로 본다 |
+| R-04 | 고침(결정 48) | 위 표의 48 |
+| R-05 | 문서만 | 하네스 CLI 프로젝트 범위 `say --to <이름>`은 이름을 그대로 저장한다(`src/main/harness/cli.ts` 프로젝트 범위 `say`). 앱이 받는 쪽을 처리한 뒤에 세션 id 와 `toName`으로 바꾼다. 응답 지시문도 `--to "<보낸 이름>"`을 쓴다(`service.ts`의 답장 명령) |
+| R-06 | 고침 | 시나리오 정리가 터미널을 저장소 id 로 고른다(워크트리 id 가 `<저장소 id>::<경로>` 꼴) |
+| R-07 | 고침 | 0단계 Orca 확인이 `app.running`·`runtime.reachable`을 실제 필드로 본다 |
+| R-08 | 고침 | 1단계가 `manual`이 아닌 프리셋(`feature`·`loop`)에만 `--prompt`를 요구한다 |
+| R-09 | 고침 | `SCENARIO_PI_CLI`·`SCENARIO_ORCA_BIN` 환경 변수로 pi·Orca 실행 파일 경로를 바꿀 수 있고 `MODULE_TYPELESS_PACKAGE_JSON` 경고만 가린다 |
+| R-10 | 남김 | `deleteProject`가 `samePreview` 비교 전에 대기 명령 실패 처리·터미널 닫기를 하는 순서는 [미실측] 설계 의도로 둔다(결정 21) |
+| R-11 | 남김 | `세션 M` 숫자가 세션 파일이 있는 역할 세션만 센다는 점은 SPEC에 이미 적혀 있다. 바꾸려면 사용자 확인이 필요해 건드리지 않았다 |
+
+### e2e 두 건 (SPEC-bots 완료 조건 9·11)
+
+- **프로젝트 만들기 성공** — `e2e/project-dialogs.spec.ts`. Electron 메인이 `NODE_OPTIONS`를 지워서(`process.env.NODE_OPTIONS === undefined`로 확인) `--require`로 가짜 Orca 를 끼울 수 없다 [실측]. 대신 `GP_ORCA_BIN`을 node 실행 파일로 두고 앱을 띄울 때의 작업 폴더에 `repo.js`·`terminal.js` 등 스텁을 둔다. 앱이 `node repo add --path … --json`을 `execFile`하면 node 가 작업 폴더의 `repo.js`를 실행하고, 그 파일이 `e2e/fake-orca.cjs`를 불러 JSON 봉투(`repo add` → `repo.id`, `terminal create` → `terminal.handle`)를 찍는다. 호출은 `GP_FAKE_ORCA_LOG`에 줄마다 남아 테스트가 `repo add --path <작업 폴더>/<슬러그> --kind folder`와 봇 터미널의 `--exclude-tools read,edit,write --no-extensions --no-mcp --session-id <봇 세션 id>`를 확인한다. 프로젝트 기록(폴더 저장소 id·봇 세션·터미널), `launch/<세션 id>/system.md`, 사이드바 선택도 함께 본다. 앱 코드는 바꾸지 않았다.
+- **질문 카드 동기화** — `e2e/bots-room.spec.ts`. 같은 세션의 질문 둘이 방(카드), 대화 화면(인라인 카드), 보드 화면(인스펙터 카드)에 같이 뜨고, 인스펙터에서 하나에 답하면 대화 화면 인라인과 방에서 그것이 사라지거나 `답변함`으로 바뀌며, 방에서 나머지에 답하면 인라인·인스펙터 카드도 사라진다. 인스펙터와 대화 화면은 다른 화면이라 한 화면에 동시에 뜨지는 않는다. 사이드바가 세션 줄을 그리려면 Orca 스냅샷에 그 그룹의 워크트리가 있어야 해서 테스트가 `GP_ORCA_FIXTURE`를 채운다.
+
+### 시나리오 회귀 (hub·loop·manual)
+
+실행은 환경 변수 `SCENARIO_MODEL=anthropic/claude-haiku-5-5 SCENARIO_THINKING=xhigh`로 했고, 실행 뒤에 Orca 워크트리·터미널과 임시 폴더가 남지 않았다(저장소 등록은 `hiddenAt`이 붙은 채로 남는다).
+
+| 시나리오 | 결과 | 시간 | 내용 |
+| --- | --- | --- | --- |
+| `scenario-manual` | PASS | 72초 | 허브가 질문 1개를 `ask`로 남겼다(`records=1 types=question`) |
+| `scenario-hub` 1차 | FAIL(행 59) | 1100초 | 2단계에서 워크트리 0개. 임시 저장소가 Orca 에 등록돼 있지 않아 허브가 `orca repo list`에서 못 찾고 저장소 등록부터 물었다(세션 파일로 확인). 시나리오 환경의 빈틈이지 앱 문제가 아니다 |
+| `scenario-hub` 2차 | PASS(행 58·59·60) | 1046초 | 임시 저장소를 시작할 때 Orca 에 등록하도록 고친 뒤. 1단계 질문 13개·워크트리 0개, 2단계 워크트리 2개와 목업 질문, 3단계 `say` 두 건이 서로 다른 두 세션에 감 |
+| `scenario-loop` 1·2차 | FAIL | 85초·350초 | 워크트리·Loop 0개. 모델이 "이 서비스"가 어느 저장소인지, 승인을 어떻게 받을지 되물으며 멈췄다. 저장소가 비어 있었고 Orca 에 다른 저장소가 많이 등록돼 있었다 |
+| `scenario-loop` 3차 | row61 PASS · row64 FAIL | 645초 | 첫 요청에 "이 그룹의 저장소"를 적고, 저장소에 `frontend/`·`backend/` 파일을 두고, 되묻는 질문에는 첫 선택지(저장소를 고르는 질문은 이 시나리오의 저장소)로 답하며 최대 6번 이어 실행하도록 고친 뒤. Loop 6개·워크트리 6개(행 61 PASS), 그러나 `goal` 기록은 1개뿐(행 64는 6개 필요, FAIL) |
+
+- `scenario-hub`·`scenario-loop`가 쓰는 `scripts/scenario-orca.mjs`(`useOrcaRepo`)는 임시 저장소를 Orca 에 등록하고, 프로세스가 끝날 때(통과·실패·예외) 시작 전에 없던 워크트리·그 터미널·저장소 등록(`repo hide`)·pi 세션 폴더와 임시 폴더만 치운다(실패하면 임시 폴더는 남기고 경로를 출력한다). 폴더 이름을 실행마다 다르게 해서 Orca 의 `<작업공간>/<저장소 폴더 이름>/`이 사용자 폴더와 섞이지 않는다.
+- **행 64가 남은 이유 [미실측 아님, 실측 FAIL].** Loop 프리셋 지시(`src/main/preset.ts` `PRESET_STEPS.loop`)는 `loop` 레코드 6개를 만들라고만 하고 `goal` 6개를 만들라고 하지 않는다. 기록된 이전 관찰(`scripts/acceptance-map.json` 64행, 기본 모델 deepseek)에서는 같은 스크립트가 `goal` 20건을 보았지만, 이번 haiku 는 목표 하나에 Loop 6개를 묶었다. 시나리오 판정(`goals >= 6`)은 약하게 만들지 않았다. 지시에 "loop 마다 하위 Goal 하나"를 넣는 것은 [[40-guides/hub-scenario-check]]의 규칙(실패하면 프리셋 지시를 보강하고 다시 관찰한다)이 가리키는 길이지만 앱이 모든 Loop 그룹 허브에 보내는 문구를 바꾸는 일이라 코디네이터 확인 없이 하지 않았다.
+- 행 59(hub)는 deepseek 가 아니어도 통과한다는 점이 새로 확인됐고, 행 61(Loop 6개·워크트리 6개)도 haiku 로 통과했다. 행 64는 모델에 따라 갈린다.
+
+모델 선택 근거: 설계의 기본 모델(`opencode-go/deepseek-v4.1-flash`)은 월 사용 한도(429 `GoUsageLimitError`, 약 2026-12-10에 풀림)로 쓸 수 없었고, 코디네이터가 대체 모델 사용을 승인했다. 네 시나리오 스크립트 모두 `SCENARIO_MODEL`·`SCENARIO_THINKING`으로 모델을 바꿀 수 있다(기본값은 설계 그대로 deepseek `max`).
 
 ## 관련 문서
 
