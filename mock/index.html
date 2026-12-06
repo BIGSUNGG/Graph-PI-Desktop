@@ -678,8 +678,8 @@
   </aside>
 
   <main class="main">
-    <div class="banner hidden" id="banner"><span class="dot"></span><span>Orca 연결 없음 — 지난 세션만 표시합니다</span><button class="btn ghost" id="banner-retry">다시 연결</button></div>
-    <div class="banner hidden" id="harness-banner"><span class="dot"></span><span>Pi 하네스 패키지 없음 — Goal·List·Loop·Audit·TODO·에이전트 기능이 비활성입니다</span></div>
+    <div class="banner hidden" id="banner" role="status"><span class="dot"></span><span>Orca 연결 없음 — 지난 세션만 표시합니다</span><button class="btn ghost" id="banner-retry">다시 연결</button><button class="btn ghost" id="banner-close" type="button" aria-label="배너 닫기">×</button></div>
+    <div class="banner hidden" id="harness-banner" role="status"><span class="dot"></span><span>Pi 하네스 패키지 없음 — Goal·List·Loop·Audit·TODO·에이전트 기능이 비활성입니다</span><button class="btn ghost" id="harness-banner-close" type="button" aria-label="배너 닫기">×</button></div>
     <header class="topbar">
       <div><h1 id="view-title">상태 보드</h1><p class="sub" id="view-sub"></p></div>
       <div class="actions" id="top-actions"></div>
@@ -810,7 +810,7 @@
   var state = {
     view: "board", selected: { type: null, id: null }, chat: M.sessions[0].id,
     group: (M.groups.filter(function (g) { return "#" + g.id === location.hash; })[0] || M.groups[0]).id,
-    closed: {}, histOpen: {}, orca: true, harnessMissing: location.hash === "#harness-missing",
+    closed: {}, histOpen: {}, orca: true, harnessMissing: location.hash === "#harness-missing", dismissed: {},
     run: M.runs[0].id, worker: M.workers[0].id, query: "", range: "30", results: null, indexed: 0,
     zoom: 1, vx: 0, vy: 0, boardW: 0, boardH: 0, nodePts: [], pan: null, dragMoved: false, _lastGroup: null,
     inspChatH: 280,
@@ -1239,6 +1239,7 @@
       state.syncedGroup = state.group;
       var gp = byId(M.groups, state.group);
       if (gp && gp.project) state.project = gp.project;
+      banner();
     }
     var rows = M.projects.map(function (p) {
       var gs = projectGroups(p.id);
@@ -1370,11 +1371,28 @@
     if (v === "history") renderHistory();
   }
 
+  /* 배너는 한 번에 하나만 보인다. 우선순위는 Orca 끊김 > 하네스(UX-02).
+     닫은 배너는 키(orca-off, harness-missing:<그룹>)로 기억하고 그 배너만 숨긴다. 문제가 풀리면 키를 잊어 같은 문제가 다시 생기면 다시 보인다.
+     목업에는 그룹 없음 상태가 없다. 실제 앱은 고른 그룹이 없으면 하네스 배너를 만들지 않는다. */
+  function bannerKeys() {
+    return { orca: "orca-off", harness: "harness-missing:" + state.group };
+  }
+  function dismissBanner(key) {
+    state.dismissed[key] = true;
+    banner();
+  }
   function banner() {
+    var keys = bannerKeys();
+    if (state.orca) delete state.dismissed[keys.orca];
+    if (!state.harnessMissing) delete state.dismissed[keys.harness];
+    var candidates = [];
+    if (!state.orca) candidates.push(keys.orca);
+    if (state.harnessMissing) candidates.push(keys.harness);
+    var shown = candidates.filter(function (k) { return !state.dismissed[k]; })[0] || null;
     var legend = $("slot-legend");
     if (legend) legend.classList.toggle("hidden", state.harnessMissing);
-    $("banner").classList.toggle("hidden", state.orca);
-    $("harness-banner").classList.toggle("hidden", !state.harnessMissing);
+    $("banner").classList.toggle("hidden", shown !== keys.orca);
+    $("harness-banner").classList.toggle("hidden", shown !== keys.harness);
     $("tb-status").className = "pill" + (state.orca ? "" : " err");
     $("tb-status-text").textContent = state.orca ? "Orca 연결됨" : "Orca 연결 없음";
   }
@@ -3604,6 +3622,8 @@
   $("graph").addEventListener("pointercancel", endPan);
   $("orca-toggle").onclick = function () { setOrca(!state.orca); };
   $("banner-retry").onclick = function () { setOrca(true); };
+  $("banner-close").onclick = function () { dismissBanner(bannerKeys().orca); };
+  $("harness-banner-close").onclick = function () { dismissBanner(bannerKeys().harness); };
   $("composer").addEventListener("submit", function (e) {
     e.preventDefault();
     var input = $("chat-input");

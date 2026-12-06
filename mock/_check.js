@@ -309,6 +309,12 @@ const pendingGroups = M.questions.filter((q) => q.status === 'pending').map((q) 
 if (new Set(pendingGroups).size < 2) errs.push('AI-04: need pending questions in at least two groups (one is not selected)');
 if (!M.groups.some((g) => g.project === null && pendingGroups.includes(g.id))) errs.push('AI-04: need a pending question in a group without project');
 if (!M.botQuestions.some((q) => q.status === 'pending')) errs.push('AI-04: need a pending bot question (project total = bot + groups)');
+// UX-02: 배너는 role="status" 이고 × 로 닫는다. 닫은 배너만 숨기고(키로 기억), 문제가 풀리면 잊는다.
+for (const id of ['banner', 'harness-banner']) {
+  if (!new RegExp('<div class="banner hidden" id="' + id + '" role="status">').test(html)) errs.push('UX-02: #' + id + ' needs role="status"');
+  if (!new RegExp('id="' + (id === 'banner' ? 'banner-close' : 'harness-banner-close') + '"[^>]*aria-label="배너 닫기"').test(html)) errs.push('UX-02: #' + id + ' needs a close button named 배너 닫기');
+}
+for (const f of ['function dismissBanner', 'dismissed: {}', 'delete state.dismissed[keys.orca]', 'delete state.dismissed[keys.harness]', 'return { orca: "orca-off", harness: "harness-missing:" + state.group }']) if (!js.includes(f)) errs.push('missing UX-02 hook ' + f);
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
