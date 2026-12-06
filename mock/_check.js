@@ -317,6 +317,11 @@ for (const id of ['banner', 'harness-banner']) {
   if (!new RegExp('id="' + (id === 'banner' ? 'banner-close' : 'harness-banner-close') + '"[^>]*aria-label="배너 닫기"').test(html)) errs.push('UX-02: #' + id + ' needs a close button named 배너 닫기');
 }
 for (const f of ['function dismissBanner', 'dismissed: {}', 'delete state.dismissed[keys.orca]', 'delete state.dismissed[keys.harness]', 'return { orca: "orca-off", harness: "harness-missing:" + state.group }']) if (!js.includes(f)) errs.push('missing UX-02 hook ' + f);
+// UX-07: 검색 버튼과 Ctrl/⌘+K 는 같은 동작(히스토리 검색 입력 포커스·전체 선택)이다. 옛 토스트는 없다. 입력 id 는 history-search.
+if (html.includes('검색 팔레트는 목업 범위 밖입니다')) errs.push('UX-07: nav-search must not toast the palette notice');
+if (!/<button[^>]*id="nav-search"[^>]*aria-keyshortcuts="Control\+K"/.test(html)) errs.push('UX-07: #nav-search needs aria-keyshortcuts="Control+K"');
+if (!/<input id="history-search" type="search"/.test(html)) errs.push('UX-07: the history search input needs id="history-search"');
+for (const f of ['function openHistorySearch', '$("nav-search").onclick = openHistorySearch', 'e.code === "KeyK"', 'input.select()', 'if (!$("dialog").classList.contains("hidden")) return;']) if (!js.includes(f)) errs.push('missing UX-07 hook ' + f);
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')

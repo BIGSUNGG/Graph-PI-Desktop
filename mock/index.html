@@ -658,7 +658,7 @@
   </header>
   <div class="workspace">
   <aside class="sidebar">
-    <button class="nav-search" type="button" id="nav-search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>검색<span class="kbd"><i>Ctrl</i><i>K</i></span></button>
+    <button class="nav-search" type="button" id="nav-search" aria-keyshortcuts="Control+K"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>검색<span class="kbd"><i>Ctrl</i><i>K</i></span></button>
     <nav class="nav" id="nav">
       <button class="nav-item" data-view="bots"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4" y="8" width="16" height="11" rx="3"></rect><path d="M12 8V4M9 13h.01M15 13h.01"></path></svg>Bots<b id="n-bots">0</b></button>
       <button class="nav-item is-active" data-view="board"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>상태 보드<b id="n-board">9</b></button>
@@ -746,7 +746,7 @@
       <section class="view hidden" id="view-history">
         <div class="history">
           <div class="history-head">
-            <input id="search" type="search" placeholder="현재 그룹 세션 본문 검색 — 30일 이전 포함" />
+            <input id="history-search" type="search" placeholder="현재 그룹 세션 본문 검색 — 30일 이전 포함" />
             <button class="btn primary" id="search-btn">검색</button>
             <div class="tabs"><button class="tab is-active" data-range="30">최근 30일</button><button class="tab" data-range="all">전체</button></div>
           </div>
@@ -1292,7 +1292,7 @@
           state.selected = hubSess ? { type: "session", id: hubSess.id } : { type: null, id: null };
           state.chat = hubSess ? hubSess.id : (defaultChat(gid) || {}).id || null;
           state.query = ""; state.results = null;
-          if ($("search")) $("search").value = "";
+          if ($("history-search")) $("history-search").value = "";
         }
         if (state.view === "chat") { renderSidebar(); renderChat(); return; }
         if (state.view === "orch") { renderSidebar(); renderOrch(); return; }
@@ -2394,7 +2394,7 @@
   }
 
   function runSearch() {
-    var q = $("search").value.trim();
+    var q = $("history-search").value.trim();
     if (!q) { state.query = ""; state.results = null; return renderHistory(); }
     var apply = function () {
       state.query = q;
@@ -3560,7 +3560,15 @@
   }
 
   /* ---------- events ---------- */
-  $("nav-search").onclick = function () { toast("검색 팔레트는 목업 범위 밖입니다"); };
+  /* UX-07: 검색 버튼과 Ctrl/⌘+K 는 같은 동작이다. 히스토리 화면으로 가서 검색 입력을 포커스·전체 선택한다. 다이얼로그가 열려 있으면 무시한다. */
+  function openHistorySearch() {
+    if (!$("dialog").classList.contains("hidden")) return;
+    setView("history");
+    var input = $("history-search");
+    input.focus();
+    input.select();
+  }
+  $("nav-search").onclick = openHistorySearch;
   window.addEventListener("hashchange", function () { state.harnessMissing = location.hash === "#harness-missing"; banner(); setView(state.view); });
   [].forEach.call(document.querySelectorAll(".nav-item"), function (b) {
     b.onclick = function () { setView(b.getAttribute("data-view")); };
@@ -3691,7 +3699,7 @@
     if (!e.target.closest("#composer")) hideRefMenu();
   });
   $("search-btn").onclick = runSearch;
-  $("search").addEventListener("keydown", function (e) { if (e.key === "Enter") runSearch(); });
+  $("history-search").addEventListener("keydown", function (e) { if (e.key === "Enter") runSearch(); });
   [].forEach.call(document.querySelectorAll(".tab"), function (b) {
     b.onclick = function () {
       [].forEach.call(document.querySelectorAll(".tab"), function (x) { x.classList.remove("is-active"); });
@@ -3702,6 +3710,12 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && !$("dialog").classList.contains("hidden")) closeDialog();
+    /* code 도 본다: 한글 입력 상태에서는 key 가 "ㅏ" 로 온다. */
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyK" || e.key.toLowerCase() === "k")) {
+      e.preventDefault();
+      openHistorySearch();
+      return;
+    }
     if (state.view !== "board") return;
     if (!(e.ctrlKey || e.metaKey)) return;
     if (e.key === "+" || e.key === "=") { e.preventDefault(); setZoom(state.zoom * 1.2); }
