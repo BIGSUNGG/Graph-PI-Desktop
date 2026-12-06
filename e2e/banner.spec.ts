@@ -5,7 +5,7 @@
  *
  * UX-02: 그룹이 없으면 하네스 배너가 없고, 배너를 닫아도 다른 문제(Orca 끊김)는 보인다. 끊김·재연결은 픽스처 파일을 바꿔 만든다.
  */
-import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -195,7 +195,8 @@ test('하네스 배너를 닫아도 Orca 가 끊기면 Orca 배너가 뜬다', a
   try {
     const banner = window.locator('.banner')
     await expect(banner).toHaveCount(1)
-    await expect(banner).toHaveAttribute('role', 'status')
+    // 역할은 배너가 아니라 늘 있는 래퍼가 갖는다(라이브 영역). 배너는 그 안에 나타난다.
+    await expect(window.locator('.banner-live[role="status"] .banner')).toHaveCount(1)
     await expect(banner).toContainText('하네스 상태 파일이 없습니다')
 
     await window.getByRole('button', { name: '배너 닫기' }).click()
@@ -210,6 +211,72 @@ test('하네스 배너를 닫아도 Orca 가 끊기면 Orca 배너가 뜬다', a
     setFixture(fixture, true, repo)
     await expect(window.locator('.tb-right .pill', { hasText: 'Orca 연결됨' })).toBeVisible({ timeout: 15_000 })
     await expect(banner).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+/** 그룹 `bn` 이 있는 임시 데이터 폴더. Orca 는 연결됨이고 하네스 상태 파일은 아직 없다. */
+function groupFixture(prefix: string): { base: string; repo: string; stateFile: string } {
+  const base = mkdtempSync(join(tmpdir(), prefix))
+  const repo = join(base, 'repo')
+  mkdirSync(join(base, 'data'), { recursive: true })
+  mkdirSync(repo, { recursive: true })
+  writeSession(join(base, 'sessions'), new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Live 관리')
+  seedGroup(join(base, 'data'), repo, 'hub')
+  setFixture(join(base, 'data', 'orca.json'), true, repo)
+  return { base, repo, stateFile: join(base, 'data', 'groups', 'bn', 'state.jsonl') }
+}
+
+test('하네스 상태 파일이 생기고 사라지면 닫았던 배너도 따라 바뀌고, 라이브 영역은 늘 있다', async () => {
+  const { base, stateFile } = groupFixture('graph-pi-live-')
+  const { app, window } = await launchWithFixture(base)
+  try {
+    // 라이브 영역은 배너가 없을 때도 DOM 에 있다. 문구는 이 영역 안에서 나타난다.
+    const live = window.locator('.banner-live[role="status"]')
+    const banner = live.locator('.banner')
+    const heightOf = (locator: typeof live): Promise<number> => locator.evaluate((element) => element.getBoundingClientRect().height)
+    await expect(live).toHaveCount(1)
+    await expect(banner).toContainText('하네스 상태 파일이 없습니다')
+    // 배너가 있으면 래퍼는 배너 높이만 차지한다(래퍼가 따로 틈을 만들지 않는다).
+    expect(await heightOf(live)).toBe(await heightOf(banner))
+
+    await window.getByRole('button', { name: '배너 닫기' }).click()
+    await expect(banner).toHaveCount(0)
+    await expect(live).toHaveCount(1)
+    // 빈 래퍼는 공간을 차지하지 않는다.
+    expect(await heightOf(live)).toBe(0)
+
+    // 상태 파일이 생긴다. 파일이 실제로 읽혔다는 신호(인스펙터 안내가 사라짐)를 먼저 기다린 뒤 배너가 없음을 본다.
+    mkdirSync(join(stateFile, '..'), { recursive: true })
+    writeFileSync(stateFile, '')
+    await expect(window.getByText('하네스 상태가 없어 Goal·List·Loop·Audit 을 표시할 수 없습니다.')).toHaveCount(0, { timeout: 15_000 })
+    await expect(banner).toHaveCount(0)
+
+    // 상태 파일이 사라지면 같은 문제가 다시 생긴 것이므로 닫았던 배너가 다시 보인다.
+    rmSync(stateFile)
+    await expect(banner).toContainText('하네스 상태 파일이 없습니다', { timeout: 15_000 })
+    await expect(live).toContainText('하네스 상태 파일이 없습니다')
+  } finally {
+    await app.close()
+  }
+})
+
+test('배너 닫기 요청의 kind 가 낯설거나 요청이 비면 아무것도 닫지 않는다', async () => {
+  const { base } = groupFixture('graph-pi-kind-')
+  const { app, window } = await launchWithFixture(base)
+  try {
+    const live = window.locator('.banner-live[role="status"]')
+    await expect(live).toContainText('하네스 상태 파일이 없습니다')
+
+    // 렌더러가 보낸 값은 믿지 않는다. 낯선 요청도 오류 없이 현재 상태를 돌려주고 닫은 기록은 남기지 않는다.
+    const kinds = await window.evaluate(async () => {
+      const api = (globalThis as unknown as { api: { invoke: (channel: string, request: unknown) => Promise<{ banner: { kind: string } | null }> } }).api
+      const answers = await Promise.all([undefined, {}, { kind: 'error' }, { kind: 'nope' }, { kind: 42 }].map((request) => api.invoke('app:banner:dismiss', request)))
+      return answers.map((status) => status.banner?.kind ?? null)
+    })
+    expect(kinds).toEqual(Array(5).fill('harness-missing'))
+    await expect(live).toContainText('하네스 상태 파일이 없습니다')
   } finally {
     await app.close()
   }

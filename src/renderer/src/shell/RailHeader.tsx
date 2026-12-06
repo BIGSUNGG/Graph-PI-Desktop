@@ -62,36 +62,43 @@ export function RailHeader(): ReactElement {
   );
 }
 
-/** 목업은 배너를 `.main` 안에 둔다(mock/index.html:631-632). 그래서 헤더와 분리해 내보낸다. */
-export function AppBanner(): ReactElement | null {
+/**
+ * 목업은 배너를 `.main` 안의 `#banner-live` 래퍼에 둔다(mock/index.html). 그래서 헤더와 분리해 내보낸다.
+ * 라이브 영역(`role="status"`)은 배너가 없을 때도 DOM 에 있어야 보조기술이 배너가 생길 때 읽는다. 그래서 래퍼는 늘 그리고 그 안에 배너만 넣고 뺀다.
+ * 빈 래퍼는 높이가 0 이고 `.main` 에는 `gap` 이 없어 레이아웃에 틈을 만들지 않는다.
+ */
+export function AppBanner(): ReactElement {
   const { banner } = useApp();
   const actions = useDispatch();
-  if (banner === null) return null;
   return (
-    <div className="banner" role="status">
-      <span className="dot" />
-      <span>{banner.message}</span>
-      {banner.actionLabel === null ? null : (
-        <button
-          className="btn ghost"
-          type="button"
-          onClick={() => {
-            actions.refreshOrca();
-          }}
-        >
-          {banner.actionLabel}
-        </button>
+    <div className="banner-live" role="status">
+      {banner === null ? null : (
+        <div className="banner">
+          <span className="dot" />
+          <span>{banner.message}</span>
+          {banner.actionLabel === null ? null : (
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() => {
+                actions.refreshOrca();
+              }}
+            >
+              {banner.actionLabel}
+            </button>
+          )}
+          <button
+            className="btn ghost"
+            type="button"
+            aria-label="배너 닫기"
+            onClick={() => {
+              actions.dismissBanner(banner.kind);
+            }}
+          >
+            ×
+          </button>
+        </div>
       )}
-      <button
-        className="btn ghost"
-        type="button"
-        aria-label="배너 닫기"
-        onClick={() => {
-          actions.dismissBanner(banner.kind);
-        }}
-      >
-        ×
-      </button>
     </div>
   );
 }

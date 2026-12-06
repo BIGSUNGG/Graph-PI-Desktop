@@ -56,6 +56,7 @@ import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import { sessionTerminalOf, type GroupRecord, type GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
 import { createBannerTracker } from './state/banner.ts';
+import { createHarnessWatch } from './state/harness-watch.ts';
 import { createQuestionCounts } from './state/question-counts.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
 import type { DeleteProjectDeps } from './projects/delete.ts';
@@ -117,6 +118,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   const sessions = new Map<string, SessionRef>();
   /** 배너 판정과 닫은 배너 기억(UX-02). 앱을 다시 켜면 비워진다. */
   const banners = createBannerTracker();
+  /** 마지막으로 만든 상태의 하네스 판정. 고른 그룹의 판정이 달라지면 상태를 다시 민다(상태 파일이 생기거나 사라질 때). */
+  const harnessWatch = createHarnessWatch();
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
   const execFileGit = (args: readonly string[], cwd: string): Promise<{ stdout: string }> =>
     new Promise((resolve, reject) => {
@@ -403,6 +406,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   const statusOf = async (): Promise<AppStatus> => {
     const selectedGroupId = settings.get().lastGroupId;
     const harnessState = await availability(selectedGroupId);
+    harnessWatch.record(selectedGroupId, harnessState);
     // Orca 는 읽기가 끝난 뒤에 본다. 먼저 읽어 두면 그 사이에 끊긴 연결을 옛 값으로 되돌려 미는 상태가 나올 수 있다.
     const snapshot = orca.get();
     return {
@@ -438,12 +442,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   const pushStatusIf = async (changed: boolean): Promise<void> => {
     if (changed) push({ type: 'status', status: await statusOf() });
   };
-  /** 그룹 스냅샷을 밀고, 질문 대기 수가 바뀌었으면 상태도 한 번 민다. 그룹 스냅샷을 미는 모든 곳이 이것을 쓴다. */
+  /** 그룹 스냅샷을 밀고, 질문 대기 수나 고른 그룹의 하네스 판정이 바뀌었으면 상태도 한 번 민다. 그룹 스냅샷을 미는 모든 곳이 이것을 쓴다. */
   const pushHarness = async (groupId: string): Promise<void> => {
     const ticket = questionCounts.beginGroup(groupId);
     const snapshot = await harness.readSnapshot(groupId);
     push({ type: 'harness', groupId, snapshot });
-    await pushStatusIf(questionCounts.setGroup(groupId, snapshot.questions, ticket));
+    const countChanged = questionCounts.setGroup(groupId, snapshot.questions, ticket);
+    const harnessChanged = harnessWatch.changed(settings.get().lastGroupId, groupId, snapshot.availability);
+    await pushStatusIf(countChanged || harnessChanged);
   };
   /** 프로젝트 상태 파일(봇의 질문)의 수를 다시 읽는다. 읽기가 던지면 호출부가 알 수 있게 그대로 던진다. */
   const refreshProjectQuestions = async (projectId: string): Promise<void> => {
@@ -627,8 +633,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       seenState.set(groupId, current);
       // 렌더러는 선택된 그룹의 푸시만 적용한다(검토 H4) — 다른 그룹의 푸시는 무시되므로 그룹 id 를 싣는다.
       if (current >= 0) await pushHarness(groupId);
-      // 상태 파일이 사라지면(앱 밖에서 지운 때) 질문도 없다. 옛 수가 머리에 남지 않게 0 으로 되돌린다.
-      else await pushStatusIf(questionCounts.setGroup(groupId, []));
+      // 상태 파일이 사라지면(앱 밖에서 지운 때) 질문도 없다. 옛 수가 머리에 남지 않게 0 으로 되돌리고, 하네스 판정도 `missing` 으로 따라간다.
+      else {
+        const countChanged = questionCounts.setGroup(groupId, []);
+        const harnessChanged = harnessWatch.changed(settings.get().lastGroupId, groupId, 'missing');
+        await pushStatusIf(countChanged || harnessChanged);
+      }
     }
     await rememberSessions(groupId, ensure, reuseScan);
   };
@@ -683,8 +693,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     push({ type: 'status', status: await statusOf() });
     return next;
   });
-  handle('app:banner:dismiss', async ({ kind }) => {
-    banners.dismiss(kind, settings.get().lastGroupId);
+  // 렌더러가 보낸 값은 믿지 않는다: 요청이 없거나 `kind` 가 닫을 수 없는 종류면 `dismiss` 가 아무것도 기억하지 않는다.
+  handle('app:banner:dismiss', async (request?: { kind?: unknown }) => {
+    banners.dismiss(request?.kind, settings.get().lastGroupId);
     return statusOf();
   });
 

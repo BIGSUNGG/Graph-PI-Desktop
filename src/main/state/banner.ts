@@ -25,9 +25,21 @@ export type BannerInput = {
 export type BannerTracker = {
   /** 지금 보일 배너. 풀린 문제의 닫은 기록을 먼저 지우고, 닫지 않은 첫 후보를 돌려준다. */
   pick(input: BannerInput): Banner | null;
-  /** 배너 닫기. 하네스 배너는 `selectedGroupId`(지금 고른 그룹) 기준 키로 기억하고, 그룹이 없으면 무시한다. */
-  dismiss(kind: BannerKind, selectedGroupId: string | null): void;
+  /**
+   * 배너 닫기. 하네스 배너는 `selectedGroupId`(지금 고른 그룹) 기준 키로 기억하고, 그룹이 없으면 무시한다.
+   * `kind` 는 렌더러가 보낸 값이라 믿지 않는다: 닫을 수 있는 종류가 아니면 아무것도 기억하지 않는다.
+   */
+  dismiss(kind: unknown, selectedGroupId: string | null): void;
 };
+
+/**
+ * 닫을 수 있는 배너 종류. `error` 는 만들지 않는 종류라 뺐다.
+ * `BannerKind` 에 종류가 늘면 이 객체가 컴파일 오류를 내므로 닫기 허용 여부를 그때 정한다.
+ */
+const DISMISSIBLE: Record<Exclude<BannerKind, 'error'>, true> = { 'orca-off': true, 'harness-missing': true, 'harness-version': true };
+const DISMISSIBLE_KINDS: ReadonlySet<string> = new Set(Object.keys(DISMISSIBLE));
+
+export const isDismissibleKind = (kind: unknown): kind is Exclude<BannerKind, 'error'> => typeof kind === 'string' && DISMISSIBLE_KINDS.has(kind);
 
 const HARNESS_KINDS: readonly BannerKind[] = ['harness-missing', 'harness-version'];
 
@@ -57,6 +69,7 @@ export function createBannerTracker(): BannerTracker {
       return candidates.find((banner) => !dismissed.has(keyOf(banner.kind, groupId))) ?? null;
     },
     dismiss: (kind, selectedGroupId) => {
+      if (!isDismissibleKind(kind)) return;
       if (kind !== 'orca-off' && selectedGroupId === null) return;
       dismissed.add(keyOf(kind, selectedGroupId));
     },

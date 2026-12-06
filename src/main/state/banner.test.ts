@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createBannerTracker, type BannerInput } from './banner.ts';
+import { createBannerTracker, isDismissibleKind, type BannerInput } from './banner.ts';
 
 const GROUPS = ['g1', 'g2'];
 
@@ -105,4 +105,25 @@ test('닫기 기억은 트래커마다 따로다: 새 트래커는 비어 있다
   first.dismiss('harness-missing', 'g1');
   const second = createBannerTracker();
   assert.equal(kindOf(second.pick(input({}))), 'harness-missing');
+});
+
+test('렌더러가 보낸 kind 가 낯설면 아무것도 기억하지 않는다: error·모르는 문자열·키 모양·비문자열·undefined', () => {
+  const tracker = createBannerTracker();
+  for (const kind of ['error', 'nope', 'harness-missing:g1', '__proto__', 'toString', '', 42, null, undefined, {}, ['orca-off']]) {
+    tracker.dismiss(kind, 'g1');
+    tracker.dismiss(kind, null);
+  }
+  // 낯선 kind 를 보낸 뒤에도 두 배너가 그대로 보이고, 하나씩 닫아야만 사라진다.
+  assert.equal(kindOf(tracker.pick(input({ orcaReachable: false }))), 'orca-off');
+  tracker.dismiss('orca-off', 'g1');
+  assert.equal(kindOf(tracker.pick(input({ orcaReachable: false }))), 'harness-missing');
+  tracker.dismiss('harness-missing', 'g1');
+  assert.equal(tracker.pick(input({ orcaReachable: false })), null);
+});
+
+test('닫을 수 있는 종류는 orca-off·harness-missing·harness-version 뿐이다', () => {
+  assert.deepEqual(
+    ['orca-off', 'harness-missing', 'harness-version', 'error', 'x', undefined].map((kind) => isDismissibleKind(kind)),
+    [true, true, true, false, false, false],
+  );
 });
