@@ -2,9 +2,13 @@
  * 프로젝트·봇·Bots 방 계약 타입. 렌더러·메인·공유 순수 함수가 같은 타입을 쓴다(ADR-0006).
  * 설계: `docs/10-architecture/projects-and-bots.md` §공개 API·§데이터 모델.
  */
+import type { QuestionRecord } from './harness.ts';
 
 /** 허브가 `create-session` 으로 만드는 역할 세션. 3종으로 고정이다(결정 3). */
 export type SessionRole = 'planner' | 'implementer' | 'reviewer';
+
+/** 역할 라벨. 표시 이름이 없는 세션의 방 이름 대체값이다(Q-A20). */
+export const SESSION_ROLE_LABELS: Record<SessionRole, string> = { planner: '기획자', implementer: '구현자', reviewer: '리뷰어' };
 
 /** pi `--thinking` 이 받는 단계(`pi --help` 실측). 모델 id 뒤 `:level` 접미사는 쓰지 않는다. */
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -125,3 +129,36 @@ export type GroupMoveRequest = { groupId: string; projectId: string | null };
 
 /** `group:update`(결정 24). `parentRepo` 는 `프로젝트 없음` 그룹에서만 받는다. */
 export type GroupUpdateRequest = { groupId: string; name: string; note: string; parentRepo?: string };
+
+/**
+ * Bots 방 줄 하나. 방은 저장하지 않고 하네스 상태에서 계산한다(결정 14, `src/main/bots/room.ts`).
+ * `from`·`to` 는 `-` 형식의 참가자 이름이다. 이름으로 풀 수 없는 원문은 그대로 담는다.
+ */
+export type RoomEntry =
+  | {
+      kind: 'message';
+      id: string;
+      at: string;
+      from: string;
+      to: string;
+      body: string;
+      status: 'pending' | 'delivered' | 'failed';
+      failureReason: string | null;
+      /** 명령 `--prompt` 에서 합성한 줄이면 어느 명령인지. 전달 상태가 없고 항상 delivered 다. */
+      via?: 'create-group' | 'create-session';
+    }
+  | { kind: 'question'; id: string; at: string; from: string; question: QuestionRecord; groupId: string | null };
+
+export type BotsRoomView = {
+  projectId: string;
+  participants: RoomParticipant[];
+  entries: RoomEntry[];
+  /** 답을 기다리는 질문 수. 사이드바 Bots 버튼의 숫자다. */
+  pendingQuestions: number;
+};
+
+export type BotsRoomRequest = { projectId: string };
+export type BotsRoomResult = { ok: true; room: BotsRoomView } | { ok: false; error: string };
+
+/** `bots:send`. `text` 는 사용자가 입력한 그대로(앞 `@이름` 포함)다. */
+export type BotsSendRequest = { projectId: string; text: string };

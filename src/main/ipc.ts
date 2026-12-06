@@ -6,6 +6,8 @@ import type {
   AnswerQuestionRequest,
   AppStatus,
   Banner,
+  BotsRoomRequest,
+  BotsSendRequest,
   CreateGroupRequest,
   CreateGroupResult,
   CreateWorktreeRequest,
@@ -25,7 +27,7 @@ import type {
 } from '../shared/contract/index.ts';
 import { EVT_CHANNEL, type IpcChannel, type IpcRequest, type IpcResult } from '../shared/contract/index.ts';
 import type { HistoryListQuery, HistorySearchQuery } from '../shared/contract/history.ts';
-import type { AgentMessageRecord, HarnessRecord, QuestionRecord } from '../shared/contract/harness.ts';
+import type { HarnessRecord, QuestionRecord } from '../shared/contract/harness.ts';
 import type { PiSession } from '../shared/contract/pi.ts';
 import type { OrcaLaunchReceipt, OrcaSnapshot } from '../shared/contract/orca.ts';
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
@@ -37,10 +39,15 @@ import { hubInitialPrompt } from './preset.ts';
 const HUB_MODEL = 'opencode-go/deepseek-v4.1-flash';
 /** group.preset 이 비어 있는 구버전 레코드의 기본 프리셋. */
 const HUB_FALLBACK_PRESET: PresetKind = 'manual';
-import { groupStateFile, groupsDir } from './paths.ts';
+import { groupStateFile, groupsDir, projectStateFile } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
 import { hubWorktreeRemover, runCommands } from './harness/commands.ts';
+import { nextSeq, settled } from './harness/message-records.ts';
+import { ROOM_USER } from '../shared/bots/names.ts';
+import type { RoleResumer } from './bots/resume.ts';
+import { createBotsService } from './bots/service.ts';
+import { botsServiceDeps } from './bots/wire.ts';
 import type { CreateCommandDeps } from './harness/create-commands.ts';
 import { resumePrompt, resumeSession } from './harness/resume.ts';
 import { deliveryInputFor, deliveryText, planDelivery } from './pi/messages.ts';
@@ -82,6 +89,8 @@ export type IpcDeps = {
   projectDelete: DeleteProjectDeps;
   /** 그룹 이동·편집(단위 14). */
   groupEditor: GroupEditor;
+  /** 앱이 기록한 봇·허브·역할 세션을 같은 세션 id 로 다시 띄운다(단위 16, Q-A6). */
+  resumer: RoleResumer;
   settings: SettingsStore;
   orca: OrcaService;
   pi: PiService;
@@ -101,7 +110,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectDelete, groupEditor, createCommands, settings, orca, pi, index, harness } = deps;
+  const { groups, projects, projectService, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   let bannerDismissed = false;
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
@@ -174,6 +183,31 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     await groups.setWorktreeTerminal(groupId, worktreeId, terminalId);
   };
 
+  /** Bots 방(프로젝트 단위 대화)의 합성·전송·전달. 프로젝트 범위 메시지의 유일한 전달자다. */
+  const botsService = createBotsService(
+    botsServiceDeps({
+      projects,
+      groups,
+      orca,
+      resumer,
+      harness,
+      groupSessions: async (groupId, fresh) =>
+        (
+          await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId), {
+            hubByIdOnly: hubByIdOnlyFor(groupId),
+            reuseScan: !fresh,
+          })
+        ).sessions,
+      projectSessions: async (projectId, fresh) => {
+        const project = projects.get(projectId);
+        if (project === null) return [];
+        return (await pi.sessions(projectId, [project.folder], project.botSessionId, [], { reuseScan: !fresh })).sessions;
+      },
+      terminalIdFor,
+      cliPath: harnessCliPath,
+    }),
+  );
+
   /** 그룹별 전달 진행 표시. 스냅샷 조회와 세션 갱신이 겹치면 같은 메시지를 두 번 보내게 된다. */
   const delivering = new Set<string>();
 
@@ -197,6 +231,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       let seq = nextSeq(snapshot);
       // 전달문(AX-09)의 답장 명령에 쓸 CLI 경로·허브 id 는 배치 안에서 같다.
       const hubSessionId = groups.get(groupId)?.hubSessionId ?? null;
+      const projectId = groups.get(groupId)?.projectId ?? null;
       const cliPath = harnessCliPath();
 
       for (const message of pending) {
@@ -205,6 +240,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         // (store.ts isRecord) body 가 문자열이 아니면 그 메시지만 실패로 정리하고 다음 메시지를 계속 처리한다.
         if (typeof message.body !== 'string') {
           await harness.append(groupId, settled(message, seq++, '메시지 본문(body)이 문자열이 아닙니다', false, at));
+          continue;
+        }
+
+        // 프로젝트 그룹에서 사용자에게 가는 말은 방에 보이는 것이 곧 전달이다(결정 14). 보낼 터미널이 없다.
+        if (projectId !== null && message.toSessionId === ROOM_USER) {
+          await harness.append(groupId, settled(message, seq++, null, false, at));
           continue;
         }
 
@@ -235,6 +276,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
           continue;
         }
 
+        // 프로젝트 그룹의 세션은 앱이 기록한 id 로만 재개한다(결정 35). 기록에 없으면 `받는 세션이 없습니다` 로 실패한다.
+        if (projectId !== null) {
+          const resumed = await resumer.resume({ projectId, sessionId: message.toSessionId, cwd: plan.cwd, prompt: text });
+          if (resumed.ok) known = known.map((entry) => (entry.id === message.toSessionId ? { ...entry, state: 'running' } : entry));
+          await harness.append(groupId, settled(message, seq++, resumed.ok ? null : resumed.error, true, at));
+          continue;
+        }
+
         const launched = await orca.launchPi({ cwd: plan.cwd, prompt: text, model: plan.model });
         if (!launched.ok) {
           await harness.append(groupId, settled(message, seq++, launched.error, true, at));
@@ -251,6 +300,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
       // 전달·실패가 두 채팅에 바로 보여야 하므로 전이가 끝난 스냅샷을 민다.
       push({ type: 'harness', groupId, snapshot: await harness.readSnapshot(groupId) });
+      if (projectId !== null) push({ type: 'bots', projectId });
     } finally {
       delivering.delete(groupId);
     }
@@ -569,6 +619,18 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     }
     await rememberSessions(groupId, ensure, reuseScan);
   };
+  /**
+   * 프로젝트 방은 프로젝트 상태와 그 그룹들의 상태에서 합성된다. 이 파일들 가운데 하나라도 바뀌면 화면에 방을 다시 읽으라고 알린다.
+   * 상태 파일은 앱 밖(봇·허브 CLI)에서 자란다.
+   */
+  const seenRoom = new Map<string, string>();
+  const syncRoom = async (projectId: string): Promise<void> => {
+    const files = [projectStateFile(projectId), ...groups.list().filter((group) => group.projectId === projectId).map((group) => groupStateFile(group.id))];
+    const signature = (await Promise.all(files.map((file) => mtimeOf(file)))).join('|');
+    if (seenRoom.get(projectId) === signature) return;
+    seenRoom.set(projectId, signature);
+    push({ type: 'bots', projectId });
+  };
   // 그룹이 여럿이면 한 주기가 3초를 넘을 수 있어 겹치지 않게 한다. 그룹 하나의 실패가 나머지를 막지 않는다.
   let syncing = false;
   const sync = setInterval((): void => {
@@ -592,6 +654,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         scanned = true;
         if (found !== null) await projectService.ensureBot(project.id, found.sessions).catch(() => undefined);
         await deliverProjectCommands(project.id).catch((error: unknown) => { console.error('[deliverProjectCommands]', error); });
+        await botsService.deliver(project.id).catch((error: unknown) => { console.error('[deliverProjectMessages]', error); });
+        await syncRoom(project.id).catch(() => undefined);
       }
     })().finally(() => { syncing = false; });
   }, 3_000);
@@ -661,9 +725,26 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const answered = await answerQuestion(request);
     if (answered === null) return fail('질문을 찾을 수 없습니다');
     // 답변은 기록만 하고 끝나지 않는다 — 질문한 세션이 이어서 진행해야 한다(SPEC-hub §26).
-    await resumeAfterAnswer(answered.groupId, answered.question);
-    push({ type: 'harness', groupId: answered.groupId, snapshot: await harness.readSnapshot(answered.groupId) });
+    if (answered.scope.kind === 'project') {
+      const failure = await resumeProjectAsker(answered.scope.projectId, answered.question);
+      push({ type: 'bots', projectId: answered.scope.projectId });
+      // 답은 이미 기록됐다. 이어 보내지 못한 사유는 입력창에 그대로 알린다.
+      return failure === null ? { ok: true, error: null } : fail(`답은 기록했지만 세션을 이어 가지 못했습니다: ${failure}`);
+    }
+    await resumeAfterAnswer(answered.scope.groupId, answered.question);
+    push({ type: 'harness', groupId: answered.scope.groupId, snapshot: await harness.readSnapshot(answered.scope.groupId) });
+    const owner = groups.get(answered.scope.groupId)?.projectId ?? null;
+    if (owner !== null) push({ type: 'bots', projectId: owner });
     return { ok: true, error: null };
+  });
+
+  // ── Bots 방 ───────────────────────────────────────────────────
+  handle('bots:room', ({ projectId }: BotsRoomRequest) => botsService.room(projectId));
+  handle('bots:send', async (request: BotsSendRequest): Promise<MutationResult> => {
+    const result = await botsService.send(request);
+    // 실패해도 줄은 남았을 수 있다(전달 실패 표시). 항상 방을 다시 읽게 한다.
+    push({ type: 'bots', projectId: request.projectId });
+    return result;
   });
 
   // ── 검색 인덱스 ───────────────────────────────────────────────
@@ -803,7 +884,21 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   async function answerQuestion(
     request: AnswerQuestionRequest,
-  ): Promise<{ groupId: string; question: QuestionRecord } | null> {
+  ): Promise<{ scope: { kind: 'group'; groupId: string } | { kind: 'project'; projectId: string }; question: QuestionRecord } | null> {
+    if (request.projectId !== undefined) {
+      const snapshot = await harness.readProjectSnapshot(request.projectId);
+      const question = snapshot.questions.find((item) => item.id === request.questionId);
+      if (question === undefined) return null;
+      const answered: QuestionRecord = {
+        ...question,
+        seq: Math.max(...snapshot.questions.map((item) => item.seq), 0) + 1,
+        status: 'answered',
+        answer: request.answer,
+        answeredAt: new Date().toISOString(),
+      };
+      await harness.appendProject(request.projectId, answered);
+      return { scope: { kind: 'project', projectId: request.projectId }, question: answered };
+    }
     for (const group of groups.list()) {
       const snapshot = await harness.readSnapshot(group.id);
       const question = snapshot.questions.find((item) => item.id === request.questionId);
@@ -816,9 +911,15 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         answeredAt: new Date().toISOString(),
       };
       await harness.append(group.id, answered);
-      return { groupId: group.id, question: answered };
+      return { scope: { kind: 'group', groupId: group.id }, question: answered };
     }
     return null;
+  }
+
+  /** 프로젝트 범위 질문(봇의 `ask`)에 답한 뒤 질문한 세션을 이어서 움직인다. 실패하면 사유를 돌려준다. */
+  async function resumeProjectAsker(projectId: string, question: QuestionRecord): Promise<string | null> {
+    if (question.sessionId === null) return null;
+    return botsService.tell(projectId, question.sessionId, resumePrompt(question));
   }
 
   /**
@@ -829,6 +930,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (question.sessionId === null) return;
     // 세션이 `show` 로 질문을 다시 찾지 않아도 되게, 기록된 답을 그대로 문장에 담는다(AX-08).
     const prompt = resumePrompt(question);
+    // 프로젝트 그룹의 세션은 앱이 기록한 id 로만 움직인다(결정 35). 사용자가 직접 띄운 세션을 같은 폴더 기준으로 집지 않는다.
+    const projectId = groups.get(groupId)?.projectId ?? null;
+    if (projectId !== null) {
+      await botsService.tell(projectId, question.sessionId, prompt);
+      return;
+    }
     const live = await pi.sessions(groupId, rootsOf(groupId), null, excludedFor(groupId), { hubByIdOnly: hubByIdOnlyFor(groupId) });
     const session = live.sessions.find((entry) => entry.id === question.sessionId) ?? null;
     const terminalId = session === null ? null : terminalIdFor(groupId, session);
@@ -858,46 +965,6 @@ function fail(error: string): MutationResult {
   return { ok: false, error };
 }
 
-/**
- * 다음 append 에 쓸 seq. 같은 id 는 마지막 레코드가 이기므로 전이는 기존 최대값 다음 번호여야
- * 목록 정렬(seq)에서 뒤로 밀리지 않는다.
- */
-function nextSeq(snapshot: HarnessSnapshot): number {
-  const recordGroups = [
-    snapshot.goals,
-    snapshot.listItems,
-    snapshot.loops,
-    snapshot.audits,
-    snapshot.todos,
-    snapshot.questions,
-    snapshot.messages,
-    snapshot.commands,
-  ];
-  let max = 0;
-  for (const records of recordGroups) {
-    for (const record of records) if (record.seq > max) max = record.seq;
-  }
-  return max + 1;
-}
-
-/** 전달 결과를 같은 id 의 새 레코드로 만든다(상태 전이 = append). 실패 사유가 있으면 failed 다. */
-function settled(
-  message: AgentMessageRecord,
-  seq: number,
-  failureReason: string | null,
-  resumeAttempted: boolean,
-  at: string,
-): AgentMessageRecord {
-  return {
-    ...message,
-    seq,
-    status: failureReason === null ? 'delivered' : 'failed',
-    deliveredAt: failureReason === null ? at : null,
-    failureReason,
-    resumeAttempted,
-  };
-}
-
 const ipcChannels = [
   'app:status',
   'app:settings:get',
@@ -922,6 +989,8 @@ const ipcChannels = [
   'worktree:create',
   'worktree:remove',
   'models:pi',
+  'bots:room',
+  'bots:send',
   'project:create',
   'project:update',
   'project:restart-bot',

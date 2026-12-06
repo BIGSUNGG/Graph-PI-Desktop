@@ -1,0 +1,237 @@
+/**
+ * Bots 방 합성(순수). 방은 저장하지 않고 하네스 상태에서 계산한다(결정 14).
+ *
+ * - 참가자: `Bot`·그룹마다 `<그룹>/허브`·앱이 기록한 살아 있는 세션 `<그룹>/<표시 이름>`·`사용자`(결정 22).
+ *   사용자가 직접 띄운 세션은 기록 집합(봇 id·허브 id·`sessionRoles` 키)에 없으므로 후보가 아니다(검토 B2·M2).
+ * - 줄: 프로젝트·그룹 상태의 `say` 레코드, 질문, 그리고 `status` 가 `done` 인 `create-group`·`create-session` 의 `--prompt`(검토 H1).
+ *   세션 JSONL 은 읽지 않는다. 사용자에게 가는 답은 `say --to 사용자` 기록뿐이다.
+ * - 이름 해석: 레코드의 `fromSessionId`·`toSessionId` 원문이 세션 id(그룹 범위)이거나 이름(프로젝트 범위)이다. 둘 다 받는다.
+ * 설계: `docs/10-architecture/projects-and-bots.md` §방 합성.
+ */
+import {
+  SESSION_ROLE_LABELS,
+  type BotsRoomView,
+  type Project,
+  type RoomEntry,
+  type RoomParticipant,
+  type SessionRole,
+} from '../../shared/contract/bots.ts';
+import type { AgentCommandRecord, AgentMessageRecord, HarnessSnapshot, QuestionRecord } from '../../shared/contract/harness.ts';
+import type { PiSession } from '../../shared/contract/pi.ts';
+import { hubName, ROOM_BOT, ROOM_USER, sessionName } from '../../shared/bots/names.ts';
+
+export type RoomGroup = {
+  id: string;
+  name: string;
+  hubSessionId: string | null;
+  sessionNames: Readonly<Record<string, string>>;
+  sessionRoles: Readonly<Record<string, SessionRole>>;
+};
+
+export type RoomSnapshot = Pick<HarnessSnapshot, 'messages' | 'questions' | 'commands'>;
+
+export type RoomInput = {
+  project: Pick<Project, 'id' | 'botSessionId'>;
+  /** 이 프로젝트의 그룹만. 다른 프로젝트·`프로젝트 없음` 그룹은 넣지 않는다. */
+  groups: readonly RoomGroup[];
+  projectSnapshot: RoomSnapshot;
+  /** 그룹 id 별 상태. 없는 그룹은 줄이 없는 것으로 본다. */
+  groupSnapshots: Readonly<Record<string, RoomSnapshot>>;
+  /** 지금 세션 파일이 있는 세션. 앱이 기록한 세션인지는 이 함수가 id 로 거른다. */
+  sessions: readonly Pick<PiSession, 'id' | 'title'>[];
+};
+
+/** `create-group` 결과: `group=<id> hub=<세션 id> name=<그룹 이름>`(`src/main/harness/create-commands.ts`). 이름은 공백을 담을 수 있어 맨 끝이다. */
+const GROUP_RESULT = /^group=(\S+) hub=(\S+) name=([\s\S]*)$/;
+/** `create-session` 결과: `session=<id> name=<표시 이름> worktree=<id>`. */
+const SESSION_RESULT = /^session=(\S+) name=([\s\S]*) worktree=(\S+)$/;
+
+/** 방에서 쓰는 사용자 참가자 id. 세션 id 와 겹치지 않는 고정 값이다. */
+export const ROOM_USER_ID = 'user';
+
+/** 허브 세션이 아직 기록되지 않은 그룹의 참가자 id. */
+const hubPlaceholderId = (groupId: string): string => `hub:${groupId}`;
+
+/** 표시 이름: 저장된 값 → 역할 라벨 → 세션 제목 → id(Q-A20). 저장된 값은 번호가 고정되어 있어 다시 계산하지 않는다(결정 18). */
+function displayNameOf(group: RoomGroup, sessionId: string, title: string | null): string {
+  const saved = group.sessionNames[sessionId];
+  if (saved !== undefined && saved.trim() !== '') return saved;
+  const role = group.sessionRoles[sessionId];
+  if (role !== undefined) return SESSION_ROLE_LABELS[role];
+  return title !== null && title.trim() !== '' ? title : sessionId;
+}
+
+type Roster = {
+  participants: RoomParticipant[];
+  /** 세션 id → 이름. 지워졌거나 아직 파일이 없는 세션도 저장된 표시 이름으로 푼다. */
+  nameById: Map<string, string>;
+  names: string[];
+};
+
+export function roomRoster(input: RoomInput): Roster {
+  const titles = new Map(input.sessions.map((session) => [session.id, session.title] as const));
+  const participants: RoomParticipant[] = [];
+  const nameById = new Map<string, string>();
+  const botId = input.project.botSessionId;
+  participants.push({ id: botId ?? 'bot', name: ROOM_BOT, kind: 'bot', groupId: null });
+  if (botId !== null) nameById.set(botId, ROOM_BOT);
+
+  for (const group of input.groups) {
+    const hub = hubName(group.name);
+    const hubId = group.hubSessionId ?? hubPlaceholderId(group.id);
+    participants.push({ id: hubId, name: hub, kind: 'hub', groupId: group.id });
+    if (group.hubSessionId !== null) nameById.set(group.hubSessionId, hub);
+
+    // 지워진 세션의 줄도 저장된 이름으로 읽히도록 `sessionNames`·`sessionRoles` 의 모든 키를 이름 표에 넣는다.
+    const known = new Set([...Object.keys(group.sessionRoles), ...Object.keys(group.sessionNames)]);
+    for (const id of known) {
+      if (id === group.hubSessionId) continue;
+      nameById.set(id, sessionName(group.name, displayNameOf(group, id, titles.get(id) ?? null)));
+    }
+    // 후보는 앱이 기록했고(`sessionRoles` 키) 지금 세션 파일이 있는 세션뿐이다.
+    for (const id of Object.keys(group.sessionRoles)) {
+      if (!titles.has(id)) continue;
+      participants.push({ id, name: nameById.get(id) ?? id, kind: 'session', groupId: group.id });
+    }
+  }
+  participants.push({ id: ROOM_USER_ID, name: ROOM_USER, kind: 'user', groupId: null });
+  return { participants, nameById, names: [...new Set(participants.map((p) => p.name))] };
+}
+
+function resolveName(raw: unknown, roster: Roster): string {
+  if (typeof raw !== 'string') return '';
+  if (raw === ROOM_USER) return ROOM_USER;
+  const byId = roster.nameById.get(raw);
+  if (byId !== undefined) return byId;
+  // 프로젝트 범위 `--to` 는 이름이다. 예약어는 대소문자를 구분하지 않는다(결정 27)고 정했으므로 같은 기준으로 맞춘다.
+  const lower = raw.toLowerCase();
+  return roster.names.find((name) => name.toLowerCase() === lower) ?? raw;
+}
+
+type Scoped<T> = { scope: string; record: T };
+
+function messageEntries(records: readonly Scoped<AgentMessageRecord>[], roster: Roster): RoomEntry[] {
+  const entries: RoomEntry[] = [];
+  for (const { scope, record } of records) {
+    // 손상·수기 편집 레코드는 줄로 만들지 않는다(스토어는 본문 타입을 검사하지 않는다).
+    if (typeof record.body !== 'string') continue;
+    entries.push({
+      kind: 'message',
+      id: `${scope}/${record.id}`,
+      at: record.createdAt,
+      from: resolveName(record.fromSessionId, roster),
+      to: resolveName(record.toSessionId, roster),
+      body: record.body,
+      status: record.status,
+      failureReason: record.failureReason,
+    });
+  }
+  return entries;
+}
+
+function questionEntries(
+  records: readonly Scoped<QuestionRecord>[],
+  roster: Roster,
+  groupIdOf: (scope: string) => string | null,
+): RoomEntry[] {
+  return records.map(({ scope, record }) => ({
+    kind: 'question' as const,
+    id: `${scope}/${record.id}`,
+    at: record.createdAt,
+    from: resolveName(record.sessionId, roster),
+    question: record,
+    groupId: groupIdOf(scope),
+  }));
+}
+
+/** 명령의 첫 지시(`--prompt`)를 방 줄로 만든다. 끝난(`done`) `create-group`·`create-session` 만이고 지시가 비면 줄이 없다. */
+function commandEntry(
+  scope: string,
+  record: AgentCommandRecord,
+  groups: readonly RoomGroup[],
+  groupOfScope: RoomGroup | null,
+): RoomEntry | null {
+  if (record.status !== 'done' || record.result === null) return null;
+  const prompt = record.args?.prompt;
+  if (prompt === undefined || prompt.trim() === '') return null;
+
+  if (record.action === 'create-group') {
+    const match = GROUP_RESULT.exec(record.result);
+    if (match === null) return null;
+    // 이름을 바꿨을 수 있으므로 현재 그룹 이름을 먼저 쓴다.
+    const current = groups.find((group) => group.id === match[1]);
+    return viaEntry(scope, record, ROOM_BOT, hubName(current?.name ?? (match[3] ?? '')), prompt, 'create-group');
+  }
+  if (record.action === 'create-session' && groupOfScope !== null) {
+    const match = SESSION_RESULT.exec(record.result);
+    if (match === null) return null;
+    const display = groupOfScope.sessionNames[match[1] ?? ''] ?? match[2] ?? '';
+    return viaEntry(
+      scope,
+      record,
+      hubName(groupOfScope.name),
+      sessionName(groupOfScope.name, display),
+      prompt,
+      'create-session',
+    );
+  }
+  return null;
+}
+
+function viaEntry(
+  scope: string,
+  record: AgentCommandRecord,
+  from: string,
+  to: string,
+  body: string,
+  via: 'create-group' | 'create-session',
+): RoomEntry {
+  return {
+    kind: 'message',
+    id: `cmd:${scope}/${record.id}`,
+    at: record.createdAt,
+    from,
+    to,
+    body,
+    status: 'delivered',
+    failureReason: null,
+    via,
+  };
+}
+
+export function buildRoom(input: RoomInput): BotsRoomView {
+  const roster = roomRoster(input);
+  const scopes: { scope: string; group: RoomGroup | null; snapshot: RoomSnapshot }[] = [
+    { scope: 'project', group: null, snapshot: input.projectSnapshot },
+    ...input.groups.map((group) => ({
+      scope: group.id,
+      group,
+      snapshot: input.groupSnapshots[group.id] ?? { messages: [], questions: [], commands: [] },
+    })),
+  ];
+
+  const scoped = <T>(pick: (snapshot: RoomSnapshot) => readonly T[]): Scoped<T>[] =>
+    scopes.flatMap(({ scope, snapshot }) => pick(snapshot).map((record) => ({ scope, record })));
+
+  const messages = scoped((snapshot) => snapshot.messages);
+  const questions = scoped((snapshot) => snapshot.questions);
+  const entries: RoomEntry[] = [
+    ...messageEntries(messages, roster),
+    ...questionEntries(questions, roster, (scope) => (scope === 'project' ? null : scope)),
+  ];
+  for (const { scope, group, snapshot } of scopes) {
+    for (const record of snapshot.commands) {
+      const entry = commandEntry(scope, record, input.groups, group);
+      if (entry !== null) entries.push(entry);
+    }
+  }
+  // `at` 은 ISO 문자열이라 사전순이 시간순이다. 같은 시각은 합친 순서(프로젝트 → 그룹, 레코드 순서)를 그대로 둔다.
+  entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+
+  return {
+    projectId: input.project.id,
+    participants: roster.participants,
+    entries,
+    pendingQuestions: questions.filter(({ record }) => record.status === 'pending').length,
+  };
+}

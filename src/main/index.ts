@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import type { WebContents } from 'electron';
 import { join } from 'node:path';
 import { harnessCliPath, registerIpc } from './ipc.ts';
+import { createRoleResumer } from './bots/resume.ts';
+import { launchRoleSession } from './pi/launch.ts';
 import { createProjectService } from './projects/service.ts';
 import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
@@ -14,7 +16,7 @@ import { createProjectStore } from './state/projects.ts';
 import { createSettingsStore } from './state/store.ts';
 import { appendAnswer, appendProjectRecord, readProjectSnapshot, readSnapshot } from './harness/bridge.ts';
 import { createCommandDeps } from './harness/create-wire.ts';
-import { appSettingsFile, indexDbPath } from './paths.ts';
+import { appSettingsFile, dataDir, indexDbPath } from './paths.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 import type { HarnessRecord } from '../shared/contract/harness.ts';
 
@@ -109,7 +111,13 @@ void app.whenReady().then(() => {
   const projectDelete = projectDeleteDeps({ projects, groups, orca, files: () => pi.files(), harness });
   const groupEditor = createGroupEditor({ groups, projects, repoPathOfWorktree: worktreeRepoPathOf(orca) });
   const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath });
-  const ipc = registerIpc({ groups, projects, projectService, projectDelete, groupEditor, createCommands, settings, orca, pi, index, harness });
+  const resumer = createRoleResumer({
+    projects,
+    groups,
+    launch: (req) =>
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+  });
+  const ipc = registerIpc({ groups, projects, projectService, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness });
 
   orca.start();
   pi.start();

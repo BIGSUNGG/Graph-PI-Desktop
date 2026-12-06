@@ -852,6 +852,34 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | R-16 | 고침 | 손상 파일을 읽을 때마다 `.broken-<ms>` 복사본이 새로 쌓이던 것을, 같은 내용의 복사본이 이미 있으면 그것을 쓰게 했다. `json-file.test.ts` |
 | R-17 | 고침(결정 31) | 표시 이름이 달라도 슬러그가 같으면 워크트리 이름이 겹치던 것을 `-2`, `-3`…으로 구분한다. `create-commands.test.ts` |
 
+### 단위 16 — 방 합성·전송
+
+방은 저장하지 않는다. `bots:room`이 호출될 때마다 하네스 상태에서 합성한다(결정 14).
+
+| 모듈 | 책임 |
+| --- | --- |
+| `src/main/bots/room.ts` | 순수 함수 `buildRoom(input): BotsRoomView`. 참가자는 `Bot`·그룹마다 `<그룹>/허브`·앱이 기록했고 지금 세션 파일이 있는 세션·`사용자`(결정 22). 줄은 프로젝트·그룹 상태의 `say` 레코드와 질문, 그리고 `done` 상태 `create-group`·`create-session` 명령의 `--prompt`(검토 H1)를 `at` 순으로 합친다. 세션 JSONL은 읽지 않는다. 그룹 범위 `say`의 세션 id와 프로젝트 범위 `say`의 이름을 둘 다 이름으로 푼다 |
+| `src/main/bots/service.ts` | `createBotsService(deps)`: `room`·`send`·`deliver`·`tell`. 판정 `planSend`(실행 중→터미널, 꺼짐→같은 세션으로 재개, 파일 없음→터미널만 있으면 보내고 아니면 `받는 세션이 없습니다`)와 `projectDeliveryText`(보낸 이름·프로젝트 범위 답장 명령)는 순수 함수다. 프로젝트별 직렬 실행 |
+| `src/main/bots/resume.ts` | `createRoleResumer`: 앱이 기록한 봇·허브·역할 세션만 같은 `--session-id`로 다시 띄우고 새 터미널을 프로젝트·그룹 기록에 저장한다(결정 22·35). 기록에 없는 세션은 `받는 세션이 없습니다` |
+| `src/main/bots/wire.ts` | 서비스 의존을 저장소·하네스·pi 세션 목록·Orca에 잇는다. 판단 없음 |
+| `src/main/harness/message-records.ts` | `nextSeq`·`settled`(`ipc.ts`에서 옮김)와 `projectMessageRecord` |
+| `src/main/ipc.ts` | `bots:room`·`bots:send` 핸들러, 동기화 주기마다 프로젝트별 `botsService.deliver`, 상태 파일이 바뀌면 `{ type: 'bots', projectId }` 푸시, `harness:answer`가 `projectId`가 있으면 프로젝트 상태에 답을 기록하고 질문한 세션을 `tell`로 잇는다 |
+
+계약(`src/shared/contract/bots.ts`·`index.ts`): `RoomEntry`(`message`·`question`), `BotsRoomView`, `BotsRoomRequest`·`BotsRoomResult`, `BotsSendRequest`, `AnswerQuestionRequest.projectId?`, 푸시 `{ type: 'bots'; projectId }`. 렌더러 상태 `botsRevision[projectId]`가 푸시마다 늘어 단위 17의 방이 다시 읽는다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 전달자는 하나 | 사용자가 방에서 보낸 글도 에이전트의 프로젝트 범위 `say`도 `deliver` 하나가 전달한다. `bots:send`는 `pending`으로 먼저 기록하고 직렬 큐로 `deliver`를 기다린 뒤 같은 id의 마지막 기록을 읽어 돌려준다. 동기화 주기의 `deliver`와 겹쳐도 같은 메시지가 두 번 가지 않는다(`service.test.ts`) |
+| 본문만 | 사용자가 보낸 글은 `@이름`을 뗀 본문만 터미널에 넣는다(결정 4). 에이전트의 `say`는 `projectDeliveryText`(보낸 이름, `say --project <id> --session <받는 세션 id> --to "<보낸 이름>"` 답장 명령, 본문)로 보낸다 |
+| 전달 실패 | `bots:send`가 실패한 줄은 방에도 `failed`와 사유로 남고, 입력창에는 `전달하지 못했습니다: <사유>`를 돌려준다. 입력 검사 오류(알 수 없는 이름·`@사용자`·빈 본문·Orca 없음·삭제 중)는 기록을 남기지 않는다 |
+| 그룹 범위 `say` | 프로젝트 그룹에서 `--to 사용자`는 방에 보이는 것이 곧 전달이라 `delivered`로 정리한다. 받는 세션이 꺼져 있으면 `resumer`로 같은 id를 재개한다(프로젝트 없음 그룹은 기존 `orca.launchPi` 경로 그대로). 질문 응답 뒤 재개(`resumeAfterAnswer`)도 프로젝트 그룹은 `tell`을 쓴다 |
+| 프로젝트 허브 재시작 | `ensureHub`는 프로젝트 그룹에서 새로 띄우지 않는다. 허브는 메시지를 받을 때(`planSend`가 `resume`) 같은 세션 id로 다시 뜬다(Q-A6) |
+| 방 참가자 후보 | 앱이 기록한 세션 가운데 지금 세션 파일이 있는 것만이다. 방금 만든 세션은 첫 턴 전이면 후보에 없다([미실측] 첫 파일이 생기기까지의 지연) |
+| 허브 id | 허브 세션 id가 아직 기록되지 않은 그룹은 참가자 id가 `hub:<groupId>`다 |
+| 사실 확인 | 허브·역할 세션을 실제 pi로 재개하는 흐름은 [미실측]이다(단위 19의 시나리오 스크립트에서 확인) |
+
+게이트: `node --test src/main/bots/*.test.ts`(room 15·service 23·resume 7), 그 밖의 `src/main/**` 단위 테스트, `npm run typecheck`.
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]

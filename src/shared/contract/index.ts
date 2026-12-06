@@ -9,6 +9,9 @@ import type { HarnessSnapshot } from './harness.ts';
 import type { HistoryEntry, HistoryListQuery, HistorySearchQuery, IndexProgress } from './history.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
 import type {
+  BotsRoomRequest,
+  BotsRoomResult,
+  BotsSendRequest,
   GroupMoveRequest,
   GroupUpdateRequest,
   PiModelsResult,
@@ -42,6 +45,8 @@ export type StartSessionResult = { ok: boolean; sessionId: string | null; error:
 export type AnswerQuestionRequest = {
   questionId: string;
   answer: Record<string, string[]>;
+  /** 프로젝트 범위 질문(봇의 `ask`)이면 프로젝트 id. 없으면 모든 그룹에서 질문을 찾는다(기존 동작). */
+  projectId?: string;
 };
 
 /** 선택 목록 한 줄. `value` 는 IPC 로 넘길 값, `label` 은 화면에 보이는 이름이다. */
@@ -132,6 +137,8 @@ export type IpcRequests = {
   'project:delete': { req: ProjectDeleteRequest; res: ProjectDeleteResult };
   'group:move': { req: GroupMoveRequest; res: MutationResult };
   'group:update': { req: GroupUpdateRequest; res: MutationResult };
+  'bots:room': { req: BotsRoomRequest; res: BotsRoomResult };
+  'bots:send': { req: BotsSendRequest; res: MutationResult };
 
   'worktree:create': { req: CreateWorktreeRequest; res: MutationResult };
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };
@@ -157,6 +164,8 @@ export type PushEvent =
   | { type: 'sessions'; groupId: string; sessions: PiSession[]; warnings: PiWarning[] }
   /** `groupId` 는 스냅샷의 그룹이다. 렌더러는 선택된 그룹의 푸시만 적용한다(검토 H4). */
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
+  /** 프로젝트 방(상태·그룹 상태·세션)이 바뀌었다. 렌더러는 `bots:room` 을 다시 읽는다. */
+  | { type: 'bots'; projectId: string }
   | { type: 'index'; progress: IndexProgress };
 
 /* ── 프리셋·모델 정적 목록(목업과 동일) ────────────────────────── */

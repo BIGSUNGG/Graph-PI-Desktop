@@ -48,6 +48,8 @@ export type AppState = {
   banner: Banner | null;
   /** 히스토리 화면이 쓰는 인덱싱 진행률(푸시 `index`). */
   index: IndexProgress;
+  /** 프로젝트별 방 변경 횟수(푸시 `bots`). Bots 화면이 이 값이 바뀌면 `bots:room` 을 다시 읽는다. */
+  botsRevision: Record<string, number>;
 };
 
 export type AppActions = {
@@ -77,7 +79,8 @@ type Action =
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   | { type: 'selection'; selection: Selection }
   | { type: 'banner'; banner: Banner | null }
-  | { type: 'index'; progress: IndexProgress };
+  | { type: 'index'; progress: IndexProgress }
+  | { type: 'bots'; projectId: string };
 
 const INITIAL_STATE: AppState = {
   status: null,
@@ -88,6 +91,7 @@ const INITIAL_STATE: AppState = {
   selection: { kind: 'none' },
   banner: null,
   index: EMPTY_INDEX_PROGRESS,
+  botsRevision: {},
 };
 
 function createInitialState(): AppState {
@@ -118,6 +122,8 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, banner: action.banner };
     case 'index':
       return { ...state, index: action.progress };
+    case 'bots':
+      return { ...state, botsRevision: { ...state.botsRevision, [action.projectId]: (state.botsRevision[action.projectId] ?? 0) + 1 } };
     default:
       return state;
   }
@@ -173,6 +179,8 @@ function pushToAction(event: PushEvent): Action {
       return { type: 'harness', groupId: event.groupId, snapshot: event.snapshot };
     case 'index':
       return { type: 'index', progress: event.progress };
+    case 'bots':
+      return { type: 'bots', projectId: event.projectId };
   }
 }
 
