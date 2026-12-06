@@ -49,6 +49,9 @@ import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import type { GroupRecord, GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
+import { deleteProject, previewProjectDelete } from './projects/delete.ts';
+import type { DeleteProjectDeps } from './projects/delete.ts';
+import type { GroupEditor } from './projects/group-edit.ts';
 import type { ProjectService } from './projects/service.ts';
 import {
   createChangeGate,
@@ -74,6 +77,10 @@ export type IpcDeps = {
   projects: ProjectStore;
   /** 프로젝트 만들기·편집·봇 시작(단위 13). */
   projectService: ProjectService;
+  /** 프로젝트 삭제(단위 14). 실제 조회·집행 의존성은 projects/delete-wire.ts. */
+  projectDelete: DeleteProjectDeps;
+  /** 그룹 이동·편집(단위 14). */
+  groupEditor: GroupEditor;
   settings: SettingsStore;
   orca: OrcaService;
   pi: PiService;
@@ -88,7 +95,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, settings, orca, pi, index, harness } = deps;
+  const { groups, projects, projectService, projectDelete, groupEditor, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   let bannerDismissed = false;
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
@@ -643,6 +650,22 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     await pushStatus();
     return result;
   });
+  handle('project:delete-preview', ({ projectId }) => previewProjectDelete(projectDelete, projectId));
+  handle('project:delete', async (request) => {
+    const result = await deleteProject(projectDelete, request);
+    await pushStatus();
+    return result;
+  });
+  handle('group:move', async (request) => {
+    const result = await groupEditor.move(request);
+    await pushStatus();
+    return result;
+  });
+  handle('group:update', async (request) => {
+    const result = await groupEditor.update(request);
+    await pushStatus();
+    return result;
+  });
 
   handle('history:index', (): IndexProgress => index.progress());
 
@@ -859,4 +882,8 @@ const ipcChannels = [
   'project:create',
   'project:update',
   'project:restart-bot',
+  'project:delete-preview',
+  'project:delete',
+  'group:move',
+  'group:update',
 ] as const;

@@ -69,6 +69,8 @@ export type GroupStore = {
   /** 한 그룹의 세션 표시 이름만 쓴다. `setAlias('session', …)` 는 모든 그룹에 쓰므로 번호 이름에는 쓰지 않는다(결정 18). */
   setSessionName(groupId: string, sessionId: string, name: string): Promise<void>;
   setHubRepo(groupId: string, repoId: string | null): Promise<void>;
+  /** 그룹 편집(결정 24). 이름·메모는 항상, `parentRepo` 는 넘길 때만 바꾼다. 그룹 폴더(`hubCwd`)·허브 세션은 그대로다. */
+  update(groupId: string, patch: { name: string; note: string; parentRepo?: string }): Promise<void>;
 };
 
 export function createGroupStore(filePath: string = join(dataDir(), 'groups.json')): GroupStore {
@@ -202,6 +204,14 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
     },
     async setHubRepo(groupId, repoId) {
       await mapGroup(groupId, (g) => ({ ...g, hubRepoId: repoId }));
+    },
+    async update(groupId, patch) {
+      await mapGroup(groupId, (g) => ({
+        ...g,
+        name: patch.name,
+        note: patch.note,
+        parentRepo: patch.parentRepo ?? g.parentRepo,
+      }));
     },
     findGroupByWorktree(worktreeId) {
       return read().groups.find((g) => g.worktreeIds.includes(worktreeId)) ?? null;

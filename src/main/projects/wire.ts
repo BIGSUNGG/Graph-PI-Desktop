@@ -23,6 +23,15 @@ export function repoPathOfRepoId(snapshot: Pick<OrcaSnapshot, 'projects'>, repoI
   return project === undefined ? null : project.path;
 }
 
+/** 워크트리 id → 그 워크트리를 만든 저장소 경로(Orca 스냅샷에서 찾고, 모르면 null). */
+export function worktreeRepoPathOf(orca: Pick<OrcaService, 'get'>): (worktreeId: string) => string | null {
+  return (worktreeId) => {
+    const snapshot = orca.get();
+    const row = snapshot.worktrees.find((worktree) => worktree.id === worktreeId);
+    return row === undefined ? null : repoPathOfRepoId(snapshot, row.repoId);
+  };
+}
+
 export type ProjectWireInput = {
   projects: ProjectStore;
   groups: GroupStore;

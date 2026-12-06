@@ -1,0 +1,355 @@
+/**
+ * 프로젝트 삭제(결정 16·21·22, 설계 `삭제·이동`). 되돌릴 수 없는 작업이라 세 겹으로 나눈다.
+ * - `planProjectDelete`: 입력(프로젝트·그룹·Orca 워크트리·세션·git 조회 결과)만으로 지울 목록을 계산하는 순수 함수.
+ * - `executeProjectDelete`: 계획을 순서대로 집행한다. Orca·파일·git 은 `DeleteExecDeps` 로 받는다.
+ * - `deleteProject`: 삭제 중 표시 → 터미널 정지 → 목록 다시 계산·비교(결정 21) → 집행 → 기록 제거.
+ * 지우는 대상은 앱이 만들거나 기록한 것뿐이다. 모든 경로는 고정된 루트 안인지 확인한 뒤에만 지운다.
+ */
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
+import type { OrcaWorktree } from '../../shared/contract/orca.ts';
+import type { PiSession } from '../../shared/contract/pi.ts';
+import type { Project, ProjectDeletePreview, ProjectDeleteRequest, ProjectDeleteResult } from '../../shared/contract/bots.ts';
+import type { OrcaRunResult } from '../orca/cli.ts';
+import type { GroupRecord } from '../state/groups.ts';
+import { repoPathKey } from '../state/projects.ts';
+import { recordedSessions } from './recorded.ts';
+
+export const ORCA_REQUIRED_DELETE_MESSAGE = 'Orca 연결이 없어 삭제할 수 없습니다';
+export const DELETE_NAME_MISMATCH_MESSAGE = '프로젝트 이름이 일치하지 않습니다.';
+export const DELETE_CHANGED_MESSAGE = '삭제 대상이 바뀌었습니다. 새 목록을 확인하고 이름을 다시 입력하세요.';
+export const DELETE_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
+export const DELETE_FAILED_PREFIX = '삭제하지 못했습니다: ';
+
+/** 계획에 필요한 그룹 필드만. */
+export type DeleteGroup = Pick<
+  GroupRecord,
+  'id' | 'name' | 'worktreeIds' | 'worktreeNames' | 'hubSessionId' | 'hubTerminalId' | 'hubCwd' | 'hubRepoId' | 'sessionRoles' | 'sessionTerminals'
+>;
+
+/** 계획을 세우는 데 필요한 조회 결과(이미 읽어 둔 값). */
+export type DeleteFacts = {
+  project: Project;
+  /** 이 프로젝트에 속한 그룹. */
+  groups: readonly DeleteGroup[];
+  /** `orca worktree list` 전체. */
+  worktrees: readonly OrcaWorktree[];
+  /** Orca repo id → 저장소 경로. 모르면 null. */
+  repoPathOf: (repoId: string) => string | null;
+  /** 세션 파일 목록(`SessionFileInfo` 를 `{ id, filePath }` 로 옮긴 것). */
+  sessionFiles: readonly { id: string; filePath: string | null }[];
+  /** `git status --porcelain` 이 비어 있지 않은 워크트리 경로. */
+  dirtyPaths: ReadonlySet<string>;
+  /** 저장소별로 본 체크아웃 HEAD 에 병합되지 않은 브랜치(`git branch --no-merged HEAD`). */
+  unmerged: readonly { repoPath: string; branch: string }[];
+  sessionsRoot: string;
+  workspacesRoot: string;
+  dataDir: string;
+};
+
+export type PlannedWorktree = { id: string; name: string; branch: string; path: string; repoPath: string | null };
+
+export type ProjectDeletePlan = {
+  projectId: string;
+  groupIds: string[];
+  /** 멈출 터미널 핸들(봇·허브·역할 세션). */
+  terminals: string[];
+  /** 지울 워크트리(메인 워크트리 제외). */
+  worktrees: PlannedWorktree[];
+  /** 지울 브랜치. 본 체크아웃의 현재 브랜치는 넣지 않는다. */
+  branches: { repoPath: string; branch: string }[];
+  /** 지울 세션 파일(pi 세션 폴더 안인 것만). */
+  sessionFiles: string[];
+  /** pi 세션 폴더 밖이라 지우지 않은 경로. */
+  rejectedSessionFiles: string[];
+  /** 지울 상태 폴더(하네스 상태·시작 파일). 데이터 폴더 안인 것만. */
+  stateDirs: string[];
+  /** 앱이 만든 그룹 폴더와 그 작업공간 id. */
+  groupFolders: { groupId: string; folder: string; repoId: string | null }[];
+  /** 그룹 폴더가 프로젝트 폴더 밖이라 지우지 않은 경로. */
+  rejectedFolders: string[];
+  folderRepoId: string | null;
+  /** 프로젝트 작업 폴더. 부모가 작업 폴더 루트가 아니면 null(지우지 않는다). */
+  projectFolder: string | null;
+  preview: ProjectDeletePreview;
+};
+
+/** 경로 비교 키. Windows 는 대소문자를 구분하지 않는다. */
+function pathKey(path: string): string {
+  const resolved = resolve(path);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+/** `child` 가 `root` 의 **안쪽**(root 자신 제외)인지. 상대 경로로 판정해 `..` 탈출을 막는다. */
+export function isStrictlyInside(root: string, child: string): boolean {
+  const rel = relative(pathKey(root), pathKey(child));
+  // 다른 드라이브면 relative 가 절대 경로를 돌려준다. `..` 로 시작하면 바깥이다.
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + '/') && !rel.startsWith('..' + String.fromCharCode(92)) && !isAbsolute(rel);
+}
+
+export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
+  const { project, groups } = facts;
+  const worktreeById = new Map(facts.worktrees.map((worktree) => [worktree.id, worktree] as const));
+
+  // 본 체크아웃(메인 워크트리) 정보: 제외 항목과 "현재 브랜치는 지우지 않는다" 판정에 쓴다.
+  const mainBranchOfRepo = new Map<string, string>();
+  for (const worktree of facts.worktrees) {
+    if (worktree.isMainWorktree !== true) continue;
+    const repoPath = facts.repoPathOf(worktree.repoId);
+    if (repoPath !== null) mainBranchOfRepo.set(repoPathKey(repoPath), worktree.branch);
+  }
+  const excluded: ProjectDeletePreview['excluded'] = [];
+  for (const repo of project.repos) {
+    const name = basename(repo.path);
+    excluded.push({ kind: 'main-worktree', name });
+    const branch = mainBranchOfRepo.get(repoPathKey(repo.path));
+    if (branch !== undefined && branch !== '') excluded.push({ kind: 'main-branch', name: `${name} · ${branch}` });
+  }
+
+  // 지울 워크트리: 그룹이 가리키는 것 중 Orca 에 아직 있고 메인 워크트리가 아닌 것(이미 없는 것은 성공으로 센다).
+  const worktrees: PlannedWorktree[] = [];
+  const seen = new Set<string>();
+  for (const group of groups) {
+    for (const id of group.worktreeIds) {
+      const row = worktreeById.get(id);
+      if (row === undefined || row.isMainWorktree === true || seen.has(id)) continue;
+      seen.add(id);
+      worktrees.push({
+        id,
+        name: group.worktreeNames[id] ?? row.displayName,
+        branch: row.branch,
+        path: row.path,
+        repoPath: facts.repoPathOf(row.repoId),
+      });
+    }
+  }
+
+  // 지울 브랜치: 워크트리 브랜치(결정 16). 본 체크아웃의 현재 브랜치와 같은 이름은 건드리지 않는다.
+  const branches: ProjectDeletePlan['branches'] = [];
+  for (const worktree of worktrees) {
+    if (worktree.branch === '' || worktree.repoPath === null) continue;
+    if (mainBranchOfRepo.get(repoPathKey(worktree.repoPath)) === worktree.branch) continue;
+    if (branches.some((b) => repoPathKey(b.repoPath) === repoPathKey(worktree.repoPath ?? '') && b.branch === worktree.branch)) continue;
+    branches.push({ repoPath: worktree.repoPath, branch: worktree.branch });
+  }
+
+  const dirty = worktrees
+    .filter((worktree) => facts.dirtyPaths.has(worktree.path))
+    .map((worktree) => ({ name: worktree.name, branch: worktree.branch, path: worktree.path }));
+  // 병합되지 않은 브랜치: 지울 브랜치 중 본 체크아웃 HEAD 에 병합되지 않은 것.
+  const unmerged = branches
+    .filter((b) => facts.unmerged.some((u) => repoPathKey(u.repoPath) === repoPathKey(b.repoPath) && u.branch === b.branch))
+    .map((b) => ({ repo: basename(b.repoPath), branch: b.branch }));
+
+  // 앱이 기록한 세션만(결정 22): cwd 를 보지 않는다.
+  const recorded = recordedSessions(project, groups, facts.sessionFiles);
+  const sessionFiles: string[] = [];
+  const rejectedSessionFiles: string[] = [];
+  for (const session of recorded) {
+    if (session.filePath === null) continue;
+    if (isStrictlyInside(facts.sessionsRoot, session.filePath)) sessionFiles.push(session.filePath);
+    else rejectedSessionFiles.push(session.filePath);
+  }
+
+  const recordedIds = new Set<string>();
+  if (project.botSessionId !== null) recordedIds.add(project.botSessionId);
+  for (const group of groups) {
+    if (group.hubSessionId !== null) recordedIds.add(group.hubSessionId);
+    for (const id of Object.keys(group.sessionRoles)) recordedIds.add(id);
+  }
+  const launchRoot = resolve(facts.dataDir, 'launch');
+  const stateCandidates = [
+    resolve(facts.dataDir, 'projects', project.id),
+    ...groups.map((group) => resolve(facts.dataDir, 'groups', group.id)),
+    ...[...recordedIds].map((id) => resolve(launchRoot, id)),
+  ];
+  const stateDirs = stateCandidates.filter((dir) => isStrictlyInside(facts.dataDir, dir));
+
+  const terminals = new Set<string>();
+  if (project.botTerminalId !== null) terminals.add(project.botTerminalId);
+  for (const group of groups) {
+    if (group.hubTerminalId !== null) terminals.add(group.hubTerminalId);
+    for (const handle of Object.values(group.sessionTerminals)) terminals.add(handle);
+  }
+
+  const groupFolders: ProjectDeletePlan['groupFolders'] = [];
+  const rejectedFolders: string[] = [];
+  for (const group of groups) {
+    if (group.hubCwd === '') continue;
+    if (isStrictlyInside(project.folder, group.hubCwd)) groupFolders.push({ groupId: group.id, folder: group.hubCwd, repoId: group.hubRepoId });
+    else rejectedFolders.push(group.hubCwd);
+  }
+
+  const folderOk = pathKey(dirname(resolve(project.folder))) === pathKey(facts.workspacesRoot) && isStrictlyInside(facts.workspacesRoot, project.folder);
+
+  return {
+    projectId: project.id,
+    groupIds: groups.map((group) => group.id),
+    terminals: [...terminals],
+    worktrees,
+    branches,
+    sessionFiles,
+    rejectedSessionFiles,
+    stateDirs,
+    groupFolders,
+    rejectedFolders,
+    folderRepoId: project.folderRepoId,
+    projectFolder: folderOk ? project.folder : null,
+    preview: {
+      groups: groups.length,
+      worktrees: worktrees.length,
+      groupIds: groups.map((group) => group.id),
+      worktreeIds: worktrees.map((worktree) => worktree.id),
+      dirty,
+      unmerged,
+      excluded,
+      // 정지 전에 센 값. 비교에서는 뺀다(멈춘 뒤 줄어든다).
+      runningSessions: terminals.size,
+    },
+  };
+}
+
+/** 멈춘 뒤 다시 계산한 목록이 처음 보여 준 목록과 같은가(결정 21). `runningSessions` 는 비교하지 않는다. */
+export function samePreview(a: ProjectDeletePreview, b: ProjectDeletePreview): boolean {
+  const list = (items: readonly string[]): string => JSON.stringify([...items].sort());
+  return (
+    list(a.groupIds) === list(b.groupIds) &&
+    list(a.worktreeIds) === list(b.worktreeIds) &&
+    list(a.dirty.map((item) => item.path)) === list(b.dirty.map((item) => item.path)) &&
+    list(a.unmerged.map((item) => `${item.repo}|${item.branch}`)) === list(b.unmerged.map((item) => `${item.repo}|${item.branch}`))
+  );
+}
+
+/** 집행에 쓰는 바깥 세계. 없는 것을 지우는 호출은 성공으로 돌려주도록 구현한다(멱등). */
+export type DeleteExecDeps = {
+  closeTerminal(terminalId: string): Promise<OrcaRunResult<void>>;
+  /** `orca worktree rm --force`. */
+  removeWorktree(worktreeId: string): Promise<OrcaRunResult<void>>;
+  /** 지금 Orca 에 남은 워크트리 id. 지우기가 실패했을 때 이미 없는지 확인한다. */
+  listWorktreeIds(): Promise<OrcaRunResult<string[]>>;
+  /** 브랜치가 없으면 성공. */
+  deleteBranch(repoPath: string, branch: string): Promise<OrcaRunResult<void>>;
+  /** 파일·폴더를 지운다. 없으면 성공. */
+  removePath(path: string): Promise<OrcaRunResult<void>>;
+  /** 폴더 안 항목 이름. 폴더가 없으면 null. */
+  listDir(path: string): Promise<string[] | null>;
+  hideRepo(repoId: string): Promise<OrcaRunResult<void>>;
+  removeGroup(groupId: string): Promise<void>;
+  removeProject(projectId: string): Promise<void>;
+};
+
+export type ExecuteResult = { ok: boolean; errors: string[] };
+
+/** 계획을 순서대로 집행한다(설계 5~9단계). 모든 항목을 시도하고, 한 단계라도 실패하면 그룹·프로젝트 기록은 남긴다. */
+export async function executeProjectDelete(deps: DeleteExecDeps, plan: ProjectDeletePlan): Promise<ExecuteResult> {
+  const errors: string[] = [];
+  const note = (label: string, result: OrcaRunResult<void>): void => {
+    if (!result.ok) errors.push(`${label}: ${result.error}`);
+  };
+
+  // 5. 워크트리와 브랜치. 지우기가 실패해도 이미 없으면 성공이다.
+  for (const worktree of plan.worktrees) {
+    const removed = await deps.removeWorktree(worktree.id);
+    if (removed.ok) continue;
+    const left = await deps.listWorktreeIds();
+    if (left.ok && !left.result.includes(worktree.id)) continue;
+    errors.push(`워크트리 ${worktree.name}: ${removed.error}`);
+  }
+  // 워크트리가 남아 있으면 그 브랜치는 지울 수 없다(체크아웃 중). 워크트리 오류가 있으면 브랜치 단계는 건너뛴다.
+  if (errors.length === 0) {
+    for (const item of plan.branches) note(`브랜치 ${item.branch}`, await deps.deleteBranch(item.repoPath, item.branch));
+  }
+  // 6. 세션 파일
+  for (const file of plan.sessionFiles) note(`세션 파일 ${basename(file)}`, await deps.removePath(file));
+  // 7. 상태 폴더
+  for (const dir of plan.stateDirs) note(`상태 폴더 ${basename(dir)}`, await deps.removePath(dir));
+  if (errors.length > 0) return { ok: false, errors };
+
+  // 8. 그룹 폴더(작업공간 숨김 → 폴더 삭제) → 그룹 기록. 폴더를 먼저 지워야 실패했을 때 다시 시도할 정보(기록)가 남는다.
+  for (const folder of plan.groupFolders) {
+    if (folder.repoId !== null) note(`작업공간 ${basename(folder.folder)}`, await hideMissingOk(deps, folder.repoId));
+    note(`폴더 ${basename(folder.folder)}`, await deps.removePath(folder.folder));
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  for (const groupId of plan.groupIds) await deps.removeGroup(groupId);
+
+  if (plan.folderRepoId !== null) note('프로젝트 작업공간', await hideMissingOk(deps, plan.folderRepoId));
+  if (plan.projectFolder !== null) {
+    const left = await deps.listDir(plan.projectFolder);
+    if (left !== null && left.length > 0) {
+      errors.push(`작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: ${left.join(', ')}`);
+    } else if (left !== null) {
+      note('프로젝트 폴더', await deps.removePath(plan.projectFolder));
+    }
+  }
+  if (errors.length > 0) return { ok: false, errors };
+
+  // 9. 프로젝트 기록(마지막).
+  await deps.removeProject(plan.projectId);
+  return { ok: true, errors: [] };
+}
+
+/** `orca repo hide` 는 이미 숨겼거나 없는 저장소에도 부를 수 있다. `repo_not_found` 는 성공으로 본다. */
+async function hideMissingOk(deps: DeleteExecDeps, repoId: string): Promise<OrcaRunResult<void>> {
+  const hidden = await deps.hideRepo(repoId);
+  if (!hidden.ok && hidden.error.includes('repo_not_found')) return { ok: true, result: undefined };
+  return hidden;
+}
+
+export type DeleteProjectDeps = DeleteExecDeps & {
+  orcaReachable(): boolean;
+  getProject(projectId: string): Project | null;
+  setDeleting(projectId: string, deleting: Project['deleting']): Promise<void>;
+  /** 이 그룹들의 대기 중인 명령을 `프로젝트를 삭제하는 중입니다.` 로 실패 처리한다(검토 H6). */
+  failPendingCommands(groupIds: readonly string[]): Promise<void>;
+  /** 지금 상태로 계획을 세운다(조회 + `planProjectDelete`). */
+  plan(project: Project): Promise<ProjectDeletePlan>;
+  now(): string;
+};
+
+/** 삭제 미리보기. 삭제 중인 프로젝트도 다시 시도하려면 볼 수 있어야 한다. */
+export async function previewProjectDelete(
+  deps: Pick<DeleteProjectDeps, 'getProject' | 'plan'>,
+  projectId: string,
+): Promise<{ ok: true; preview: ProjectDeletePreview } | { ok: false; error: string }> {
+  const project = deps.getProject(projectId);
+  if (project === null) return { ok: false, error: DELETE_MISSING_MESSAGE };
+  return { ok: true, preview: (await deps.plan(project)).preview };
+}
+
+/** 결정 21 의 순서: 삭제 중 표시 → 터미널 정지 → 목록 다시 계산·비교 → 집행. */
+export async function deleteProject(deps: DeleteProjectDeps, request: ProjectDeleteRequest): Promise<ProjectDeleteResult> {
+  const project = deps.getProject(request.projectId);
+  if (project === null) return { ok: false, error: DELETE_MISSING_MESSAGE };
+  if (request.confirmName !== project.name) return { ok: false, error: DELETE_NAME_MISMATCH_MESSAGE };
+  if (!deps.orcaReachable()) return { ok: false, error: ORCA_REQUIRED_DELETE_MESSAGE };
+
+  const startedAt = deps.now();
+  await deps.setDeleting(project.id, { startedAt, lastError: null });
+  try {
+    const before = await deps.plan(project);
+    await deps.failPendingCommands(before.groupIds);
+    // 터미널은 이미 닫혔을 수 있다. 닫기 실패는 삭제를 막지 않는다(없는 터미널을 닫는 호출이 오류일 수 있다).
+    for (const terminalId of before.terminals) await deps.closeTerminal(terminalId);
+
+    const after = await deps.plan(project);
+    if (!samePreview(after.preview, request.confirmedPreview)) {
+      await deps.setDeleting(project.id, null);
+      return { ok: false, changed: true, preview: after.preview, error: DELETE_CHANGED_MESSAGE };
+    }
+
+    const result = await executeProjectDelete(deps, after);
+    if (result.ok) return { ok: true, error: null };
+    const error = `${DELETE_FAILED_PREFIX}${result.errors.join(' / ')}`;
+    await deps.setDeleting(project.id, { startedAt, lastError: error });
+    return { ok: false, error };
+  } catch (error) {
+    const message = `${DELETE_FAILED_PREFIX}${error instanceof Error ? error.message : String(error)}`;
+    await deps.setDeleting(project.id, { startedAt, lastError: message });
+    return { ok: false, error: message };
+  }
+}
+
+/** `PiSession` 대신 필요한 필드만 쓰는 어댑터. */
+export function sessionFilesOf(sessions: readonly Pick<PiSession, 'id' | 'filePath'>[]): { id: string; filePath: string | null }[] {
+  return sessions.map((session) => ({ id: session.id, filePath: session.filePath }));
+}

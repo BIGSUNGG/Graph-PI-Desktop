@@ -3,7 +3,9 @@ import type { WebContents } from 'electron';
 import { join } from 'node:path';
 import { harnessCliPath, registerIpc } from './ipc.ts';
 import { createProjectService } from './projects/service.ts';
-import { projectServiceDeps } from './projects/wire.ts';
+import { projectDeleteDeps } from './projects/delete-wire.ts';
+import { createGroupEditor } from './projects/group-edit.ts';
+import { projectServiceDeps, worktreeRepoPathOf } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
 import { createIndexService } from './db/index.ts';
@@ -13,6 +15,7 @@ import { createSettingsStore } from './state/store.ts';
 import { appendAnswer, readSnapshot } from './harness/bridge.ts';
 import { appSettingsFile, indexDbPath } from './paths.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
+import type { HarnessRecord } from '../shared/contract/harness.ts';
 
 const isDev = !app.isPackaged;
 
@@ -92,12 +95,15 @@ void app.whenReady().then(() => {
   const index = createIndexService({ dbPath: indexDbPath() });
 
   const projectService = createProjectService(projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath }));
-  const ipc = registerIpc({ groups, projects, projectService, settings, orca, pi, index, harness: {
+  const harness = {
     readSnapshot,
-    append: async (groupId, record) => {
+    append: async (groupId: string, record: HarnessRecord): Promise<void> => {
       await appendAnswer(groupId, record);
     },
-  } });
+  };
+  const projectDelete = projectDeleteDeps({ projects, groups, orca, files: () => pi.files(), harness });
+  const groupEditor = createGroupEditor({ groups, projects, repoPathOfWorktree: worktreeRepoPathOf(orca) });
+  const ipc = registerIpc({ groups, projects, projectService, projectDelete, groupEditor, settings, orca, pi, index, harness });
 
   orca.start();
   pi.start();

@@ -749,6 +749,38 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 저장소 사용 여부 | `usedRepoPathsOf`: 이 프로젝트 그룹의 워크트리 id → Orca 워크트리 `repoId` → 프로젝트 `repoIds` → 경로 | 경로를 모르는 워크트리는 세지 못한다(한계). 단위 15가 `worktreeNames`·저장소 기록을 남기면 정확해진다 |
 | 프로젝트 편집 뒤 봇 | 알리지 않는다 | 봇 지시문은 시작할 때의 저장소 목록을 담는다. 바뀐 목록은 다음 다시 시작에서 반영된다. 즉시 알릴지는 사용자 결정이 필요하다 |
 
+### 단위 14 — 삭제·이동·그룹 편집
+
+`src/main/projects/`에 `recorded.ts`(앱이 기록한 세션), `delete.ts`(계획·집행·삭제 흐름), `delete-wire.ts`(Orca·git·파일 연결), `group-edit.ts`(그룹 이동·편집)를 넣었다. `ipc.ts`는 채널 `project:delete-preview`·`project:delete`·`group:move`·`group:update`를 받고 상태를 다시 보낸다.
+
+| 모듈 | 공개 함수 | 동작 |
+| --- | --- | --- |
+| `recorded.ts` | `recordedSessionIds`, `recordedSessions` | 봇 세션 + 그룹 허브 세션 + `sessionRoles` 키만. cwd는 보지 않는다(결정 22) |
+| `delete.ts` | `planProjectDelete(facts)` | 순수 함수. 지울 워크트리·브랜치·세션 파일·상태 폴더·그룹 폴더·터미널을 계산한다. 고정 루트 밖 경로는 지우지 않고 `rejected*`로 따로 둔다 |
+| | `samePreview(a, b)` | 그룹 id·워크트리 id·미커밋 경로·병합 안 된 브랜치를 비교한다. `runningSessions`는 비교하지 않는다(멈춘 뒤 줄어든다) |
+| | `executeProjectDelete(deps, plan)` | 워크트리 → 브랜치 → 세션 파일 → 상태 폴더 → 그룹 폴더 → 그룹 기록 → 프로젝트 작업공간·폴더 → 프로젝트 기록. 이미 없는 것은 성공 |
+| | `deleteProject(deps, request)` | 이름 확인 → Orca 연결 확인 → 삭제 중 표시 → 대기 명령 실패 처리 → 터미널 정지 → 목록 다시 계산·비교 → 집행. 다르면 삭제 중 표시를 끄고 `changed` 응답 |
+| `group-edit.ts` | `createGroupEditor(deps).move / update` | 결정 17·24. 이동은 상태 기록만 바꾸고 그룹 폴더·허브 세션은 그대로 |
+| `commands.ts` | `failPendingCommands(records, reason, at)` | 삭제 시작 때 그룹의 대기 명령을 `프로젝트를 삭제하는 중입니다.`로 실패 처리(검토 H6) |
+
+정한 것과 설계 문서와 다른 곳(근거):
+
+| 항목 | 정한 것 | 근거 |
+| --- | --- | --- |
+| 미리보기에 id 목록 | `ProjectDeletePreview`에 `groupIds`·`worktreeIds` 추가 | 결정 21의 비교가 개수만으로는 "하나 지우고 하나 만든" 변화를 잡지 못한다 |
+| 지우는 브랜치 | 지우는 워크트리의 브랜치 전부(본 체크아웃의 현재 브랜치 제외). 병합 안 된 것은 그중 일부로 미리보기에 알림 | 결정 16 "워크트리 git 브랜치 삭제". 설계 문장은 병합 안 된 것만 지우는 것처럼 읽히지만 결정 16 원문을 따랐다. 미리보기가 병합 안 된 목록을 보여 주고 사용자가 이름을 입력해 확인한다 |
+| 작업 폴더에 남은 항목 | 폴더를 지우지 않고 `삭제하지 못했습니다: 작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: <이름>`으로 **실패** 처리, 프로젝트 기록은 남긴다 | SPEC 오류 표. 그 전 단계(그룹 기록 삭제)는 이미 끝나 있어 다시 시도하면 이 단계부터 이어진다 |
+| 집행 순서 | 워크트리 오류가 있으면 브랜치 단계를 건너뛴다 | 체크아웃 중인 브랜치는 git이 지우지 않는다. 워크트리가 남아 있을 때 브랜치를 지우려 하지 않는다 |
+| `runningSessions` | 터미널 핸들 수 | 세션이 실제로 살아 있는지는 측정하지 않았다([미실측]). 핸들이 기록된 세션을 "실행 중일 수 있는 것"으로 센다 |
+| 프로젝트 범위 대기 명령 | 상태 폴더(`projects/<id>/`)와 함께 사라진다 | 프로젝트 범위 상태를 읽는 앱 쪽 실행기가 아직 없다(단위 15·16). 실행기는 삭제 중인 프로젝트를 건너뛰어야 한다 |
+| `group:update`의 부모 저장소 | 프로젝트 그룹은 무시, `프로젝트 없음` 그룹만 반영 | 결정 24 |
+| `group:update`의 이름 검사 | 이름을 바꿀 때만 규칙 적용(같은 프로젝트 안 다른 그룹과 비교) | 옛 이름이 규칙에 어긋나도 메모만 고칠 수 있어야 한다 |
+| `group:move`의 이름 검사 | 같은 이름(`-` 형식·슬러그, 대소문자 무시)만 막고 그 밖의 옛 이름 규칙 위반은 막지 않음 | 결정 17은 옮길 수 없는 경우를 저장소·중복으로만 정했다 |
+| `group:move`의 저장소 검사 | Orca에서 저장소 경로를 알 수 있는 워크트리만 검사 | 경로를 모르는 워크트리는 건너뛴다(한계, 단위 13과 같음) |
+| `moveGroup`의 위치 | `service.ts`가 아니라 `group-edit.ts` | `ProjectServiceDeps`를 키우지 않고 그룹 스토어·프로젝트 스토어만 받는 작은 모듈로 둔다 |
+| 삭제 때 Orca 목록 | 미리보기·집행 계획마다 `orca.refresh()` | 두 번 계산한 목록을 비교해야 하므로 캐시를 쓰지 않는다 |
+| git 조회 | 미커밋: `git -C <경로> status --porcelain`, 병합 안 된 브랜치: `git -C <저장소> branch --no-merged HEAD --format=%(refname:short)`, 브랜치 삭제: `rev-parse --verify --quiet`(1이면 이미 없음) 뒤 `branch -D` | 임시 저장소로 측정한 동작(2026-12-06). 실제 git을 쓰는 테스트가 고정한다 |
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]

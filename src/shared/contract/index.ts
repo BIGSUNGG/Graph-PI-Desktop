@@ -8,7 +8,19 @@ import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
 import type { HistoryEntry, HistoryListQuery, HistorySearchQuery, IndexProgress } from './history.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
-import type { PiModelsResult, ProjectCreateRequest, ProjectCreateResult, ProjectRestartBotRequest, ProjectUpdateRequest } from './bots.ts';
+import type {
+  GroupMoveRequest,
+  GroupUpdateRequest,
+  PiModelsResult,
+  ProjectCreateRequest,
+  ProjectCreateResult,
+  ProjectDeletePreviewRequest,
+  ProjectDeletePreviewResult,
+  ProjectDeleteRequest,
+  ProjectDeleteResult,
+  ProjectRestartBotRequest,
+  ProjectUpdateRequest,
+} from './bots.ts';
 
 export const CONTRACT_VERSION = 1;
 
@@ -116,6 +128,10 @@ export type IpcRequests = {
   'project:create': { req: ProjectCreateRequest; res: ProjectCreateResult };
   'project:update': { req: ProjectUpdateRequest; res: MutationResult };
   'project:restart-bot': { req: ProjectRestartBotRequest; res: MutationResult };
+  'project:delete-preview': { req: ProjectDeletePreviewRequest; res: ProjectDeletePreviewResult };
+  'project:delete': { req: ProjectDeleteRequest; res: ProjectDeleteResult };
+  'group:move': { req: GroupMoveRequest; res: MutationResult };
+  'group:update': { req: GroupUpdateRequest; res: MutationResult };
 
   'worktree:create': { req: CreateWorktreeRequest; res: MutationResult };
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };

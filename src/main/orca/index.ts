@@ -45,7 +45,8 @@ export type OrcaService = {
   registerFolder(path: string): Promise<OrcaRunResult<{ repoId: string }>>
   hideRepo(repoId: string): Promise<OrcaRunResult<void>>
   createWorktree(req: CreateWorktreeInput): Promise<OrcaRunResult<OrcaWorktree | null>>
-  removeWorktree(id: string): Promise<OrcaRunResult<void>>
+  /** `force` 는 미커밋 변경이 있어도 지운다. 사용자가 이미 확인한 프로젝트 삭제(결정 16)와 허브의 삭제(결정 23)만 쓴다. */
+  removeWorktree(id: string, opts?: { force?: boolean }): Promise<OrcaRunResult<void>>
   showWorktree(id: string): Promise<OrcaRunResult<OrcaWorktree | null>>
   fetchOrchestration(): Promise<OrcaRunResult<OrcaOrchestration>>
 }
@@ -119,7 +120,7 @@ export function createOrcaService(opts: { intervalMs?: number }): OrcaService {
     registerFolder: (path) => registerFolder(path),
     hideRepo: (repoId) => hideRepo(repoId),
     createWorktree: (req) => createWorktreeCmd(req),
-    removeWorktree: (id) => removeWorktreeCmd(id),
+    removeWorktree: (id, opts) => removeWorktreeCmd(id, opts),
     showWorktree: (id) => showWorktreeCmd(id),
     fetchOrchestration
   }

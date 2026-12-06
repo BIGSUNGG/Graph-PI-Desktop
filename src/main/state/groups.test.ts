@@ -197,3 +197,25 @@ test('쓰기가 한 번 실패해도 다음 쓰기는 성공하고 실패한 변
     cleanup();
   }
 });
+
+test('update: 이름·메모를 바꾸고 parentRepo 는 넘길 때만 바꾼다. 폴더·허브 세션은 그대로다', async () => {
+  const { file, cleanup } = tempFile();
+  try {
+    const store = createGroupStore(file);
+    const group = await store.create(BASE);
+    await store.setHubSession(group.id, 'hub-1');
+    await store.update(group.id, { name: '로그인 개선', note: '메모' });
+    let edited = store.get(group.id);
+    assert.equal(edited?.name, '로그인 개선');
+    assert.equal(edited?.note, '메모');
+    assert.equal(edited?.parentRepo, 'C:/repo');
+    assert.equal(edited?.hubCwd, BASE.hubCwd);
+    assert.equal(edited?.hubSessionId, 'hub-1');
+    await store.update(group.id, { name: '로그인 개선', note: '', parentRepo: 'C:/new' });
+    edited = store.get(group.id);
+    assert.equal(edited?.parentRepo, 'C:/new');
+    assert.equal(createGroupStore(file).get(group.id)?.name, '로그인 개선');
+  } finally {
+    cleanup();
+  }
+});

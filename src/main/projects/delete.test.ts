@@ -1,0 +1,391 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Project, ProjectDeletePreview } from '../../shared/contract/bots.ts';
+import type { OrcaWorktree } from '../../shared/contract/orca.ts';
+import type { OrcaRunResult } from '../orca/cli.ts';
+import {
+  DELETE_CHANGED_MESSAGE,
+  DELETE_NAME_MISMATCH_MESSAGE,
+  ORCA_REQUIRED_DELETE_MESSAGE,
+  deleteProject,
+  executeProjectDelete,
+  isStrictlyInside,
+  planProjectDelete,
+  previewProjectDelete,
+  samePreview,
+} from './delete.ts';
+import type { DeleteFacts, DeleteGroup, DeleteProjectDeps, ProjectDeletePlan } from './delete.ts';
+
+// 경로는 슬래시로 쓴다(Windows 에서도 path.resolve 가 같은 키로 바꾼다).
+const ROOT = 'C:/ws';
+const SESSIONS = 'C:/home/.pi/agent/sessions';
+const DATA = 'C:/data';
+const PROJECT_FOLDER = `${ROOT}/nimbus`;
+
+function project(overrides: Partial<Project> = {}): Project {
+  return {
+    id: 'p1',
+    name: 'Nimbus',
+    slug: 'nimbus',
+    folder: PROJECT_FOLDER,
+    folderRepoId: 'repo-folder',
+    repos: [
+      { path: 'C:/repos/web', orcaRepoId: 'r-web' },
+      { path: 'C:/repos/api', orcaRepoId: 'r-api' },
+    ],
+    botSessionId: 'bot-1',
+    botTerminalId: 'term-bot',
+    deleting: null,
+    createdAt: '2026-12-06T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function group(overrides: Partial<DeleteGroup> = {}): DeleteGroup {
+  return {
+    id: 'g1',
+    name: 'feature',
+    worktreeIds: ['wt-web', 'wt-api'],
+    worktreeNames: { 'wt-web': '웹', 'wt-api': 'API' },
+    hubSessionId: 'hub-1',
+    hubTerminalId: 'term-hub',
+    hubCwd: `${PROJECT_FOLDER}/feature`,
+    hubRepoId: 'repo-g1',
+    sessionRoles: { 'impl-1': 'implementer' },
+    sessionTerminals: { 'impl-1': 'term-impl' },
+    ...overrides,
+  };
+}
+
+function wt(id: string, repoId: string, branch: string, main = false): OrcaWorktree {
+  return { id, displayName: id, branch, path: `C:/wt/${id}`, repoId, parentWorktreeId: null, isMainWorktree: main };
+}
+
+function facts(overrides: Partial<DeleteFacts> = {}): DeleteFacts {
+  return {
+    project: project(),
+    groups: [group()],
+    worktrees: [
+      wt('main-web', 'r-web', 'main', true),
+      wt('main-api', 'r-api', 'develop', true),
+      wt('wt-web', 'r-web', 'feat/login'),
+      wt('wt-api', 'r-api', 'feat/login-api'),
+    ],
+    repoPathOf: (repoId) => ({ 'r-web': 'C:/repos/web', 'r-api': 'C:/repos/api' })[repoId] ?? null,
+    sessionFiles: [
+      { id: 'bot-1', filePath: `${SESSIONS}/bot-1.jsonl` },
+      { id: 'hub-1', filePath: `${SESSIONS}/hub-1.jsonl` },
+      { id: 'impl-1', filePath: `${SESSIONS}/impl-1.jsonl` },
+      { id: 'user-own', filePath: `${SESSIONS}/user-own.jsonl` },
+    ],
+    dirtyPaths: new Set<string>(),
+    unmerged: [],
+    sessionsRoot: SESSIONS,
+    workspacesRoot: ROOT,
+    dataDir: DATA,
+    ...overrides,
+  };
+}
+
+test('isStrictlyInside: 안쪽만 true, 자기 자신·바깥·.. 탈출·다른 드라이브는 false', () => {
+  assert.equal(isStrictlyInside('C:/ws', 'C:/ws/nimbus'), true);
+  assert.equal(isStrictlyInside('C:/ws', 'C:/ws'), false);
+  assert.equal(isStrictlyInside('C:/ws', 'C:/ws2/nimbus'), false);
+  assert.equal(isStrictlyInside('C:/ws', 'C:/ws/../other'), false);
+  assert.equal(isStrictlyInside('C:/ws', 'C:/other'), false);
+  if (process.platform === 'win32') {
+    assert.equal(isStrictlyInside('C:/ws', 'D:/ws/nimbus'), false);
+    assert.equal(isStrictlyInside('C:/WS', 'c:/ws/Nimbus'), true);
+  }
+});
+
+test('계획: 메인 워크트리와 본 체크아웃의 현재 브랜치는 지우지 않고 제외 항목으로 알린다', () => {
+  const plan = planProjectDelete(facts());
+  assert.deepEqual(plan.worktrees.map((w) => w.id), ['wt-web', 'wt-api']);
+  assert.deepEqual(plan.branches.map((b) => b.branch), ['feat/login', 'feat/login-api']);
+  assert.deepEqual(plan.preview.excluded, [
+    { kind: 'main-worktree', name: 'web' },
+    { kind: 'main-branch', name: 'web · main' },
+    { kind: 'main-worktree', name: 'api' },
+    { kind: 'main-branch', name: 'api · develop' },
+  ]);
+});
+
+test('계획: 워크트리 브랜치가 본 체크아웃의 현재 브랜치와 같으면 브랜치는 지우지 않는다', () => {
+  const plan = planProjectDelete(
+    facts({ worktrees: [wt('main-web', 'r-web', 'main', true), wt('wt-web', 'r-web', 'main')], groups: [group({ worktreeIds: ['wt-web'] })] }),
+  );
+  assert.equal(plan.worktrees.length, 1);
+  assert.deepEqual(plan.branches, []);
+});
+
+test('계획: 이미 Orca 에 없는 워크트리와 다른 그룹과 겹치는 id 는 한 번만 센다', () => {
+  const plan = planProjectDelete(
+    facts({ groups: [group({ worktreeIds: ['wt-web', 'gone'] }), group({ id: 'g2', worktreeIds: ['wt-web'] })] }),
+  );
+  assert.deepEqual(plan.worktrees.map((w) => w.id), ['wt-web']);
+  assert.equal(plan.preview.groups, 2);
+});
+
+test('계획: 미커밋 변경이 있는 워크트리와 병합되지 않은 브랜치를 목록으로 알린다', () => {
+  const plan = planProjectDelete(
+    facts({
+      dirtyPaths: new Set(['C:/wt/wt-api']),
+      unmerged: [{ repoPath: 'C:/repos/web', branch: 'feat/login' }, { repoPath: 'C:/repos/api', branch: 'unrelated' }],
+    }),
+  );
+  assert.deepEqual(plan.preview.dirty, [{ name: 'API', branch: 'feat/login-api', path: 'C:/wt/wt-api' }]);
+  assert.deepEqual(plan.preview.unmerged, [{ repo: 'web', branch: 'feat/login' }]);
+});
+
+test('계획(결정 22): 앱이 기록한 세션 파일만 지우고 사용자가 직접 띄운 세션은 남긴다', () => {
+  const plan = planProjectDelete(facts());
+  assert.deepEqual(plan.sessionFiles, [`${SESSIONS}/bot-1.jsonl`, `${SESSIONS}/hub-1.jsonl`, `${SESSIONS}/impl-1.jsonl`]);
+  assert.ok(!plan.sessionFiles.some((file) => file.includes('user-own')));
+});
+
+test('계획: pi 세션 폴더 밖의 세션 파일 경로는 지우지 않고 따로 알린다', () => {
+  const plan = planProjectDelete(
+    facts({ sessionFiles: [{ id: 'bot-1', filePath: 'C:/Users/me/Documents/secret.jsonl' }, { id: 'hub-1', filePath: `${SESSIONS}/../escape.jsonl` }] }),
+  );
+  assert.deepEqual(plan.sessionFiles, []);
+  assert.equal(plan.rejectedSessionFiles.length, 2);
+});
+
+test('계획: 상태 폴더는 데이터 폴더 안의 프로젝트·그룹·시작 파일 폴더만', () => {
+  const plan = planProjectDelete(facts());
+  const norm = (list: string[]): string[] => list.map((dir) => dir.replaceAll('\\', '/').replace(/^[A-Za-z]:/, ''));
+  assert.deepEqual(norm(plan.stateDirs).sort(), ['/data/groups/g1', '/data/launch/bot-1', '/data/launch/hub-1', '/data/launch/impl-1', '/data/projects/p1'].sort());
+});
+
+test('계획: 상태 폴더에 .. 가 든 세션 id 는 데이터 폴더 밖이라 빠진다', () => {
+  const plan = planProjectDelete(facts({ project: project({ botSessionId: '../../outside' }) }));
+  assert.ok(!plan.stateDirs.some((dir) => dir.replaceAll('\\', '/').includes('outside')));
+});
+
+test('계획: 터미널은 봇·허브·역할 세션 핸들 모두', () => {
+  assert.deepEqual(planProjectDelete(facts()).terminals.sort(), ['term-bot', 'term-hub', 'term-impl']);
+});
+
+test('계획: 프로젝트 폴더의 부모가 작업 폴더 루트가 아니면 폴더는 지우지 않는다', () => {
+  assert.equal(planProjectDelete(facts()).projectFolder, PROJECT_FOLDER);
+  assert.equal(planProjectDelete(facts({ project: project({ folder: 'C:/elsewhere/nimbus' }) })).projectFolder, null);
+  assert.equal(planProjectDelete(facts({ project: project({ folder: ROOT }) })).projectFolder, null);
+});
+
+test('계획: 그룹 폴더가 프로젝트 폴더 안이 아니면 지우지 않고 따로 알린다', () => {
+  const plan = planProjectDelete(facts({ groups: [group({ hubCwd: 'C:/legacy/feature' })] }));
+  assert.deepEqual(plan.groupFolders, []);
+  assert.deepEqual(plan.rejectedFolders, ['C:/legacy/feature']);
+});
+
+test('비교(결정 21): 개수가 같아도 그룹·워크트리 id 가 바뀌면 다르다. 실행 중 세션 수는 비교하지 않는다', () => {
+  const base = planProjectDelete(facts()).preview;
+  assert.equal(samePreview(base, { ...base, runningSessions: 0 }), true);
+  assert.equal(samePreview(base, { ...base, worktreeIds: ['wt-web', 'other'] }), false);
+  assert.equal(samePreview(base, { ...base, groupIds: ['g9'] }), false);
+  assert.equal(samePreview(base, { ...base, dirty: [{ name: 'x', branch: 'b', path: 'C:/wt/x' }] }), false);
+  assert.equal(samePreview(base, { ...base, unmerged: [{ repo: 'web', branch: 'b' }] }), false);
+});
+
+// ---- 집행 ----
+
+type Call = string;
+
+function execDeps(calls: Call[], overrides: Partial<DeleteProjectDeps> = {}): DeleteProjectDeps & { removedGroups: string[]; removedProjects: string[] } {
+  const ok = (): OrcaRunResult<void> => ({ ok: true, result: undefined });
+  const removedGroups: string[] = [];
+  const removedProjects: string[] = [];
+  let deleting: Project['deleting'] = null;
+  const deps: DeleteProjectDeps = {
+    closeTerminal: async (id) => (calls.push(`close ${id}`), ok()),
+    removeWorktree: async (id) => (calls.push(`rm-worktree ${id}`), ok()),
+    listWorktreeIds: async () => ({ ok: true, result: [] }),
+    deleteBranch: async (repo, branch) => (calls.push(`branch ${repo} ${branch}`), ok()),
+    removePath: async (path) => (calls.push(`rm ${path.replaceAll('\\', '/')}`), ok()),
+    listDir: async () => [],
+    hideRepo: async (id) => (calls.push(`hide ${id}`), ok()),
+    removeGroup: async (id) => void (calls.push(`group ${id}`), removedGroups.push(id)),
+    removeProject: async (id) => void (calls.push(`project ${id}`), removedProjects.push(id)),
+    orcaReachable: () => true,
+    getProject: () => project({ deleting }),
+    setDeleting: async (_id, value) => void (calls.push(value === null ? 'deleting off' : `deleting on ${value.lastError ?? ''}`), (deleting = value)),
+    failPendingCommands: async (groupIds) => void calls.push(`fail-pending ${groupIds.join(',')}`),
+    plan: async () => planProjectDelete(facts()),
+    now: () => '2026-12-06T10:00:00.000Z',
+    ...overrides,
+  };
+  return Object.assign(deps, { removedGroups, removedProjects });
+}
+
+function request(preview: ProjectDeletePreview): { projectId: string; confirmName: string; confirmedPreview: ProjectDeletePreview } {
+  return { projectId: 'p1', confirmName: 'Nimbus', confirmedPreview: preview };
+}
+
+test('삭제: 순서는 삭제 중 표시 → 명령 실패 처리 → 터미널 → 워크트리 → 브랜치 → 세션 파일 → 상태 폴더 → 그룹 폴더 → 그룹 → 프로젝트 폴더 → 프로젝트 기록', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls);
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.deepEqual(result, { ok: true, error: null });
+  const norm = calls.map((call) => call.replaceAll('C:/', '/'));
+  assert.deepEqual(norm.slice(0, 5), ['deleting on ', 'fail-pending g1', 'close term-bot', 'close term-hub', 'close term-impl']);
+  const index = (prefix: string): number => norm.findIndex((call) => call.startsWith(prefix));
+  assert.ok(index('rm-worktree wt-web') > index('close term-impl'));
+  assert.ok(index('branch') > index('rm-worktree wt-api'));
+  assert.ok(index('rm /home/.pi/agent/sessions/bot-1.jsonl') > index('branch'));
+  assert.ok(index('rm /data/projects/p1') > index('rm /home/.pi/agent/sessions/impl-1.jsonl'));
+  assert.ok(index('hide repo-g1') > index('rm /data/projects/p1'));
+  assert.ok(index('group g1') > index('hide repo-g1'));
+  assert.ok(index('hide repo-folder') > index('group g1'));
+  assert.equal(norm.at(-2), 'rm /ws/nimbus');
+  assert.equal(norm.at(-1), 'project p1');
+  assert.deepEqual(deps.removedGroups, ['g1']);
+  assert.deepEqual(deps.removedProjects, ['p1']);
+});
+
+test('삭제: 프로젝트 이름이 다르면 아무것도 하지 않는다', async () => {
+  const calls: Call[] = [];
+  const result = await deleteProject(execDeps(calls), { ...request(planProjectDelete(facts()).preview), confirmName: 'nimbus' });
+  assert.deepEqual(result, { ok: false, error: DELETE_NAME_MISMATCH_MESSAGE });
+  assert.deepEqual(calls, []);
+});
+
+test('삭제: Orca 연결이 없으면 아무것도 하지 않는다', async () => {
+  const calls: Call[] = [];
+  const result = await deleteProject(execDeps(calls, { orcaReachable: () => false }), request(planProjectDelete(facts()).preview));
+  assert.deepEqual(result, { ok: false, error: ORCA_REQUIRED_DELETE_MESSAGE });
+  assert.deepEqual(calls, []);
+});
+
+test('삭제(결정 21): 멈춘 뒤 목록이 달라졌으면 삭제 중 표시를 끄고 새 목록을 돌려주며 아무것도 지우지 않는다', async () => {
+  const calls: Call[] = [];
+  const shown = planProjectDelete(facts()).preview;
+  let planCalls = 0;
+  const deps = execDeps(calls, {
+    plan: async () => (planCalls++ === 0 ? planProjectDelete(facts()) : planProjectDelete(facts({ dirtyPaths: new Set(['C:/wt/wt-web']) }))),
+  });
+  const result = await deleteProject(deps, request(shown));
+  assert.equal(result.ok, false);
+  assert.ok('changed' in result && result.changed === true);
+  assert.equal(result.error, DELETE_CHANGED_MESSAGE);
+  assert.ok('preview' in result && result.preview.dirty.length === 1);
+  assert.equal(calls.at(-1), 'deleting off');
+  assert.ok(!calls.some((call) => call.startsWith('rm') || call.startsWith('branch') || call.startsWith('group') || call.startsWith('project')));
+  assert.deepEqual(deps.removedProjects, []);
+});
+
+test('삭제: 이미 없는 것은 성공이다(워크트리 삭제가 실패해도 목록에 없으면 통과)', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls, {
+    removeWorktree: async (id) => (calls.push(`rm-worktree ${id}`), { ok: false, error: 'selector_not_found' }),
+    listWorktreeIds: async () => ({ ok: true, result: [] }),
+  });
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.equal(result.ok, true);
+  assert.deepEqual(deps.removedProjects, ['p1']);
+});
+
+test('삭제: 한 단계가 실패하면 그룹·프로젝트 기록을 남기고 lastError 에 쓰며, 다시 시도하면 끝까지 간다', async () => {
+  const calls: Call[] = [];
+  let failSession = true;
+  const deps = execDeps(calls, {
+    removePath: async (path) => {
+      calls.push(`rm ${path.replaceAll('\\', '/')}`);
+      if (failSession && path.replaceAll('\\', '/').endsWith('hub-1.jsonl')) return { ok: false, error: 'EBUSY' };
+      return { ok: true, result: undefined };
+    },
+  });
+  const first = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.equal(first.ok, false);
+  assert.match(first.error ?? '', /^삭제하지 못했습니다: .*hub-1\.jsonl.*EBUSY/);
+  assert.deepEqual(deps.removedProjects, []);
+  assert.deepEqual(deps.removedGroups, []);
+  assert.ok(calls.some((call) => call.startsWith('deleting on 삭제하지 못했습니다')));
+
+  failSession = false;
+  const second = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.deepEqual(second, { ok: true, error: null });
+  assert.deepEqual(deps.removedProjects, ['p1']);
+});
+
+test('삭제: 워크트리가 남아 있으면 브랜치는 건드리지 않고 실패로 돌려준다', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls, {
+    removeWorktree: async () => ({ ok: false, error: 'busy' }),
+    listWorktreeIds: async () => ({ ok: true, result: ['wt-web', 'wt-api'] }),
+  });
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.equal(result.ok, false);
+  assert.ok(!calls.some((call) => call.startsWith('branch')));
+  assert.deepEqual(deps.removedProjects, []);
+});
+
+test('삭제: 작업 폴더에 앱이 만들지 않은 항목이 남아 있으면 폴더를 지우지 않고 항목 이름을 알리며 프로젝트 기록은 남긴다', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls, { listDir: async () => ['notes.txt', 'scratch'] });
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.equal(result.ok, false);
+  assert.equal(result.error, '삭제하지 못했습니다: 작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: notes.txt, scratch');
+  assert.ok(!calls.some((call) => call === 'rm /ws/nimbus' || call === 'rm C:/ws/nimbus'));
+  assert.deepEqual(deps.removedProjects, []);
+  // 그룹 기록은 이미 지워졌다: 폴더 안 앱 항목은 모두 정리된 뒤의 실패다.
+  assert.deepEqual(deps.removedGroups, ['g1']);
+});
+
+test('삭제: 작업 폴더가 이미 없으면(listDir null) 폴더 삭제는 건너뛰고 기록을 지운다', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls, { listDir: async () => null });
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.equal(result.ok, true);
+  assert.ok(!calls.some((call) => call.endsWith('/ws/nimbus')));
+});
+
+test('삭제: 작업공간 숨기기가 repo_not_found 이면 이미 없는 것으로 보고 이어간다', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls, { hideRepo: async () => ({ ok: false, error: 'repo_not_found' }) });
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.equal(result.ok, true);
+});
+
+test('삭제: 계획 단계에서 예외가 나도 lastError 로 남기고 던지지 않는다', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls, {
+    plan: async () => {
+      throw new Error('git 을 실행할 수 없습니다');
+    },
+  });
+  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
+  assert.equal(result.ok, false);
+  assert.equal(result.error, '삭제하지 못했습니다: git 을 실행할 수 없습니다');
+  assert.ok(calls.some((call) => call.startsWith('deleting on 삭제하지 못했습니다: git')));
+});
+
+test('미리보기: 없는 프로젝트는 오류, 있으면 계획의 미리보기', async () => {
+  const calls: Call[] = [];
+  const deps = execDeps(calls);
+  assert.deepEqual(await previewProjectDelete({ ...deps, getProject: () => null }, 'x'), { ok: false, error: '프로젝트를 찾을 수 없습니다.' });
+  const view = await previewProjectDelete(deps, 'p1');
+  assert.ok(view.ok && view.preview.groups === 1 && view.preview.worktrees === 2);
+});
+
+test('집행: 계획에 없는 것은 어떤 의존성도 부르지 않는다(빈 계획)', async () => {
+  const calls: Call[] = [];
+  const empty: ProjectDeletePlan = {
+    projectId: 'p1',
+    groupIds: [],
+    terminals: [],
+    worktrees: [],
+    branches: [],
+    sessionFiles: [],
+    rejectedSessionFiles: [],
+    stateDirs: [],
+    groupFolders: [],
+    rejectedFolders: [],
+    folderRepoId: null,
+    projectFolder: null,
+    preview: { groups: 0, worktrees: 0, groupIds: [], worktreeIds: [], dirty: [], unmerged: [], excluded: [], runningSessions: 0 },
+  };
+  const result = await executeProjectDelete(execDeps(calls), empty);
+  assert.deepEqual(result, { ok: true, errors: [] });
+  assert.deepEqual(calls, ['project p1']);
+});

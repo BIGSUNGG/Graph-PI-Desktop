@@ -57,6 +57,22 @@ export function planCommand(record: AgentCommandRecord, context: CommandContext)
   }
 }
 
+export const PROJECT_DELETING_FAILURE = '프로젝트를 삭제하는 중입니다.'
+
+/**
+ * 프로젝트 삭제를 시작할 때 아직 처리되지 않은(pending) 명령을 모두 실패 처리한 레코드로 바꾼다(검토 H6).
+ * 이미 처리된 명령은 건드리지 않는다. 같은 id 로 append 하면 마지막이 이긴다.
+ */
+export function failPendingCommands(
+  records: readonly AgentCommandRecord[],
+  reason: string,
+  at: string,
+): AgentCommandRecord[] {
+  return records
+    .filter((record) => record.status === 'pending')
+    .map((record) => ({ ...record, status: 'failed' as const, result: reason, executedAt: at }))
+}
+
 export type CommandDeps = {
   removeWorktree: (worktreeId: string) => Promise<OrcaRunResult<void>>;
   closeTerminal: (terminalId: string) => Promise<OrcaRunResult<void>>;

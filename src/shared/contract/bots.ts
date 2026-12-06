@@ -82,3 +82,36 @@ export type ProjectCreateResult = { ok: boolean; projectId: string | null; error
 export type ProjectUpdateRequest = { projectId: string; name: string; repos: string[] };
 
 export type ProjectRestartBotRequest = { projectId: string };
+
+/**
+ * 프로젝트 삭제 미리보기(결정 16·21). `runningSessions` 는 멈춘 뒤 줄어드는 값이라 비교(`samePreview`)에서 뺀다.
+ * `excluded` 는 지우지 않는 항목(저장소의 메인 워크트리와 그 현재 브랜치, 검토 H7)이다.
+ */
+export type ProjectDeletePreview = {
+  groups: number;
+  worktrees: number;
+  /** 개수만으로는 "하나 지우고 하나 만든" 변화를 못 잡는다. 결정 21 의 비교(`samePreview`)가 id 를 비교하도록 싣는다. */
+  groupIds: string[];
+  worktreeIds: string[];
+  dirty: { name: string; branch: string; path: string }[];
+  unmerged: { repo: string; branch: string }[];
+  excluded: { kind: 'main-worktree' | 'main-branch'; name: string }[];
+  runningSessions: number;
+};
+
+export type ProjectDeletePreviewRequest = { projectId: string };
+export type ProjectDeletePreviewResult = { ok: true; preview: ProjectDeletePreview } | { ok: false; error: string };
+
+/** `confirmedPreview` 는 대화상자가 사용자에게 보여 준 목록이다. 앱이 멈춘 뒤 다시 계산해 비교한다(결정 21). */
+export type ProjectDeleteRequest = { projectId: string; confirmName: string; confirmedPreview: ProjectDeletePreview };
+
+/** 목록이 바뀌었으면 아무것도 지우지 않고 `changed` 와 새 미리보기를 돌려준다. */
+export type ProjectDeleteResult =
+  | { ok: boolean; error: string | null }
+  | { ok: false; changed: true; preview: ProjectDeletePreview; error: string };
+
+/** `group:move`. `projectId` 가 `null` 이면 `프로젝트 없음` 으로 뺀다(결정 17). */
+export type GroupMoveRequest = { groupId: string; projectId: string | null };
+
+/** `group:update`(결정 24). `parentRepo` 는 `프로젝트 없음` 그룹에서만 받는다. */
+export type GroupUpdateRequest = { groupId: string; name: string; note: string; parentRepo?: string };

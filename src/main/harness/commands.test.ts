@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentCommandRecord } from '../../shared/contract/harness.ts'
-import { planCommand, type CommandContext } from './commands.ts'
+import { failPendingCommands, planCommand, PROJECT_DELETING_FAILURE, type CommandContext } from './commands.ts'
 
 const CONTEXT: CommandContext = {
   worktreeName: (worktreeId) => (worktreeId === 'wt-1' ? '기능 A' : null),
@@ -80,4 +80,20 @@ test('새 그룹·새 세션 요청은 실행기가 생기기 전까지 성공 �
     assert.equal(plan.action, 'refuse')
     assert.match(plan.action === 'refuse' ? plan.reason : '', new RegExp(`${action} 요청을 실행하는 기능이 아직 없습니다`))
   }
+})
+
+test('삭제 시작 시 pending 명령만 실패 처리한다(이미 처리된 것은 그대로)', () => {
+  const at = '2026-12-06T12:00:00.000Z'
+  const failed = failPendingCommands(
+    [
+      record({ id: 'a', status: 'pending' }),
+      record({ id: 'b', status: 'done', result: '완료' }),
+      record({ id: 'c', status: 'failed', result: '앞서 실패' }),
+      record({ id: 'd', status: 'pending', action: 'create-session' }),
+    ],
+    PROJECT_DELETING_FAILURE,
+    at,
+  )
+  assert.deepEqual(failed.map((item) => item.id), ['a', 'd'])
+  assert.ok(failed.every((item) => item.status === 'failed' && item.result === '프로젝트를 삭제하는 중입니다.' && item.executedAt === at))
 })
