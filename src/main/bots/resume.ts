@@ -9,7 +9,7 @@ import type { OrcaRunResult } from '../orca/cli.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
-import { NO_CWD_MESSAGE, NO_SESSION_MESSAGE } from './service.ts';
+import { NO_CWD_MESSAGE, NO_SESSION_MESSAGE } from './messages.ts';
 
 export type ResumeInput = {
   projectId: string;
@@ -27,6 +27,8 @@ export type RoleResumerDeps = {
   projects: Pick<ProjectStore, 'get' | 'setBot'>;
   groups: Pick<GroupStore, 'list' | 'setHubTerminal' | 'setSessionTerminal'>;
   launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
+  /** 이미 다른 경로가 재개해 둔 터미널에는 새로 띄우지 않고 프롬프트만 보낸다(검토 04d M-3). */
+  sendPrompt(terminalId: string, text: string): Promise<OrcaRunResult<void>>;
 };
 
 const fail = (error: string): OrcaRunResult<{ terminalId: string }> => ({ ok: false, error });
@@ -38,6 +40,32 @@ function displayOf(group: GroupRecord, sessionId: string, role: SessionRole): st
 }
 
 export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
+  /** 기록된 이 세션의 터미널. 봇은 프로젝트, 허브·역할 세션은 그룹 레코드에 있다. 모르면 null. */
+  const recordedTerminal = (projectId: string, sessionId: string): string | null => {
+    const project = deps.projects.get(projectId);
+    if (project === null) return null;
+    if (project.botSessionId === sessionId) return project.botTerminalId ?? null;
+    for (const group of deps.groups.list()) {
+      if (group.projectId !== projectId) continue;
+      if (group.hubSessionId === sessionId) return group.hubTerminalId ?? null;
+      const terminal = group.sessionTerminals?.[sessionId];
+      if (terminal !== undefined) return terminal;
+    }
+    return null;
+  };
+
+  // 같은 세션을 동시에 두 번 띄우면 같은 --session-id 로 pi 가 둘 떠 JSONL 이 섞인다. 세션마다 한 줄로 세운다.
+  const tails = new Map<string, Promise<unknown>>();
+  const serial = <T,>(key: string, task: () => Promise<T>): Promise<T> => {
+    const run = (tails.get(key) ?? Promise.resolve()).then(task, task);
+    const tail = run.catch(() => undefined);
+    tails.set(key, tail);
+    void tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    return run;
+  };
+
   const launched = async (
     req: LaunchRequest,
     remember: (terminalId: string) => Promise<void>,
@@ -48,47 +76,60 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
     return { ok: true, result: { terminalId: result.result.terminalId } };
   };
 
-  return {
-    async resume(input) {
-      try {
-        const project = deps.projects.get(input.projectId);
-        if (project === null) return fail(NO_SESSION_MESSAGE);
-        const resume = { prompt: input.prompt };
+  const resumeNow = async (input: ResumeInput): Promise<OrcaRunResult<{ terminalId: string }>> => {
+    try {
+      const project = deps.projects.get(input.projectId);
+      if (project === null) return fail(NO_SESSION_MESSAGE);
+      const resume = { prompt: input.prompt };
 
-        if (project.botSessionId === input.sessionId) {
+      if (project.botSessionId === input.sessionId) {
+        return await launched(
+          { role: 'bot', cwd: project.folder, title: `${project.name} · Bot`, sessionId: input.sessionId, resume },
+          (terminalId) => deps.projects.setBot(project.id, { sessionId: input.sessionId, terminalId }),
+        );
+      }
+
+      for (const group of deps.groups.list()) {
+        if (group.projectId !== project.id) continue;
+        if (group.hubSessionId === input.sessionId) {
           return await launched(
-            { role: 'bot', cwd: project.folder, title: `${project.name} · Bot`, sessionId: input.sessionId, resume },
-            (terminalId) => deps.projects.setBot(project.id, { sessionId: input.sessionId, terminalId }),
+            { role: 'hub', cwd: group.hubCwd, title: hubName(group.name), sessionId: input.sessionId, resume },
+            (terminalId) => deps.groups.setHubTerminal(group.id, terminalId),
           );
         }
-
-        for (const group of deps.groups.list()) {
-          if (group.projectId !== project.id) continue;
-          if (group.hubSessionId === input.sessionId) {
-            return await launched(
-              { role: 'hub', cwd: group.hubCwd, title: hubName(group.name), sessionId: input.sessionId, resume },
-              (terminalId) => deps.groups.setHubTerminal(group.id, terminalId),
-            );
-          }
-          const role = group.sessionRoles[input.sessionId];
-          if (role !== undefined) {
-            if (input.cwd === null || input.cwd === '') return fail(NO_CWD_MESSAGE);
-            return await launched(
-              {
-                role,
-                cwd: input.cwd,
-                title: sessionName(group.name, displayOf(group, input.sessionId, role)),
-                sessionId: input.sessionId,
-                resume,
-              },
-              (terminalId) => deps.groups.setSessionTerminal(group.id, input.sessionId, terminalId),
-            );
-          }
+        const role = group.sessionRoles[input.sessionId];
+        if (role !== undefined) {
+          if (input.cwd === null || input.cwd === '') return fail(NO_CWD_MESSAGE);
+          return await launched(
+            {
+              role,
+              cwd: input.cwd,
+              title: sessionName(group.name, displayOf(group, input.sessionId, role)),
+              sessionId: input.sessionId,
+              resume,
+            },
+            (terminalId) => deps.groups.setSessionTerminal(group.id, input.sessionId, terminalId),
+          );
         }
-        return fail(NO_SESSION_MESSAGE);
-      } catch (error) {
-        return fail(error instanceof Error ? error.message : String(error));
       }
+      return fail(NO_SESSION_MESSAGE);
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return {
+    resume(input) {
+      // 줄을 서기 전의 터미널을 기억한다. 기다리는 사이 앞선 호출이 터미널을 새로 기록했다면 그 세션은 이미 떠 있다.
+      const before = recordedTerminal(input.projectId, input.sessionId);
+      return serial(`${input.projectId}:${input.sessionId}`, async () => {
+        const now = recordedTerminal(input.projectId, input.sessionId);
+        if (now !== null && now !== before) {
+          const sent = await deps.sendPrompt(now, input.prompt);
+          return sent.ok ? { ok: true, result: { terminalId: now } } : sent;
+        }
+        return resumeNow(input);
+      });
     },
   };
 }

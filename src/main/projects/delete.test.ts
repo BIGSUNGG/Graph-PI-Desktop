@@ -244,7 +244,7 @@ function execDeps(calls: Call[], overrides: Partial<DeleteProjectDeps> = {}): De
     getProject: () => project({ deleting }),
     setDeleting: async (_id, value) => void (calls.push(value === null ? 'deleting off' : `deleting on ${value.lastError ?? ''}`), (deleting = value)),
     failPendingCommands: async (groupIds) => void calls.push(`fail-pending ${groupIds.join(',')}`),
-    plan: async () => planProjectDelete(facts()),
+    plan: async () => planProjectDelete(facts({ project: project({ deleting }) })),
     now: () => '2026-12-06T10:00:00.000Z',
     ...overrides,
   };
@@ -274,6 +274,68 @@ test('삭제: 순서는 삭제 중 표시 → 명령 실패 처리 → 터미널
   assert.equal(norm.at(-1), 'project p1');
   assert.deepEqual(deps.removedGroups, ['g1']);
   assert.deepEqual(deps.removedProjects, ['p1']);
+});
+
+test('삭제(검토 04d M-1): 브랜치 삭제가 실패하면 세션·상태를 지우지 않고 멈추며, 워크트리가 이미 사라진 재시도에서도 그 브랜치를 다시 지운다', async () => {
+  const calls: Call[] = [];
+  let failBranch = true;
+  let worktreesGone = false;
+  let stored = null as Project['deleting'];
+  const deps = execDeps(calls, {
+    getProject: () => project({ deleting: stored }),
+    setDeleting: async (_id, value) => void (calls.push(value === null ? 'deleting off' : `deleting on ${value.lastError ?? ''}`), (stored = value)),
+    plan: async (current) =>
+      planProjectDelete(
+        facts({
+          project: current,
+          // 첫 시도가 워크트리를 지웠으므로 재시도 때 Orca 에는 본 체크아웃만 남아 있다.
+          ...(worktreesGone ? { worktrees: [wt('main-web', 'r-web', 'main', true), wt('main-api', 'r-api', 'develop', true)] } : {}),
+        }),
+      ),
+    deleteBranch: async (repo, branch) => {
+      calls.push(`branch ${repo} ${branch}`);
+      return failBranch && branch === 'feat/login-api' ? { ok: false, error: 'locked' } : { ok: true, result: undefined };
+    },
+  });
+  const shown = planProjectDelete(facts()).preview;
+  const first = await deleteProject(deps, request(shown));
+  assert.equal(first.ok, false);
+  assert.match(first.error ?? '', /^삭제하지 못했습니다: 브랜치 feat\/login-api: locked/);
+  // 브랜치에서 멈췄다: 세션 파일·상태 폴더·그룹·프로젝트 기록은 그대로다.
+  assert.ok(!calls.some((call) => call.startsWith('rm /') || call.startsWith('rm C:/') || call.startsWith('group') || call.startsWith('project')), calls.join(' | '));
+  assert.equal(stored?.branches?.length, 2);
+
+  failBranch = false;
+  worktreesGone = true;
+  calls.length = 0;
+  // 재시도: 다시 연 미리보기에도 지울 브랜치가 보인다.
+  const retryPreview = (await deps.plan(project({ deleting: stored }))).preview;
+  assert.deepEqual(retryPreview.unmerged, []);
+  const second = await deleteProject(deps, request(retryPreview));
+  assert.deepEqual(second, { ok: true, error: null, kept: [] });
+  assert.ok(calls.includes('branch C:/repos/api feat/login-api'), calls.join(' | '));
+  assert.deepEqual(deps.removedProjects, ['p1']);
+});
+
+test('계획(검토 04d M-1): 기록된 브랜치는 이 프로젝트의 저장소 것만, 본 체크아웃의 현재 브랜치는 빼고 다시 계획한다', () => {
+  const plan = planProjectDelete(
+    facts({
+      worktrees: [wt('main-web', 'r-web', 'main', true)],
+      project: project({
+        deleting: {
+          startedAt: 'x',
+          lastError: null,
+          branches: [
+            { repoPath: 'C:/repos/web', branch: 'feat/login', force: true },
+            { repoPath: 'C:/repos/web', branch: 'main', force: true },
+            { repoPath: 'C:/elsewhere/other', branch: 'feat/x', force: true },
+          ],
+        },
+      }),
+    }),
+  );
+  assert.deepEqual(plan.worktrees, []);
+  assert.deepEqual(plan.branches.map((b) => [b.repoPath, b.branch]), [['C:/repos/web', 'feat/login']]);
 });
 
 test('삭제: 프로젝트 이름이 다르면 아무것도 하지 않는다', async () => {

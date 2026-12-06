@@ -69,6 +69,11 @@ test('저장소: 만들기·수정·봇 기록·삭제 표시·제거가 파일�
     assert.deepEqual(loaded.repos, [{ path: 'C:/repos/web', orcaRepoId: 'r1' }]);
     assert.deepEqual(loaded.deleting, { startedAt: '2026-12-06T01:00:00.000Z', lastError: null });
 
+    // 앞선 시도가 남긴 브랜치 목록은 다시 읽어도 남는다(검토 04d M-1).
+    const branches = [{ repoPath: 'C:/repos/web', branch: 'feat/a', force: true }];
+    await reopened.setDeleting(created.id, { startedAt: 's', lastError: '삭제하지 못했습니다: x', branches });
+    assert.deepEqual(createProjectStore(file).get(created.id)?.deleting?.branches, branches);
+
     await reopened.setDeleting(created.id, null);
     assert.equal(reopened.get(created.id)?.deleting, null);
     await reopened.remove(created.id);

@@ -7,6 +7,8 @@
  * - 프로젝트를 고르는 곳: 사이드바 프로젝트 목록(단위 18)이 생기기 전까지 이 화면의 선택 상자가 맡는다.
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { DELIVERY_UNKNOWN_REASON, deliveryFailedMessage } from '../../../shared/bots/delivery.ts';
+import { ROOM_USER } from '../../../shared/bots/names.ts';
 import type { QuestionItem, RoomEntry } from '../../../shared/contract/index.ts';
 import { clockOf } from '../board/layout.ts';
 import { QuestionCardBody } from '../chat/QuestionCards.tsx';
@@ -15,8 +17,6 @@ import { refMenuKeyAction } from '../chat/refMenuKeys.ts';
 import { useApp, useDispatch } from '../state/hooks.ts';
 import { botBanner, botPill, composerPlaceholder, selectedProjectId } from '../state/projects.ts';
 import { insertMention, keepsDraft, mentionCandidates, mentionToken, participantKindLabel, replaceLeadingMention } from './bots-input.ts';
-
-const DELIVERY_UNKNOWN_REASON = '받는 세션이 없습니다';
 
 export function BotsView(): ReactElement {
   const { status, settings, rooms } = useApp();
@@ -377,7 +377,7 @@ function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labe
       </div>
     );
   }
-  const className = ['room-line', entry.from === '사용자' ? 'from-user' : '', entry.to === '사용자' ? 'to-user' : '', entry.status === 'failed' ? 'failed' : '']
+  const className = ['room-line', entry.from === ROOM_USER ? 'from-user' : '', entry.to === ROOM_USER ? 'to-user' : '', entry.status === 'failed' ? 'failed' : '']
     .filter((name) => name !== '')
     .join(' ');
   return (
@@ -385,7 +385,7 @@ function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labe
       <span className="rl-t">{clockOf(entry.at)}</span>
       <span className="rl-body">
         <span className="rl-from">{entry.from}</span> : <span className="rl-to">@{entry.to}</span> {entry.body}
-        {entry.status === 'failed' ? <span className="rl-err">전달하지 못했습니다: {entry.failureReason ?? DELIVERY_UNKNOWN_REASON}</span> : null}
+        {entry.status === 'failed' ? <span className="rl-err">{deliveryFailedMessage(entry.failureReason ?? DELIVERY_UNKNOWN_REASON)}</span> : null}
       </span>
     </div>
   );

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentCommandRecord } from '../../shared/contract/harness.ts'
-import { failPendingCommands, hubWorktreeRemover, planCommand, PROJECT_DELETING_FAILURE, type CommandContext } from './commands.ts'
+import {
+  failPendingCommands,
+  hubWorktreeRemover,
+  ownedWorktreeName,
+  planCommand,
+  PROJECT_DELETING_FAILURE,
+  runCommands,
+  type CommandContext,
+} from './commands.ts'
 
 const CONTEXT: CommandContext = {
   worktreeName: (worktreeId) => (worktreeId === 'wt-1' ? '기능 A' : null),
@@ -74,11 +82,62 @@ test('세션 이름 변경은 값이 있어야 한다', () => {
   assert.equal(planCommand(record({ action: 'rename-session', target: 'sess-1', value: null }), CONTEXT).action, 'refuse')
 })
 
-test('새 그룹·새 세션 요청은 실행기가 생기기 전까지 성공 처리하지 않고 거부한다', () => {
+test('허브는 자기 그룹이 소유한 워크트리만 지우고 이름을 바꾼다(검토 H-1)', async () => {
+  const worktrees = [
+    { id: 'wt-own', displayName: '내 것' },
+    { id: 'wt-other', displayName: '다른 그룹 것' },
+    { id: 'wt-main', displayName: '본 체크아웃', isMainWorktree: true },
+  ]
+  // wt-main 은 소유 목록에 잘못 들어 있어도 거부한다.
+  const lookup = ownedWorktreeName(['wt-own', 'wt-main'], worktrees)
+  assert.equal(lookup('wt-own'), '내 것')
+  assert.equal(lookup('wt-other'), null)
+  assert.equal(lookup('wt-main'), null)
+  assert.equal(lookup('wt-none'), null)
+
+  const context: CommandContext = { worktreeName: lookup, terminalForSession: () => null }
+  const removed: string[] = []
+  const renamed: string[] = []
+  const appended: AgentCommandRecord[] = []
+  const executed = await runCommands(
+    [
+      record({ id: 'c1', target: 'wt-own' }),
+      record({ id: 'c2', target: 'wt-other' }),
+      record({ id: 'c3', target: 'wt-main' }),
+      record({ id: 'c4', action: 'rename-worktree', target: 'wt-other', value: '새 이름' }),
+      record({ id: 'c5', action: 'rename-worktree', target: 'wt-own', value: '새 이름' }),
+    ],
+    context,
+    {
+      removeWorktree: async (id) => {
+        removed.push(id)
+        return { ok: true, result: undefined }
+      },
+      closeTerminal: async () => ({ ok: true, result: undefined }),
+      renameWorktree: async (id) => {
+        renamed.push(id)
+      },
+      renameSession: async () => undefined,
+      append: async (item) => {
+        appended.push(item)
+      },
+    },
+  )
+  assert.equal(executed, 5)
+  assert.deepEqual(removed, ['wt-own'])
+  assert.deepEqual(renamed, ['wt-own'])
+  assert.deepEqual(
+    appended.map((item) => [item.id, item.status]),
+    [['c1', 'done'], ['c2', 'failed'], ['c3', 'failed'], ['c4', 'failed'], ['c5', 'done']],
+  )
+  assert.equal(appended[1]?.result, '이 그룹의 워크트리를 찾을 수 없습니다: wt-other')
+})
+
+test('새 그룹·새 세션 요청은 create 연결이 없으면 성공 처리하지 않고 거부한다', () => {
   for (const action of ['create-group', 'create-session'] as const) {
     const plan = planCommand(record({ action, target: '', value: '로그인' }), CONTEXT)
     assert.equal(plan.action, 'refuse')
-    assert.match(plan.action === 'refuse' ? plan.reason : '', new RegExp(`${action} 요청을 실행하는 기능이 아직 없습니다`))
+    assert.match(plan.action === 'refuse' ? plan.reason : '', new RegExp(`${action} 요청을 실행하는 기능이 연결되지 않았습니다`))
   }
 })
 

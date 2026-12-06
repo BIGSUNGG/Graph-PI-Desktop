@@ -160,6 +160,16 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
     branches.push({ repoPath: worktree.repoPath, branch: worktree.branch, force: !facts.uncheckedRepos.has(repoPathKey(worktree.repoPath)) });
   }
 
+  // 앞선 시도가 워크트리를 지우고 브랜치에서 멈췄으면 그 워크트리 행은 Orca 에 이미 없다. 기록해 둔 브랜치를 다시 계획한다(검토 04d M-1).
+  // 기록은 파일이라 손으로 고쳐졌을 수 있으니 이 프로젝트의 저장소에 속한 것만 쓴다.
+  const projectRepoKeys = new Set(project.repos.map((repo) => repoPathKey(repo.path)));
+  for (const carried of project.deleting?.branches ?? []) {
+    const key = repoPathKey(carried.repoPath);
+    if (!projectRepoKeys.has(key) || carried.branch === '' || mainBranchOfRepo.get(key) === carried.branch) continue;
+    if (branches.some((b) => repoPathKey(b.repoPath) === key && b.branch === carried.branch)) continue;
+    branches.push({ repoPath: carried.repoPath, branch: carried.branch, force: carried.force });
+  }
+
   const dirty = worktrees
     .filter((worktree) => facts.dirtyPaths.has(worktree.path))
     .map((worktree) => ({ name: worktree.name, branch: worktree.branch, path: worktree.path }));
@@ -304,6 +314,8 @@ export async function executeProjectDelete(deps: DeleteExecDeps, plan: ProjectDe
   // 워크트리를 못 지웠으면 거기서 멈춘다(검토 04c R-02): 그 워크트리를 쓰는 세션 파일·상태를 지우면 다시 시도해도 되살릴 수 없다.
   if (errors.length > 0) return { ok: false, errors, kept };
   for (const item of plan.branches) note(`브랜치 ${item.branch}`, await deps.deleteBranch(item.repoPath, item.branch, item.force));
+  // 브랜치도 워크트리처럼 멈춘다(검토 04d M-1): 여기서 세션 파일·상태를 지우면 다시 시도해도 되살릴 수 없다. 브랜치 목록은 `deleting.branches` 에 남아 있다.
+  if (errors.length > 0) return { ok: false, errors, kept };
   // 6. 세션 파일
   for (const file of plan.sessionFiles) note(`세션 파일 ${basename(file)}`, await deps.removePath(file));
   // 7. 상태 폴더
@@ -387,7 +399,14 @@ export async function deleteProject(deps: DeleteProjectDeps, request: ProjectDel
   if (!deps.orcaReachable()) return { ok: false, error: ORCA_REQUIRED_DELETE_MESSAGE };
 
   const startedAt = deps.now();
-  await deps.setDeleting(project.id, { startedAt, lastError: null });
+  // 앞선 시도가 남긴 브랜치 목록은 이어 간다(검토 04d M-1). 새 목록을 확인한 뒤에는 그 목록으로 덮어 쓴다.
+  let branches = project.deleting?.branches;
+  const deletingState = (lastError: string | null): NonNullable<Project['deleting']> => ({
+    startedAt,
+    lastError,
+    ...(branches === undefined ? {} : { branches }),
+  });
+  await deps.setDeleting(project.id, deletingState(null));
   try {
     const before = await deps.plan(project);
     await deps.failPendingCommands(before.groupIds);
@@ -400,14 +419,16 @@ export async function deleteProject(deps: DeleteProjectDeps, request: ProjectDel
       return { ok: false, changed: true, preview: after.preview, error: DELETE_CHANGED_MESSAGE };
     }
 
+    branches = after.branches;
+    await deps.setDeleting(project.id, deletingState(null));
     const result = await executeProjectDelete(deps, after);
     if (result.ok) return { ok: true, error: null, kept: result.kept };
     const error = `${DELETE_FAILED_PREFIX}${result.errors.join(' / ')}`;
-    await deps.setDeleting(project.id, { startedAt, lastError: error });
+    await deps.setDeleting(project.id, deletingState(error));
     return { ok: false, error };
   } catch (error) {
     const message = `${DELETE_FAILED_PREFIX}${error instanceof Error ? error.message : String(error)}`;
-    await deps.setDeleting(project.id, { startedAt, lastError: message });
+    await deps.setDeleting(project.id, deletingState(message));
     return { ok: false, error: message };
   }
 }

@@ -6,6 +6,7 @@
  *   전달자를 하나로 해야 같은 메시지가 두 번 가지 않는다.
  * 설계: `docs/10-architecture/projects-and-bots.md` §메시지 흐름.
  */
+import { deliveryFailedMessage } from '../../shared/bots/delivery.ts';
 import { ROOM_USER } from '../../shared/bots/names.ts';
 import { parseLeadingMention } from '../../shared/bots/mention.ts';
 import { routeUserInput } from '../../shared/bots/route.ts';
@@ -16,17 +17,13 @@ import type { PiSession } from '../../shared/contract/pi.ts';
 import { nextSeq, projectMessageRecord, settled } from '../harness/message-records.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import { oneLine } from '../harness/resume.ts';
+import { NO_CWD_MESSAGE, NO_SESSION_MESSAGE, NO_TERMINAL_MESSAGE } from './messages.ts';
 
 export const PROJECT_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
 export const PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니다.';
 export const ORCA_REQUIRED_SEND_MESSAGE = 'Orca 연결이 없어 프롬프트를 보낼 수 없습니다';
 export const EMPTY_BODY_MESSAGE = '보낼 내용이 없습니다.';
-export const NO_SESSION_MESSAGE = '받는 세션이 없습니다';
-export const NO_TERMINAL_MESSAGE = '실행 중인 받는 세션의 터미널을 찾을 수 없습니다';
-export const NO_CWD_MESSAGE = '받는 세션의 작업 경로를 알 수 없습니다';
-
-/** 방에 줄 아래로 보이는 전달 실패 문구(상태·오류 처리 표). */
-export const deliveryFailedMessage = (reason: string): string => `전달하지 못했습니다: ${reason}`;
+export { NO_CWD_MESSAGE, NO_SESSION_MESSAGE, NO_TERMINAL_MESSAGE };
 export const unknownNameMessage = (name: string): string => `받는 이름을 찾을 수 없습니다: ${name}`;
 
 /** 받는 참가자의 지금 상태. 의존(`targetState`)이 저장소·세션 목록에서 채운다. */
@@ -199,7 +196,12 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
         // 한 메시지의 예외가 배치를 멈추지 않게 그 메시지만 실패로 정리하고 다음으로 간다.
         outcome = { failure: error instanceof Error ? error.message : String(error), resumed: false };
       }
-      await deps.append(projectId, settled(message, seq++, outcome.failure, outcome.resumed, at));
+      try {
+        await deps.append(projectId, settled(message, seq++, outcome.failure, outcome.resumed, at));
+      } catch (error) {
+        // 기록 한 건이 실패해도 나머지 메시지는 계속 전달한다. 이 메시지는 pending 으로 남아 다음 주기에 다시 시도된다(검토 L-6).
+        console.error('[bots:deliver] 전달 결과를 기록하지 못했습니다', error);
+      }
     }
   };
 

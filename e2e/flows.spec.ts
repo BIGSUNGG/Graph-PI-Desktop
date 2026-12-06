@@ -60,13 +60,14 @@ test('사용자가 직접 그룹을 만드는 UI·IPC 가 없다(결정 7)', asy
 
     // 옛 `group` 다이얼로그 이벤트를 보내도 다이얼로그가 열리지 않는다.
     await window.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'group' } }));
+      // 바깥 `window`(Playwright Page)가 이름을 가리므로 브라우저 전역은 globalThis 로 쓴다.
+      globalThis.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'group' } }));
     });
     await expect(window.locator('#dialog')).toHaveCount(0);
 
     // 그룹은 프로젝트 허브가 `create-group` 명령으로만 만든다. 옛 IPC 채널은 핸들러가 없다.
     const rejected = await window.evaluate(async () => {
-      const api = (window as unknown as { api: { invoke: (channel: string, request: unknown) => Promise<unknown> } }).api;
+      const api = (globalThis as unknown as { api: { invoke: (channel: string, request: unknown) => Promise<unknown> } }).api;
       try {
         await api.invoke('group:create', {});
         return false;

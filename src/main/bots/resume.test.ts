@@ -21,31 +21,45 @@ const group = (patch: Partial<Group>): Group =>
 function setup(launchResult: OrcaRunResult<{ sessionId: string; terminalId: string }> = { ok: true, result: { sessionId: 's', terminalId: 't-new' } }) {
   const log: string[] = [];
   const requests: LaunchRequest[] = [];
+  // 저장한 터미널을 읽는 쪽(recordedTerminal)이 쓰도록 setter 가 상태를 바꾼다.
+  const state = { botTerminalId: null as string | null, hubTerminalId: null as string | null, sessionTerminals: {} as Record<string, string> };
   const deps: RoleResumerDeps = {
     projects: {
       get: (id) =>
         id === 'p1'
-          ? ({ id: 'p1', name: 'Nimbus', folder: 'C:/ws/p', botSessionId: 'bot-1' } as unknown as ReturnType<RoleResumerDeps['projects']['get']>)
+          ? ({ id: 'p1', name: 'Nimbus', folder: 'C:/ws/p', botSessionId: 'bot-1', botTerminalId: state.botTerminalId } as unknown as ReturnType<
+              RoleResumerDeps['projects']['get']
+            >)
           : null,
       setBot: async (id, bot) => {
         log.push(`setBot ${id} ${bot.sessionId} ${bot.terminalId}`);
+        state.botTerminalId = bot.terminalId;
       },
     },
     groups: {
-      list: () => [group({}), group({ id: 'g2', projectId: 'p2', hubSessionId: 'other-hub' })],
+      list: () => [
+        group({ hubTerminalId: state.hubTerminalId, sessionTerminals: state.sessionTerminals }),
+        group({ id: 'g2', projectId: 'p2', hubSessionId: 'other-hub' }),
+      ],
       setHubTerminal: async (id, terminalId) => {
         log.push(`setHubTerminal ${id} ${terminalId}`);
+        state.hubTerminalId = terminalId;
       },
       setSessionTerminal: async (id, sessionId, terminalId) => {
         log.push(`setSessionTerminal ${id} ${sessionId} ${terminalId}`);
+        state.sessionTerminals = { ...state.sessionTerminals, [sessionId]: terminalId };
       },
     },
     launch: async (req) => {
       requests.push(req);
       return launchResult;
     },
+    sendPrompt: async (terminalId, text) => {
+      log.push(`send ${terminalId}: ${text}`);
+      return { ok: true, result: undefined };
+    },
   };
-  return { deps, log, requests };
+  return { deps, log, requests, state };
 }
 
 test('봇: 프로젝트 폴더에서 같은 세션 id 로 재개하고 새 터미널을 프로젝트에 저장한다', async () => {
@@ -109,4 +123,54 @@ test('던져진 예외는 실패 결과로 바꾼다', async () => {
   };
   const result = await createRoleResumer(deps).resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: 'x' });
   assert.deepEqual(result, { ok: false, error: '디스크가 가득 찼습니다' });
+});
+
+test('같은 세션을 동시에 두 번 재개하면 한 번만 띄우고 두 번째는 새 터미널로 프롬프트만 보낸다(검토 M-3)', async () => {
+  const { deps, log, requests } = setup();
+  const launch = deps.launch;
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  deps.launch = async (req) => {
+    await gate;
+    return launch(req);
+  };
+  const resumer = createRoleResumer(deps);
+  const first = resumer.resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: '첫째' });
+  const second = resumer.resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: '둘째' });
+  release();
+  assert.deepEqual(await first, { ok: true, result: { terminalId: 't-new' } });
+  assert.deepEqual(await second, { ok: true, result: { terminalId: 't-new' } });
+  assert.equal(requests.length, 1);
+  assert.deepEqual(log, ['setBot p1 bot-1 t-new', 'send t-new: 둘째']);
+});
+
+test('앞선 재개가 실패하면 기다리던 호출이 다시 띄워 본다(검토 M-3)', async () => {
+  const { deps, requests } = setup({ ok: false, error: 'orca 가 응답하지 않습니다' });
+  const resumer = createRoleResumer(deps);
+  const first = resumer.resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: 'a' });
+  const second = resumer.resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: 'b' });
+  assert.equal((await first).ok, false);
+  assert.equal((await second).ok, false);
+  assert.equal(requests.length, 2);
+});
+
+test('다른 세션의 재개는 서로 기다리지 않는다(검토 M-3)', async () => {
+  const { deps, requests } = setup();
+  const resumer = createRoleResumer(deps);
+  await Promise.all([
+    resumer.resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: 'a' }),
+    resumer.resume({ projectId: 'p1', sessionId: 'hub-1', cwd: null, prompt: 'b' }),
+    resumer.resume({ projectId: 'p1', sessionId: 'impl-1', cwd: 'C:/wt', prompt: 'c' }),
+  ]);
+  assert.deepEqual(requests.map((req) => req.role).sort(), ['bot', 'hub', 'implementer']);
+});
+
+test('이미 기록된 터미널이 있어도 호출 전과 같으면 그대로 다시 띄운다(죽은 터미널 재개)', async () => {
+  const { deps, requests, state } = setup();
+  state.botTerminalId = 't-dead';
+  await createRoleResumer(deps).resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: 'x' });
+  assert.equal(requests.length, 1);
+  assert.equal(state.botTerminalId, 't-new');
 });

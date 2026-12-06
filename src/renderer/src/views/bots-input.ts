@@ -2,6 +2,7 @@
  * Bots 방 입력창의 `@` 자동완성 판정(순수). 목업 `botsToken`·`showBotsMenu`·`pickBots`(mock/index.html:3030-3070)와 같은 규칙이다.
  * 키보드(↑↓·Enter·Tab·Esc)와 한글 조합 가드는 채팅 입력창이 쓰는 `refMenuKeyAction` 이 그대로 맡는다.
  */
+import { DELIVERY_FAILED_PREFIX } from '../../../shared/bots/delivery.ts';
 import type { RoomParticipant } from '../../../shared/contract/bots.ts';
 
 /** 커서 앞 텍스트 끝의 `@조각`. 앞이 줄 처음이거나 공백이어야 한다(본문 중간 `a@b` 는 멘션이 아니다). */
@@ -49,5 +50,5 @@ export function replaceLeadingMention(text: string, name: string): { text: strin
 
 /** 전달 실패(`전달하지 못했습니다: …`)는 실패한 줄이 방에 남으므로 입력을 비운다. 입력 검사 오류는 고쳐 보내도록 남긴다. */
 export function keepsDraft(error: string): boolean {
-  return !error.startsWith('전달하지 못했습니다');
+  return !error.startsWith(DELIVERY_FAILED_PREFIX);
 }

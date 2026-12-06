@@ -774,5 +774,5 @@ test('runCommands: 프로젝트 소속이 아닌 기존 명령은 create 연결�
   const w = wired();
   await w.run([command({ id: 'old', groupId: 'gn', action: 'remove-worktree', target: 'wt-1', value: null, fromSessionId: 'hub-9' })]);
   // worktreeName 이 null 이라 기존 규칙대로 거부된다(실행기가 프로젝트 검사에 막힌 것이 아니다).
-  assert.equal(w.appended[0]?.result, '워크트리를 찾을 수 없습니다: wt-1');
+  assert.equal(w.appended[0]?.result, '이 그룹의 워크트리를 찾을 수 없습니다: wt-1');
 });

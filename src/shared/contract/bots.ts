@@ -70,9 +70,15 @@ export type Project = {
   botSessionId: string | null;
   botTerminalId: string | null;
   /** 삭제를 시작하면 켠다(결정 21). 켜져 있으면 봇·전달·실행기가 이 프로젝트를 건너뛴다. */
-  deleting: { startedAt: string; lastError: string | null } | null;
+  deleting: { startedAt: string; lastError: string | null; branches?: DeletingBranch[] } | null;
   createdAt: string;
 };
+
+/**
+ * 삭제가 워크트리를 지운 뒤 브랜치에서 멈춰도 다시 시도할 때 그 브랜치를 지울 수 있게 기록한 목록(검토 04d M-1).
+ * 브랜치는 연결된 워크트리 행에서만 계획되는데, 워크트리를 지우면 그 행이 Orca 에서 사라지기 때문이다.
+ */
+export type DeletingBranch = { repoPath: string; branch: string; force: boolean };
 
 /** `project:create`. `repos` 는 사용자가 입력한 경로 목록이고 앱이 정규화해 저장한다. */
 export type ProjectCreateRequest = { name: string; repos: string[] };

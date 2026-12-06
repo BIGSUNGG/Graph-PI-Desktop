@@ -10,7 +10,7 @@ import { EMPTY_ORCA_SNAPSHOT } from '../../shared/contract/orca.ts';
 import type { OrcaSnapshot } from '../../shared/contract/orca.ts';
 import { createGroupStore } from '../state/groups.ts';
 import { createProjectStore } from '../state/projects.ts';
-import { projectDeleteDeps } from './delete-wire.ts';
+import { directoryState, projectDeleteDeps } from './delete-wire.ts';
 import type { DeleteWireInput } from './delete-wire.ts';
 
 // 실제 git 으로 미커밋 변경·병합되지 않은 브랜치·브랜치 삭제 조회를 확인한다(임시 저장소만 쓴다).
@@ -262,5 +262,20 @@ test('삭제 시작: 그룹의 대기 중 명령만 실패 처리해 같은 상�
     assert.deepEqual(appended, [{ groupId: 'g1', id: 'c1', status: 'failed', result: '프로젝트를 삭제하는 중입니다.' }]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('directoryState: 없는 폴더만 absent 이고 그 밖의 stat 오류는 unreadable 이다(검토 M-4)', async () => {
+  const env = makeRepo();
+  try {
+    assert.deepEqual(await directoryState(env.repo), { kind: 'directory' });
+    assert.deepEqual(await directoryState(join(env.root, 'nope')), { kind: 'absent' });
+    assert.deepEqual(await directoryState(join(env.repo, 'a.txt')), { kind: 'absent' });
+    const denied = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    assert.deepEqual(await directoryState(env.repo, () => Promise.reject(denied)), { kind: 'unreadable', reason: 'EACCES: permission denied' });
+    const notDir = Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' });
+    assert.deepEqual(await directoryState(env.repo, () => Promise.reject(notDir)), { kind: 'absent' });
+  } finally {
+    env.cleanup();
   }
 });

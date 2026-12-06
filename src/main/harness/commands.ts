@@ -16,6 +16,29 @@ export type CommandContext = {
   terminalForSession: (sessionId: string) => string | null;
 };
 
+/** `orca worktree list` 한 줄에서 소유 검사에 필요한 필드. */
+export type BoardWorktreeRow = { id: string; displayName: string; isMainWorktree?: boolean };
+
+/** 허브가 지우거나 이름을 바꿀 수 없는 워크트리를 걸러 낸 사유(검토 04d H-1). */
+export const WORKTREE_NOT_OWNED = '이 그룹의 워크트리를 찾을 수 없습니다';
+
+/**
+ * 허브의 `remove-worktree`·`rename-worktree` 가 다룰 수 있는 워크트리 = 그 그룹이 소유한(`worktreeIds`) 것이다.
+ * Orca 전체 목록을 그대로 쓰면 다른 그룹·프로젝트나 사용자가 직접 만든 워크트리, 본 체크아웃까지 강제 삭제 대상이 된다.
+ * 본 체크아웃(`isMainWorktree`)은 소유 목록에 있어도 거부한다.
+ */
+export function ownedWorktreeName(
+  ownedIds: readonly string[],
+  worktrees: readonly BoardWorktreeRow[],
+): (worktreeId: string) => string | null {
+  return (worktreeId) => {
+    if (!ownedIds.includes(worktreeId)) return null;
+    const row = worktrees.find((worktree) => worktree.id === worktreeId);
+    if (row === undefined || row.isMainWorktree === true) return null;
+    return row.displayName;
+  };
+}
+
 export type CommandPlan =
   | { action: 'remove-worktree'; worktreeId: string }
   | { action: 'rename-worktree'; worktreeId: string; name: string }
@@ -28,7 +51,7 @@ export type CommandPlan =
  *
  * - 이미 처리된 요청(status !== 'pending')은 다시 실행하지 않는다(재생 멱등성).
  * - 이름 변경은 빈 이름을 거부한다. 빈 이름을 저장하면 보드에서 카드가 사라진 것처럼 보인다.
- * - 워크트리 삭제는 보드에 있는 워크트리만 허용한다(오타 id 로 엉뚱한 것을 지우지 않는다).
+ * - 워크트리 삭제·이름 변경은 그 그룹이 소유한 워크트리만 허용한다(`ownedWorktreeName`; 오타 id·남의 워크트리·본 체크아웃 거부).
  * - 세션 삭제는 PTY 를 닫을 수 있으면 닫고, 못 찾으면 실패로 남긴다(조용히 성공 처리하지 않는다).
  */
 export function planCommand(record: AgentCommandRecord, context: CommandContext): CommandPlan {
@@ -36,11 +59,11 @@ export function planCommand(record: AgentCommandRecord, context: CommandContext)
   switch (record.action) {
     case 'remove-worktree':
       return context.worktreeName(record.target) === null
-        ? { action: 'refuse', reason: `워크트리를 찾을 수 없습니다: ${record.target}` }
+        ? { action: 'refuse', reason: `${WORKTREE_NOT_OWNED}: ${record.target}` }
         : { action: 'remove-worktree', worktreeId: record.target };
     case 'rename-worktree':
       if (context.worktreeName(record.target) === null) {
-        return { action: 'refuse', reason: `워크트리를 찾을 수 없습니다: ${record.target}` };
+        return { action: 'refuse', reason: `${WORKTREE_NOT_OWNED}: ${record.target}` };
       }
       return name === ''
         ? { action: 'refuse', reason: '새 이름이 비어 있습니다' }
@@ -52,10 +75,10 @@ export function planCommand(record: AgentCommandRecord, context: CommandContext)
       return name === ''
         ? { action: 'refuse', reason: '새 이름이 비어 있습니다' }
         : { action: 'rename-session', sessionId: record.target, name };
-    // 새 그룹·새 세션 요청은 하네스 CLI 가 기록만 한다. 실행기(단위 15·16)가 생기기 전에는 조용히 성공시키지 않고 거부로 남긴다.
+    // 새 그룹·새 세션 요청은 `deps.create`(create-commands)가 실행한다. 그 연결이 없는 호출(그룹 범위 단순 실행기)에서는 조용히 성공시키지 않고 거부로 남긴다.
     case 'create-group':
     case 'create-session':
-      return { action: 'refuse', reason: `${record.action} 요청을 실행하는 기능이 아직 없습니다` };
+      return { action: 'refuse', reason: `${record.action} 요청을 실행하는 기능이 연결되지 않았습니다` };
   }
 }
 

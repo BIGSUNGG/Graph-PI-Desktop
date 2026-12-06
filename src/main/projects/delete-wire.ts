@@ -71,6 +71,19 @@ async function listDirOrNull(path: string): Promise<string[] | null> {
   }
 }
 
+export type DirectoryState = { kind: 'directory' } | { kind: 'absent' } | { kind: 'unreadable'; reason: string };
+
+/** 워크트리 폴더 상태. 없음(ENOENT·ENOTDIR)만 "없음" 이고, 권한·잠금 같은 다른 오류는 읽지 못함이다. */
+export async function directoryState(path: string, statFn: (path: string) => Promise<{ isDirectory(): boolean }> = stat): Promise<DirectoryState> {
+  try {
+    return (await statFn(path)).isDirectory() ? { kind: 'directory' } : { kind: 'absent' };
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? String((error as { code: unknown }).code) : '';
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { kind: 'absent' };
+    return { kind: 'unreadable', reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 function gitFailure(result: GitResult): string {
   return `git: ${result.stderr.trim() || (result.code === -1 ? '실행하지 못했습니다' : `종료 코드 ${result.code}`)}`;
 }
@@ -101,8 +114,13 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
     // git 이 실패하면 "깨끗하다"로 읽지 않고 확인 불가로 남긴다(검토 04c R-01). 확인 불가는 강제로 지우지 않는다.
     const uncheckedPaths = new Map<string, string>();
     for (const row of linked) {
-      // 폴더가 이미 없으면 미커밋 변경도 없다.
-      if (!(await stat(row.path).then((info) => info.isDirectory(), () => false))) continue;
+      // 폴더가 이미 없으면 미커밋 변경도 없다. 읽지 못한 경우는 없는 것으로 보지 않고 확인 불가로 남긴다(검토 04d M-4).
+      const folder = await directoryState(row.path);
+      if (folder.kind === 'absent') continue;
+      if (folder.kind === 'unreadable') {
+        uncheckedPaths.set(row.path, folder.reason);
+        continue;
+      }
       const status = await git(['-C', row.path, 'status', '--porcelain']);
       if (status.code !== 0) uncheckedPaths.set(row.path, gitFailure(status));
       else if (status.stdout.trim() !== '') dirtyPaths.add(row.path);
@@ -114,6 +132,8 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
       const repoPath = repoPathOf(row.repoId);
       if (repoPath !== null) repoPaths.set(repoPathKey(repoPath), repoPath);
     }
+    // 앞선 시도가 남긴 브랜치의 저장소도 병합 여부를 읽는다(검토 04d M-1).
+    for (const carried of project.deleting?.branches ?? []) repoPaths.set(repoPathKey(carried.repoPath), carried.repoPath);
     const uncheckedRepos = new Map<string, string>();
     for (const repoPath of repoPaths.values()) {
       const listed = await git(['-C', repoPath, 'branch', '--no-merged', 'HEAD', '--format=%(refname:short)']);

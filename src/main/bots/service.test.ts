@@ -252,6 +252,28 @@ test('deliver: 한 메시지에서 던져도 그 메시지만 실패로 정리�
   assert.deepEqual(h.log, ['append a1 failed (pty 가 죽었습니다)', 'append a2 delivered']);
 });
 
+test('deliver: 결과 기록이 한 건 실패해도 나머지 메시지는 계속 전달한다(검토 L-6)', async () => {
+  const h = harness([agentSay('a1', 'bot-1', '사용자'), agentSay('a2', 'bot-1', '사용자')]);
+  const append = h.deps.append;
+  let first = true;
+  h.deps.append = async (id, record) => {
+    if (first) {
+      first = false;
+      throw new Error('디스크가 가득 찼습니다');
+    }
+    await append(id, record);
+  };
+  const originalError = console.error;
+  console.error = () => undefined;
+  try {
+    await createBotsService(h.deps).deliver('p1');
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(h.log, ['append a2 delivered']);
+  assert.equal(h.records.get('a1')?.status, 'pending');
+});
+
 test('deliver: 삭제 중인 프로젝트와 없는 프로젝트는 건너뛴다', async () => {
   const h = harness([agentSay('a1', 'bot-1', '사용자')]);
   h.project.deleting = { startedAt: 'x', lastError: null };

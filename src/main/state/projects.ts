@@ -1,5 +1,5 @@
 import { basename, resolve } from 'node:path';
-import type { Project, ProjectRepo } from '../../shared/contract/bots.ts';
+import type { DeletingBranch, Project, ProjectRepo } from '../../shared/contract/bots.ts';
 import { WINDOWS_RESERVED_MESSAGE, isWindowsReservedName } from '../../shared/bots/names.ts';
 import { slugify } from '../../shared/slug.ts';
 import { projectsFile } from '../paths.ts';
@@ -130,7 +130,7 @@ function withDefaults(project: ProjectRecord): ProjectRecord {
     repos: Array.isArray(repos) ? repos.filter(isRepo).map((r) => ({ path: r.path, orcaRepoId: typeof r.orcaRepoId === 'string' ? r.orcaRepoId : null })) : [],
     botSessionId: typeof project.botSessionId === 'string' ? project.botSessionId : null,
     botTerminalId: typeof project.botTerminalId === 'string' ? project.botTerminalId : null,
-    deleting: isDeleting(deleting) ? { startedAt: deleting.startedAt, lastError: typeof deleting.lastError === 'string' ? deleting.lastError : null } : null,
+    deleting: isDeleting(deleting) ? deletingOf(deleting) : null,
     createdAt: typeof project.createdAt === 'string' ? project.createdAt : '',
   };
 }
@@ -139,7 +139,22 @@ function isRepo(value: unknown): value is ProjectRepo {
   return typeof value === 'object' && value !== null && typeof (value as { path?: unknown }).path === 'string';
 }
 
-function isDeleting(value: unknown): value is { startedAt: string; lastError?: unknown } {
+function deletingOf(value: { startedAt: string; lastError?: unknown; branches?: unknown }): NonNullable<ProjectRecord['deleting']> {
+  const branches = Array.isArray(value.branches) ? value.branches.filter(isDeletingBranch) : [];
+  return {
+    startedAt: value.startedAt,
+    lastError: typeof value.lastError === 'string' ? value.lastError : null,
+    ...(branches.length > 0 ? { branches: branches.map((b) => ({ repoPath: b.repoPath, branch: b.branch, force: b.force })) } : {}),
+  };
+}
+
+function isDeletingBranch(value: unknown): value is DeletingBranch {
+  if (typeof value !== 'object' || value === null) return false;
+  const b = value as Record<string, unknown>;
+  return typeof b['repoPath'] === 'string' && typeof b['branch'] === 'string' && typeof b['force'] === 'boolean';
+}
+
+function isDeleting(value: unknown): value is { startedAt: string; lastError?: unknown; branches?: unknown } {
   return typeof value === 'object' && value !== null && typeof (value as { startedAt?: unknown }).startedAt === 'string';
 }
 

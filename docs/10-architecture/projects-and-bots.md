@@ -926,6 +926,24 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `scripts/acceptance-map.json` 16·17·62행 | 16행 근거를 `create-commands.ts`·`create-commands.test.ts`로, 17행은 증거 종류를 `unit`으로 바꿔 `planCreateGroup`의 첫 프롬프트 규칙으로, 62행은 근거 파일을 `create-commands.ts`로 옮겼다. `npm run check:acceptance` 64/64 통과 |
 | `docs/30-specs` | `SPEC-hub-orchestration`의 첫 프롬프트·허브 생성 완료 조건 근거를 `create-commands`로, `SPEC-bots`의 `GroupCreateDialog.tsx:45` 인용을 `옛 그룹 생성 화면` 문구로 바꿨다 |
 
+### 배치 D 검토 반영 (review-04d)
+
+`C:/tmp/gpd-bots/review-04d.md`(높음 1·중간 4·낮음 6)를 반영했다. 코드로 재현되는 것은 단위 테스트를 먼저 두었다. 사용자 정의가 필요한 낮음 항목(L-2·L-3)은 고치지 않고 알린다.
+
+| ID | 결과 | 내용 |
+| --- | --- | --- |
+| H-1 | 고침 | 허브의 `remove-worktree`·`rename-worktree`가 Orca 전체 워크트리를 대상으로 삼아 다른 그룹·메인 체크아웃의 워크트리를 지우거나 이름을 바꿀 수 있었다. `commands.ts`의 `ownedWorktreeName(ownedIds, worktrees)`가 그룹이 소유한(`worktreeIds`) 비메인 워크트리만 허용하고 나머지는 `이 그룹의 워크트리를 찾을 수 없습니다: <id>`로 거절한다. 결정 23(허브는 확인 없이 워크트리를 지울 수 있다)은 "그룹 보드의 워크트리"로 읽는다. 그래서 `프로젝트 없음` 그룹의 허브도 `worktree:create`가 그룹에 이어 둔 워크트리만 지우고, 이어 두지 않은 워크트리는 지울 수 없다. `commands.test.ts`에 소유·메인·타 그룹 사례를 두었다 |
+| M-1 | 고침 | 삭제를 다시 시도할 때 앞선 시도가 워크트리 행을 이미 지웠으면 그 브랜치를 계획에서 놓쳐 브랜치가 남은 채 프로젝트 기록이 지워졌다. 삭제 표시(`Project.deleting`)에 `branches?: DeletingBranch[]`(`{repoPath, branch, force}`)를 두어 확정한 계획의 브랜치 목록을 저장하고, 다시 시도하면 그 저장소의 브랜치를 다시 계획에 넣는다(프로젝트 저장소 안의 것만, 저장소 메인 체크아웃의 현재 브랜치는 제외, 중복 제거). 브랜치 삭제가 실패하면 세션 파일·상태 폴더·그룹 기록을 지우지 않고 멈춘다(R-02와 같은 이유). `delete.test.ts`·`projects.test.ts` |
+| M-2 | 고침 | 프로젝트 그룹의 허브·세션이 질문한 답을 이어 보내지 못해도 `harness:answer`가 성공으로 끝났다(방 답변은 `답은 기록했지만 세션을 이어 가지 못했습니다: <사유>`로 알렸다). `resumeAfterAnswer`가 사유(`string | null`)를 돌려주고 두 경로가 같은 `answerResult()`·`answerResumeFailedMessage()`를 쓴다. 답은 이미 기록돼 있다 |
+| M-3 | 고침 | 같은 세션이 세 경로(그룹 전달 루프·`bots` 전달자·`tell`)에서 동시에 재개돼 같은 `--session-id`로 pi가 둘 뜰 수 있었다. `createRoleResumer`가 세션마다 한 줄로 세우고, 줄을 서기 전 기록된 터미널과 줄이 풀린 뒤 기록된 터미널이 다르면(앞선 호출이 이미 띄웠다) 새로 띄우지 않고 그 터미널로 프롬프트만 보낸다(`RoleResumerDeps.sendPrompt`). 앞선 재개가 실패하면 기다리던 호출이 다시 띄워 본다. `resume.test.ts` |
+| M-4 | 고침 | 삭제 계획이 워크트리 폴더의 `stat` 오류를 모두 "폴더 없음"으로 보고 미커밋 변경 확인을 건너뛰었다. `directoryState()`가 `ENOENT`·`ENOTDIR`만 없음으로 하고 나머지는 `unreadable`로 돌려주며, 그 경로는 `uncheckedPaths`에 들어가 R-01과 같이 `확인 불가`로 보이고 강제로 지우지 않는다. `delete-wire.test.ts` |
+| L-1 | 고침 | 허브 명령 `create-group`·`create-session`을 실행기가 거절하는 문구와 시험 이름이 "기능이 아직 없습니다"로 남아 있었다. 실행기가 연결되지 않은 경로(`deps.create` 없음)에서만 나오므로 `기능이 연결되지 않았습니다`로 바꿨다 |
+| L-2 | 알림(사용자 정의 필요) | Bots 머리의 `세션 M`이 허브를 세션에 넣는지(현재: 허브+역할 세션)는 SPEC에 정의가 없다. `BotsView.tsx`와 `e2e/bots-room.spec.ts`가 현재 정의를 고정하고 있어 정의가 정해지면 그에 맞춘다 |
+| L-3 | 문서(알림) | 프로젝트 범위 메시지는 받는 이를 표시 이름으로 저장한다(`toSessionId`가 이름, 설계 `§메시지 흐름`의 결정). 대기 중인 메시지가 있는 동안 세션 이름을 바꾸면 그 메시지는 받는 이를 못 찾아 실패한다. 그룹 범위는 결정 34대로 세션 id를 쓰므로 영향이 없다. 고치려면 프로젝트 범위도 id 기록으로 바꿔야 해 설계 변경이라 하지 않았다 |
+| L-4 | 고침 | 화면의 `'사용자'` 리터럴을 `ROOM_USER`로, `keepsDraft`의 `전달하지 못했습니다` 접두어 비교와 줄 아래 문구를 `shared/bots/delivery.ts`(`DELIVERY_FAILED_PREFIX`·`deliveryFailedMessage`·`DELIVERY_UNKNOWN_REASON`)로 모아 메인·화면이 같은 글자를 쓰게 했다 |
+| L-5 | 고침 | `resume.ts`가 `service.ts`에서 문구를 가져오던 순환 의존 방향을 `bots/messages.ts`(`NO_SESSION_MESSAGE`·`NO_TERMINAL_MESSAGE`·`NO_CWD_MESSAGE`·`answerResumeFailedMessage`)로 바로잡았다. `service.ts`는 기존 이름을 다시 내보낸다. `messages.test.ts` |
+| L-6 | 고침 | 전달 루프에서 결과 기록(`deps.append`) 하나가 던지면 뒤 메시지가 처리되지 않았다. 기록 실패를 로그로 남기고 계속한다(그 메시지는 `pending`으로 남아 다음 주기에 다시 시도). `service.test.ts` |
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]

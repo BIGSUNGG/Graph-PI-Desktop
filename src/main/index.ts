@@ -116,6 +116,7 @@ void app.whenReady().then(() => {
     groups,
     launch: (req) =>
       launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+    sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
   });
   const ipc = registerIpc({ groups, projects, projectService, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness });
 

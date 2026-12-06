@@ -40,9 +40,10 @@ const HUB_FALLBACK_PRESET: PresetKind = 'manual';
 import { groupStateFile, projectStateFile } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
-import { hubWorktreeRemover, runCommands } from './harness/commands.ts';
+import { hubWorktreeRemover, ownedWorktreeName, runCommands } from './harness/commands.ts';
 import { nextSeq, settled } from './harness/message-records.ts';
 import { ROOM_USER } from '../shared/bots/names.ts';
+import { answerResumeFailedMessage } from './bots/messages.ts';
 import type { RoleResumer } from './bots/resume.ts';
 import { createBotsService } from './bots/service.ts';
 import { botsServiceDeps } from './bots/wire.ts';
@@ -392,7 +393,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const executed = await runCommands(
       pending,
       {
-        worktreeName: (worktreeId) => worktrees.find((worktree) => worktree.id === worktreeId)?.displayName ?? null,
+        worktreeName: ownedWorktreeName(group.worktreeIds, worktrees),
         terminalForSession,
       },
       {
@@ -717,14 +718,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (answered.scope.kind === 'project') {
       const failure = await resumeProjectAsker(answered.scope.projectId, answered.question);
       push({ type: 'bots', projectId: answered.scope.projectId });
-      // 답은 이미 기록됐다. 이어 보내지 못한 사유는 입력창에 그대로 알린다.
-      return failure === null ? { ok: true, error: null } : fail(`답은 기록했지만 세션을 이어 가지 못했습니다: ${failure}`);
+      return answerResult(failure);
     }
-    await resumeAfterAnswer(answered.scope.groupId, answered.question);
+    const failure = await resumeAfterAnswer(answered.scope.groupId, answered.question);
     push({ type: 'harness', groupId: answered.scope.groupId, snapshot: await harness.readSnapshot(answered.scope.groupId) });
     const owner = groups.get(answered.scope.groupId)?.projectId ?? null;
     if (owner !== null) push({ type: 'bots', projectId: owner });
-    return { ok: true, error: null };
+    // 프로젝트 그룹의 허브·세션을 이어 가지 못한 사유도 방 답변과 같이 알린다(검토 M-2).
+    return answerResult(failure);
   });
 
   // ── Bots 방 ───────────────────────────────────────────────────
@@ -883,15 +884,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    * 답이 기록되면 질문한 세션을 다시 움직인다(SPEC-hub §26). 살아 있는 터미널이 있으면 그리로
    * 이어서 진행하라는 한 줄을 보내고, 아니면 같은 cwd 로 세션을 재개한다.
    */
-  async function resumeAfterAnswer(groupId: string, question: QuestionRecord): Promise<void> {
-    if (question.sessionId === null) return;
+  async function resumeAfterAnswer(groupId: string, question: QuestionRecord): Promise<string | null> {
+    if (question.sessionId === null) return null;
     // 세션이 `show` 로 질문을 다시 찾지 않아도 되게, 기록된 답을 그대로 문장에 담는다(AX-08).
     const prompt = resumePrompt(question);
     // 프로젝트 그룹의 세션은 앱이 기록한 id 로만 움직인다(결정 35). 사용자가 직접 띄운 세션을 같은 폴더 기준으로 집지 않는다.
     const projectId = groups.get(groupId)?.projectId ?? null;
     if (projectId !== null) {
-      await botsService.tell(projectId, question.sessionId, prompt);
-      return;
+      return botsService.tell(projectId, question.sessionId, prompt);
     }
     const live = await pi.sessions(groupId, rootsOf(groupId), null, excludedFor(groupId), { hubByIdOnly: hubByIdOnlyFor(groupId) });
     const session = live.sessions.find((entry) => entry.id === question.sessionId) ?? null;
@@ -899,15 +899,16 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (session !== null && terminalId !== null) {
       // 앱과 실측 스크립트가 같은 문구·경로를 쓰도록 헬퍼로 모았다(수용기준 26).
       await resumeSession(orca, { session, terminalId, prompt });
-      return;
+      return null;
     }
 
     const cwd = session?.worktreeId ?? '';
-    if (cwd === '') return;
+    if (cwd === '') return null;
     const launched = await orca.launchPi({ cwd, prompt, model: session?.model ?? null });
     if (launched.ok && launched.result.terminalId !== null) {
       await rememberTerminal(groupId, cwd, launched.result.terminalId);
     }
+    return null;
   }
 
   return {
@@ -920,6 +921,11 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
 function fail(error: string): MutationResult {
   return { ok: false, error };
+}
+
+/** 답은 이미 기록됐다. 이어 가지 못한 사유는 입력창에 그대로 알린다(검토 M-2). */
+function answerResult(failure: string | null): MutationResult {
+  return failure === null ? { ok: true, error: null } : fail(answerResumeFailedMessage(failure));
 }
 
 const ipcChannels = [
