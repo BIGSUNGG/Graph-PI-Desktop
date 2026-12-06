@@ -78,6 +78,39 @@ test('지운 그룹·프로젝트는 빠지고, 없는 프로젝트를 가리키
   });
 });
 
+test('읽기가 뒤바뀌어 끝나면 늦게 시작한 읽기의 값이 남는다(그룹)', () => {
+  const counts = createQuestionCounts();
+  const early = counts.beginGroup('g-a');
+  const late = counts.beginGroup('g-a');
+  // 늦게 시작한 읽기가 먼저 끝난다. 옛 읽기의 결과(질문 2건)는 버린다.
+  assert.equal(counts.setGroup('g-a', [q('pending')], late), true);
+  assert.equal(counts.setGroup('g-a', [q('pending'), q('pending')], early), false);
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS).byGroup, { 'g-a': 1 });
+  // 순서대로 끝나면 둘 다 반영한다.
+  const next = counts.beginGroup('g-a');
+  assert.equal(counts.setGroup('g-a', [], next), true);
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS).byGroup, {});
+});
+
+test('읽기가 뒤바뀌어 끝나면 늦게 시작한 읽기의 값이 남는다(프로젝트)·키마다 따로 센다', () => {
+  const counts = createQuestionCounts();
+  const early = counts.beginProject('p1');
+  const late = counts.beginProject('p1');
+  assert.equal(counts.setProject('p1', [], late), false);
+  assert.equal(counts.setProject('p1', [q('pending')], early), false); // 이미 늦은 읽기가 반영됨
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS).byProject, {});
+  // 같은 id 의 그룹은 프로젝트 순번에 막히지 않는다.
+  assert.equal(counts.setGroup('p1', [q('pending')], counts.beginGroup('p1')), true);
+});
+
+test('순번을 주지 않은 호출은 항상 지금 시작한 읽기로 본다', () => {
+  const counts = createQuestionCounts();
+  const slow = counts.beginGroup('g-a');
+  assert.equal(counts.setGroup('g-a', [q('pending')]), true); // 순번 없음 → 새 순번
+  assert.equal(counts.setGroup('g-a', [], slow), false); // 먼저 시작한 읽기는 이미 늦다
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS).byGroup, { 'g-a': 1 });
+});
+
 test('그룹을 다시 읽으면 새 값으로 바뀐다(답을 기록하면 줄어든다)', () => {
   const counts = createQuestionCounts();
   counts.setGroup('g-a', [q('pending'), q('pending')]);

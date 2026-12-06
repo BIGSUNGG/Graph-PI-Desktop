@@ -444,14 +444,16 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   };
   /** 그룹 스냅샷을 밀고, 질문 대기 수가 바뀌었으면 상태도 한 번 민다. 그룹 스냅샷을 미는 모든 곳이 이것을 쓴다. */
   const pushHarness = async (groupId: string): Promise<void> => {
+    const ticket = questionCounts.beginGroup(groupId);
     const snapshot = await harness.readSnapshot(groupId);
     push({ type: 'harness', groupId, snapshot });
-    await pushStatusIf(questionCounts.setGroup(groupId, snapshot.questions));
+    await pushStatusIf(questionCounts.setGroup(groupId, snapshot.questions, ticket));
   };
-  /** 프로젝트 상태 파일(봇의 질문)의 수를 다시 읽는다. */
+  /** 프로젝트 상태 파일(봇의 질문)의 수를 다시 읽는다. 읽기가 던지면 호출부가 알 수 있게 그대로 던진다. */
   const refreshProjectQuestions = async (projectId: string): Promise<void> => {
+    const ticket = questionCounts.beginProject(projectId);
     const snapshot = await harness.readProjectSnapshot(projectId);
-    await pushStatusIf(questionCounts.setProject(projectId, snapshot.questions));
+    await pushStatusIf(questionCounts.setProject(projectId, snapshot.questions, ticket));
   };
 
   const handle = <K extends IpcChannel>(
@@ -629,6 +631,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       seenState.set(groupId, current);
       // 렌더러는 선택된 그룹의 푸시만 적용한다(검토 H4) — 다른 그룹의 푸시는 무시되므로 그룹 id 를 싣는다.
       if (current >= 0) await pushHarness(groupId);
+      // 상태 파일이 사라지면(앱 밖에서 지운 때) 질문도 없다. 옛 수가 머리에 남지 않게 0 으로 되돌린다.
+      else await pushStatusIf(questionCounts.setGroup(groupId, []));
     }
     await rememberSessions(groupId, ensure, reuseScan);
   };
@@ -641,8 +645,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const files = [projectStateFile(projectId), ...groups.list().filter((group) => group.projectId === projectId).map((group) => groupStateFile(group.id))];
     const signature = (await Promise.all(files.map((file) => mtimeOf(file)))).join('|');
     if (seenRoom.get(projectId) === signature) return;
-    seenRoom.set(projectId, signature);
+    // 읽기가 던지면 서명을 남기지 않아 다음 주기에 다시 시도한다.
     await refreshProjectQuestions(projectId);
+    seenRoom.set(projectId, signature);
     push({ type: 'bots', projectId });
   };
   // 그룹이 여럿이면 한 주기가 3초를 넘을 수 있어 겹치지 않게 한다. 그룹 하나의 실패가 나머지를 막지 않는다.
@@ -729,8 +734,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   // ── 하네스(Goal/List/Loop/Audit/TODO/질문/메시지) ──────────────
   handle('harness:snapshot', async ({ groupId }) => {
+    const ticket = questionCounts.beginGroup(groupId);
     const snapshot = await harness.readSnapshot(groupId);
-    await pushStatusIf(questionCounts.setGroup(groupId, snapshot.questions));
+    await pushStatusIf(questionCounts.setGroup(groupId, snapshot.questions, ticket));
     // 화면이 스냅샷을 받은 뒤 대기 메시지를 전달한다(수용기준 24). 응답을 막지 않으려고 기다리지 않는다.
     void deliverMessages(groupId).catch(() => undefined);
     void deliverCommands(groupId).catch((error: unknown) => { console.error('[deliverCommands]', error); });

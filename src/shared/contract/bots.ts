@@ -183,7 +183,7 @@ export type BotsRoomView = {
   projectId: string;
   participants: RoomParticipant[];
   entries: RoomEntry[];
-  /** 답을 기다리는 질문 수. 사이드바 Bots 버튼의 숫자다. */
+  /** 답을 기다리는 질문 수(프로젝트 범위 + 소속 그룹). 사이드바 Bots 버튼의 숫자는 `AppStatus.pendingQuestions.byProject` 에서 오고, 이 값은 같은 정의로 방을 합성할 때 센 것이다. */
   pendingQuestions: number;
 };
 

@@ -4,7 +4,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { defaultOrca, launchProjectApp, makeProjectFixture, readGroups, withProjectApp, type SeedOptions } from './project-fixture.ts'
 
 const dialog = '#dialog .dialog'
@@ -227,6 +227,103 @@ test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가
     await expect(groupBadge('g0')).toHaveText('질문 1', { timeout: 15_000 })
     await expect(projectBadge('p1')).toHaveCount(0)
     await expect(botsTab).toHaveText('2')
+
+    // 상태 파일이 앱 밖에서 지워지면 질문도 없다. 옛 수가 머리에 굳지 않는다.
+    rmSync(join(fx.data, 'groups', 'g0', 'state.jsonl'))
+    await expect(groupBadge('g0')).toHaveCount(0, { timeout: 15_000 })
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+})
+
+test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 Bots 탭 수가 따라 줄어든다(AI-04)', async () => {
+  const fx = makeProjectFixture(SEED)
+  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
+  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
+  const { app, page } = await launchProjectApp(fx)
+  try {
+    const wait = { timeout: 10_000 }
+    const groupBadge = page.locator('.grp[data-group="g2"] .grp-head .grp-q')
+    const projectBadge = page.locator('.proj-head[data-proj="p2"] .grp-q')
+    const botsTab = page.locator('.nav-item[data-view="bots"] b')
+
+    // 방은 선택한 프로젝트(p2)의 그룹·봇 질문을 함께 보인다.
+    await page.locator('.proj-head[data-proj="p2"]').click()
+    await expect(botsTab).toHaveText('2', wait)
+    await expect(projectBadge).toHaveText('질문 2', wait)
+
+    // 그룹 질문에 답하면 그 그룹 머리의 배지가 사라지고 프로젝트 합과 Bots 탭이 1 로 준다.
+    await page.locator('#bots-log [data-question-id="q-g2-open"]').getByRole('button', { name: /web/ }).click()
+    await expect(groupBadge).toHaveCount(0, wait)
+    await expect(projectBadge).toHaveText('질문 1', wait)
+    await expect(botsTab).toHaveText('1', wait)
+
+    // 봇 질문에 답하면 프로젝트 머리의 배지도 사라지고 Bots 탭이 0 이 된다.
+    await page.locator('#bots-log [data-question-id="q-p2-bot"]').getByRole('button', { name: /web/ }).click()
+    await expect(projectBadge).toHaveCount(0, wait)
+    await expect(botsTab).toHaveText('0', wait)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+})
+
+// 긴 이름과 두 자리 수에서도 `질문 N` 은 머리 안에 온전히 보이고 ⋯·워크트리 수와 겹치지 않는다(사이드바 폭은 고정이다).
+const LONG = '긴이름'.repeat(20)
+const LONG_SEED: SeedOptions = {
+  ...SEED,
+  projects: (fx) => [
+    { id: 'p1', name: `${LONG}1`, slug: 'nimbus', repos: [fx.repoA], folderRepoId: 'rF' },
+    { id: 'p2', name: `${LONG}2`, slug: 'zeta', repos: [fx.repoB] },
+  ],
+  groups: () => [
+    { id: 'g1', name: `${LONG}가`, projectId: 'p1', worktreeIds: ['wtA1'] },
+    { id: 'g2', name: `${LONG}나`, projectId: 'p2', worktreeIds: ['wtB1'] },
+    { id: 'g0', name: '메모', projectId: null, note: '임시' },
+  ],
+}
+
+async function boxOf(locator: Locator): Promise<{ left: number; right: number }> {
+  const box = await locator.boundingBox()
+  if (box === null) throw new Error('화면에 그려지지 않았다')
+  return { left: box.x, right: box.x + box.width }
+}
+
+test('긴 그룹·프로젝트 이름과 두 자리 수에서도 `질문 N` 배지가 머리 안에 보이고 다른 요소와 겹치지 않는다(AI-04)', async () => {
+  const fx = makeProjectFixture(LONG_SEED)
+  const many = (scope: { groupId: string } | { projectId: string }, prefix: string, count: number): unknown[] =>
+    Array.from({ length: count }, (_, index) => question(scope, `${prefix}-${String(index)}`, index + 1, 'pending'))
+  writeJsonl(join(fx.data, 'groups', 'g1', 'state.jsonl'), many({ groupId: 'g1' }, 'q-g1', 12))
+  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), many({ groupId: 'g2' }, 'q-g2', 12))
+  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), many({ projectId: 'p2' }, 'q-p2', 3))
+  const { app, page } = await launchProjectApp(fx)
+  try {
+    const wait = { timeout: 10_000 }
+    const sidebar = await (async () => {
+      await expect(page.locator('.grp[data-group="g2"] .grp-head .grp-q')).toHaveText('질문 12', wait)
+      return boxOf(page.locator('.sidebar'))
+    })()
+    // 선택한 그룹 g1(워크트리 수 `b` 가 있다)·선택하지 않은 g2, 프로젝트 p1(12)·p2(15).
+    const heads: { head: Locator; badge: Locator; edit: Locator; count: Locator | null; text: string }[] = [
+      { head: page.locator('.grp[data-group="g1"] .grp-head'), badge: page.locator('.grp[data-group="g1"] .grp-head .grp-q'), edit: page.locator('.grp[data-group="g1"] .grp-edit'), count: page.locator('.grp[data-group="g1"] .grp-head b'), text: '질문 12' },
+      { head: page.locator('.grp[data-group="g2"] .grp-head'), badge: page.locator('.grp[data-group="g2"] .grp-head .grp-q'), edit: page.locator('.grp[data-group="g2"] .grp-edit'), count: null, text: '질문 12' },
+      { head: page.locator('.proj-head[data-proj="p1"]'), badge: page.locator('.proj-head[data-proj="p1"] .grp-q'), edit: page.locator('.proj[data-proj="p1"] .proj-edit'), count: page.locator('.proj-head[data-proj="p1"] b'), text: '질문 12' },
+      { head: page.locator('.proj-head[data-proj="p2"]'), badge: page.locator('.proj-head[data-proj="p2"] .grp-q'), edit: page.locator('.proj[data-proj="p2"] .proj-edit'), count: page.locator('.proj-head[data-proj="p2"] b'), text: '질문 15' },
+    ]
+    for (const { head, badge, edit, count, text } of heads) {
+      await expect(badge).toHaveText(text, wait)
+      await expect(badge).toBeVisible()
+      const [h, q, e] = [await boxOf(head), await boxOf(badge), await boxOf(edit)]
+      expect(q.left, `${text}: 머리 왼쪽 안`).toBeGreaterThanOrEqual(h.left)
+      expect(q.right, `${text}: 머리 오른쪽 안`).toBeLessThanOrEqual(h.right + 0.5)
+      expect(q.right, `${text}: 사이드바 안`).toBeLessThanOrEqual(sidebar.right + 0.5)
+      expect(q.right, `${text}: ⋯ 버튼과 겹치지 않음`).toBeLessThanOrEqual(e.left + 0.5)
+      if (count !== null) {
+        await expect(count).toBeVisible()
+        expect(q.right, `${text}: 수 \`b\` 와 겹치지 않음`).toBeLessThanOrEqual((await boxOf(count)).left + 0.5)
+      }
+    }
   } finally {
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })
