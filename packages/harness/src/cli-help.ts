@@ -209,13 +209,13 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
   ask: {
     summary: '사용자 질문 남기기',
     usage: [
-      `ask --group <id> --question "<질문>" [--option <a> ...] [--multi]`,
-      `ask --project <id> --question "<질문>" [--option <a> ...] [--multi]`,
+      `ask --group <id> --question "<질문>" --option <a> [--option <b> ...] [--multi]`,
+      `ask --project <id> --question "<질문>" --option <a> [--option <b> ...] [--multi]`,
     ],
     flags: [
       ['--question <text>', '질문 본문 (필수)'],
       ['--header <text>', '질문 제목 (기본 질문)'],
-      ['--option <label>', '선택지 (반복 지정)'],
+      ['--option <label>', '선택지 (필수, 하나 이상 반복 지정 — 선택지가 없으면 사용자가 답할 수 없어 거부된다)'],
       ['--multi', '복수 선택 허용'],
       ['--sequence <n>', '질문 순번 (기본 seq)'],
     ],

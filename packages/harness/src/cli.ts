@@ -232,6 +232,14 @@ const REQUIRED_FLAGS: Partial<Record<CommandName, readonly FlagRequirement[]>> =
   command: [{ sub: null, flags: [['action']] }],
 };
 
+/** `ask` 에 비어 있지 않은 --option 이 없을 때의 오류 — 선택지가 없는 질문은 사용자가 답할 수 없고 질문한 에이전트는 계속 기다린다. */
+const ASK_OPTION_REQUIRED = '--option 값이 필요합니다 (선택지가 없는 질문은 사용자가 답할 수 없습니다)';
+
+/** 비어 있지 않은 --option 라벨. 공백뿐인 값은 없는 것으로 본다(required 와 같다). */
+function optionLabels(args: Args): string[] {
+  return (args.flags.get('option') ?? []).filter((label) => label.trim() !== '');
+}
+
 /** 숫자를 받는 플래그 — 형식 오류도 저장소를 열기 전에 걸러야 한다(num()·optionalNum() 과 같은 판정). */
 const NUMBER_FLAGS: Partial<Record<CommandName, readonly string[]>> = {
   list: ['order'],
@@ -288,6 +296,7 @@ function validateUsage(args: Args): string[] | null {
     contractValueLines(command, args) ??
     scopeFlagLines(command, args) ??
     requiredFlagLines(command, sub, args) ??
+    askOptionLines(command, args) ??
     commandFlagLines(command, args) ??
     numberFlagLines(command, args) ??
     auditBasisLines(command, sub, args)
@@ -480,6 +489,12 @@ function requiredFlagLines(command: CommandName, sub: string | null, args: Args)
   return null;
 }
 
+/** `ask` 는 선택지가 하나 이상 있어야 한다 — 버튼이 0개인 카드는 답할 길이 없다. */
+function askOptionLines(command: CommandName, args: Args): string[] | null {
+  if (command !== 'ask' || optionLabels(args).length > 0) return null;
+  return [ASK_OPTION_REQUIRED, helpLine(command)];
+}
+
 /**
  * 숫자 플래그의 형식 오류 — num()·optionalNum() 과 같은 판정을 저장소를 열기 전에 한다.
  * `Number('')`·`Number('  ')` 는 0 이므로 trim 이 빈 값이면 형식 오류로 본다(0 으로 조용히 기록하지 않는다).
@@ -632,6 +647,10 @@ function buildShared(
   const sessionId = one(args, 'session') ?? writer;
   switch (args.command) {
     case 'ask': {
+      const question = required(args, 'question');
+      // validateUsage 가 먼저 거르지만, 빠져나온 옵션 없는 질문도 상태 오류(1)가 아니라 사용법 오류(2)로 끝난다.
+      const labels = optionLabels(args);
+      if (labels.length === 0) throw new UsageError(args.command, ASK_OPTION_REQUIRED);
       const record: QuestionRecord = {
         ...env('question'),
         sessionId,
@@ -639,9 +658,9 @@ function buildShared(
         questions: [
           {
             header: one(args, 'header') ?? '질문',
-            question: required(args, 'question'),
+            question,
             multiSelect: args.flags.has('multi'),
-            options: (args.flags.get('option') ?? []).map((label) => ({ label, description: '' })),
+            options: labels.map((label) => ({ label, description: '' })),
           },
         ],
         status: 'pending',

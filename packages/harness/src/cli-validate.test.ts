@@ -1,5 +1,5 @@
 /**
- * CLI 입력 검증 테스트(AX-02). 규칙 1~12 를 실제 CLI 로 확인한다 — 임시 데이터 폴더만 쓰고,
+ * CLI 입력 검증 테스트(AX-02). 규칙 1~12 와 AI-02(옵션 없는 ask 거부)를 실제 CLI 로 확인한다 — 임시 데이터 폴더만 쓰고,
  * 거부된 호출이 상태 파일을 한 줄도 늘리지 않는지 함께 센다.
  * 종료 코드 규칙: 입력·사용법 오류(필수 인자·숫자 형식·--check 누락 포함) = 2,
  * 상태 오류(대상 없음·허용되지 않는 전이) = 1. 입력 오류는 저장소를 열기 전에 끝나므로 데이터 폴더도 만들지 않는다.
@@ -303,7 +303,7 @@ test('규칙 10: 필수 인자·숫자 형식 오류는 저장소를 열기 전�
     ['--order 숫자 아님', ['list', '--group', 'g1', '--title', 't', '--order', 'abc']],
     ['--revision 숫자 아님', ['audit', '--group', 'g1', '--goal', 'g1', '--verdict', 'approved', '--revision', 'abc']],
     ['--value 숫자 아님', ['loop', 'measure', '--group', 'g1', '--goal', 'g1', '--value', 'abc']],
-    ['--sequence 숫자 아님', ['ask', '--group', 'g1', '--question', 'q', '--sequence', 'abc']],
+    ['--sequence 숫자 아님', ['ask', '--group', 'g1', '--question', 'q', '--option', 'a', '--sequence', 'abc']],
   ];
 
   for (const [label, argv] of cases) {
@@ -413,7 +413,7 @@ test('규칙 13: 공백만 있는 필수 값은 누락(2)이고, 빈 숫자 값�
   const numberDir = data();
   const numbers: readonly (readonly [string, readonly string[]])[] = [
     ['--order ""', ['list', '--group', 'g1', '--title', 't', '--order', '']],
-    ['--sequence "  "', ['ask', '--group', 'g1', '--question', 'q', '--sequence', '  ']],
+    ['--sequence "  "', ['ask', '--group', 'g1', '--question', 'q', '--option', 'a', '--sequence', '  ']],
     ['--revision ""', ['audit', '--group', 'g1', '--goal', 'g1', '--verdict', 'approved', '--revision', '']],
   ];
   for (const [label, argv] of numbers) {
@@ -423,4 +423,39 @@ test('규칙 13: 공백만 있는 필수 값은 누락(2)이고, 빈 숫자 값�
     assert.match(result.stderr, /도움말: node ".*cli\.ts" \S+ --help/, `${label}: ${result.stderr}`);
   }
   assert.ok(!existsSync(join(numberDir, 'groups')), '빈 숫자 거부도 데이터 폴더를 만들지 않아야 합니다');
+});
+
+test('AI-02: ask 는 선택지(--option)가 하나도 없으면 exit 2 로 거부하고 아무것도 기록하지 않는다', async () => {
+  const dir = data();
+
+  // 그룹·프로젝트 범위가 같은 길(buildShared)이다 — 둘 다 막힌다. 공백만 있는 값은 없는 것으로 본다.
+  const scopes: readonly (readonly [string, readonly string[]])[] = [
+    ['--group', ['--group', 'g1']],
+    ['--project', ['--project', 'p1']],
+  ];
+  const optionless: readonly (readonly [string, readonly string[]])[] = [
+    ['--option 없음', []],
+    ['--option 값 없음', ['--option']],
+    ['--option ""', ['--option', '']],
+    ['--option "  "', ['--option', '  ']],
+    ['--option "" --option "  "', ['--option', '', '--option', '  ']],
+  ];
+  for (const [scopeLabel, scope] of scopes) {
+    for (const [label, options] of optionless) {
+      const result = runFail(dir, ['ask', ...scope, '--question', 'q', ...options]);
+      assert.equal(result.status, 2, `${scopeLabel} ${label}: ${result.stderr}`);
+      assert.match(result.stderr, /--option 값이 필요합니다/, `${scopeLabel} ${label}: ${result.stderr}`);
+      assert.match(result.stderr, /답할 수 없/, `${scopeLabel} ${label}: ${result.stderr}`);
+      assert.match(result.stderr, /도움말: node ".*cli\.ts" ask --help/, `${scopeLabel} ${label}: ${result.stderr}`);
+    }
+  }
+  // 검증이 저장소 생성보다 먼저다 — 상태 파일은커녕 데이터 폴더도 만들어지지 않는다.
+  assert.ok(!existsSync(join(dir, 'groups')), '그룹 상태 폴더가 만들어졌습니다');
+  assert.ok(!existsSync(join(dir, 'projects')), '프로젝트 상태 폴더가 만들어졌습니다');
+
+  // 공백 라벨은 선택지가 아니다 — 비어 있지 않은 값만 버튼이 된다(빈 버튼을 만들지 않는다).
+  const mixed = run(dir, ['ask', '--group', 'g1', '--writer', 's1', '--question', 'q', '--option', 'a', '--option', '  ']);
+  assert.match(mixed, /^ok question /, mixed);
+  const recorded = (await snapshot(dir)).questions.at(-1);
+  assert.deepEqual(recorded?.questions[0]?.options, [{ label: 'a', description: '' }]);
 });

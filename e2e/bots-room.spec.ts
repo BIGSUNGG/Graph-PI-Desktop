@@ -49,7 +49,20 @@ function message(scope: { groupId: string } | { projectId: string }, id: string,
   }
 }
 
-function question(scope: { groupId: string } | { projectId: string }, id: string, seq: number, sessionId: string): unknown {
+type QuestionOption = { label: string; description: string }
+
+const DEFAULT_OPTIONS: QuestionOption[] = [
+  { label: 'web', description: '프런트엔드' },
+  { label: 'api', description: '백엔드' },
+]
+
+function question(
+  scope: { groupId: string } | { projectId: string },
+  id: string,
+  seq: number,
+  sessionId: string,
+  options: QuestionOption[] = DEFAULT_OPTIONS,
+): unknown {
   return {
     type: 'question',
     ...envelope(scope, id, seq),
@@ -60,10 +73,7 @@ function question(scope: { groupId: string } | { projectId: string }, id: string
         header: '저장소',
         question: '어느 저장소에 만들까요?',
         multiSelect: false,
-        options: [
-          { label: 'web', description: '프런트엔드' },
-          { label: 'api', description: '백엔드' },
-        ],
+        options,
       },
     ],
     status: 'pending',
@@ -184,8 +194,9 @@ async function launch(fx: Fixture): Promise<{ app: ElectronApplication; page: Pa
   return { app, page }
 }
 
-async function withApp(run: (page: Page, fx: Fixture) => Promise<void>): Promise<void> {
+async function withApp(run: (page: Page, fx: Fixture) => Promise<void>, seed?: (fx: Fixture) => void): Promise<void> {
   const fx = makeFixture()
+  seed?.(fx)
   const { app, page } = await launch(fx)
   try {
     await run(page, fx)
@@ -325,11 +336,42 @@ test('방의 질문 카드에서 선택지를 누르면 답이 기록되고 카�
   })
 })
 
+test('설명이 없는 선택지는 라벨만 보이고 설명이 있는 선택지는 "라벨 — 설명" 그대로다(AI-02)', async () => {
+  const options: QuestionOption[] = [
+    { label: 'web', description: '프런트엔드' },
+    { label: '공통', description: '' },
+    { label: '공백', description: '   ' },
+  ]
+  await withApp(
+    async (page) => {
+      const card = page.locator('#bots-log .room-q [data-question-id="q-empty"]')
+      await expect(card).toBeVisible()
+      await expect(card.getByRole('button')).toHaveCount(3)
+      await expect(card.getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
+      // 설명이 비면(공백만 있어도) 접근 이름은 라벨뿐이고 ` —` 꼬리가 없다.
+      for (const label of ['공통', '공백']) {
+        const button = card.getByRole('button', { name: label, exact: true })
+        await expect(button).toBeVisible()
+        await expect(button).toHaveAccessibleName(label)
+        await expect(button).not.toContainText('—')
+      }
+    },
+    (fx) => appendFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), `${JSON.stringify(question({ projectId: 'p1' }, 'q-empty', 4, 'bot-1', options))}\n`),
+  )
+})
+
 test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 갱신된다(수용기준 22)', async () => {
   const fx = makeFixture()
   // 세션(impl-1)이 답을 기다리는 질문 둘(q2·q3). 방·채팅 인라인·인스펙터가 같은 기록을 본다.
   const groupState = join(fx.data, 'groups', 'g1', 'state.jsonl')
-  for (const [id, seq] of [['q2', 3], ['q3', 4]] as const) appendFileSync(groupState, `${JSON.stringify(question({ groupId: 'g1' }, id, seq, 'impl-1'))}\n`)
+  // q3 의 둘째 선택지는 설명이 비어 있다 — 세 곳 모두 라벨만 보여야 한다(AI-02).
+  const q3Options: QuestionOption[] = [
+    { label: 'web', description: '프런트엔드' },
+    { label: '공통', description: '' },
+  ]
+  for (const [id, seq] of [['q2', 3], ['q3', 4]] as const) {
+    appendFileSync(groupState, `${JSON.stringify(question({ groupId: 'g1' }, id, seq, 'impl-1', id === 'q3' ? q3Options : DEFAULT_OPTIONS))}\n`)
+  }
   // 사이드바가 세션 줄을 그리려면 그 그룹의 워크트리가 Orca 스냅샷에 있어야 한다.
   writeFileSync(
     fx.orcaFixture,
@@ -349,6 +391,8 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     // 방: 프로젝트의 질문(q1)과 세션의 질문(q2·q3)이 모두 대기 카드다.
     await expect(roomCard('q2')).toBeVisible()
     await expect(roomCard('q3')).toBeVisible()
+    await expect(roomCard('q3').getByRole('button', { name: '공통', exact: true })).toHaveAccessibleName('공통')
+    await expect(roomCard('q3').getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
     await expect(page.locator('#view-tab-bots b')).toHaveText('3')
 
     // 대화 화면: 그 세션을 고르면 같은 질문이 채팅 인라인 카드로 보인다.
@@ -362,6 +406,9 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     await expect(panel('q2')).toBeVisible()
     await expect(panel('q3')).toBeVisible()
 
+    await expect(panel('q3').getByRole('button', { name: '공통', exact: true })).toHaveAccessibleName('공통')
+    await expect(panel('q3').getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
+
     // 인스펙터 카드에서 q2 에 답하면 q3 는 그대로 남고, 대화 화면의 인라인 카드도 q2 만 사라진다.
     await panel('q2').getByRole('button', { name: /api/ }).click()
     await expect(panel('q2')).toHaveCount(0)
@@ -369,6 +416,8 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     await page.locator('#view-tab-chat').click()
     await expect(inline('q3')).toBeVisible()
     await expect(inline('q2')).toHaveCount(0)
+    await expect(inline('q3').getByRole('button', { name: '공통', exact: true })).toHaveAccessibleName('공통')
+    await expect(inline('q3').getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
 
     // 방에서 보면 q2 는 답변함으로 바뀌었고 q3 는 아직 대기다.
     await page.locator('#view-tab-bots').click()

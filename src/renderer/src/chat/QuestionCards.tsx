@@ -100,7 +100,8 @@ export function QuestionCardBody(props: {
                   props.onAnswer(item, option.label);
                 }}
               >
-                <b>{option.label}</b> — {option.description}
+                <b>{option.label}</b>
+                {option.description.trim() === '' ? null : ` — ${option.description}`}
               </button>
             ))}
           </div>
