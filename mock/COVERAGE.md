@@ -1,11 +1,11 @@
 # 기획 반영 커버리지
 
-세 SPEC(`SPEC-hub-orchestration`·`SPEC-graph-pi-ade`·`SPEC-bots`)의 사용자 가시 요구사항을 58개 장면으로 대응시킨 표다. 각 행의 증거는 `node mock/verify-planning.mjs`가 생성하는 `mock/_evidence/planning-*.png`다. 스크립트는 행 수·파일 존재와 아래 상호작용을 실제로 연다: 4탭, 4슬롯, TODO 읽기 전용, 질문 답변·재로드, 에이전트 전달 실패, @ 참조·생성 확인·프롬프트 전달, Bots 방(@ 후보·자동 @Bot·질문 카드·시작 실패), 프로젝트 생성·편집·삭제 대화상자, 그룹 이동 오류, 역할별 모델, 사용자 그룹 생성 UI 없음, 세션 Audit 승인/거부/오류/불가능, 그룹 Audit gate·생략·대상 없음, 아카이브, 하네스 비활성, Run `목적`. 실제 패키지 실행·Audit 런타임은 목업 상태와 문구로 대신하며, 내부 저장 형식·감사 알고리즘은 범위 밖이다.
+세 SPEC(`SPEC-hub-orchestration`·`SPEC-graph-pi-ade`·`SPEC-bots`)의 사용자 가시 요구사항을 60개 장면으로 대응시킨 표다. 각 행의 증거는 `node mock/verify-planning.mjs`가 생성하는 `mock/_evidence/planning-*.png`다. 스크립트는 행 수·파일 존재와 아래 상호작용을 실제로 연다: 4탭, 4슬롯, TODO 읽기 전용, 질문 답변·재로드, 에이전트 전달 실패, @ 참조·생성 확인·프롬프트 전달, Bots 방(@ 후보·자동 @Bot·질문 카드·시작 실패), 프로젝트 생성·편집·삭제 대화상자, 그룹 이동 오류, 역할별 모델, 사용자 그룹 생성 UI 없음, 세션 Audit 승인/거부/오류/불가능, 그룹 Audit gate·생략·대상 없음, 아카이브, 하네스 비활성, Run `목적`. 실제 패키지 실행·Audit 런타임은 목업 상태와 문구로 대신하며, 내부 저장 형식·감사 알고리즘은 범위 밖이다.
 
 | # | SPEC | 요구사항 | 목업에서 확인 | 증거 |
 | --- | --- | --- | --- | --- |
 | 1 | `docs/30-specs/SPEC-hub-orchestration.md` §1 / `docs/30-specs/SPEC-bots.md` §화면 요소 | 그룹은 사용자가 만들지 않는다. 사이드바는 프로젝트 ⊃ 그룹과 `프로젝트 없음` 구역만 보여 준다 | `새 프로젝트` 버튼만 있고 `새 그룹` 버튼이 없는 사이드바 | `planning-sidebar-projects.png` |
-| 2 | `docs/30-specs/SPEC-bots.md` §사용 흐름 | 봇이 그룹·허브를 만들고 허브에 첫 요청을 맡긴다. 방은 `<보낸 이름> : @<받는 이름> 본문`을 시간순으로 보여 준다 | Bots 방의 `Bot : @고객-온보딩/허브 …` 줄과 `@사용자` 답변 | `planning-bots-room.png` |
+| 2 | `docs/30-specs/SPEC-bots.md` §사용 흐름 | 봇이 그룹·허브를 만들고 허브에 첫 요청을 맡긴다. 방은 `<보낸 이름> : @<받는 이름> 본문`을 시간순으로 보여 준다 | Bots 방의 `Bot : @고객-온보딩/허브 …`·`고객-온보딩/허브 : @고객-온보딩/… …` 줄(`[data-via]`: `create-group`·`create-session`의 `--prompt`에서 합성)과 `@사용자` 답변 | `planning-bots-room.png` |
 | 3 | `docs/30-specs/SPEC-bots.md` §화면 요소 | `@`를 입력하면 참가자 후보 팝업이 뜨고, `@` 없이 보내면 `@Bot`이 붙는다 | `#bots-menu` 후보 목록과 `사용자 : @Bot …` 줄 | `planning-bots-at-popup.png` |
 | 4 | 같은 문서 §2 | 백엔드·프론트 워크트리와 세션을 만든다 | `wt-onb-api`·`wt-onb-web`과 자식 세션 | `planning-feature-worktrees.png` |
 | 5 | 같은 문서 §2 | 프론트는 목업 여러 시안을 만들고 사용자 선택을 받는다 | `s-onb-web` 채팅의 목업 선택 질문 | `planning-feature-mockup.png` |
@@ -62,6 +62,8 @@
 | 56 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 프로젝트 삭제는 개수·미커밋 워크트리·병합 안 된 브랜치를 보여 주고 이름을 입력해야 확인된다 | `프로젝트 삭제`의 목록·되돌릴 수 없다는 문구·이름 입력 | `planning-project-delete.png` |
 | 57 | `docs/30-specs/SPEC-bots.md` §상태·오류 처리 | 저장소가 맞지 않는 그룹은 프로젝트로 옮길 수 없다 | `그룹 편집`의 `프로젝트` 선택과 오류 문구 | `planning-group-move.png` |
 | 58 | `docs/30-specs/SPEC-bots.md` §화면 요소 | 앱 설정에서 역할별 모델과 사고 수준을 정한다 | `앱 설정`의 5개 역할 행(모델·사고 수준) | `planning-role-models.png` |
+| 59 | `docs/30-specs/SPEC-bots.md` §상태·오류 처리 (결정 21) | 삭제를 누르면 앱이 먼저 멈추고 목록을 다시 계산해, 처음 목록과 다르면 지우지 않고 새 목록으로 다시 보여 준다 | `프로젝트 삭제`의 `#dlg-pdel-changed` 경고(`role="alert"`)·비워진 이름 입력칸·바뀐 개수 | `planning-project-delete-changed.png` |
+| 60 | `docs/30-specs/SPEC-bots.md` §화면 요소·상태·오류 처리 | 삭제가 일부만 되고 멈춘 프로젝트는 사이드바에 `삭제 실패 · 다시 시도`로 남고 다시 시도하면 남은 항목만 지운다 | `임시 실험` 프로젝트의 `[data-proj-retry]` 줄과 `#dlg-pdel-last` 사유 | `planning-project-delete-retry.png` |
 
 ## 검증
 
@@ -70,4 +72,4 @@ node mock/_check.js
 node mock/verify-planning.mjs
 ```
 
-`verify-planning.mjs`는 위 표의 행 수(58개)와 `mock/_evidence/planning-*.png`의 존재·크기를 확인하고, 4탭·4슬롯·TODO 읽기 전용·질문 답변/재로드·에이전트 실패·@ 참조·Bots 방·프로젝트 대화상자·역할별 모델·Audit verdict·아카이브·하네스 비활성·Run 목적을 실제로 연다. 스크린샷은 저장소에서 ignore되므로 검증할 때마다 다시 만든다.
+`verify-planning.mjs`는 위 표의 행 수(60개)와 `mock/_evidence/planning-*.png`의 존재·크기를 확인하고, 4탭·4슬롯·TODO 읽기 전용·질문 답변/재로드·에이전트 실패·@ 참조·Bots 방·프로젝트 대화상자·역할별 모델·Audit verdict·아카이브·하네스 비활성·Run 목적을 실제로 연다. 스크린샷은 저장소에서 ignore되므로 검증할 때마다 다시 만든다.

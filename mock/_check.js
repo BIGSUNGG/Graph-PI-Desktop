@@ -195,6 +195,35 @@ if (!M.room[M.projects[0].id].some((e) => e.to === 'user' && e.from === 'bot')) 
 if (!M.room[M.projects[0].id].some((e) => e.from === 'user' && e.to === 'bot')) errs.push('room: no user -> bot message');
 if (!M.room[M.projects[0].id].some((e) => e.q && M.questions.concat(M.botQuestions).some((q) => q.id === e.q && q.status === 'pending'))) errs.push('room: no pending question card');
 if (!M.botQuestions.every((q) => q.project && M.projects.some((p) => p.id === q.project))) errs.push('bot question project orphan');
+// 설계 검토 반영(03b): 방 합성 줄(H1), 삭제 재확인(결정 21), 삭제 실패 상태(M7), 슬러그 충돌(B3)
+for (const pid of Object.keys(M.room)) for (const e of M.room[pid]) {
+  if (!e.via) continue;
+  // command 레코드의 --prompt 에서 만든 줄만 via 를 가진다: create-group 은 봇→허브, create-session 은 허브→세션.
+  if (e.via === 'create-group' && !(e.from === 'bot' && /-hub$/.test(e.to))) errs.push('room via create-group must be bot -> hub: ' + e.at);
+  else if (e.via === 'create-session' && !(/-hub$/.test(e.from) && !/-hub$/.test(e.to) && e.to !== 'user' && e.to !== 'bot')) errs.push('room via create-session must be hub -> session: ' + e.at);
+  else if (e.via !== 'create-group' && e.via !== 'create-session') errs.push('room via unknown action: ' + e.via);
+  if (e.msg || e.q) errs.push('room via entry must be a plain line: ' + e.at);
+}
+if (!M.room[M.projects[0].id].some((e) => e.via === 'create-group')) errs.push('room: no create-group prompt line');
+if (!M.room[M.projects[0].id].some((e) => e.via === 'create-session')) errs.push('room: no create-session prompt line');
+if (!M.room[M.projects[0].id].some((e) => !e.via && e.from === 'user' && e.to === 'bot')) errs.push('room: say-origin line without via missing');
+for (const f of ['data-via=', 'function projectDeleteDialog', 'id="dlg-pdel-changed"', 'role="alert" id="dlg-pdel-changed"', 'id="dlg-pdel-recheck"', 'id="dlg-pdemo-changed"', '삭제를 누르면 봇·허브·세션을 먼저 멈추고 목록을 다시 확인합니다.', '삭제 대상이 바뀌었습니다. 새 목록을 확인하고 이름을 다시 입력하세요.', 'sig(again) !== sig(shown)', '삭제 실패 · 다시 시도', 'data-proj-retry', 'id="dlg-pdel-last"', '프로젝트를 삭제하는 중입니다.']) {
+  if (!(html + js).includes(f)) errs.push('missing design-review hook: ' + f);
+}
+// 결정 21: 이름 입력칸을 비우고 목록을 다시 그린다 — 다시 그린 본문에 입력칸이 새로 들어간다.
+if (!/setHTML\(\$\("dlg-body"\), body\(shown, "삭제 대상이 바뀌었습니다/.test(js)) errs.push('delete dialog must redraw the body with the new list');
+// 삭제 실패로 멈춘 프로젝트: 봇을 시작하지 않고 메시지를 받지 않는다(M7).
+const stuck = M.projects.filter((p) => p.deleting);
+if (!stuck.length) errs.push('no deleting-failed project example');
+for (const p of stuck) {
+  if (!p.deleting.lastError || !p.deleting.lastError.startsWith('삭제하지 못했습니다: ')) errs.push('deleting.lastError copy: ' + p.id);
+  if (p.bot === 'running') errs.push('deleting project must not run its bot: ' + p.id);
+  if (M.groups.some((g) => g.project === p.id) && !M.room[p.id]) errs.push('deleting project room missing: ' + p.id);
+}
+// B3: 슬러그 충돌은 생성뿐 아니라 이름 변경·저장소 추가에도 검사한다(대소문자 무시).
+if (!/p\.slug\.toLowerCase\(\) === low/.test(js)) errs.push('project name check must compare slugs case-insensitively');
+if (!/draft\.err\.path = "같은 이름의 작업 폴더가 이미 있습니다\."/.test(js)) errs.push('repo add must reject a folder name equal to a project slug');
+if (!/function projectNameError\(name, selfId\)[\s\S]{0,900}?p\.id !== selfId/.test(js)) errs.push('rename must check the new slug against other projects');
 if (!js.includes('function inspChatHTML')) errs.push('missing function inspChatHTML');
 for (const f of ['id="insp-thread"', 'id="insp-input"', 'id="insp-resize"', 'inspChatH']) if (!js.includes(f)) errs.push('missing ' + f);
 if (js.includes('data-act="open-chat"')) errs.push('inspector chat button still present');

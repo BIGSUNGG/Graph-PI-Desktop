@@ -57,6 +57,8 @@ await contains('#bots-log', '고객-온보딩/허브', 'room dash names');
 if (!/사용자\s*:\s*@Bot/.test(await page.locator('#bots-log').innerText())) errs.push('room user -> @Bot line missing');
 if (!/Bot\s*:\s*@사용자/.test(await page.locator('#bots-log').innerText())) errs.push('room @사용자 reply missing');
 if (await page.locator('#bots-log .tool-row, #bots-log .think').count()) errs.push('room shows tool/think rows');
+// command 레코드(create-group·create-session)의 --prompt 는 방 줄로 합성된다(설계 검토 H1).
+if (await page.locator('#bots-log [data-via="create-group"]').count() < 1 || await page.locator('#bots-log [data-via="create-session"]').count() < 1) errs.push('room command-origin lines missing');
 await page.focus('#bots-input');
 await page.keyboard.type('@');
 await page.waitForTimeout(160);
@@ -111,6 +113,23 @@ if (!(await page.locator('#dlg-ok').isDisabled())) errs.push('project delete ena
 await shot('planning-project-delete.png');
 await page.fill('#dlg-pdel-name', 'Nimbus 웹');
 if (await page.locator('#dlg-ok').isDisabled()) errs.push('project delete not enabled by exact name');
+// 결정 21: 삭제를 누르면 먼저 멈추고 목록을 다시 계산한다. 달라졌으면 지우지 않고 새 목록으로 다시 그린다(이름 입력칸 비움).
+await contains('#dialog', '목록을 다시 확인합니다', 'project delete recheck note');
+await page.click('#dlg-pdemo-changed');
+await page.click('#dlg-ok');
+await page.waitForTimeout(220);
+await contains('#dlg-pdel-changed', '삭제 대상이 바뀌었습니다', 'project delete changed alert');
+if ((await page.locator('#dlg-pdel-changed').getAttribute('role')) !== 'alert') errs.push('changed alert is not role=alert');
+if ((await page.inputValue('#dlg-pdel-name')) !== '' || !(await page.locator('#dlg-ok').isDisabled())) errs.push('changed delete must clear the name and disable ok');
+if (!(await page.evaluate(() => window.MOCK.projects.some(p => p.id === 'p-nimbus')))) errs.push('project deleted although the list changed');
+await shot('planning-project-delete-changed.png');
+await page.keyboard.press('Escape');
+// 삭제가 일부만 되고 멈춘 프로젝트: 사이드바 `삭제 실패 · 다시 시도`, 방에서는 메시지를 받지 않는다.
+await contains('.sidebar', '삭제 실패 · 다시 시도', 'sidebar delete retry row');
+await page.locator('[data-proj-retry]').click({ force: true });
+await page.waitForTimeout(220);
+await contains('#dialog', '남은 항목만 다시 지웁니다', 'project delete retry last error');
+await shot('planning-project-delete-retry.png');
 await page.keyboard.press('Escape');
 const manualGid = await page.evaluate(() => window.MOCK.groups.find(g => g.name === '보안 점검').id);
 await page.locator(`[data-grp-edit="${manualGid}"]`).click({ force: true });

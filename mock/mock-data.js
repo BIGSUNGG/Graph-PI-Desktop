@@ -510,7 +510,10 @@ window.MOCK.worktrees.forEach(function (w) {
       ]
     },
     // 봇을 시작하지 못한 프로젝트: 사용자가 그룹(인프라 마이그레이션)을 옮겨 넣었다.
-    { id: "p-ops", name: "인프라 운영", repos: ["infra"], bot: "failed", botError: "pi 실행 파일을 찾을 수 없습니다", unmerged: [] }
+    { id: "p-ops", name: "인프라 운영", repos: ["infra"], bot: "failed", botError: "pi 실행 파일을 찾을 수 없습니다", unmerged: [] },
+    // 삭제가 일부만 되고 멈춘 프로젝트(결정 21 뒤의 재시도 상태): 봇을 시작하지 않고 메시지를 받지 않는다.
+    { id: "p-tmp", name: "임시 실험", repos: ["docs"], bot: "idle", unmerged: [],
+      deleting: { lastError: "삭제하지 못했습니다: 작업 폴더에 앱이 만들지 않은 항목이 남아 있습니다: notes.txt" } }
   ];
   M.projects.forEach(function (p) { p.slug = M.slug(p.name); p.folder = M.workspacesRoot + "\\" + p.slug; });
 
@@ -555,15 +558,16 @@ window.MOCK.worktrees.forEach(function (w) {
   ];
 
   // 방: 하네스 기록(say·ask)을 시간순으로 합친 것. from/to 는 'user'·'bot'·세션 id.
+  // via 는 command 레코드(create-group·create-session)의 --prompt 에서 합성한 줄이다(done 만, 그 밖의 command 는 방에 없다).
   // 도구 호출·사고 기록은 없다. q 는 질문 카드(M.questions 또는 M.botQuestions 의 id), by 는 질문을 보낸 쪽.
   M.room = {
     "p-nimbus": [
       { at: "09:30", from: "user", to: "bot", text: "신규 고객 온보딩 기능을 만들어 줘. 가입 뒤 회사 정보를 단계별로 받는 위저드가 필요해." },
       { at: "09:31", q: "bq-scope", by: "bot" },
-      { at: "09:33", from: "bot", to: "s-onb-hub", text: "신규 고객 온보딩을 구현해라. web·api·shared·worker 저장소를 쓰고 위저드와 가입 확인 메일까지 포함한다. Feature 방식으로 진행한다." },
-      { at: "09:34", from: "s-onb-hub", to: "s-onb-shared", text: "단계 정의와 공통 스키마를 먼저 정리해라." },
-      { at: "09:36", from: "s-onb-hub", to: "s-onb-web", text: "온보딩 위저드 UI를 구현해라. 계약은 기획자 문서를 따른다." },
-      { at: "09:37", from: "s-onb-hub", to: "s-onb-api", text: "단계 저장 API를 구현해라." },
+      { at: "09:33", via: "create-group", from: "bot", to: "s-onb-hub", text: "신규 고객 온보딩을 구현해라. web·api·shared·worker 저장소를 쓰고 위저드와 가입 확인 메일까지 포함한다. Feature 방식으로 진행한다." },
+      { at: "09:34", via: "create-session", from: "s-onb-hub", to: "s-onb-shared", text: "단계 정의와 공통 스키마를 먼저 정리해라." },
+      { at: "09:36", via: "create-session", from: "s-onb-hub", to: "s-onb-web", text: "온보딩 위저드 UI를 구현해라. 계약은 기획자 문서를 따른다." },
+      { at: "09:37", via: "create-session", from: "s-onb-hub", to: "s-onb-api", text: "단계 저장 API를 구현해라." },
       { at: "09:44", msg: "am-1" },
       { at: "09:45", msg: "am-2" },
       { at: "09:46", q: "q-onb", by: "s-onb-api" },
@@ -573,17 +577,18 @@ window.MOCK.worktrees.forEach(function (w) {
       { at: "10:00", from: "user", to: "bot", text: "온보딩 기능 워크트리를 main 에 병합해" },
       { at: "10:01", q: "bq-merge", by: "bot" },
       { at: "10:30", from: "user", to: "bot", text: "구독 결제 기능도 만들어 줘. 플랜 선택 화면과 웹훅 검증·재시도, 인보이스 워커가 필요해." },
-      { at: "10:31", from: "bot", to: "s-bill-hub", text: "구독 결제 기능을 구현해라. 플랜 선택 화면, 웹훅 검증·재시도, 인보이스 워커를 만든다." },
+      { at: "10:31", via: "create-group", from: "bot", to: "s-bill-hub", text: "구독 결제 기능을 구현해라. 플랜 선택 화면, 웹훅 검증·재시도, 인보이스 워커를 만든다." },
       { at: "10:35", from: "user", to: "s-bill-hub", text: "PG는 토스페이먼츠로 해" },
-      { at: "10:36", from: "s-bill-hub", to: "s-bill-web", text: "결제 화면과 플랜 선택을 구현해라. PG는 토스페이먼츠다." },
+      { at: "10:36", via: "create-session", from: "s-bill-hub", to: "s-bill-web", text: "결제 화면과 플랜 선택을 구현해라. PG는 토스페이먼츠다." },
       { at: "10:58", from: "s-bill-hub", to: "bot", text: "웹훅 검증은 끝났고 결제 화면을 구현하는 중입니다." },
       { at: "11:50", from: "user", to: "bot", text: "API 성능을 점검해서 p95를 250ms 아래로 낮춰 줘" },
-      { at: "11:51", from: "bot", to: "s-perf-hub", text: "API p95를 250ms 아래로 낮춰라. Loop 방식으로 검토 축을 나눠 진행한다." },
+      { at: "11:51", via: "create-group", from: "bot", to: "s-perf-hub", text: "API p95를 250ms 아래로 낮춰라. Loop 방식으로 검토 축을 나눠 진행한다." },
       { at: "11:52", msg: "am-3" },
       { at: "11:53", q: "q-perf", by: "s-perf-query" },
       { at: "11:58", msg: "am-6" }
     ],
     // 봇을 시작하지 못한 프로젝트는 방이 비어 있다.
-    "p-ops": []
+    "p-ops": [],
+    "p-tmp": []
   };
 })(window.MOCK);
