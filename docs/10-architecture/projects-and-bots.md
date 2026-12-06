@@ -701,6 +701,31 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | L6 | 단위 15·16에서 | `terminalIdFor`가 `group.sessionTerminals`를 먼저 보게 하는 것은 `setSessionTerminal`을 부르는 단위 15·16에서 같이 고친다 |
 | L7 | 고침 | 하네스 `paths.ts`의 `groupStateFile`·`projectStateFile`이 `store.ts`의 같은 이름 함수를 부른다. 경로 규칙의 정의는 한 곳이다 |
 
+## 구현 단계 기록 (작업 04c, 단위 12~15)
+
+### 단위 12 — 프롬프트
+
+`src/main/preset.ts`에 봇·프로젝트 허브·역할 세션 지시문을 더했다. 지시문은 문자열을 만들 뿐 명령을 실행하지 않는다. 테스트는 전문 스냅샷이 아니라 핵심 계약 문장을 `includes`로 고정한다(`preset.test.ts`).
+
+| 함수 | 용도 |
+| --- | --- |
+| `botSystemPrompt(ctx)`·`botFirstPrompt(ctx)` | 봇. `--append-system-prompt`로 시스템 지시, `@first.md`로 첫 입력("요청을 기다려라") |
+| `hubSystemPrompt(ctx)`·`hubFirstPrompt(ctx)`·`hubInitialPrompt(ctx)` | 허브. `HubContext.project`(옵션)가 있으면 프로젝트 그룹 허브, 없으면 이전과 같은 `프로젝트 없음` 허브(결정 11). `hubInitialPrompt` = 시스템 지시 + 첫 입력이라 시나리오 스크립트는 그대로 동작한다 |
+| `roleSystemPrompt(ctx)`·`roleFirstPrompt(instruction)` | 기획자·구현자·리뷰어. 첫 입력은 허브가 `create-session --prompt`로 준 지시 그대로 |
+| `presetInstruction(kind, projectGroup)` | 프로젝트 그룹이면 워크트리·세션 단계를 `create-session`으로 안내 |
+
+- 프로젝트 그룹 허브 지시문에는 `orca worktree create`가 없다(검토 H2). "워크트리를 Orca 명령으로 직접 만들지 않는다"고만 적는다. 봇 지시문에도 없다.
+- 봇·허브 지시문에 도구 제한(`read`·`edit`·`write`를 앱이 막음, bash로 우회 금지), `say --to 사용자` 의무(결정 14), 병합 규칙(사용자 요청·승인 뒤에만, 충돌 시 `git merge --abort`, 정리 전 `ask`)을 넣었다. 허브에는 결정 23의 "미커밋 변경이 있는 워크트리도 스스로 판단해 지울 수 있다, 사용자 확인 없음"을 넣었다.
+- 이름 규칙(결정 15): 공백은 `-`로 쓴다는 한 줄을 봇·허브·역할 세션에 넣었다.
+
+설계 문서·SPEC와 다르게 한 곳(근거):
+
+| 항목 | 정한 것 | 근거 |
+| --- | --- | --- |
+| 역할 세션 결과 보고의 `--to` | 허브의 **세션 id** | 그룹 범위 `say --to`는 세션 id를 받는다(`cli.ts`가 `toSessionId`로 저장하고 사람이 읽는 이름은 방에서 앱이 푼다). SPEC 문구의 "허브에게 say"는 같은 뜻이며, 허브 이름 해석은 프로젝트 범위 `say`(단위 16)의 일이다 |
+| 봇 `create-group --prompt` | `manual`도 비우지 않는다고 안내 | 하네스 CLI가 빈 `--prompt`를 거부한다(`ACTION_FLAGS`). 비어 있어도 되는 Manual은 앱의 "새 그룹" 흐름에 있었고, 봇 명령은 한 줄이라도 보낸다 |
+| 명령의 `--writer` | 프로젝트 지시문은 세션 id를 쓴다(허브·봇) | 프로젝트 범위 메시지의 보낸 이를 `<그룹>/허브`·`Bot` 이름으로 풀려면 세션 id가 필요하다. `프로젝트 없음` 허브는 이전처럼 `--writer hub` |
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]

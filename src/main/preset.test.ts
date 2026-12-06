@@ -5,7 +5,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PRESET_KINDS, PRESETS, type PresetKind } from '../shared/contract/index.ts';
-import { MANUAL_WAIT_LINE, hubInitialPrompt, hubSystemPrompt, presetInstruction, type HubContext } from './preset.ts';
+import {
+  MANUAL_WAIT_LINE,
+  botFirstPrompt,
+  botSystemPrompt,
+  hubFirstPrompt,
+  hubInitialPrompt,
+  hubSystemPrompt,
+  presetInstruction,
+  roleFirstPrompt,
+  roleSystemPrompt,
+  type BotContext,
+  type HubContext,
+  type RoleContext,
+} from './preset.ts';
 
 function makeContext(overrides: Partial<HubContext> = {}): HubContext {
   return {
@@ -96,4 +109,130 @@ test('hubInitialPrompt 는 시스템 지시 + 프리셋 지시 + 첫 요청을 �
     assert.ok(prompt.includes(line), `프리셋 지시 누락: ${line}`);
   }
   assert.ok(prompt.trimEnd().endsWith('첫 요청: 보안 검토'), '첫 요청이 마지막 줄이 아니다');
+});
+
+// ---- 프로젝트 소속 그룹·봇·역할 세션 지시문(SPEC-bots 지시문 요건). 전문 스냅샷이 아니라 핵심 계약 문장만 includes 로 고정한다. ----
+
+function makeProjectHub(overrides: Partial<HubContext> = {}): HubContext {
+  return makeContext({
+    groupName: '고객 온보딩',
+    project: {
+      projectId: 'p_nimbus',
+      projectName: 'Nimbus 웹',
+      hubSessionId: 'hub-session-1',
+      repos: ['C:/repos/web', 'C:/repos/api'],
+    },
+    ...overrides,
+  });
+}
+
+function makeBot(overrides: Partial<BotContext> = {}): BotContext {
+  return {
+    projectId: 'p_nimbus',
+    projectName: 'Nimbus 웹',
+    projectFolder: 'C:/workspaces/nimbus-web',
+    repos: ['C:/repos/web', 'C:/repos/api'],
+    cliPath: 'C:/app/packages/harness/src/cli.ts',
+    sessionId: 'bot-session-1',
+    ...overrides,
+  };
+}
+
+function makeRole(overrides: Partial<RoleContext> = {}): RoleContext {
+  return {
+    role: 'implementer',
+    projectId: 'p_nimbus',
+    groupId: 'g_alpha1',
+    groupName: '고객 온보딩',
+    displayName: '구현자2',
+    hubSessionId: 'hub-session-1',
+    sessionId: 'role-session-1',
+    cliPath: 'C:/app/packages/harness/src/cli.ts',
+    ...overrides,
+  };
+}
+
+test('프로젝트 그룹 허브 지시문에는 orca worktree create 가 없고 create-session 안내가 있다', () => {
+  for (const kind of PRESET_KINDS) {
+    const prompt = hubInitialPrompt(makeProjectHub({ preset: kind }));
+    assert.ok(!prompt.includes('orca worktree create'), `${kind}: orca worktree create 가 들어 있다`);
+    assert.ok(prompt.includes('--action create-session'), `${kind}: create-session 안내 누락`);
+  }
+  const text = hubSystemPrompt(makeProjectHub());
+  for (const part of ['--role planner|implementer|reviewer', '--repo', '--target', '--prompt', 'session=<id> name=<표시 이름> worktree=<id>']) {
+    assert.ok(text.includes(part), `create-session 항목 누락: ${part}`);
+  }
+  for (const repo of ['C:/repos/web', 'C:/repos/api']) assert.ok(text.includes(repo), `프로젝트 저장소 목록 누락: ${repo}`);
+});
+
+test('프로젝트 그룹 허브 지시문에는 도구 제한·say 의무·병합 규칙·결정 23 문장이 있다', () => {
+  const text = hubSystemPrompt(makeProjectHub());
+  assert.ok(text.includes('`read`·`edit`·`write` 도구는 앱이 막아 두었다'), '도구 제한 안내 누락');
+  assert.ok(text.includes('bash 로 파일을 읽고 쓰는 방법으로 이 제한을 우회하지 않는다'), '우회 금지 누락');
+  assert.ok(text.includes('say --to 사용자'), 'say --to 사용자 의무 누락');
+  assert.ok(text.includes('say --to Bot'), 'say --to Bot 안내 누락');
+  assert.ok(text.includes('git merge --abort'), '충돌 시 병합 중단 안내 누락');
+  assert.ok(text.includes('사용자가 요청했거나 승인한 뒤에만'), '병합 조건 누락');
+  assert.ok(text.includes('커밋하지 않은 변경이 있는 워크트리도 네가 판단해서 지울 수 있다'), '결정 23 문장 누락');
+  assert.ok(text.includes('--writer hub-session-1'), '허브 세션 id writer 누락');
+  assert.ok(text.includes('--project p_nimbus'), '--project 범위 누락');
+  assert.ok(text.includes('고객-온보딩/허브'), '공백 → - 이름 규칙 예시 누락');
+});
+
+test('프로젝트 없음 그룹 허브 지시문은 이전과 같다: orca worktree create 유지, 사용자 say 규칙·create-session 없음', () => {
+  for (const kind of PRESET_KINDS) {
+    const prompt = hubInitialPrompt(makeContext({ preset: kind }));
+    assert.ok(!prompt.includes('say --to 사용자'), `${kind}: 프로젝트 없음 허브에 say --to 사용자 규칙이 있다`);
+    assert.ok(!prompt.includes('create-session'), `${kind}: 프로젝트 없음 허브에 create-session 이 있다`);
+    assert.ok(!prompt.includes('도구 제한'), `${kind}: 프로젝트 없음 허브에 도구 제한 절이 있다`);
+  }
+  assert.ok(hubInitialPrompt(makeContext({ preset: 'feature' })).includes('orca worktree create'));
+});
+
+test('hubFirstPrompt 는 프리셋 지시 + 첫 요청이고 hubInitialPrompt = 시스템 지시 + 첫 입력이다', () => {
+  for (const ctx of [makeContext({ preset: 'loop', firstPrompt: '보안 검토' }), makeProjectHub({ firstPrompt: '' })]) {
+    const first = hubFirstPrompt(ctx);
+    assert.ok(!first.includes(hubSystemPrompt(ctx)), '첫 입력에 시스템 지시가 섞였다');
+    assert.ok(hubInitialPrompt(ctx).startsWith(hubSystemPrompt(ctx)));
+    assert.ok(hubInitialPrompt(ctx).endsWith(first));
+    assert.ok(first.includes(ctx.firstPrompt.trim() === '' ? MANUAL_WAIT_LINE : `첫 요청: ${ctx.firstPrompt}`));
+  }
+});
+
+test('프로젝트 그룹 허브의 프리셋 지시는 create-session 으로 세션을 만든다', () => {
+  for (const kind of ['feature', 'loop'] as const) {
+    const lines = presetInstruction(kind, true).join('\n');
+    assert.ok(lines.includes('create-session'), `${kind}: create-session 안내 누락`);
+    assert.ok(!lines.includes('orca worktree create'), `${kind}: orca worktree create 가 들어 있다`);
+  }
+  assert.ok(!presetInstruction('manual', true).join('\n').includes('orca worktree create'));
+});
+
+test('봇 지시문: 도구 제한, create-group 사용법, say --to 사용자 의무, 기존 그룹 허브 이름, 병합 규칙', () => {
+  const ctx = makeBot();
+  const text = botSystemPrompt(ctx);
+  assert.ok(text.includes('`read`·`edit`·`write` 도구는 앱이 막아 두었다'), '도구 제한 안내 누락');
+  assert.ok(text.includes('--action create-group'), 'create-group 사용법 누락');
+  assert.ok(text.includes('--preset feature|loop|manual'), '프리셋 인자 누락');
+  assert.ok(text.includes('--prompt "<첫 프롬프트>"'), '첫 프롬프트 인자 누락');
+  assert.ok(text.includes('say --to 사용자'), 'say --to 사용자 의무 누락');
+  assert.ok(text.includes('--to "<그룹>/허브"'), '기존 그룹 허브 이름 누락');
+  assert.ok(text.includes('git merge --abort'), '병합 규칙 누락');
+  assert.ok(text.includes('--project p_nimbus') && text.includes('--writer bot-session-1'), '범위·writer 누락');
+  assert.ok(text.includes(ctx.projectFolder), '프로젝트 폴더 누락');
+  assert.ok(!text.includes('orca worktree create'), '봇 지시문에 orca worktree create 가 있다');
+  assert.ok(botFirstPrompt(ctx).includes('기다려라'), '봇 첫 입력은 요청을 기다린다');
+});
+
+test('역할 세션 지시문: 허브에 결과 보고, 사용자 답은 say --to 사용자, 도구 제한 없음', () => {
+  for (const role of ['planner', 'implementer', 'reviewer'] as const) {
+    const ctx = makeRole({ role });
+    const text = roleSystemPrompt(ctx);
+    assert.ok(text.includes('--to hub-session-1'), `${role}: 허브 세션 id 보고 누락`);
+    assert.ok(text.includes('say --to 사용자'), `${role}: say --to 사용자 누락`);
+    assert.ok(text.includes('--group g_alpha1'), `${role}: --group 누락`);
+    assert.ok(text.includes('구현자2'), `${role}: 표시 이름 누락`);
+    assert.ok(!text.includes('도구는 앱이 막아 두었다'), `${role}: 역할 세션에 도구 제한 안내가 있다`);
+  }
+  assert.equal(roleFirstPrompt('  로그인 화면을 만든다.\n'), '로그인 화면을 만든다.');
 });
