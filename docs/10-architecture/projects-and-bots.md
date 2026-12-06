@@ -116,7 +116,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | 봇 | `command --project <id> --action create-group --value "<그룹 이름>" --preset feature\|loop\|manual --prompt "<첫 프롬프트>"` |
 | 봇 | `say --project <id> --to "<그룹>/허브" --text "…"`, `say --project <id> --to 사용자 --text "…"` |
 | 봇 | `ask --project <id> --header … --question … --option …` |
-| 봇 | `show --project <id>` — 프로젝트 기록, 프로젝트 저장소 경로, 소속 그룹(id·이름·허브 표시 이름·프리셋)과 그룹별 워크트리(id·경로·브랜치), 명령 결과 |
+| 봇 | `show --project <id>` — 프로젝트 기록, 프로젝트 저장소 경로, 소속 그룹(id·이름·허브 표시 이름·프리셋)과 그룹별 워크트리(id·경로·브랜치), 명령 결과 (`--type`·`--status`·`--id` 필터: [[30-specs/SPEC-hub-orchestration]]) |
 | 허브 | `command --group <gid> --action create-session --role planner\|implementer\|reviewer --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"` — 결과 `session=<id> name=<표시 이름> worktree=<id>` |
 | 허브 | `say --project <id> --session <허브 세션 id> --to Bot --text "…"` |
 | 허브·세션 | `say --group <gid> --session <id> --to 사용자 --text "…"` |

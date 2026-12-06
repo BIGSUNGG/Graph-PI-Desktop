@@ -1,7 +1,7 @@
 ---
 type: spec
 status: active
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [hub, preset, harness, chat, goal, list, loop, audit]
 ---
 
@@ -318,6 +318,8 @@ CLI 는 입력을 상태 파일에 쓰기 전에 검증한다. 계약 값(상태
 CLI 는 정상 실행에서 stderr 에 Node 경고를 쓰지 않는다. 에이전트의 도구 출력에는 명령 결과와 오류 문장만 남는다(`src/shared/package.json` 이 공유 계약 모듈을 ES 모듈로 선언한다).
 
 CLI 는 기록자(`--writer`)를 생략하면 Pi 가 도구 실행 환경에 넣는 `PI_SESSION_ID` 를 쓰고, 그 값이 없거나 공백뿐이면 `cli` 를 쓴다. `--session` 을 생략하면 기록자, `say` 의 `--from` 을 생략하면 `--session` 값, `audit skip` 의 `--by` 를 생략하면 기록자를 쓴다. 명시한 값이 항상 우선하므로 허브·자식 세션은 자기 이름으로 기록하려고 `--writer`·`--session` 을 직접 넣지 않아도 된다.
+
+CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--project`) 상태 스냅샷 전체를 JSON 객체로 낸다. `--type <종류>`·`--status <상태>`·`--id <id>` 중 하나라도 주면 스냅샷 대신 주어진 조건을 모두(AND) 만족하는 레코드만 `seq` 순서 JSON 배열로 낸다(맞는 레코드가 없으면 `[]`, 종료 코드 0). `--type` 은 `goal`·`list_item`·`loop`·`audit`·`todo`·`question`·`message`·`command` 중 하나다. `--status` 는 `--type` 이 있으면 그 종류의 상태 값(Goal·Loop·TODO·질문·메시지·명령)이고, 없으면 모든 종류의 상태 값이며, `status` 가 없는 레코드(`list_item`·`audit`)는 `--status` 에 걸리지 않는다. `list_item`·`audit` 에 `--status` 를 함께 주거나 허용 값 밖이거나 비어 있는 필터 값을 주면 사용법 오류(종료 코드 2, 아무것도 기록·생성하지 않음)다. `--project` 의 필터는 프로젝트 저장소의 레코드만 거르고 프로젝트 정의·소속 그룹은 내지 않으며, 프로젝트 정의를 읽지 못하면 필터가 있어도 종료 코드 1 이다. 상태 파일의 스키마 버전이 앱과 다르면 필터 출력은 종료 코드 1 과 사유를 낸다(필터 없는 출력은 그대로다). 필터 출력에는 `warnings` 가 없으므로 읽지 못한 레코드 경고가 필요하면 필터 없이 본다. 허브·봇 지시문은 질문 답변 확인(`--type question --status answered`)과 명령 결과 확인(`--type command`)에 이 필터를 쓴다.
 
 ## 상태·오류 처리
 
