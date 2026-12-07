@@ -5,13 +5,14 @@
  * 대신 목업 인스펙터의 `삭제`(mock/index.html:1778, 2663-2690)를 이 다이얼로그에 모아,
  * 워크트리 삭제는 항상 확인 다이얼로그(`worktree-delete`)를 거치게 한다.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, SelectOption } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
 import { appFolderRepoIds, visibleOrcaProjects } from '../state/project-tree.ts';
 import { ComboSelect } from './ComboSelect.tsx';
 // 순환 import 처럼 보이지만, 이 함수는 클릭 시점에만 쓰인다(모듈 평가 중에는 접근하지 않는다).
 import { openWorktreeDeleteDialog } from './DialogHost.tsx';
+import { usePiModels } from './use-pi-models.ts';
 
 /** `window.api` 는 preload 없이 렌더되는 단위 환경에서 undefined 일 수 있다. */
 function readApi(): GraphPiApi | null {
@@ -48,15 +49,8 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
   const [base, setBase] = useState('main');
   const [parentWorktreeId, setParentWorktreeId] = useState('');
   const [model, setModel] = useState<string>('');
-  const [models, setModels] = useState<SelectOption[]>([]);
-  // 모델 목록은 새 세션 다이얼로그와 같은 출처(Pi 설정)를 쓴다.
-  useEffect(() => {
-    const client = readApi();
-    if (client === null) return;
-    void client.invoke('models:list', undefined).then((options) => {
-      setModels(options);
-    });
-  }, []);
+  // 모델 목록은 앱 설정·새 세션 다이얼로그와 같은 출처(`pi --list-models`)를 쓴다. 빈 값 = pi 기본값이라 목록을 읽는 중이거나 못 읽어도 만들기를 막지 않는다.
+  const models = usePiModels();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -178,13 +172,23 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
               <ComboSelect
                 label="모델"
                 value={model}
-                options={models}
-                placeholder={models.length === 0 ? '모델 목록 없음' : '기본 모델'}
-                emptyLabel="기본 모델"
+                options={models.kind === 'ready' ? models.ids.map((id) => ({ value: id, label: id })) : []}
+                placeholder="pi 기본값"
+                emptyLabel="pi 기본값"
                 onChange={(next) => {
                   setModel(next);
                 }}
               />
+              {models.kind === 'loading' ? (
+                <p className="hintx" id="dlg-wt-models-loading" role="status">
+                  모델 목록을 읽는 중입니다…
+                </p>
+              ) : null}
+              {models.kind === 'failed' ? (
+                <p className="move-err" role="alert">
+                  모델 목록을 불러오지 못했습니다: {models.error}
+                </p>
+              ) : null}
             </div>
             <div className="field">
               <span className="lbl">부모 워크트리</span>

@@ -2,12 +2,12 @@
  * 앱 설정 다이얼로그 — 목업 `settingsDialog`(mock/index.html `#settings-open`, scene role-models)와 같은 구조:
  * `역할별 모델` 표(봇·허브·기획자·구현자·리뷰어 × 모델·사고 수준) + 안내 문구. 결정 12.
  *
- * - 모델 목록은 `models:pi`(`pi --list-models`)로 읽는다. 처음 읽을 때는 오래 걸릴 수 있어(Electron 첫 실행 약 21초)
+ * - 모델 목록은 `usePiModels`(`models:pi`, `pi --list-models`; 새 세션·워크트리 추가 대화상자와 같은 출처)로 읽는다. 처음 읽을 때는 오래 걸릴 수 있어(Electron 첫 실행 약 21초)
  *   다이얼로그를 막지 않고 `모델 목록을 읽는 중입니다…`만 보인다. 메인이 첫 성공 결과를 캐시한다.
  * - 목록을 못 읽어도 이미 저장한 모델 값은 선택지에 남겨 저장 때 지워지지 않게 한다. 실패 사유는 `role="alert"` 로 알린다.
  * - 비워 두면(`pi 기본값`·`기본값`) 그 슬롯은 null 이고 pi 가 기본 모델을 쓴다. 저장은 5칸을 통째로 보낸다.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import {
   ROLE_SLOTS,
   THINKING_LEVELS,
@@ -16,6 +16,7 @@ import {
   type ThinkingLevel,
 } from '../../../shared/contract/index.ts';
 import { useApp, useDispatch } from '../state/hooks.ts';
+import { usePiModels } from './use-pi-models.ts';
 
 const ROLE_LABELS: Record<RoleSlot, string> = {
   bot: '봇',
@@ -24,11 +25,6 @@ const ROLE_LABELS: Record<RoleSlot, string> = {
   implementer: '구현자',
   reviewer: '리뷰어',
 };
-
-type ModelList =
-  | { kind: 'loading' }
-  | { kind: 'ready'; ids: readonly string[] }
-  | { kind: 'failed'; error: string };
 
 /** 저장소 객체를 건드리지 않게 열 때 한 번 복사한다(draft 는 저장을 눌러야 반영된다). */
 function cloneRoleModels(source: RoleModels): RoleModels {
@@ -45,30 +41,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
   const { settings } = useApp();
   const actions = useDispatch();
   const [draft, setDraft] = useState<RoleModels>(() => cloneRoleModels(settings.roleModels));
-  const [list, setList] = useState<ModelList>({ kind: 'loading' });
+  const list = usePiModels();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const api = window.api;
-    if (api === undefined) {
-      setList({ kind: 'failed', error: '앱 API 를 사용할 수 없습니다' });
-      return;
-    }
-    let alive = true;
-    api
-      .invoke('models:pi', undefined)
-      .then((result) => {
-        if (!alive) return;
-        setList(result.ok ? { kind: 'ready', ids: result.models.map((model) => model.id) } : { kind: 'failed', error: result.error });
-      })
-      .catch(() => {
-        if (alive) setList({ kind: 'failed', error: '모델 목록을 읽지 못했습니다' });
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const ids = list.kind === 'ready' ? list.ids : [];
 

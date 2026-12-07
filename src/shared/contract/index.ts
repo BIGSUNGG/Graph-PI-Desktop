@@ -145,9 +145,7 @@ export type IpcRequests = {
   'group:delete': { req: DeleteGroupRequest; res: MutationResult };
   'group:delete-preview': { req: GroupDeletePreviewRequest; res: GroupDeletePreviewResult };
 
-  /** Pi 설정(`~/.pi/agent/models-store.json`)에서 읽은 모델 목록. 읽지 못하면 빈 배열. */
-  'models:list': { req: void; res: SelectOption[] };
-  /** `pi --list-models` 로 읽은 역할별 모델 후보(설정 대화상자). 첫 성공 결과는 캐시된다. 실패는 결과 객체. */
+  /** `pi --list-models` 로 읽은 모델 후보(앱 설정·새 세션·워크트리 추가 대화상자 공통). 첫 성공 결과는 캐시된다. 실패는 결과 객체. */
   'models:pi': { req: void; res: PiModelsResult };
 
   /** 프로젝트 만들기·편집·봇 다시 시작(결정 9·10·11). 실패는 결과 객체. */
@@ -231,14 +229,7 @@ export const PRESETS: readonly PresetMeta[] = [
   },
 ];
 
-export const MODELS: readonly string[] = [
-  'anthropic/claude-sonnet-4.5',
-  'openai/gpt-5',
-  'google/gemini-2.5-pro',
-  'opencode-go/deepseek-v4.1-flash',
-];
-
-// 값까지 함께 내보낸다: PRESETS·MODELS·PRESET_KINDS·DEFAULT_SETTINGS·EMPTY_* 는 런타임 값이다.
+// 값까지 함께 내보낸다: PRESETS·PRESET_KINDS·DEFAULT_SETTINGS·EMPTY_* 는 런타임 값이다.
 export * from './app.ts';
 export * from './orca.ts';
 export * from './pi.ts';

@@ -5,8 +5,8 @@
  */
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../shared/contract/index.ts';
-import { MODELS } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
+import { usePiModels } from './use-pi-models.ts';
 
 /** `window.api` 는 preload 없이 렌더되는 단위 환경에서 undefined 일 수 있다. */
 function readApi(): GraphPiApi | null {
@@ -41,7 +41,9 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
       ? null
       : (worktrees.find((entry) => entry.id === selectedWorktreeId) ?? null);
   const [title, setTitle] = useState('');
-  const [model, setModel] = useState<string>(MODELS[0] ?? '');
+  // 빈 값 = pi 기본값(`pi:start` 의 `model: null`). 모델 목록을 읽는 중이거나 못 읽어도 시작을 막지 않는다.
+  const [model, setModel] = useState('');
+  const models = usePiModels();
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,12 +119,25 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
                 setModel(event.target.value);
               }}
             >
-              {MODELS.map((entry) => (
-                <option key={entry} value={entry}>
-                  {entry}
-                </option>
-              ))}
+              <option value="">pi 기본값</option>
+              {models.kind === 'ready'
+                ? models.ids.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))
+                : null}
             </select>
+            {models.kind === 'loading' ? (
+              <p className="hintx" id="dlg-s-models-loading" role="status">
+                모델 목록을 읽는 중입니다…
+              </p>
+            ) : null}
+            {models.kind === 'failed' ? (
+              <p className="move-err" role="alert">
+                모델 목록을 불러오지 못했습니다: {models.error}
+              </p>
+            ) : null}
           </div>
 
           <div className="field">

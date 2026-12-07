@@ -53,7 +53,7 @@ import { botsServiceDeps } from './bots/wire.ts';
 import type { CreateCommandDeps } from './harness/create-commands.ts';
 import { resumePrompt, resumeSession } from './harness/resume.ts';
 import { deliveryInputFor, deliveryText, planDelivery } from './pi/messages.ts';
-import { listPiModels, readModelOptions } from './pi/models.ts';
+import { listPiModels } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
 import { createRef, refTarget } from './refs/create.ts';
 import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
@@ -784,8 +784,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // ── 검색 인덱스 ───────────────────────────────────────────────
   handle('history:list', (query: HistoryListQuery) => index.list(query));
   handle('history:search', async (query: HistorySearchQuery): Promise<HistorySearchResult> => index.search(query));
-  /** 모델 선택지 — Pi 설정에서 읽는다(없으면 빈 배열, 렌더러는 그대로 빈 목록을 보여준다). */
-  handle('models:list', () => readModelOptions());
+  /** 모델 선택지 — `pi --list-models`. 앱 설정·새 세션·워크트리 추가 대화상자가 같이 쓴다(UX-15). */
   handle('models:pi', () => listPiModels());
 
   // ── 프로젝트 ──────────────────────────────────────────────────
