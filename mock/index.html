@@ -2768,7 +2768,7 @@
 
   // UX-12: 앱은 대화상자를 열 때 main 이 그 워크트리의 git status 를 읽어 돌려준다(`worktree:changes`). 목업은 짧은 지연 뒤 목업 데이터(dirty·unchecked)로 세 상태를 보인다.
   function worktreeChangesNotice(wt) {
-    // 이 확인 대화상자의 삭제(worktree:remove)는 --force 를 쓰지 않아 미커밋 변경이 있으면 Orca 가 삭제를 거부할 수 있다. 그래서 "사라진다" 가 아니라 "거부될 수 있다" 로 알린다. 프로젝트 삭제와 허브 삭제는 미커밋 변경을 강제로 지울 수 있다(SPEC-bots 결정 16·23).
+    // 이 확인 대화상자의 삭제(worktree:remove)는 --force 를 쓰지 않아 미커밋 변경이 있으면 Orca 가 삭제를 거부할 수 있다. 그래서 "사라진다" 가 아니라 "거부될 수 있다" 로 알린다. 프로젝트 삭제와 허브 삭제는 미커밋 변경을 강제로 지울 수 있다(허브는 SPEC-bots 결정 23·36, 프로젝트는 src/main/projects/delete.ts).
     if (wt.unchecked) return '<div class="warn">미커밋 변경을 확인하지 못했습니다(' + esc(wt.unchecked) + '). 변경이 있으면 삭제가 거부될 수 있습니다.</div>';
     if (wt.dirty) return '<div class="warn">미커밋 변경이 있습니다. 이 상태에서는 삭제가 거부될 수 있으니 먼저 커밋하거나 정리하세요.</div>';
     return '';
