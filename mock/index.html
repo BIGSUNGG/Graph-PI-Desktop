@@ -2541,6 +2541,8 @@
   }
 
   function dfield(label, control) { return '<label class="field"><span class="lbl">' + label + '</span>' + control + '</label>'; }
+  // UX-14: 워크트리 추가의 레포지토리 선택은 Orca 에서 숨긴 저장소를 뺀 목록이다(시나리오·스모크가 남긴 저장소가 기본값이 되지 않게).
+  function pickableRepos() { return M.orcaRepos.filter(function (r) { return !r.hidden; }).map(function (r) { return r.name; }); }
   function dopts(list, selected) { return list.map(function (v) { return '<option' + (v === selected ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join(''); }
 
   function groupEditDialog(gid) {
@@ -2755,7 +2757,7 @@
       if (tab === 'new') {
         return head + tabs + '<div class="form">'
           + '<div class="grid2">'
-          + dfield('레포지토리', '<select id="dlg-wtrepo">' + dopts(M.repos, state.repo) + '</select>')
+          + dfield('레포지토리', '<select id="dlg-wtrepo">' + dopts(pickableRepos(), state.repo) + '</select>')
           + dfield('이름', '<input id="dlg-wt" placeholder="예: billing-api">')
           + '</div><div class="grid2">'
           + dfield('브랜치', '<input id="dlg-wtbranch" placeholder="비우면 feature/&lt;이름&gt;">')

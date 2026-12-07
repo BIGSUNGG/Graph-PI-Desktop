@@ -5,6 +5,11 @@ window.MOCK = {
   product: "Nimbus",
   workspacesRoot: "C:\\Users\\DAESUNG\\orca\\workspaces",
   repos: ["web", "api", "worker", "infra", "shared", "docs"],
+  // UX-14: Orca 에 등록된 저장소(`orca repo list`). hidden 은 Orca 에서 숨긴 저장소(`hiddenAt`)라 워크트리 추가의 레포지토리 목록에 나오지 않는다.
+  orcaRepos: [
+    { name: "web" }, { name: "api" }, { name: "worker" }, { name: "infra" }, { name: "shared" }, { name: "docs" },
+    { name: "smoke-run-7f3a", hidden: true }, { name: "scenario-tmp", hidden: true }
+  ],
   bases: ["main", "develop"],
   models: [
     "anthropic/claude-sonnet-4.5",

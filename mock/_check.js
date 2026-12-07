@@ -360,6 +360,16 @@ if (sessFailGroup && deleteFailGroup && sessFailGroup.id === deleteFailGroup.id)
 for (const f of ['if (location.hash === "#first-run") { M.projects = []; M.groups = []; M.worktrees = []; M.sessions = []; }', 'function viewAtStartup(saved) { return M.projects.length === 0 && M.groups.length === 0 ? "bots" : saved; }', 'state.view = viewAtStartup("board");', '프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.<br><button class="btn primary" type="button" data-act="project-new">새 프로젝트</button>']) if (!js.includes(f)) errs.push('missing UX-13 hook ' + f);
 if (!/state\.view = viewAtStartup\("board"\);\s*refreshAll\(\);/.test(js)) errs.push('UX-13: the start view must be chosen by viewAtStartup before the first render (refreshAll)');
 if (M.groups.some((g) => g.id === 'first-run' || g.id === 'harness-missing')) errs.push('UX-13: group ids must not collide with the #first-run / #harness-missing hashes');
+// UX-14: 워크트리 추가의 레포지토리 선택은 Orca 에서 숨긴 저장소(orcaRepos 의 hidden)를 뺀 목록이다(규칙은 docs/30-specs/SPEC-graph-pi-ade.md §6 3항).
+for (const f of ['function pickableRepos() { return M.orcaRepos.filter(function (r) { return !r.hidden; })', "dopts(pickableRepos(), state.repo)"]) if (!js.includes(f)) errs.push('missing UX-14 hook ' + f);
+if (js.includes('dopts(M.repos, state.repo)')) errs.push('UX-14: the new worktree repository select must not list M.repos directly (hidden repositories would show)');
+if (!Array.isArray(M.orcaRepos)) errs.push('UX-14: M.orcaRepos missing');
+else {
+  const shown = M.orcaRepos.filter((r) => !r.hidden).map((r) => r.name);
+  if (JSON.stringify(shown) !== JSON.stringify(M.repos)) errs.push('UX-14: the visible orcaRepos must be exactly M.repos (' + shown.join(',') + ')');
+  if (!M.orcaRepos.some((r) => r.hidden)) errs.push('UX-14: need a hidden Orca repository so the exclusion is visible in the mock');
+  if (M.orcaRepos.some((r) => r.hidden && M.repos.includes(r.name))) errs.push('UX-14: a hidden Orca repository must not also be in M.repos');
+}
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
