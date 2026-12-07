@@ -371,9 +371,17 @@ else {
   if (M.orcaRepos.some((r) => r.hidden && M.repos.includes(r.name))) errs.push('UX-14: a hidden Orca repository must not also be in M.repos');
 }
 // UX-15: 새 세션·워크트리 추가의 모델 선택은 설정과 같은 목록(M.piModels = `pi --list-models`)이고 첫 선택지 `pi 기본값`(값 "")이 기본이다(규칙은 docs/30-specs/SPEC-graph-pi-ade.md 결정표 `모델 목록`).
-for (const f of [`<select id="dlg-smodel"><option value="">pi 기본값</option>' + M.piModels.map(`, `<select id="dlg-wtmodel"><option value="">pi 기본값</option>' + dopts(M.piModels, '')`, `model: $('dlg-wtmodel').value || 'pi 기본값'`, `model: $("dlg-smodel").value || "pi 기본값"`]) if (!js.includes(f)) errs.push('missing UX-15 hook ' + f);
+for (const f of [`<select id="dlg-smodel" aria-describedby="dlg-s-models-status dlg-s-models-error"><option value="">pi 기본값</option>' + (mst.loading || mst.failed ? [] : M.piModels).map(`, `<select id="dlg-wtmodel" aria-label="모델" aria-describedby="dlg-wt-models-status dlg-wt-models-error"><option value="">pi 기본값</option>' + dopts(mst.loading || mst.failed ? [] : M.piModels, '')`, `model: $('dlg-wtmodel').value || 'pi 기본값'`, `model: $("dlg-smodel").value || "pi 기본값"`]) if (!js.includes(f)) errs.push('missing UX-15 hook ' + f);
 for (const f of ['M.models.map', 'dopts(M.models', '|| M.models[0]']) if (js.includes(f)) errs.push('UX-15: the session and worktree dialogs must list M.piModels, not ' + f);
 if (!Array.isArray(M.piModels) || M.piModels.length === 0) errs.push('UX-15: M.piModels must be a non-empty list');
+// UX-15 후속: 새 세션·워크트리 추가 대화상자도 앱 설정처럼 모델 목록 읽는 중(role="status")·실패(role="alert") 상태를 그린다. 문구는 앱·설정 목업과 같고(설정 + 공용 modelsNote), 두 대화상자가 같은 modelsNote·예시 버튼을 쓴다.
+const LOADING_TEXT = '모델 목록을 읽는 중입니다…';
+const FAILED_TEXT = '모델 목록을 불러오지 못했습니다: pi 실행 파일을 찾을 수 없습니다';
+for (const [name, text] of [['loading', LOADING_TEXT], ['failed', FAILED_TEXT]]) {
+  const n = js.split(text).length - 1;
+  if (n !== 2) errs.push('UX-15: the ' + name + ' text must appear exactly twice (settings dialog + modelsNote), found ' + n);
+}
+for (const f of [`id="' + p + '-models-status" role="status"`, `id="' + p + '-models-error" role="alert"`, `modelsNote("dlg-s", mst)`, `modelsNote('dlg-wt', mst)`, `modelsDemo("dlg-s", mst)`, `modelsDemo('dlg-wt', mst)`, `bindModelsDemo("dlg-s", mst, redrawModels)`, `bindModelsDemo('dlg-wt', mst, redrawModels)`]) if (!js.includes(f)) errs.push('missing UX-15 state hook ' + f);
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
