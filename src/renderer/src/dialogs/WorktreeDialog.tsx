@@ -175,17 +175,17 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                 options={models.kind === 'ready' ? models.ids.map((id) => ({ value: id, label: id })) : []}
                 placeholder="pi 기본값"
                 emptyLabel="pi 기본값"
+                describedBy="dlg-wt-models-status dlg-wt-models-error"
                 onChange={(next) => {
                   setModel(next);
                 }}
               />
-              {models.kind === 'loading' ? (
-                <p className="hintx" id="dlg-wt-models-loading" role="status">
-                  모델 목록을 읽는 중입니다…
-                </p>
-              ) : null}
+              {/* 읽는 중 안내(role="status")는 자리를 항상 두고 문구만 바꾼다(SessionDialog 와 같다). */}
+              <p className="hintx" id="dlg-wt-models-status" role="status">
+                {models.kind === 'loading' ? '모델 목록을 읽는 중입니다…' : ''}
+              </p>
               {models.kind === 'failed' ? (
-                <p className="move-err" role="alert">
+                <p className="move-err" id="dlg-wt-models-error" role="alert">
                   모델 목록을 불러오지 못했습니다: {models.error}
                 </p>
               ) : null}

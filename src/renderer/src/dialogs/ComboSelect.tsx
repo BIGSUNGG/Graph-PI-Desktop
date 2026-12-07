@@ -15,6 +15,8 @@ export function ComboSelect(props: {
   placeholder?: string;
   /** 목록 맨 위에 두는 '지정 안 함' 선택지. 값은 ''. */
   emptyLabel?: string;
+  /** 버튼의 `aria-describedby`(칸 아래 상태·오류 문구 id, 공백으로 여럿). */
+  describedBy?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -86,6 +88,7 @@ export function ComboSelect(props: {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={props.label}
+        aria-describedby={props.describedBy}
         onClick={() => {
           setOpen((was) => !was);
         }}

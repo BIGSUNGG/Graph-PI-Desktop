@@ -114,6 +114,7 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
             </label>
             <select
               id="dlg-s-model"
+              aria-describedby="dlg-s-models-status dlg-s-models-error"
               value={model}
               onChange={(event) => {
                 setModel(event.target.value);
@@ -128,13 +129,12 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
                   ))
                 : null}
             </select>
-            {models.kind === 'loading' ? (
-              <p className="hintx" id="dlg-s-models-loading" role="status">
-                모델 목록을 읽는 중입니다…
-              </p>
-            ) : null}
+            {/* 읽는 중 안내(role="status")는 자리를 항상 두고 문구만 바꾼다 — 나중에 끼워 넣은 라이브 영역은 스크린리더가 놓칠 수 있다. */}
+            <p className="hintx" id="dlg-s-models-status" role="status">
+              {models.kind === 'loading' ? '모델 목록을 읽는 중입니다…' : ''}
+            </p>
             {models.kind === 'failed' ? (
-              <p className="move-err" role="alert">
+              <p className="move-err" id="dlg-s-models-error" role="alert">
                 모델 목록을 불러오지 못했습니다: {models.error}
               </p>
             ) : null}
