@@ -776,6 +776,8 @@
 (function () {
   "use strict";
   var M = window.MOCK;
+  /* 첫 실행(SPEC-bots 빈 상태 표): `#first-run` 은 프로젝트·그룹이 하나도 없는 데이터로 시작한다. 다른 해시(`#harness-missing`, 그룹 id)와 겹치지 않는다. */
+  if (location.hash === "#first-run") { M.projects = []; M.groups = []; M.worktrees = []; M.sessions = []; }
   var LOOP_LABEL = { idle: "대기", running: "실행 중", waiting: "응답 대기", paused: "일시정지", done: "완료", stopped: "중단" };
   function $(id) { return document.getElementById(id); }
   function esc(t) {
@@ -810,8 +812,8 @@
   };
 
   var state = {
-    view: "board", selected: { type: null, id: null }, chat: M.sessions[0].id,
-    group: (M.groups.filter(function (g) { return "#" + g.id === location.hash; })[0] || M.groups[0]).id,
+    view: "board", selected: { type: null, id: null }, chat: (M.sessions[0] || {}).id || null,
+    group: (M.groups.filter(function (g) { return "#" + g.id === location.hash; })[0] || M.groups[0] || {}).id || null,
     closed: {}, histOpen: {}, orca: true, harnessMissing: location.hash === "#harness-missing", dismissed: {},
     run: M.runs[0].id, worker: M.workers[0].id, query: "", range: "30", results: null, indexed: 0,
     zoom: 1, vx: 0, vy: 0, boardW: 0, boardH: 0, nodePts: [], pan: null, dragMoved: false, _lastGroup: null,
@@ -3838,7 +3840,10 @@
   $("project-new").onclick = projectCreateDialog;
   $("settings-open").onclick = settingsDialog;
   banner();
-  setView("board");
+  /* 시작 화면: 프로젝트도 그룹도 하나도 없으면 저장된 화면이 무엇이든 Bots 로 시작한다. 하나라도 있으면 저장된 화면(목업에서는 보드)을 쓴다. */
+  function viewAtStartup(saved) { return M.projects.length === 0 && M.groups.length === 0 ? "bots" : saved; }
+  state.view = viewAtStartup("board");
+  refreshAll();
 })();
 </script>
 </body>

@@ -356,6 +356,10 @@ if (!sessFailGroup) errs.push('UX-10: need a group whose running sessions could 
 if (!deleteFailGroup) errs.push('UX-10: need a group whose delete fails after its worktrees are removed (deleteFail)');
 else if (!M.worktrees.some((w) => w.group === deleteFailGroup.id && !w.orcaMissing) || M.worktrees.some((w) => w.group === deleteFailGroup.id && w.removeFail)) errs.push('UX-10: the deleteFail group needs worktrees that all delete fine (no removeFail), so only the group fails');
 if (sessFailGroup && deleteFailGroup && sessFailGroup.id === deleteFailGroup.id) errs.push('UX-10: sessionsFail and deleteFail must be on different groups so each state can be seen on its own');
+// UX-13: 프로젝트·그룹이 하나도 없는 첫 실행은 저장된 화면이 무엇이든 Bots 로 시작해 빈 상태와 `새 프로젝트` 를 보인다. `#first-run` 해시가 그 데이터(프로젝트·그룹 없음)를 만든다.
+for (const f of ['if (location.hash === "#first-run") { M.projects = []; M.groups = []; M.worktrees = []; M.sessions = []; }', 'function viewAtStartup(saved) { return M.projects.length === 0 && M.groups.length === 0 ? "bots" : saved; }', 'state.view = viewAtStartup("board");', '프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.<br><button class="btn primary" type="button" data-act="project-new">새 프로젝트</button>']) if (!js.includes(f)) errs.push('missing UX-13 hook ' + f);
+if (!/state\.view = viewAtStartup\("board"\);\s*refreshAll\(\);/.test(js)) errs.push('UX-13: the start view must be chosen by viewAtStartup before the first render (refreshAll)');
+if (M.groups.some((g) => g.id === 'first-run' || g.id === 'harness-missing')) errs.push('UX-13: group ids must not collide with the #first-run / #harness-missing hashes');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
