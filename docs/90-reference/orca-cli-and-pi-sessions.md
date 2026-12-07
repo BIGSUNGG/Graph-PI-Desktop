@@ -1,7 +1,7 @@
 ---
 type: reference
 status: active
-updated: 2026-11-17
+updated: 2026-12-07
 tags: [orca, pi, cli]
 ---
 
@@ -53,6 +53,7 @@ tags: [orca, pi, cli]
 - `task-list` 와 `gate-list` 는 Run 바인딩이 없으면 `run_required` 오류를 낸다. `--run <run_id>` 를 명시해야 한다.
 - `agent launch --help` 는 `--agent` 허용 값을 나열하지 않는다. 예시는 `codex`, `claude` 뿐이다. 2026-11-22에 `orca agent launch --agent pi --worktree path:C:/Projects/Graph-PI-Desktop --json` 을 실행해 `ok:true`, `outcome.kind:"terminal"`, `receipt.reason:"user_default"` 를 확인했고 세션 JSONL이 생겼다. 따라서 `pi` 는 유효한 에이전트 id이고 기본 설정에서 터미널 표면으로 뜼다. 채팅 표면 가능 여부는 확인하지 않았다.
 - `--surface chat` 은 에이전트가 채팅을 지원하지 않으면 터미널로 대체된다. 대체 여부는 `outcome.kind`, `receipt.detail` 로 알려준다.
+- `worktree rm` 은 `--force` 가 없으면 미커밋 변경을 지우지 않는 쪽이다. 2026-12-07 Orca 1.4.291 에서 `orca worktree rm --help` 를 읽었다: `--force  Remove anyway: discards uncommitted and untracked files and unpushed submodule work, deletes a folder Git no longer tracks, and skips proof that terminals and agent sessions stopped; does not force branch deletion`. 앱은 호출자가 명시할 때만 `--force` 를 넘긴다(`src/main/orca/worktrees.ts:68-74`). 같은 날 작업 지시서에 코디네이터가 실측한 것으로 기록된 `git worktree remove ../wt` 는 미커밋·추적하지 않는 파일이 있으면 `fatal: '../wt' contains modified or untracked files, use --force to delete it`(종료 코드 128)로 거부한다. [미실측] Orca 가 `--force` 없이 변경이 있는 워크트리를 지울 때 내는 거부 문구·종료 코드는 직접 실행해 보지 않았다.
 - Orca CLI는 이벤트 푸시를 제공하지 않는다. 상태 변화는 폴링으로만 관찰된다.
 
 ## Pi 세션 파일
