@@ -2507,6 +2507,7 @@
 
   // UX-15: 새 세션·워크트리 추가의 모델 칸이 pi --list-models 를 읽는 동안·실패했을 때(앱 설정과 같은 문구, 예시 버튼으로 상태를 본다).
   // 읽는 중에는 선택지가 pi 기본값 하나이고 시작·추가는 막지 않는다. 상태 자리(role="status")는 항상 있고 읽는 중에만 문구가 찬다.
+  // 앱은 시작할 때 목록을 미리 읽는다(사용자 결정 2026-12-07). 그래서 실제로는 이 상태를 자주 보지 않는다. 목업은 상태를 예시 버튼으로 보여 준다.
   function modelsNote(p, st) {
     return '<p class="hintx" id="' + p + '-models-status" role="status">' + (st.loading ? "모델 목록을 읽는 중입니다…" : "") + "</p>"
       + (st.failed ? '<p class="move-err" id="' + p + '-models-error" role="alert">모델 목록을 불러오지 못했습니다: pi 실행 파일을 찾을 수 없습니다</p>' : "");
