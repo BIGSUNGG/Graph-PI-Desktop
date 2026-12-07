@@ -15,7 +15,8 @@ tags: [orca, pi, cli]
 
 | 항목 | 값 | 확인 방법 |
 | --- | --- | --- |
-| Orca 설치 버전 | 1.4.259 | `orca agent-context --json` |
+| Orca 설치 버전(JSON 계약 조사 당시) | 1.4.259 | `orca agent-context --json` |
+| Orca 설치 버전(2026-12-07 재확인) | 1.4.291 | `orca --version` 을 2026-12-07 에 직접 실행(출력 `1.4.291`). 아래 `worktree rm --force` 도움말도 이 버전이다 |
 | CLI 스키마 | `schemaVersion: 1`, `commandCount: 334` | 위와 같음 |
 | Pi 세션 포맷 | `version: 3` (세션 헤더 필드) | 세션 JSONL 헤더 확인 |
 | 조사일 | 2026-11-17 | - |
