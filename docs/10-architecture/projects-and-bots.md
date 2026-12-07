@@ -649,6 +649,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - `저장`은 `AppActions.setRoleModels(models)`로 5칸을 통째로 보낸다(`app:settings:set`). 화면의 `settings` 상태는 즉시 바뀐다. 취소는 초안(draft)을 버린다.
 - 목업과 다른 점: (1) 목업의 데모 버튼(`목록 읽는 중 예시`·`목록 실패 예시`)은 화면에 상태를 보여 주려는 장치라 실제 앱에 없다. (2) 목업의 저장 토스트 `역할별 모델 저장 — 새로 시작하는 세션부터 적용됩니다`는 실제 앱에 토스트 구성요소가 없어 넣지 않았다(저장하면 대화상자가 닫히고, 적용 시점은 대화상자 안내 문구가 알린다). 토스트는 띄우지 않는 것으로 결정 25가 확정했다. (3) `.role-grid`·`.rg-h`·`.move-err` CSS를 목업에서 `src/renderer/src/styles/mock.css`로 옮겼다.
 - e2e `e2e/role-models.spec.ts`는 `GP_PI_BIN`이 가짜 `cli.js`(2초 뒤 표 출력)를 가리켜 pi 없이 돌린다. 실패 시나리오는 없는 파일 + 빈 `APPDATA`로 경로를 못 찾게 한다.
+- 새 세션·워크트리 추가 대화상자도 같은 목록을 읽으므로(UX-15) `e2e/project-fixture.ts` `launchProjectApp` 과 `e2e/dialog-focus.spec.ts` 는 `GP_PI_BIN` 을 `writeFakePiCli` 가 만든 즉시 답하는 가짜 `cli.js` 로 둔다(호출 쪽 `env` 가 덮어쓴다). `e2e/model-lists.spec.ts` 는 신호 파일이 생길 때까지 표를 내지 않는 가짜로 읽는 중 상태를 시간에 기대지 않고 본다.
 
 ## 구현 단계 기록 (작업 04b, 단위 9~11)
 

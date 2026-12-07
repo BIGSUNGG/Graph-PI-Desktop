@@ -30,6 +30,8 @@ tags: [adr, app-structure, contract, harness]
 - 렌더러·메인·하네스·테스트가 모두 여기만 import 한다. 계약을 복제하면 필드가 갈라진다(과거 삭제된 프로토타입이 이 문제로 재사용 불가였다).
 - `index.ts` 는 `export *` 로 타입과 **값**(`PRESETS`, `MODELS`, `PRESET_KINDS`, `DEFAULT_SETTINGS`, `EMPTY_*`)을 함께 내보낸다. `export type *` 로 두면 런타임 값이 사라져 렌더러가 컴파일되지 않는다(실제로 한 번 깨졌다).
 
+(2026-12-07 UX-15 에서 `MODELS` 를 지웠다. 모델 목록은 `models:pi` 다.)
+
 ### 3) 데이터는 `~/.graph-pi/data/` 하나
 
 | 파일 | 내용 | 쓰는 주체 |
