@@ -77,7 +77,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 
 | 모듈 | 변경 |
 | --- | --- |
-| `shell/ViewSwitch.tsx`, `App.tsx`, `shell/…` | `Bots` 버튼을 목록 맨 위에 추가, `ViewId`에 `'bots'`, `VIEWS`(`state/store.ts:23`) 갱신. 기본 화면은 보드 유지 |
+| `shell/ViewSwitch.tsx`, `App.tsx`, `shell/…` | `Bots` 버튼을 목록 맨 위에 추가, `ViewId`에 `'bots'`, `VIEWS`(`state/store.ts:23`) 갱신. 기본 화면은 보드 유지(프로젝트·그룹이 모두 없으면 시작 때 Bots: 판단은 `state/start-view.ts` `viewAtStartup`, 규칙은 [[30-specs/SPEC-bots]] 오류 표 UX-13 행) |
 | `views/BotsView.tsx` (신규) | 방 머리, 줄 목록, 질문 카드(`chat/QuestionCards.tsx`가 받는 목록 인자 확장), 입력창과 @ 팝업. 팝업 키보드 규칙은 [[30-specs/SPEC-hub-orchestration]] §9.1 8항이고 `chat/refMenuKeys.ts`의 순수 함수 사용 가능 여부는 구현 때 코드를 읽고 정한다 |
 | `shell/Sidebar.tsx` | 섹션 머리 `프로젝트`, 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음` 구역. `새 그룹` 버튼(`:208-212` 근처) 삭제. `deleting`이 있는 프로젝트 행에 `삭제 실패 · 다시 시도`를 보이고 누르면 삭제 대화상자를 새 미리보기로 연다. 앱이 만든 폴더 저장소는 목록에서 뺀다 |
 | `dialogs/ProjectDialog.tsx`, `ProjectDeleteDialog.tsx`, `SettingsDialog.tsx`, `GroupEditDialog.tsx` (신규) | 목업의 대화상자를 구현한다. `ProjectDeleteDialog`는 `project:delete`가 `changed`를 돌려주면 닫지 않고 새 `preview`로 다시 그리며 이름 입력칸을 비운다. `GroupEditDialog`는 `그룹 이름`·`프로젝트` 선택·`메모`·`그룹 삭제` 버튼을 가지고 `부모 저장소` 입력은 `프로젝트 없음` 그룹에만 보인다(결정 24. 앱에는 지금 그룹 편집 대화상자가 없다: `Sidebar.tsx:268` `.grp-more`는 장식, `group:delete`는 UI 없는 IPC [코드]). 새 이름은 `validateGroupName`(같은 프로젝트 안 유일)으로 검사한다. `WorktreeDialog`의 저장소 목록에서 앱이 만든 폴더 저장소는 뺀다 |
