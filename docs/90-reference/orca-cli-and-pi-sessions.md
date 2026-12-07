@@ -32,7 +32,7 @@ tags: [orca, pi, cli]
 
 | 목적 | 명령 | 실측 결과 |
 | --- | --- | --- |
-| 프로젝트 목록 | `orca project list --json` | `projects[]` (`id`, `displayName`, `kind`, `sourceRepoIds`, `createdAt`, `updatedAt`, `badgeColor`; 2026-12-07 Orca 1.4.291 실측). 경로·저장소를 숨겼는지는 없다 |
+| 프로젝트 목록 | `orca project list --json` | `projects[]` (`id`, `displayName`, `kind`, `sourceRepoIds`, `createdAt`, `updatedAt`, `badgeColor`는 80개 모두, `repoIcon`·`providerIdentity`·`gitRemoteIdentity` 는 11개에만; 2026-12-07 Orca 1.4.291 실측). 경로·저장소를 숨겼는지는 없다 |
 | 저장소 목록 | `orca repo list --json` | `repos[]` (`id`, `path`, `displayName`, `kind`, `addedAt`, 숨긴 저장소에만 `hiddenAt`(epoch ms 숫자); 2026-12-07 Orca 1.4.291 실측) |
 | 저장소 등록 | `orca repo add --path <path> [--kind git\|folder]` | 등록 성공 |
 | 저장소 숨김 | `orca repo hide` / `orca repo unhide` | 사용 가능 |
