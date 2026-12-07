@@ -256,7 +256,7 @@ tags: [ux, ax, a11y, audit]
 | UX-10 | 목업 `08f16a8`·`e1092c0`, 코드+테스트 `49f51be`·`eddfce2`·`0712a55`·`d962ead` | 규칙은 [[30-specs/SPEC-graph-pi-ade]] `### 6` 8항(그룹 삭제 문단)과 오류 표 `그룹 삭제 중 워크트리 삭제 실패`. 증거: `e2e/group-delete.spec.ts` 10건(미커밋 행 표시·실행 중 세션 수·둘째 워크트리 삭제 거부 시 지운 것·남은 것 문구와 셋째 미호출·다시 삭제하면 이어서 지움·선택돼 있던 그룹을 지우면 남은 그룹 선택·저장·마지막 그룹을 지우면 선택 비움·마지막 그룹을 지운 뒤 다른 프로젝트의 봇이 새 그룹을 만들면 그 그룹 선택·저장·보던 프로젝트 유지(저장된 `lastProjectId` 가 그대로, 봇 명령 경로로 그룹을 만듦)·낡은 저장 그룹 id 로 그룹 0개에서 시작해도 나중에 만든 그룹 선택·저장·3초 동기화 뒤 삭제의 사이드바 유령 행 없음·확인을 여는 것만으로 허브를 띄우지 않음)과 단위 `src/renderer/src/dialogs/group-delete.test.ts`·`worktree-changes.test.ts`·`src/renderer/src/state/group-ids.test.ts`·`selected-group.test.ts`·`src/main/projects/group-delete-preview.test.ts`. 게이트(`d962ead`): `npm test` 887 pass / 0 fail, 지정 spec 3개(`group-delete`·`bots-project-sidebar`·`bots-room`) 25 passed / 0 failed, 전체 playwright 96 passed / 1 skipped / 0 failed, `node mock/_check.js` PASS ids=89. 상세·기준 실패 증거·되돌려 본 증거·결정은 [[50-worklog/2026-12/2026-12-07]] `UX-10 그룹 삭제: 미커밋·실행 중 세션 경고와 부분 실패` | PASS(Haiku 3차, 1·2차 FAIL 은 후속 `eddfce2`·`0712a55`·`d962ead` 로 고침). 코디네이터 확인(`bf3e545`): build 0, 전체 playwright 96 passed / 1 skipped / 0 failed(`group-delete.spec.ts` 10건 ok), `npm test` 887 / 0, mock PASS ids=89 |
 | UX-13 | 목업 `22cbb6f`, 코드+테스트 `1d49ba5`, 리뷰 후속 코드+테스트 `6d4684c` | 규칙은 [[30-specs/SPEC-bots]] `상태·오류 처리` 표 `프로젝트·그룹이 하나도 없는 채로 앱을 시작함` 행에만 있다. 증거: 새 `e2e/first-run.spec.ts` 4건(빈 데이터 폴더로 시작하면 Bots 탭이 활성이고 `새 프로젝트` 버튼이 보이며 보드 빈 그룹 안내·배너가 없고 누르면 대화상자가 열리고 저장된 화면이 `bots` 로 바뀜·저장된 화면이 보드여도 프로젝트·그룹이 없으면 Bots·프로젝트만 있으면 보드를 유지하고 설정을 바꾸지 않음·`프로젝트 없음` 그룹만 있어도 같음)과 단위 `src/renderer/src/state/start-view.test.ts` 3건. 리뷰 후속(`6d4684c`)으로 적재 중에 사용자가 누른 탭을 시작 규칙과 읽어 온 설정이 덮지 않게 했고 e2e 2건·단위 2건을 더했다(승인된 규칙에 한 문장 추가, 같은 SPEC 행). 기준 코드에서 앞의 2건이 `Locator: locator('#view-bots').getByRole('button', { name: '새 프로젝트' })` `Expected: visible` `Error: element(s) not found` 로 실패하고 나머지 2건은 통과한다. 빈 데이터로 시작하던 기존 e2e 8건이 보드 시작을 가정해 실패해 고쳤다(보드 탭을 눌러 연다, 단언은 그대로). 게이트(`6d4684c`): `npm test` 892 pass / 0 fail, `npm run build` exit 0, 전체 playwright 102 passed / 1 skipped / 0 failed, `node mock/_check.js` PASS ids=89. 상세·되돌려 본 증거는 [[50-worklog/2026-12/2026-12-07]] `UX-13 첫 실행 기본 화면`과 `리뷰 후속 수정 (UX-13)` | PASS(Haiku 2차, 높음·중간 0. 1차 PASS 낮음 7 중 L2·L3·L4·L6·L7 을 `6d4684c`·`a93fae2` 로 처리, 2차 낮음 4 중 규칙 문장 잔여는 코디네이터가 고침, 나머지는 `리뷰 후속 관측 (UX-13)`). 코디네이터 확인(`a93fae2`): build 0, playwright 102 passed / 1 skipped / 0 failed, npm test 892/0, mock PASS ids=89 |
 | UX-14 | 목업 `9b614b4`, 코드+테스트 `bc9d30d`, 리뷰 후속 코드+테스트 `86afbbe`·`ccbce94` | 규칙은 [[30-specs/SPEC-graph-pi-ade]] `### 6` 3항에만 있다. 증거: 단위 `src/renderer/src/state/project-tree.test.ts` 2건(숨긴 저장소만 가진 프로젝트가 빠지는 계약 테스트 포함)·`src/main/orca/types.test.ts` 3건(`hiddenAt` 해석, 숨김 표시 부착, 숨기지 않은 첫 저장소 선택)과 `e2e/dialog-focus.spec.ts` 새 1건(숨긴 프로젝트가 목록에 없고 기본값도 아님). 숨긴 저장소 판정을 빼면(= 기준 동작) 단위 2건과 e2e 1건이 실패한다. e2e 실패 문구는 `Locator: …locator('.combo-val')` `Expected substring: "mixed-service"` `Received string: "smoke-run-7f3a · C:/repo/smoke-run-7f3a"` 이고, 첫 보이는 저장소 선택을 `repoIds[0]` 로 되돌리면 단위 1건이 `actual: 'r-hidden'` `expected: 'r-shown'` 으로 실패한다. 리뷰 후속(`86afbbe`)으로 `hiddenAt: 0` 을 보이는 저장소로 읽고, `repo list` 가 한 번 실패해도 직전 숨김 정보를 쓰며, 같은 `repoIds?.[0]` 를 쓰던 허브 `create-session`·프로젝트 서비스 조회도 숨기지 않은 첫 저장소를 쓰게 했다(단위 5건 추가). 재리뷰 후속(`ccbce94`)으로 `repo list` 가 성공하면 `project list` 가 실패해도 숨김 기억을 갱신하고, `repos` 배열이 없는 성공 응답은 기억을 지우지 않게 했다(단위 1건 추가·1건 보강). 게이트(`ccbce94` 기준): `npm test` 903 pass / 0 fail, `npm run build` exit 0, `node mock/_check.js` PASS ids=89. 전체 `npx playwright test` 는 UI 변경이 없어 이번 후속에서 돌리지 않았고, 코디네이터가 `2d265b0` 에서 103 passed / 1 skipped / 0 failed 로 확인했다. 상세는 [[50-worklog/2026-12/2026-12-07]] `UX-14 숨긴 Orca 저장소 노출` | PASS(Haiku 2차, 높음·중간 0. 1차 FAIL 중간 1(`hiddenAt` 0) 과 낮음 6 은 `86afbbe`·`2d265b0`, 2차 낮음 5 는 `ccbce94`·`f4e87a6` 로 고침. 남은 관측은 `리뷰 후속 관측 (UX-14)`). 코디네이터 확인(`f4e87a6`): build 0, playwright 103 passed / 1 skipped / 0 failed, npm test 903/0, mock PASS ids=89 |
-| UX-15 | 목업 `362fa61`, 코드+테스트 `487832e`, 리뷰 후속 목업 `9de3534`, 리뷰 후속 코드+테스트 `c302db6`, 재리뷰 후속 목업 `2478eb0`, 시작 때 미리 읽기 코드+테스트 `8b004ae` | 규칙은 [[30-specs/SPEC-graph-pi-ade]] 결정표 `모델 목록` 행에만 있다. 증거: 새 `e2e/model-lists.spec.ts` 3건(리뷰 후속으로 5건: 새 세션·워크트리 추가 요청 모델이 기본 `null`·선택 id 임을 확인, 상태 자리·`aria-describedby` 확인, 가짜 pi 는 신호 파일을 기다림. 아래는 원 3건 설명)(가짜 `pi --list-models` 표를 2초 늦게 내는 `GP_PI_BIN` 으로 새 세션 `<select>` 와 워크트리 추가 콤보의 선택지가 표와 정확히 같고 첫 선택이 `pi 기본값` 임, 읽는 중에도 시작·추가가 켜져 있음, pi 를 못 찾으면 `모델 목록을 불러오지 못했습니다: pi 실행 파일을 찾을 수 없습니다` 가 두 대화상자에 `role="alert"` 로 뜨고 선택지는 `pi 기본값` 하나임). 기준 동작(목업만 바꾼 `362fa61`)에서는 3건이 모두 실패했다: `Locator: locator('#dlg-s-models-loading')` `Expected: "모델 목록을 읽는 중입니다…"` `element(s) not found`. 새 세션 목록을 옛 고정 4개로 되돌리면 새 세션 테스트가 `Expected` 에 없는 `anthropic/claude-sonnet-4.5` 외 3개가 `Received` 에 더해져 실패한다(변이). `grep -rn "MODELS\|models:list" src/renderer/src/dialogs` 결과 없음. 게이트: `npm test` 903 pass / 0 fail, `npm run build` exit 0, `node mock/_check.js` PASS ids=89, `npx playwright test e2e/model-lists.spec.ts e2e/role-models.spec.ts e2e/dialog-focus.spec.ts` 11 passed. 전체 playwright 는 이 작업자가 돌리지 않았다. 리뷰 후속 게이트(`c302db6`): `npm test` 903 pass / 0 fail, `npm run build` exit 0, 전체 `npx playwright test` 108 passed / 1 skipped / 0 failed, `node mock/_check.js` PASS ids=91. 사용자 확인 2026-12-07: 목업 화면을 그대로 두고 앱 시작 때 목록을 한 번 미리 읽기로 했다(`8b004ae`, 새 e2e 1건 + 전역 가짜 pi, `void listPiModels()` 를 지우면 `Expected: 1` `Received: 0` 으로 실패). 게이트(`8b004ae`): `npm test` 903 pass / 0 fail, `npm run build` exit 0, 전체 `npx playwright test` 109 passed / 1 skipped / 0 failed, `node mock/_check.js` PASS ids=91. 상세는 [[50-worklog/2026-12/2026-12-07]] `UX-15 모델 목록 출처 통일` 의 `리뷰 후속 수정 (UX-15)`·`사용자 확인과 시작 때 미리 읽기 (UX-15)` | 대기 |
+| UX-15 | 목업 `362fa61`, 코드+테스트 `487832e`, 리뷰 후속 목업 `9de3534`, 리뷰 후속 코드+테스트 `c302db6`, 재리뷰 후속 목업 `2478eb0`, 시작 때 미리 읽기 코드+테스트 `8b004ae` | 규칙은 [[30-specs/SPEC-graph-pi-ade]] 결정표 `모델 목록` 행에만 있다. 증거: 새 `e2e/model-lists.spec.ts` 3건(리뷰 후속으로 5건: 새 세션·워크트리 추가 요청 모델이 기본 `null`·선택 id 임을 확인, 상태 자리·`aria-describedby` 확인, 가짜 pi 는 신호 파일을 기다림. 아래는 원 3건 설명)(가짜 `pi --list-models` 표를 2초 늦게 내는 `GP_PI_BIN` 으로 새 세션 `<select>` 와 워크트리 추가 콤보의 선택지가 표와 정확히 같고 첫 선택이 `pi 기본값` 임, 읽는 중에도 시작·추가가 켜져 있음, pi 를 못 찾으면 `모델 목록을 불러오지 못했습니다: pi 실행 파일을 찾을 수 없습니다` 가 두 대화상자에 `role="alert"` 로 뜨고 선택지는 `pi 기본값` 하나임). 기준 동작(목업만 바꾼 `362fa61`)에서는 3건이 모두 실패했다: `Locator: locator('#dlg-s-models-loading')` `Expected: "모델 목록을 읽는 중입니다…"` `element(s) not found`. 새 세션 목록을 옛 고정 4개로 되돌리면 새 세션 테스트가 `Expected` 에 없는 `anthropic/claude-sonnet-4.5` 외 3개가 `Received` 에 더해져 실패한다(변이). `grep -rn "MODELS\|models:list" src/renderer/src/dialogs` 결과 없음. 게이트: `npm test` 903 pass / 0 fail, `npm run build` exit 0, `node mock/_check.js` PASS ids=89, `npx playwright test e2e/model-lists.spec.ts e2e/role-models.spec.ts e2e/dialog-focus.spec.ts` 11 passed. 전체 playwright 는 이 작업자가 돌리지 않았다. 리뷰 후속 게이트(`c302db6`): `npm test` 903 pass / 0 fail, `npm run build` exit 0, 전체 `npx playwright test` 108 passed / 1 skipped / 0 failed, `node mock/_check.js` PASS ids=91. 사용자 확인 2026-12-07: 목업 화면을 그대로 두고 앱 시작 때 목록을 한 번 미리 읽기로 했다(`8b004ae`, 새 e2e 1건 + 전역 가짜 pi, `void listPiModels()` 를 지우면 `Expected: 1` `Received: 0` 으로 실패). 게이트(`8b004ae`): `npm test` 903 pass / 0 fail, `npm run build` exit 0, 전체 `npx playwright test` 109 passed / 1 skipped / 0 failed, `node mock/_check.js` PASS ids=91. 상세는 [[50-worklog/2026-12/2026-12-07]] `UX-15 모델 목록 출처 통일` 의 `리뷰 후속 수정 (UX-15)`·`사용자 확인과 시작 때 미리 읽기 (UX-15)` | PASS(Haiku 3차: 높음 0·중간 1 — 문서 중복은 코디네이터가 고쳤다. 1차 FAIL(목업 상태 누락 등)·2차 FAIL(지시 원문 미확인·목업 선택 초기화)은 후속으로 고쳤다. 코디네이터 게이트(`b75f582`): `npm test` 903 pass / 0 fail, `npm run build` exit 0, 전체 `npx playwright test` 109 passed / 1 skipped / 0 failed, `node mock/_check.js` PASS ids=91) |
 
 #### 리뷰 후속 관측 (UX-11)
 
@@ -314,7 +314,7 @@ tags: [ux, ax, a11y, audit]
 - 천장 경로 표기(낮음, 추정): `GIT_CEILING_DIRECTORIES` 에 넘기는 부모 경로는 realpath 가 아니다. 정션·짧은 이름·드라이브 문자 대소문자 차이로 git 이 천장을 다른 경로로 보면 빈 `.git` 폴더에서 위쪽 저장소를 읽는 틈이 다시 열릴 수 있다. 재현하지 않았다.
 - 테스트 공백(낮음): gitdir 이 천장 바깥에 있는 워크트리, `delete-wire.ts` 의 실행 실패(code -1) 문구 변화(`git: ` 접두가 빠짐), 폴더 없음(`absent`) e2e 는 단언하지 않는다. 실제 git 테스트 일부는 영어 git 문구(`not a git repository`)에 기대어 번역된 git 에서 실패할 수 있다.
 - 프로젝트 삭제의 다른 git 호출(낮음, 범위 밖): `src/main/projects/delete-wire.ts` 의 브랜치 조회·삭제 `git -C <repoPath>` 는 천장을 쓰지 않는다. 저장소 경로는 사용자가 등록한 git 저장소라 위험은 작다.
-- 목업 사용자 확인(낮음): 목업을 사용자에게 열어 확인받지 않았다. 사용자 지시(2026-12-06, 질문 없이 자율 결정하고 이유를 기록)에 따른 것이고 저장소 안에는 그 지시의 원문이 없다.
+- 목업 사용자 확인: 2026-12-07 사용자가 확인했다(아래 `사용자 확인과 결정 (2026-12-07)`).
 
 #### 리뷰 후속 관측 (UX-10)
 
@@ -326,7 +326,7 @@ tags: [ux, ax, a11y, audit]
 - 미리보기 스캔 비용(낮음): `group:delete-preview` 는 열 때마다 세션 폴더를 새로 훑고 스캔 캐시를 갱신한다. 사용자 상태는 바꾸지 않는다.
 - 테스트 공백(낮음): 프로젝트 삭제로 여러 그룹이 한 번에 빠지는 경우의 선택 이동 e2e 가 없다. `mock/_check.js` 는 새 목업 상태를 문자열 포함으로만 본다. e2e 의 `HARNESS_CLI` 경로가 `process.cwd()` 에 기댄다.
 - Orca 실제 거부 문구(낮음): 부분 실패 문구의 거부 사유는 가짜 Orca 로만 확인했다. 실제 Orca 가 미커밋 워크트리 삭제를 거부할 때의 문구는 재지 않았다([[90-reference/ux-ax-audit]] `리뷰 후속 관측 (UX-12)` 와 같은 한계).
-- 목업 사용자 확인(낮음): 목업을 사용자에게 열어 확인받지 않았다. 사용자 지시(2026-12-06, 질문 없이 자율 결정하고 이유를 기록)에 따른 것이다.
+- 목업 사용자 확인: 2026-12-07 사용자가 확인했다(아래 `사용자 확인과 결정 (2026-12-07)`).
 
 #### 리뷰 후속 관측 (UX-13)
 
@@ -340,7 +340,7 @@ tags: [ux, ax, a11y, audit]
 - 설정 적재의 다른 필드(낮음, 기존): 적재 중 바꾼 다른 설정 필드는 읽어 온 옛 값에 덮일 수 있다. 이번에는 화면(view)만 지켰다.
 - 읽기 실패 시 Bots 로 시작(낮음): `groups.json`·`projects.json` 을 읽지 못하면 목록이 비어 시작 규칙이 Bots 로 옮기고 저장한다. 데이터는 지우지 않고, 실패는 main 콘솔에만 남는다.
 - 범위 밖: 실행 중 마지막 프로젝트·그룹을 지워도 화면을 옮기지 않는다. 프로젝트는 있고 그룹이 없을 때의 보드 빈 상태는 다루지 않았다.
-- 목업 사용자 확인(낮음): 목업을 사용자에게 열어 확인받지 않았다. 사용자 지시(2026-12-06, 질문 없이 자율 결정하고 이유를 기록)에 따른 것이다.
+- 목업 사용자 확인: 2026-12-07 사용자가 확인했다(아래 `사용자 확인과 결정 (2026-12-07)`).
 
 #### 리뷰 후속 관측 (UX-14)
 
@@ -351,7 +351,23 @@ tags: [ux, ax, a11y, audit]
 - 첫 성공 전 창(낮음): 앱을 켠 뒤 `repo list` 가 한 번도 성공하지 못하면 숨긴 프로젝트가 목록에 보인다.
 - 폴링 비용(낮음): 폴링과 워크트리 생성마다 `repo list` 를 한 번 더 부른다(`project list` 와 병렬). 기준 시간을 재지 않았다.
 - 테스트 공백(낮음): `listProjectsWithHidden` 래퍼와 `create-wire.ts` `resolveRepoId` 는 단위 테스트가 없다. 조합과 경로 매칭은 순수 함수로 고정했다. e2e 는 스냅샷 픽스처의 `hiddenRepoIds` 를 손으로 적어 main 의 `repo list` 읽기를 거치지 않는다.
-- 목업 사용자 확인(낮음): 목업을 사용자에게 열어 확인받지 않았다. 사용자 지시(2026-12-06, 질문 없이 자율 결정하고 이유를 기록)에 따른 것이다.
+- 목업 사용자 확인: 2026-12-07 사용자가 확인했다(아래 `사용자 확인과 결정 (2026-12-07)`).
+
+#### 리뷰 후속 관측 (UX-15)
+
+- 새 세션에서 고른 모델이 실행에 쓰이지 않고(`src/main/orca/agents.ts` 가 pi 에 `--model` 을 붙이지 않음), 워크트리 추가의 모델 칸은 어디에도 쓰이지 않는다(`worktree:create` 가 `model` 을 버림). 사용자 결정으로 목록 항목 `후속-새세션모델`·`후속-워크트리시작` 이 됐다.
+- 빈 표 캐시(낮음): pi 가 exit 0 으로 표 없이 끝나면 빈 목록이 성공으로 캐시돼 앱을 다시 켤 때까지 `pi 기본값` 만 보인다(`src/main/pi/models.ts`). 시작 때 미리 읽기로 사용자 동작 없이 굳는다. 실제 pi 가 그런 출력을 내는지는 확인하지 않았다.
+- 시작 직후 대화상자(낮음): 첫 읽기가 끝나기 전(Electron 첫 실행 약 21초)에 열면 읽는 중 문구가 여전히 보인다. 시작에서 열기까지의 시간은 재지 않았다.
+- 테스트 공백(낮음): 시작 중 열린 대화상자가 진행 중 읽기에 합류해 호출이 한 번이라는 것, 시작 때 실패한 뒤 대화상자에서 다시 읽는 것은 e2e 가 없고 단위 `src/main/pi/models.test.ts` 가 맡는다. `mock/_check.js` 의 모델 선택 유지 검사는 문자열 포함만 본다.
+- 문서·주석(낮음): `docs/10-architecture/mvp-app-and-harness.md` 의 `IPC 22채널` 수는 낡았다. 미리 읽기 설명이 `src/main/index.ts`·`use-pi-models.ts`·목업·`e2e/model-lists.spec.ts` 주석에 짧게 되풀이된다. 목업은 `pi 기본값` 으로 만든 세션의 모델 칸에 그 글자를 그대로 적는다.
+
+#### 사용자 확인과 결정 (2026-12-07)
+
+사용자가 돌아와 질문 도구 사용을 다시 허용했다(2026-12-06 의 자율 결정 지시를 대신한다).
+
+- 목업 확인: AI-04 질문 배지, UX-07 검색, UX-12 워크트리 삭제, UX-10 그룹 삭제, UX-14 숨긴 저장소, UX-02 배너, UX-13 첫 실행 목업을 캡처로 보고 모두 그대로 확정했다. UX-15 목업은 확정하면서 앱 시작 때 목록 미리 읽기를 더했다.
+- 위 리뷰 후속 관측 중 목록 항목으로 올린 것: `후속-세션터미널`(UX-11 워크트리당 터미널 기록), `후속-끝난세션전송`(UX-11 전송 전 상태 검사), `후속-낡은터미널`(UX-11), `후속-입력초안`(UX-07 화면 전환 초안 소실), `후속-미커밋표시`(UX-12 사이드바·보드), `후속-배너깜박임`(UX-02 일시 실패), `후속-첫실행깜박임`(UX-13), `후속-버전불일치배지`(AI-04), `후속-삭제중질문수`(AI-04), `후속-새세션모델`·`후속-워크트리시작`(UX-15). 나머지는 관측으로 둔다.
+- 새 기능 요청: 봇·허브가 워크트리 없이 질문용 세션(질의자)을 만드는 기능을 목록 항목 `질의자세션` 으로 올렸다. 기획 결정은 그 항목이 [[30-specs/SPEC-bots]] 에 적는다.
 
 ### 항목으로 올리지 않은 관측
 
