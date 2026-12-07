@@ -4,12 +4,23 @@
  */
 import type { OrcaProject, OrcaWorktree } from '../../shared/contract/orca.ts'
 import { orcaJson, type OrcaRunResult } from './cli.ts'
-import { pickProjects, pickRepoId, pickWorktrees } from './types.ts'
+import { pickHiddenRepoIds, pickProjects, pickRepoId, pickWorktrees, withHiddenRepoIds } from './types.ts'
 
-export async function listProjects(): Promise<OrcaRunResult<OrcaProject[]>> {
-  const res = await orcaJson<unknown>(['project', 'list'])
+/**
+ * `project list` 에 `repo list` 로 알아낸 숨긴 저장소 표시를 더한다(UX-14). `project list` 에는 숨김 정보가 없다(실측).
+ * `repo list` 를 못 읽어도 프로젝트 목록은 돌려준다(숨긴 저장소를 거르지 못할 뿐이다).
+ */
+export async function listProjectsWithHidden(): Promise<OrcaRunResult<OrcaProject[]>> {
+  const [res, repos] = await Promise.all([orcaJson<unknown>(['project', 'list']), orcaJson<unknown>(['repo', 'list'])])
   if (!res.ok) return res
   const projects = pickProjects(res.result)
+  return { ok: true, result: repos.ok ? withHiddenRepoIds(projects, pickHiddenRepoIds(repos.result)) : projects }
+}
+
+export async function listProjects(): Promise<OrcaRunResult<OrcaProject[]>> {
+  const listed = await listProjectsWithHidden()
+  if (!listed.ok) return listed
+  const projects = listed.result
   // 실측: `project list` 응답에는 filesystem 경로가 없다. 저장소 루트 워크트리에서 채운다.
   if (projects.some((project) => project.path === '')) {
     const worktrees = await orcaJson<unknown>(['worktree', 'list'])

@@ -4,7 +4,8 @@
  */
 import type { OrcaWorktree } from '../../shared/contract/orca.ts'
 import { orcaJson, type OrcaRunResult } from './cli.ts'
-import { isRecord, pickProjects, pickWorktree, pickWorktrees } from './types.ts'
+import { listProjectsWithHidden } from './projects.ts'
+import { firstVisibleRepoId, isRecord, pickWorktree, pickWorktrees } from './types.ts'
 
 export type CreateWorktreeInput = {
   /** Orca selector(id 또는 `path:…`)를 그대로 받는다. */
@@ -28,15 +29,14 @@ function firstWorktree(raw: unknown): OrcaWorktree | null {
 
 /**
  * `--repo` 선택자는 repo id 를 받는다. 앱은 project id 를 들고 있으므로 먼저 옮긴다.
- * 순서: project list 의 sourceRepoIds → worktree list 의 repoId → 원본 값.
+ * 순서: project list 의 sourceRepoIds 중 숨기지 않은 첫 저장소 → worktree list 의 repoId → 원본 값.
  */
 async function resolveRepoSelector(selector: string): Promise<string> {
-  const projects = await orcaJson<unknown>(['project', 'list'])
+  const projects = await listProjectsWithHidden()
   if (projects.ok) {
-    const hit = pickProjects(projects.result).find(
-      (project) => project.id === selector || project.displayName === selector
-    )
-    const repoId = hit?.repoIds?.[0]
+    const hit = projects.result.find((project) => project.id === selector || project.displayName === selector)
+    // 숨긴 저장소를 건너뛴다(UX-14): 숨긴 저장소와 보이는 저장소를 함께 가진 프로젝트도 보이는 쪽에 만든다.
+    const repoId = hit === undefined ? undefined : firstVisibleRepoId(hit)
     if (repoId !== undefined && repoId !== '') return repoId
   }
   const trees = await orcaJson<unknown>(['worktree', 'list'])

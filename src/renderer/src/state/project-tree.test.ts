@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { GroupSummary } from '../../../shared/contract/app.ts';
 import type { Project } from '../../../shared/contract/bots.ts';
 import type { OrcaWorktree } from '../../../shared/contract/orca.ts';
-import { appFolderRepoIds, buildProjectTree, isAppFolderProject, projectFlag, projectIdOfGroup, visibleOrcaProjects, visibleOrcaWorktrees } from './project-tree.ts';
+import { appFolderRepoIds, buildProjectTree, isAppFolderProject, isHiddenOrcaProject, projectFlag, projectIdOfGroup, visibleOrcaProjects, visibleOrcaWorktrees } from './project-tree.ts';
 
 const project = (id: string, over: Partial<Project> = {}): Project => ({
   id,
@@ -77,4 +77,30 @@ test('projectFlag: 삭제 중·삭제 실패·봇 없음일 때만 표시한다'
   assert.deepEqual(projectFlag(project('p', { botTerminalId: null })), { title: '봇 시작 실패' });
   assert.deepEqual(projectFlag(project('p', { deleting: { startedAt: 's', lastError: null } })), { title: '삭제 중' });
   assert.deepEqual(projectFlag(project('p', { deleting: { startedAt: 's', lastError: '삭제하지 못했습니다: x' } })), { title: '삭제 실패' });
+});
+
+test('visibleOrcaProjects: Orca 에서 숨긴 저장소만 가진 프로젝트는 빠지고, 하나라도 보이는 저장소가 있거나 저장소를 모르면 남는다(UX-14)', () => {
+  const none = new Set<string>();
+  const projects = [
+    { id: 'hidden-only', repoIds: ['r-h1', 'r-h2'], hiddenRepoIds: ['r-h1', 'r-h2'] },
+    { id: 'mixed', repoIds: ['r-h3', 'r-v1'], hiddenRepoIds: ['r-h3'] },
+    { id: 'visible', repoIds: ['r-v2'] },
+    { id: 'unknown-repos' },
+    { id: 'empty-repos', repoIds: [], hiddenRepoIds: [] },
+  ];
+  assert.deepEqual(visibleOrcaProjects(projects, none).map((p) => p.id), ['mixed', 'visible', 'unknown-repos', 'empty-repos']);
+  assert.equal(isHiddenOrcaProject({ repoIds: ['r'], hiddenRepoIds: ['r'] }), true);
+  assert.equal(isHiddenOrcaProject({ repoIds: ['r'], hiddenRepoIds: [] }), false);
+  assert.equal(isHiddenOrcaProject({ repoIds: ['r'] }), false);
+  assert.equal(isHiddenOrcaProject({ repoIds: [], hiddenRepoIds: ['r'] }), false);
+});
+
+test('visibleOrcaProjects: 앱 폴더 저장소 제외와 숨긴 저장소 제외는 함께 적용된다(UX-14)', () => {
+  const hidden = new Set(['r-hub']);
+  const projects = [
+    { id: 'app', repoIds: ['r-hub'] },
+    { id: 'orca-hidden', repoIds: ['r-x'], hiddenRepoIds: ['r-x'] },
+    { id: 'ok', repoIds: ['r-ok'] },
+  ];
+  assert.deepEqual(visibleOrcaProjects(projects, hidden).map((p) => p.id), ['ok']);
 });

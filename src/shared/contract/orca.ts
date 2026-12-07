@@ -14,6 +14,11 @@ export type OrcaProject = {
   path: string;
   /** `project list` 의 sourceRepoIds. 워크트리 생성의 `--repo` 선택자는 이 값(repo id)이다. */
   repoIds?: string[];
+  /**
+   * `repoIds` 중 Orca 에서 숨긴 저장소(`orca repo list` 의 `hiddenAt`, `project list` 에는 없다 — 2026-12-07 실측). 숨긴 것이 없거나
+   * `repo list` 를 읽지 못했으면 없다. 저장소 선택 목록에서 `repoIds` 가 모두 여기 있는 프로젝트를 뺀다.
+   */
+  hiddenRepoIds?: string[];
 };
 
 /** `orca worktree list/create` 의 result.worktrees[] 원소. branch 는 `refs/heads/` 를 제거한 값. */

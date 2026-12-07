@@ -45,9 +45,15 @@ export function isAppFolderProject(project: Pick<OrcaProject, 'id' | 'repoIds'>,
   return hidden.has(project.id) || (project.repoIds ?? []).some((id) => hidden.has(id));
 }
 
-/** 저장소 선택 목록에서 앱이 만든 폴더 저장소를 뺀다. */
-export function visibleOrcaProjects<T extends Pick<OrcaProject, 'id' | 'repoIds'>>(projects: readonly T[], hidden: ReadonlySet<string>): T[] {
-  return projects.filter((project) => !isAppFolderProject(project, hidden));
+/** Orca 프로젝트의 저장소가 모두 Orca 에서 숨긴 저장소인지(UX-14). 저장소를 모르거나 하나라도 보이면 숨긴 프로젝트가 아니다. */
+export function isHiddenOrcaProject(project: Pick<OrcaProject, 'repoIds' | 'hiddenRepoIds'>): boolean {
+  const repoIds = project.repoIds ?? [];
+  return repoIds.length > 0 && repoIds.every((id) => project.hiddenRepoIds?.includes(id) === true);
+}
+
+/** 저장소 선택 목록에서 앱이 만든 폴더 저장소와 Orca 에서 숨긴 저장소를 뺀다. */
+export function visibleOrcaProjects<T extends Pick<OrcaProject, 'id' | 'repoIds' | 'hiddenRepoIds'>>(projects: readonly T[], hidden: ReadonlySet<string>): T[] {
+  return projects.filter((project) => !isAppFolderProject(project, hidden) && !isHiddenOrcaProject(project));
 }
 
 /**

@@ -284,3 +284,42 @@ test('워크트리 추가: 레포지토리 콤보는 클릭하면 목록이 열�
     await close(launched)
   }
 })
+
+test('워크트리 추가: Orca 에서 숨긴 저장소만 가진 프로젝트는 레포지토리 목록에 없고 기본값도 되지 않는다(UX-14)', async () => {
+  const launched = await launch((base) => {
+    const fixture = join(base, 'orca.json')
+    // `repo list` 의 hiddenAt 이 있던 저장소는 `hiddenRepoIds` 로 온다. 숨긴 프로젝트를 목록 맨 앞에 둬 기본값 후보가 되게 한다.
+    writeFileSync(
+      fixture,
+      JSON.stringify({
+        reachable: true,
+        projects: [
+          { id: 'p-hidden', displayName: 'smoke-run-7f3a', path: 'C:/repo/smoke-run-7f3a', repoIds: ['r-1'], hiddenRepoIds: ['r-1'] },
+          { id: 'p-mixed', displayName: 'mixed-service', path: 'C:/repo/mixed-service', repoIds: ['r-2', 'r-3'], hiddenRepoIds: ['r-2'] },
+          { id: 'p-shown', displayName: 'shown-api', path: 'C:/repo/shown-api', repoIds: ['r-4'] },
+        ],
+        worktrees: [],
+        orchestration: null,
+      }),
+    )
+    return { GP_ORCA_FIXTURE: fixture }
+  })
+  const { page } = launched
+  try {
+    await openBoardAfterFirstRun(page)
+    await page.getByRole('button', { name: '워크트리', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible({ timeout: 20_000 })
+
+    const combo = dialog.locator('.field', { hasText: '레포지토리' }).locator('.combo')
+    // 기본 선택은 보이는 첫 프로젝트다(숨긴 저장소가 아니다).
+    await expect(combo.locator('.combo-val')).toContainText('mixed-service')
+    await combo.locator('.combo-btn').click()
+    await expect(combo.locator('.combo-item')).toHaveCount(2)
+    await expect(combo.locator('.combo-item', { hasText: 'smoke-run-7f3a' })).toHaveCount(0)
+    await expect(combo.locator('.combo-item', { hasText: 'mixed-service' })).toHaveCount(1)
+    await expect(combo.locator('.combo-item', { hasText: 'shown-api' })).toHaveCount(1)
+  } finally {
+    await close(launched)
+  }
+})

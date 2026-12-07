@@ -16,6 +16,9 @@ import type {
 /** `orca project list` result 원형. 실측 필드는 `id`, `name`, `kind`, `addedAt`. */
 export type OrcaProjectListRaw = { projects?: unknown }
 
+/** `orca repo list` result 원형. 실측 필드는 `id`, `path`, `displayName`, `kind`, 그리고 숨긴 저장소에만 있는 `hiddenAt`(epoch ms). */
+export type OrcaRepoListRaw = { repos?: unknown }
+
 /** `orca worktree list` result 원형. 실측 필드는 `id`, `branch`, `baseRef`, `repoId`, `path`. */
 export type OrcaWorktreeListRaw = { worktrees?: unknown }
 
@@ -131,6 +134,31 @@ function pickProject(raw: unknown): OrcaProject | null {
     ? raw['sourceRepoIds'].filter((value): value is string => typeof value === 'string')
     : undefined
   return { id, displayName, path, repoIds }
+}
+
+/** `repo list` 에서 Orca 가 숨긴 저장소 id 를 모은다. `hiddenAt` 이 없거나 null 이면 보이는 저장소다. 모르는 모양은 빈 집합이다. */
+export function pickHiddenRepoIds(raw: unknown): Set<string> {
+  const hidden = new Set<string>()
+  for (const item of pickArray(raw, 'repos')) {
+    if (!isRecord(item)) continue
+    const id = pickString(item, ['id'])
+    if (id !== null && item['hiddenAt'] !== undefined && item['hiddenAt'] !== null) hidden.add(id)
+  }
+  return hidden
+}
+
+/** 프로젝트마다 `repoIds` 중 숨긴 저장소를 `hiddenRepoIds` 로 붙인다. 숨긴 것이 없으면 필드를 붙이지 않는다. */
+export function withHiddenRepoIds(projects: readonly OrcaProject[], hidden: ReadonlySet<string>): OrcaProject[] {
+  return projects.map((project) => {
+    const hiddenRepoIds = (project.repoIds ?? []).filter((id) => hidden.has(id))
+    return hiddenRepoIds.length === 0 ? project : { ...project, hiddenRepoIds }
+  })
+}
+
+/** 워크트리 생성의 `--repo` 로 쓸 저장소 id: 숨기지 않은 첫 저장소. 모두 숨겼거나 모르면 첫 저장소다(이전 동작). */
+export function firstVisibleRepoId(project: Pick<OrcaProject, 'repoIds' | 'hiddenRepoIds'>): string | undefined {
+  const ids = project.repoIds ?? []
+  return ids.find((id) => project.hiddenRepoIds?.includes(id) !== true) ?? ids[0]
 }
 
 export function pickProjects(raw: unknown): OrcaProject[] {
