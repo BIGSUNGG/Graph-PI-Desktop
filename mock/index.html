@@ -3840,7 +3840,7 @@
   $("project-new").onclick = projectCreateDialog;
   $("settings-open").onclick = settingsDialog;
   banner();
-  /* 시작 화면: 프로젝트도 그룹도 하나도 없으면 저장된 화면이 무엇이든 Bots 로 시작한다. 하나라도 있으면 저장된 화면(목업에서는 보드)을 쓴다. */
+  /* 시작 화면(UX-13). 규칙은 docs/30-specs/SPEC-bots.md 상태·오류 처리 표 UX-13 행. 목업의 저장된 화면은 보드다. */
   function viewAtStartup(saved) { return M.projects.length === 0 && M.groups.length === 0 ? "bots" : saved; }
   state.view = viewAtStartup("board");
   refreshAll();
