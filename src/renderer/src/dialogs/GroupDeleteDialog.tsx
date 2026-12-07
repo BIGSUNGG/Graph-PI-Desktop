@@ -1,22 +1,87 @@
 /**
- * 그룹 삭제 확인 대화상자(목업 `groupDeleteDialog`, 기존 그룹 삭제 기획 = SPEC-graph-pi-ade §6 8번).
+ * 그룹 삭제 확인 대화상자(목업 `groupDeleteDialog`, 기존 그룹 삭제 기획 = SPEC-graph-pi-ade §6 8번, UX-10).
  * `삭제` 를 명시적으로 눌렀을 때만 그룹의 워크트리를 하나씩 `worktree:remove` 로 지우고 `group:delete` 로 그룹을 지운다.
  * 배경 클릭·Esc·취소로 닫히면 아무것도 지우지 않는다. 세션 기록(JSONL)·하네스 상태는 히스토리에 남는다.
- * 실패하면 거기서 멈추고 오류를 보인다(이미 지운 워크트리는 그대로 지워진 상태다). 허브가 시킨 삭제는 이 확인을 건너뛴다(결정 23).
+ * 열릴 때 행 목록을 고정하고(지운 행이 사라지지 않게), 행마다 미커밋 변경(`worktree:changes`)을 확인하고, 그룹의 실행 중 세션은 렌더러가 받아 둔
+ * 세션 목록(`sessionsByGroup`, 3초 동기화가 밀어 준다)에서 센다 — `pi:sessions` 는 허브를 되살리고 지운 그룹을 사이드바에 남기므로 부르지 않는다.
+ * 확인이 끝나기 전에는 `삭제` 를 막는다(세션 목록은 10초 안에 오지 않으면 확인 못 함으로 보이고 막지 않는다). 첫 실패에서 멈추고 지운 것·남은 것을 알리며, 다시 누르면 남은 것부터 이어서 지운다.
+ * 허브가 시킨 삭제는 이 확인을 건너뛴다(결정 23). 규칙은 `group-delete.ts` 에 있다.
  */
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { useApp } from '../state/hooks.ts';
-import { REQUEST_FAILED_MESSAGE, invokeApi } from './invoke.ts';
+import {
+  deleteRowsOf,
+  dirtyWarning,
+  mutationOf,
+  rowMarks,
+  runGroupDelete,
+  runningSessionsWarning,
+  SESSIONS_WAIT_MS,
+  sessionsStateOf,
+  summarizeChanges,
+  uncheckedWarning,
+  type RowMark,
+  type RowOutcomes,
+} from './group-delete.ts';
+import { invokeApi } from './invoke.ts';
+import { readWorktreeChanges, type ChangesState } from './worktree-changes.ts';
 
 export const GROUP_DELETE_OFFLINE_MESSAGE = 'Orca 연결이 없어 삭제할 수 없습니다';
 
+const MARK_CLASS: Record<Exclude<RowMark['kind'], 'checking'>, string> = {
+  missing: 'missing',
+  removed: 'done',
+  failed: 'failed',
+  dirty: 'dirty',
+  unchecked: 'dirty',
+};
+
+function Mark(props: { mark: RowMark }): ReactElement {
+  const { mark } = props;
+  if (mark.kind === 'checking') return <span className="muted">{mark.label}</span>;
+  return (
+    <span className={`pill ${MARK_CLASS[mark.kind]}`} title={mark.title}>
+      <span className="d" />
+      {mark.label}
+    </span>
+  );
+}
+
 export function GroupDeleteDialog(props: { groupId: string; onClose: () => void }): ReactElement {
-  const { status, orca } = useApp();
-  const group = status?.groups.find((entry) => entry.id === props.groupId) ?? null;
+  const { status, orca, sessionsByGroup } = useApp();
+  // 열릴 때 한 번 정한다. 워크트리를 하나 지우면 main 이 그룹에서 연결을 끊고 Orca 스냅샷을 다시 밀어, 매 렌더 계산하면 지운 행이 사라진다.
+  const [snapshot] = useState(() => {
+    const group = status?.groups.find((entry) => entry.id === props.groupId) ?? null;
+    return group === null ? null : { name: group.name, rows: deleteRowsOf(group, orca.worktrees) };
+  });
+  const [changes, setChanges] = useState<Readonly<Record<string, ChangesState>>>({});
+  const [sessionsTimedOut, setSessionsTimedOut] = useState(false);
+  const [outcomes, setOutcomes] = useState<RowOutcomes>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (group === null) {
+  // 열릴 때 한 번만 묻는다(다시 삭제할 때는 묻지 않는다). 언마운트 뒤에 온 답은 버린다.
+  useEffect(() => {
+    if (snapshot === null) return;
+    let current = true;
+    for (const row of snapshot.rows) {
+      if (row.missing) continue;
+      void readWorktreeChanges(props.groupId, row.id).then((result) => {
+        if (current) setChanges((previous) => ({ ...previous, [row.id]: result }));
+      });
+    }
+    return () => {
+      current = false;
+    };
+  }, [snapshot, props.groupId]);
+
+  // 세션 목록이 늦으면 확인 못 함으로 바꾼다. 닫히면 타이머를 걷는다.
+  useEffect(() => {
+    const timer = setTimeout(() => setSessionsTimedOut(true), SESSIONS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (snapshot === null) {
     return (
       <>
         <div className="dlg-body">
@@ -31,12 +96,14 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
     );
   }
 
-  // 선택된 그룹이 아니어도 지울 수 있어야 하므로 보이는 목록이 아니라 그룹이 기록한 워크트리 id 로 찾는다.
-  const rows = group.worktreeIds.map((id) => {
-    const found = orca.worktrees.find((worktree) => worktree.id === id);
-    return { id, name: group.worktreeNames[id] ?? found?.displayName ?? id, branch: found?.branch ?? '', missing: found === undefined };
-  });
+  const { rows } = snapshot;
   const present = rows.filter((row) => !row.missing);
+  const summary = summarizeChanges(rows, changes, outcomes);
+  const sessions = sessionsStateOf(sessionsByGroup[props.groupId], sessionsTimedOut);
+  const checking = summary.checking || sessions === 'checking';
+  const dirtyText = summary.checking ? null : dirtyWarning(summary.dirty);
+  const uncheckedText = summary.checking ? null : uncheckedWarning(summary.unchecked);
+  const sessionsText = runningSessionsWarning(sessions);
 
   const confirmDelete = async (): Promise<void> => {
     if (status !== null && status.orca !== 'ok') {
@@ -45,18 +112,19 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
     }
     setBusy(true);
     setError(null);
-    for (const row of present) {
-      const removed = await invokeApi('worktree:remove', { groupId: group.id, worktreeId: row.id, deleteRunningSessions: false });
-      if (removed === null || !removed.ok) {
-        setBusy(false);
-        setError(removed === null ? REQUEST_FAILED_MESSAGE : (removed.error ?? `워크트리 ${row.name} 을 지우지 못했습니다.`));
-        return;
-      }
-    }
-    const result = await invokeApi('group:delete', { groupId: group.id });
+    // 이전 시도의 실패 표시는 지운다. 이미 지운 행은 건너뛴다.
+    const removed = new Set(Object.keys(outcomes).filter((id) => outcomes[id] === 'removed'));
+    setOutcomes(Object.fromEntries([...removed].map((id) => [id, 'removed' as const])));
+    const result = await runGroupDelete(rows, removed, {
+      removeWorktree: async (worktreeId) =>
+        mutationOf(await invokeApi('worktree:remove', { groupId: props.groupId, worktreeId, deleteRunningSessions: false }), '워크트리를 지우지 못했습니다.'),
+      deleteGroup: async () => mutationOf(await invokeApi('group:delete', { groupId: props.groupId }), '그룹을 삭제하지 못했습니다.'),
+      onRemoved: (worktreeId) => setOutcomes((previous) => ({ ...previous, [worktreeId]: 'removed' })),
+      onFailed: (worktreeId) => setOutcomes((previous) => ({ ...previous, [worktreeId]: 'failed' })),
+    });
     setBusy(false);
-    if (result === null || !result.ok) {
-      setError(result === null ? REQUEST_FAILED_MESSAGE : (result.error ?? '그룹을 삭제하지 못했습니다.'));
+    if (result.kind === 'stopped') {
+      setError(result.message);
       return;
     }
     props.onClose();
@@ -66,32 +134,57 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
     <>
       <div className="dlg-body">
         <p>
-          <b>{group.name}</b> 그룹을 삭제할까요?
+          <b>{snapshot.name}</b> 그룹을 삭제할까요?
         </p>
         <p>이 그룹의 워크트리 {present.length}개가 Orca에서 함께 삭제됩니다. 세션 기록은 히스토리에 남습니다.</p>
         {rows.length === 0 ? (
           <span className="muted">워크트리 없음</span>
         ) : (
-          <div className="del-list">
-            {rows.map((row) => (
-              <div className="del-item" key={row.id}>
-                <span className="d" />
-                <b>{row.name}</b>
-                <span className="mono muted">{row.branch}</span>
-                {row.missing ? (
-                  <span className="pill missing">
-                    <span className="d" />없음
-                  </span>
-                ) : null}
-              </div>
-            ))}
+          <div className="del-list" id="dlg-gdel-list">
+            {rows.map((row) => {
+              const marks = rowMarks(row, changes[row.id], outcomes[row.id]);
+              const flagged = marks.some((mark) => mark.kind === 'dirty' || mark.kind === 'unchecked');
+              return (
+                <div className="del-item" key={row.id}>
+                  <span className={flagged ? 'd dirty' : 'd'} />
+                  <b>{row.name}</b>
+                  <span className="mono muted">{row.branch}</span>
+                  {marks.map((mark) => (
+                    <Mark key={mark.kind} mark={mark} />
+                  ))}
+                </div>
+              );
+            })}
           </div>
         )}
-        {error === null ? null : (
-          <div className="warn" role="alert">
-            {error}
-          </div>
-        )}
+        <div className="stats" id="dlg-gdel-stats">
+          <span className="pill running">
+            <span className="d" />
+            {sessions === 'checking' ? '실행 중 세션 확인 중' : sessions.kind === 'ok' ? `실행 중 세션 ${sessions.running}개` : '실행 중 세션 확인 못 함'}
+          </span>
+          <span className="pill dirty">
+            <span className="d" />
+            {summary.checking ? '미커밋 변경 확인 중' : `미커밋 변경 ${summary.dirty.length}개`}
+          </span>
+          <span className="pill">
+            <span className="d" />
+            {sessions === 'checking' ? '세션 확인 중' : sessions.kind === 'ok' ? `세션 ${sessions.total}개` : '세션 확인 못 함'}
+          </span>
+        </div>
+        <div role="status" id="dlg-gdel-status">
+          {summary.checking ? <p className="muted">미커밋 변경을 확인하는 중입니다…</p> : null}
+          {sessions === 'checking' ? <p className="muted">실행 중 세션을 확인하는 중입니다…</p> : null}
+          {dirtyText === null ? null : <div className="warn">{dirtyText}</div>}
+          {uncheckedText === null ? null : <div className="warn">{uncheckedText}</div>}
+          {sessionsText === null ? null : <div className="warn">{sessionsText}</div>}
+        </div>
+        <div id="dlg-gdel-error">
+          {error === null ? null : (
+            <div className="warn" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="dlg-actions">
@@ -102,7 +195,7 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
           className="btn danger"
           type="button"
           id="dlg-ok"
-          disabled={busy}
+          disabled={busy || checking}
           onClick={() => {
             void confirmDelete();
           }}

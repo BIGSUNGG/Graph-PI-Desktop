@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/contract/index.ts';
 import type { GroupView, SlotKind } from '../board/layout.ts';
 import { AppActionsContext, AppStateContext, type AppActions, type AppState } from './app-store.tsx';
+import { groupIdsToShow } from './group-ids.ts';
 import { appFolderRepoIds, visibleOrcaWorktrees } from './project-tree.ts';
 
 const NO_SESSIONS: PiSession[] = [];
@@ -37,18 +38,13 @@ export function useGroups(): GroupView[] {
   const lastGroupId = state.settings.lastGroupId;
   const sessionsByGroup = state.sessionsByGroup;
   const harnessGroupId = state.harness === null ? null : state.harness.groupId;
-  const statusGroups = state.status === null ? NO_STATUS_GROUPS : state.status.groups;
+  const statusGroups = state.status === null ? null : state.status.groups;
 
   return useMemo(() => {
-    const ids: string[] = [];
-    const add = (id: string | null): void => {
-      if (id === null || id === '' || ids.includes(id)) return;
-      ids.push(id);
-    };
-    for (const group of statusGroups) add(group.id);
-    add(lastGroupId);
-    add(harnessGroupId);
-    for (const id of Object.keys(sessionsByGroup)) add(id);
+    const ids = groupIdsToShow(
+      statusGroups === null ? null : statusGroups.map((group) => group.id),
+      [lastGroupId, harnessGroupId, ...Object.keys(sessionsByGroup)],
+    );
     return ids.map((id) => toGroupView(id, sessionsByGroup[id] ?? NO_SESSIONS));
   }, [lastGroupId, harnessGroupId, sessionsByGroup, statusGroups]);
 }

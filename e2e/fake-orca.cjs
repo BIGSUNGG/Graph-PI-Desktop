@@ -8,10 +8,14 @@
  *
  * 호출한 인자는 `GP_FAKE_ORCA_LOG` 파일에 한 줄(JSON 배열)씩 남긴다. 아는 명령만 응답한다:
  * `repo add` → 저장소 id, `terminal create` → 터미널 핸들, 나머지(`repo hide`·`terminal close`…) → 빈 성공.
+ *
+ * 삭제 실패 주입(그룹 삭제 부분 실패 e2e): `GP_FAKE_ORCA_FAIL_RM=<워크트리 id>` 이거나 `GP_FAKE_ORCA_FAIL_RM_FILE` 이 가리키는
+ * 파일의 내용이 그 id 면 `worktree rm --worktree <id>` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.
+ * 파일은 호출마다 다시 읽으므로 테스트가 앱을 끄지 않고 주입을 풀 수 있다(빈 파일 = 주입 없음).
  */
 'use strict'
 
-const { appendFileSync } = require('node:fs')
+const { appendFileSync, existsSync, readFileSync } = require('node:fs')
 const { basename } = require('node:path')
 
 // argv = [node, '<cwd>/repo.js', 'add', '--path', …]  →  ['repo', 'add', '--path', …]
@@ -23,6 +27,12 @@ const value = (flag) => {
   return at < 0 ? '' : String(args[at + 1] ?? '')
 }
 const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+const failRmFile = process.env['GP_FAKE_ORCA_FAIL_RM_FILE']
+const failRm = process.env['GP_FAKE_ORCA_FAIL_RM'] || (failRmFile && existsSync(failRmFile) ? readFileSync(failRmFile, 'utf8').trim() : '')
+if (args[0] === 'worktree' && args[1] === 'rm' && failRm !== '' && value('--worktree') === failRm) {
+  console.log(JSON.stringify({ ok: false, error: { code: 'fake_refused', message: `가짜 Orca 가 ${failRm} 삭제를 거부했습니다` } }))
+  process.exit(1)
+}
 let result = {}
 if (args[0] === 'repo' && args[1] === 'add') result = { repo: { id: `fake-repo-${stamp}`, path: value('--path'), kind: 'folder' } }
 else if (args[0] === 'terminal' && args[1] === 'create') result = { terminal: { handle: `fake-term-${stamp}` } }

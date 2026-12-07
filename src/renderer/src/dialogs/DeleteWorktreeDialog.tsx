@@ -5,34 +5,9 @@
  * 열릴 때 main 에 그 워크트리의 미커밋 변경을 묻고(`worktree:changes`, UX-12), 답이 올 때까지 `삭제` 를 막는다.
  */
 import { useEffect, useState, type ReactElement } from 'react';
-import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, WorktreeChanges } from '../../../shared/contract/index.ts';
 import { useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
-
-/** `window.api` 는 preload 없이 렌더되는 단위 환경에서 undefined 일 수 있다. */
-function readApi(): GraphPiApi | null {
-  if (typeof window === 'undefined') return null;
-  // SAFETY: Window.api 는 필수 필드로 선언돼 있어 부재를 타입으로 표현할 수 없다. 런타임에만 확인한다.
-  const candidate: unknown = (window as unknown as { api?: GraphPiApi }).api;
-  if (typeof candidate !== 'object' || candidate === null) return null;
-  return candidate as GraphPiApi;
-}
-
-async function invoke<K extends IpcChannel>(
-  channel: K,
-  request: IpcRequest<K>,
-): Promise<IpcResult<K> | null> {
-  const client = readApi();
-  if (client === null) return null;
-  try {
-    return await client.invoke(channel, request);
-  } catch {
-    // IPC 실패는 다이얼로그 안 오류 문구로 바꾼다.
-    return null;
-  }
-}
-
-/** 변경 확인 상태: 묻는 중이거나 main 이 돌려준 결과. 읽지 못했으면 `unchecked` 로 같은 경고 경로를 탄다. */
-type ChangesState = 'checking' | WorktreeChanges;
+import { REQUEST_FAILED_MESSAGE, invokeApi } from './invoke.ts';
+import { readWorktreeChanges, type ChangesState } from './worktree-changes.ts';
 
 export function DeleteWorktreeDialog(props: {
   worktreeId: string;
@@ -55,11 +30,9 @@ export function DeleteWorktreeDialog(props: {
     }
     let current = true;
     void (async () => {
-      const result = await invoke('worktree:changes', { groupId, worktreeId: props.worktreeId });
+      const result = await readWorktreeChanges(groupId, props.worktreeId);
       if (!current) return; // 닫혔거나 다른 워크트리로 바뀐 뒤의 답은 버린다
-      if (result === null) setChanges({ kind: 'unchecked', reason: '요청을 보내지 못했습니다' });
-      else if (!result.ok) setChanges({ kind: 'unchecked', reason: result.error });
-      else setChanges(result.changes);
+      setChanges(result);
     })();
     return () => {
       current = false;
@@ -74,7 +47,7 @@ export function DeleteWorktreeDialog(props: {
     }
     setBusy(true);
     setError(null);
-    const result = await invoke('worktree:remove', {
+    const result = await invokeApi('worktree:remove', {
       groupId,
       worktreeId: worktree.id,
       // 계약 필드지만 Orca 어댑터가 아직 쓰지 않는다 → 기본값 false(세션 기록은 남긴다).
@@ -82,7 +55,7 @@ export function DeleteWorktreeDialog(props: {
     });
     setBusy(false);
     if (result === null) {
-      setError('요청을 보내지 못했습니다. 앱 연결을 확인하세요.');
+      setError(REQUEST_FAILED_MESSAGE);
       return;
     }
     if (!result.ok) {

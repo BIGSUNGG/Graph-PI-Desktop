@@ -165,6 +165,8 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
 export type LaunchOptions = {
   /** 없는 Orca CLI 대신 가짜 Orca CLI(e2e/fake-orca.cjs)를 쓴다. 호출 기록은 `readFakeOrcaCalls`. */
   fakeOrca?: boolean
+  /** 앱 프로세스에 더할 환경 변수(가짜 Orca 의 삭제 실패 주입 같은 것). */
+  env?: Record<string, string>
 }
 
 export async function launchProjectApp(fx: ProjectFixture, options: LaunchOptions = {}): Promise<{ app: ElectronApplication; page: Page }> {
@@ -182,6 +184,7 @@ export async function launchProjectApp(fx: ProjectFixture, options: LaunchOption
       GP_ORCA_BIN: fakeCwd === undefined ? fx.missingOrca : process.execPath,
       GP_FAKE_ORCA_LOG: fakeOrcaLog(fx),
       NODE_ENV: 'production',
+      ...options.env,
     },
   })
   const page = await app.firstWindow()
@@ -221,7 +224,7 @@ export function readProjects(fx: ProjectFixture): StoredProject[] {
   return parsed.projects
 }
 
-export function readGroups(fx: ProjectFixture): { id: string; name: string; projectId: string | null; hubCwd: string }[] {
+export function readGroups(fx: ProjectFixture): { id: string; name: string; projectId: string | null; hubCwd: string; worktreeIds: string[] }[] {
   const parsed = JSON.parse(readFileSync(join(fx.data, 'groups.json'), 'utf8')) as { groups: never[] }
   return parsed.groups
 }
