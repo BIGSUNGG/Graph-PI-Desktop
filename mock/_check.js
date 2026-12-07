@@ -324,6 +324,9 @@ if (!/<input id="history-search" type="search"/.test(html)) errs.push('UX-07: th
 for (const f of ['function openHistorySearch', '$("nav-search").onclick = openHistorySearch', 'e.code === "KeyK"', 'input.select()', 'if (!$("dialog").classList.contains("hidden")) return;']) if (!js.includes(f)) errs.push('missing UX-07 hook ' + f);
 // UX-07 후속: 앱과 같은 무시 조건(입력 중 초안 보호). 조합 중·키 반복·이미 처리된 키·글 쓰는 요소는 무시하되 히스토리 검색 입력은 예외, 배열 판정은 key 가 ASCII 영문자면 key 만 본다.
 for (const f of ['function isSearchKey', 'function isTextTarget', '/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === "k" : e.code === "KeyK"', 't.id === "history-search"', 't.isContentEditable || t.tagName === "TEXTAREA"', 'e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || isTextTarget(e.target)']) if (!js.includes(f)) errs.push('missing UX-07 follow-up hook ' + f);
+// UX-07 후속 2: keydown 의 무시 조건에 다이얼로그 열림이 있고, preventDefault 보다 앞에서 거른다(앱은 Sidebar.tsx 에서 preventDefault 전에 빠져나간다).
+if (!js.includes('if (!$("dialog").classList.contains("hidden") || e.defaultPrevented || e.isComposing')) errs.push('UX-07: the Ctrl K keydown must ignore the key while a dialog is open');
+if (!/if \(!\$\("dialog"\)\.classList\.contains\("hidden"\) \|\| e\.defaultPrevented[^\n]*\n\s*e\.preventDefault\(\);/.test(js)) errs.push('UX-07: the dialog guard must come right before preventDefault in the Ctrl K keydown');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')

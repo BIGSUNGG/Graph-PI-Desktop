@@ -3574,7 +3574,7 @@
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
     return /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === "k" : e.code === "KeyK";
   }
-  /* 글을 쓰는 중인 요소. 화면이 바뀌면 작성 중인 글이 사라지므로 단축키를 무시한다. 히스토리 검색 입력은 예외다(거기서는 전체 선택). */
+  /* 글을 쓰는 중인 요소. 그 키는 입력 중의 키로 보고 무시한다(화면을 바꾸면 그 입력의 초안이 사라진다). 입력 밖이면 내비 탭과 같은 화면 이동이다. 히스토리 검색 입력은 예외다(거기서는 전체 선택). */
   function isTextTarget(t) {
     if (!t || t.id === "history-search") return false;
     if (t.isContentEditable || t.tagName === "TEXTAREA") return true;
@@ -3722,8 +3722,8 @@
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && !$("dialog").classList.contains("hidden")) closeDialog();
     if (isSearchKey(e)) {
-      /* 앱과 같은 무시 조건: 이미 처리된 키, 조합 중, 키 반복, 글 쓰는 중. 다이얼로그가 열려 있으면 openHistorySearch 가 무시한다. */
-      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || isTextTarget(e.target)) return;
+      /* 앱과 같은 무시 조건: 다이얼로그 열림(앱은 사이드바 inert), 이미 처리된 키, 조합 중, 키 반복, 글 쓰는 중. preventDefault 보다 앞에서 거른다. */
+      if (!$("dialog").classList.contains("hidden") || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || isTextTarget(e.target)) return;
       e.preventDefault();
       openHistorySearch();
       return;

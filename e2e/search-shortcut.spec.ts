@@ -7,7 +7,7 @@
  *      내비 탭으로 히스토리에 갈 때는 포커스가 입력으로 가지 않는다(지금 동작 그대로).
  *   ② 사이드바 밖(body)에 포커스가 있으면 `Control+K` 가 같은 동작을 한다. 히스토리 검색 입력 안에서는 남은 검색어가 전부 선택된다.
  *      글자 키가 한글로 오는 모양(`key` 가 `ㅏ`, `code` 는 `KeyK`)을 합성한 이벤트로도 동작한다.
- *   ③ 모달 다이얼로그가 열려 있으면 `Control+K` 는 화면도 다이얼로그도 바꾸지 않는다.
+ *   ③ 모달 다이얼로그가 열려 있으면 `Control+K` 는 화면도 다이얼로그도 바꾸지 않는다. 포커스를 글 입력이 아닌 `취소` 버튼에 두고 확인한다(`inert` 분기만 시험).
  *   ④ 글을 쓰는 중(Bots 입력)에는 `Control+K` 가 화면을 바꾸지 않고 작성 중인 글이 남는다.
  * 조합 중·키 반복·이미 처리된 키 같은 무시 조건은 `src/renderer/src/shell/shortcuts.test.ts` 가 덮는다.
  *
@@ -164,12 +164,19 @@ test('Ctrl K: 모달 다이얼로그가 열려 있으면 화면도 다이얼로�
     const dialog = window.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 20_000 })
 
+    // 다이얼로그가 열리면 포커스는 글 입력(#dlg-pname)에 간다. 그대로 두면 글 입력 무시 조건이 먼저 막아 `inert` 분기를 시험하지 못한다.
+    // 포커스를 글 입력이 아닌 버튼(`취소`)으로 옮겨, 사이드바 `inert` 검사(Sidebar.tsx)만 키를 막게 한다.
+    const cancel = dialog.getByRole('button', { name: '취소', exact: true })
+    await cancel.focus()
+    await expect(cancel).toBeFocused()
+
     await window.keyboard.press('Control+K')
     // 키 처리는 동기라 한 번 더 이벤트 루프를 돈 뒤에도 그대로인지 확인한다.
     await window.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
     await expect(window.locator('#view-board')).toBeVisible()
     await expect(window.locator('#view-history')).toHaveCount(0)
     await expect(dialog).toBeVisible()
+    await expect(cancel).toBeFocused()
     await expect(window.getByRole('textbox', { name: '히스토리 검색' })).toHaveCount(0)
   } finally {
     await closeApp(launched)
@@ -198,7 +205,7 @@ test('Ctrl K: 글을 쓰는 중(Bots 입력)에는 화면을 바꾸지 않고 �
     await expect(input).toHaveValue('보내기 전 초안')
     await expect(input).toBeFocused()
 
-    // 글을 쓰는 요소를 벗어나면(body) 단축키는 다시 동작한다.
+    // 입력 밖(body)이면 내비 탭과 같은 화면 이동이다. 단축키는 다시 동작한다.
     await page.locator('body').click({ position: { x: 1, y: 1 } })
     await page.keyboard.press('Control+K')
     await expect(page.locator('#view-history')).toBeVisible()

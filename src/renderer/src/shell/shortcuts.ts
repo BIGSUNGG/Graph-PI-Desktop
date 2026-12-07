@@ -44,7 +44,8 @@ function isTypingTarget(target: ShortcutTarget): boolean {
 
 /**
  * `Ctrl K` keydown 이 히스토리 검색을 열어야 하는가.
- * 화면이 바뀌면 채팅·Bots·인라인 대화의 초안(로컬 상태)이 사라지므로 글을 쓰는 요소에서는 열지 않는다.
+ * 글을 쓰는 요소(`textarea`·`contenteditable`·텍스트류 `input`)에 포커스가 있으면 그 키는 입력 중의 키로 보고 무시한다(화면을 바꾸면 그 입력의 초안이 사라진다).
+ * 포커스가 입력 밖이면 내비 탭을 누른 것과 같은 화면 이동이라 연다.
  * 이미 처리된 키, 조합 중(`isComposing` 또는 `keyCode 229`, 채팅 입력창과 같은 규칙), 키 반복도 무시한다.
  * 모달 다이얼로그(`inert`)는 DOM 이 필요해 호출하는 쪽에서 거른다.
  */
