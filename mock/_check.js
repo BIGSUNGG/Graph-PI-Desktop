@@ -328,8 +328,11 @@ for (const f of ['function isSearchKey', 'function isTextTarget', '/^[a-z]$/i.te
 if (!js.includes('if (!$("dialog").classList.contains("hidden") || e.defaultPrevented || e.isComposing')) errs.push('UX-07: the Ctrl K keydown must ignore the key while a dialog is open');
 if (!/if \(!\$\("dialog"\)\.classList\.contains\("hidden"\) \|\| e\.defaultPrevented[^\n]*\n\s*e\.preventDefault\(\);/.test(js)) errs.push('UX-07: the dialog guard must come right before preventDefault in the Ctrl K keydown');
 // UX-12: 워크트리 삭제 확인은 열 때 미커밋 변경을 확인한다. 확인 중에는 삭제를 막고, 결과는 role="status" 영역에 확인 중 → 미커밋 있음 / 확인하지 못함 / (없음) 으로 바뀐다.
-for (const f of ['function worktreeChangesNotice', 'id="dlg-wtdel-changes" role="status"', '미커밋 변경을 확인하는 중입니다…', '미커밋 변경을 확인하지 못했습니다(', '삭제하면 변경 내용이 사라질 수 있습니다.', 'live.isConnected']) if (!js.includes(f)) errs.push('missing UX-12 hook ' + f);
+for (const f of ['function worktreeChangesNotice', 'id="dlg-wtdel-changes" role="status"', '미커밋 변경을 확인하는 중입니다…', '미커밋 변경을 확인하지 못했습니다(', '변경이 있으면 삭제가 거부될 수 있습니다.', '미커밋 변경이 있습니다. 이 상태에서는 삭제가 거부될 수 있으니 먼저 커밋하거나 정리하세요.', 'live.isConnected']) if (!js.includes(f)) errs.push('missing UX-12 hook ' + f);
 if (!/function worktreeDeleteDialog[\s\S]*?ok\.disabled = true;[\s\S]*?setHTML\(live, worktreeChangesNotice\(wt\)\);\s*ok\.disabled = false;/.test(js)) errs.push('UX-12: the delete button must stay disabled until the changes check ends');
+// 앱은 --force 없이 삭제하므로 미커밋 변경이 있으면 Orca 가 삭제를 거부할 수 있다. 알림 함수에 "사라진다" 문구를 두지 않는다.
+const noticeBody = (/function worktreeChangesNotice[\s\S]*?\n  }\n/.exec(js) || [''])[0];
+if (!noticeBody.includes('변경이 있으면 삭제가 거부될 수 있습니다.') || /사라집니다|사라질 수/.test(noticeBody)) errs.push('UX-12: the worktree delete notice must say the delete may be refused, not that the changes will be lost');
 if (!M.worktrees.some((w) => w.unchecked && !w.dirty)) errs.push('UX-12: need a worktree whose changes could not be checked');
 if (!M.worktrees.some((w) => w.dirty && !w.unchecked)) errs.push('UX-12: need a dirty worktree');
 console.log(
