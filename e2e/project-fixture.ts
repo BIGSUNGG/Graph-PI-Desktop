@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 
 export type ProjectFixture = {
   base: string
@@ -205,6 +205,23 @@ export async function withProjectApp(
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })
   }
+}
+
+/**
+ * 프로젝트도 그룹도 없는 빈 데이터로 띄운 앱(UX-13)이 첫 화면(Bots)을 정할 때까지 기다린다.
+ * 처음 그려질 때는 저장된 화면(기본 보드)이고, 상태가 도착한 뒤에야 시작 규칙이 Bots 로 옮긴다.
+ * 그 전에 탭을 누르면 규칙이 나중에 화면을 Bots 로 되돌려 버리므로 먼저 이 신호를 기다린다.
+ */
+export async function waitForFirstRunStart(page: Page): Promise<void> {
+  await expect(page.getByRole('tab', { name: 'Bots' })).toHaveAttribute('aria-selected', 'true')
+}
+
+/** 빈 데이터로 띄운 앱에서 보드 화면을 연다: 첫 화면(Bots)을 기다린 뒤 `보드` 탭을 누른다. */
+export async function openBoardAfterFirstRun(page: Page): Promise<void> {
+  await waitForFirstRunStart(page)
+  const board = page.getByRole('tab', { name: '보드' })
+  await board.click()
+  await expect(board).toHaveAttribute('aria-selected', 'true')
 }
 
 /** 디스크에 저장된 프로젝트 목록(앱이 쓰는 `projects.json`). */

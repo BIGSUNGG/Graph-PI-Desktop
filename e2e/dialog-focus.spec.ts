@@ -24,6 +24,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 // DialogHost 의 Tab 순환과 같은 상수를 쓴다(`focus.ts` 는 type-only import 만 있어 로드 시점에 React·DOM 을 만지지 않는다).
 import { FOCUSABLE_SELECTOR as FOCUSABLE } from '../src/renderer/src/dialogs/focus.ts'
+import { openBoardAfterFirstRun } from './project-fixture.ts'
 
 type Launched = { app: ElectronApplication; page: Page; base: string }
 
@@ -123,6 +124,8 @@ test('워크트리 추가: 첫 입력(이름) 포커스 · Tab 순환 · Esc 복
   })
   const { page } = launched
   try {
+    // 프로젝트·그룹이 없으면 앱은 Bots 로 시작한다(UX-13). `워크트리` 버튼은 보드 상단에 있다.
+    await openBoardAfterFirstRun(page)
     const opener = page.getByRole('button', { name: '워크트리', exact: true })
     await opener.click()
 
@@ -214,6 +217,8 @@ test('워크트리 추가: ComboSelect 팝업의 Esc 는 팝업만 닫고, 다�
   })
   const { page } = launched
   try {
+    // 프로젝트·그룹이 없으면 앱은 Bots 로 시작한다(UX-13). `워크트리` 버튼은 보드 상단에 있다.
+    await openBoardAfterFirstRun(page)
     const opener = page.getByRole('button', { name: '워크트리', exact: true })
     await opener.click()
     const dialog = page.getByRole('dialog')
@@ -261,6 +266,7 @@ test('워크트리 추가: 레포지토리 콤보는 클릭하면 목록이 열�
   })
   const { page } = launched
   try {
+    await openBoardAfterFirstRun(page)
     await page.getByRole('button', { name: '워크트리', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 20_000 })

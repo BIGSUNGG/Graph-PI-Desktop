@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { openBoardAfterFirstRun } from './project-fixture.ts'
 
 type Launched = { app: ElectronApplication; window: Page; base: string }
 
@@ -95,6 +96,8 @@ test('화면 전환 탭: 화살표·Home·End 로 선택과 포커스가 함께 
     await expect(nav).toHaveAttribute('aria-orientation', 'vertical')
     await expect(nav.locator('[role="tab"][aria-controls="view-panel"]')).toHaveCount(5)
 
+    // 빈 데이터로 시작하면 Bots 가 열린다(UX-13). 아래 순서는 보드에서 출발하므로 보드를 먼저 연다.
+    await openBoardAfterFirstRun(window)
     await board.focus()
     await expect(board).toBeFocused()
 

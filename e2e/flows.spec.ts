@@ -6,6 +6,7 @@ import { _electron as electron, expect, test } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { waitForFirstRunStart } from './project-fixture.ts';
 
 const VIEW_TABS = [
   { tab: 'Bots', section: '#view-bots' },
@@ -29,6 +30,8 @@ async function launchApp() {
   });
   const window = await app.firstWindow();
   await expect(window.locator('.app')).toBeVisible();
+  // 빈 데이터로 시작하면 Bots 가 열린다(UX-13). 탭을 누르기 전에 그 시작을 기다린다.
+  await waitForFirstRunStart(window);
   return { app, window, dataDir };
 }
 

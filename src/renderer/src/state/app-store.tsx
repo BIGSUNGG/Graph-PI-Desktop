@@ -35,6 +35,7 @@ import { acceptsHarnessPush } from './harness-push.ts';
 import { projectIdOfGroup } from './project-tree.ts';
 import { selectedProjectId } from './projects.ts';
 import { groupAfterStatus, groupAtStartup, withAutoSelectedGroup, withoutSelectedGroup } from './selected-group.ts';
+import { viewAtStartup } from './start-view.ts';
 import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
@@ -235,6 +236,12 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         if (start !== undefined) {
           dispatch({ type: 'patchSettings', patch: { lastGroupId: start } });
           persistSettings({ lastGroupId: start });
+        }
+        // 프로젝트도 그룹도 없으면 Bots 로 시작한다(UX-13). 저장된 화면을 덮고 저장한다 — view 는 "마지막 화면" 이다.
+        const view = viewAtStartup(status.projects.length, status.groups.length, settings.view);
+        if (view !== undefined) {
+          dispatch({ type: 'patchSettings', patch: { view } });
+          persistSettings({ view });
         }
       }
       if (snapshot !== null) dispatch({ type: 'orca', snapshot });

@@ -19,11 +19,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { withProjectApp, type SeedOptions } from './project-fixture.ts'
+import { openBoardAfterFirstRun, withProjectApp, type SeedOptions } from './project-fixture.ts'
 
 type Launched = { app: ElectronApplication; window: Page; base: string }
 
-/** 임시 데이터 디렉터리로 앱을 띄운다. 보드 화면에서 시작한다(사용자의 실제 상태·Orca 를 건드리지 않는다). */
+/**
+ * 임시 데이터 디렉터리로 앱을 띄운다(사용자의 실제 상태·Orca 를 건드리지 않는다).
+ * 프로젝트·그룹이 없으면 앱은 Bots 로 시작하므로(UX-13) 보드 탭을 눌러 보드에서 출발한다.
+ */
 async function launchApp(): Promise<Launched> {
   const base = mkdtempSync(join(tmpdir(), 'graph-pi-search-'))
   const data = join(base, 'data')
@@ -46,6 +49,7 @@ async function launchApp(): Promise<Launched> {
   })
   const window = await app.firstWindow()
   await expect(window.locator('.app')).toBeVisible()
+  await openBoardAfterFirstRun(window)
   return { app, window, base }
 }
 
