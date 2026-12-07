@@ -12,12 +12,10 @@ import type {
   OrcaWorker,
   OrcaWorktree
 } from '../../shared/contract/orca.ts'
+import type { OrcaRunResult } from './cli.ts'
 
-/** `orca project list` result 원형. 실측 필드는 `id`, `name`, `kind`, `addedAt`. */
+/** `orca project list` result 원형. 실측 필드(2026-12-07, Orca 1.4.291)는 `id`, `displayName`, `kind`, `sourceRepoIds`, `createdAt`, `updatedAt`, `badgeColor`. */
 export type OrcaProjectListRaw = { projects?: unknown }
-
-/** `orca repo list` result 원형. 실측 필드는 `id`, `path`, `displayName`, `kind`, 그리고 숨긴 저장소에만 있는 `hiddenAt`(epoch ms). */
-export type OrcaRepoListRaw = { repos?: unknown }
 
 /** `orca worktree list` result 원형. 실측 필드는 `id`, `branch`, `baseRef`, `repoId`, `path`. */
 export type OrcaWorktreeListRaw = { worktrees?: unknown }
@@ -127,7 +125,7 @@ function pickProject(raw: unknown): OrcaProject | null {
   const id = pickString(raw, ['id', 'projectId', 'repoId'])
   if (id === null) return null
   const path = pickString(raw, ['path', 'repoPath', 'root']) ?? ''
-  // CLI 는 `name` 만 주므로 표시명은 displayName → name → 경로 마지막 조각 순으로 접는다.
+  // CLI 는 `displayName` 을 준다(2026-12-07 실측). 없을 때를 대비해 표시명은 displayName → name → 경로 마지막 조각 순으로 접는다.
   const displayName = pickString(raw, ['displayName', 'name', 'title']) ?? nameFromPath(path)
   // 워크트리 생성의 `--repo` 는 project.id 가 아니라 sourceRepoIds 의 repo id 를 받는다(실측).
   const repoIds = Array.isArray(raw['sourceRepoIds'])
@@ -136,13 +134,14 @@ function pickProject(raw: unknown): OrcaProject | null {
   return { id, displayName, path, repoIds }
 }
 
-/** `repo list` 에서 Orca 가 숨긴 저장소 id 를 모은다. `hiddenAt` 이 없거나 null 이면 보이는 저장소다. 모르는 모양은 빈 집합이다. */
+/** `repo list` 에서 Orca 가 숨긴 저장소 id 를 모은다. `hiddenAt` 이 없거나 null·0 이면 보이는 저장소다. 모르는 모양은 빈 집합이다. */
 export function pickHiddenRepoIds(raw: unknown): Set<string> {
   const hidden = new Set<string>()
   for (const item of pickArray(raw, 'repos')) {
     if (!isRecord(item)) continue
     const id = pickString(item, ['id'])
-    if (id !== null && item['hiddenAt'] !== undefined && item['hiddenAt'] !== null) hidden.add(id)
+    const hiddenAt = item['hiddenAt']
+    if (id !== null && hiddenAt !== undefined && hiddenAt !== null && hiddenAt !== 0) hidden.add(id)
   }
   return hidden
 }
@@ -153,6 +152,25 @@ export function withHiddenRepoIds(projects: readonly OrcaProject[], hidden: Read
     const hiddenRepoIds = (project.repoIds ?? []).filter((id) => hidden.has(id))
     return hiddenRepoIds.length === 0 ? project : { ...project, hiddenRepoIds }
   })
+}
+
+/** 마지막으로 `repo list` 를 읽는 데 성공했을 때의 숨긴 저장소 집합. 한 번도 읽지 못했으면 null. */
+export type HiddenRepoMemory = { last: ReadonlySet<string> | null }
+
+/**
+ * `project list` 결과와 `repo list` 결과를 합쳐 숨긴 저장소 표시가 붙은 프로젝트 목록을 만든다(UX-14).
+ * `project list` 가 실패하면 그 실패를 돌려준다. `repo list` 가 실패하면 `memory` 의 직전 성공 집합을 쓰고,
+ * 한 번도 성공하지 못했으면 숨김 표시 없이 돌려준다. 성공하면 `memory` 를 갱신한다.
+ */
+export function combineProjectsWithHidden(
+  projectsRes: OrcaRunResult<unknown>,
+  reposRes: OrcaRunResult<unknown>,
+  memory: HiddenRepoMemory
+): OrcaRunResult<OrcaProject[]> {
+  if (!projectsRes.ok) return projectsRes
+  if (reposRes.ok) memory.last = pickHiddenRepoIds(reposRes.result)
+  const projects = pickProjects(projectsRes.result)
+  return { ok: true, result: memory.last === null ? projects : withHiddenRepoIds(projects, memory.last) }
 }
 
 /** 워크트리 생성의 `--repo` 로 쓸 저장소 id: 숨기지 않은 첫 저장소. 모두 숨겼거나 모르면 첫 저장소다(이전 동작). */

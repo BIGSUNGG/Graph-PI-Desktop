@@ -5,15 +5,16 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rmdir, stat } from 'node:fs/promises';
-import type { OrcaSnapshot } from '../../shared/contract/orca.ts';
+import type { OrcaProject, OrcaSnapshot } from '../../shared/contract/orca.ts';
 import type { SessionFileInfo } from '../../shared/contract/pi.ts';
 import type { OrcaService } from '../orca/index.ts';
+import { firstVisibleRepoId } from '../orca/types.ts';
 import { launchRoleSession } from '../pi/launch.ts';
 import { dataDir, workspacesDir } from '../paths.ts';
 import type { GroupStore } from '../state/groups.ts';
-import type { ProjectStore } from '../state/projects.ts';
+import { normalizeRepoPath, repoPathKey, type ProjectStore } from '../state/projects.ts';
 import type { SettingsStore } from '../state/store.ts';
-import { usedRepoPathsOf, type ProjectServiceDeps } from './service.ts';
+import { usedRepoPathsOf, type OrcaRepoRef, type ProjectServiceDeps } from './service.ts';
 
 const GIT_TIMEOUT_MS = 15_000;
 
@@ -21,6 +22,21 @@ const GIT_TIMEOUT_MS = 15_000;
 export function repoPathOfRepoId(snapshot: Pick<OrcaSnapshot, 'projects'>, repoId: string): string | null {
   const project = snapshot.projects.find((candidate) => candidate.repoIds?.includes(repoId) === true);
   return project === undefined ? null : project.path;
+}
+
+/**
+ * Orca 프로젝트 목록에서 경로가 같은 프로젝트의 저장소 id. 숨기지 않은 첫 저장소를 쓴다(UX-14: 숨긴 저장소와 보이는 저장소를
+ * 함께 가진 프로젝트의 `repoIds[0]` 가 숨긴 저장소일 수 있다). 경로가 같은 프로젝트가 없으면 null.
+ */
+export function repoIdOfPath(projects: readonly OrcaProject[], path: string): string | null {
+  const key = repoPathKey(normalizeRepoPath(path));
+  const project = projects.find((candidate) => repoPathKey(normalizeRepoPath(candidate.path)) === key);
+  return project === undefined ? null : (firstVisibleRepoId(project) ?? null);
+}
+
+/** 서비스가 경로로 저장소를 찾을 때 쓰는 Orca 저장소 목록. 저장소 id 는 숨기지 않은 첫 저장소다(UX-14). */
+export function orcaRepoRefs(projects: readonly OrcaProject[]): OrcaRepoRef[] {
+  return projects.map((project) => ({ path: project.path, repoId: firstVisibleRepoId(project) ?? null }));
 }
 
 /** 워크트리 id → 그 워크트리를 만든 저장소 경로(Orca 스냅샷에서 찾고, 모르면 null). */
@@ -59,8 +75,7 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
     projects,
     workspaceRoot: workspacesDir(),
     orcaReachable: () => orca.get().reachable,
-    orcaRepos: () =>
-      orca.get().projects.map((project) => ({ path: project.path, repoId: project.repoIds?.[0] ?? null })),
+    orcaRepos: () => orcaRepoRefs(orca.get().projects),
     async listFolderNames() {
       try {
         const entries = await readdir(workspacesDir(), { withFileTypes: true });

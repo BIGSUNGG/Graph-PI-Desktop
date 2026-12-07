@@ -4,17 +4,18 @@
  */
 import type { OrcaProject, OrcaWorktree } from '../../shared/contract/orca.ts'
 import { orcaJson, type OrcaRunResult } from './cli.ts'
-import { pickHiddenRepoIds, pickProjects, pickRepoId, pickWorktrees, withHiddenRepoIds } from './types.ts'
+import { combineProjectsWithHidden, type HiddenRepoMemory, pickRepoId, pickWorktrees } from './types.ts'
+
+/** 폴링과 워크트리 생성이 함께 쓰는 직전 성공 숨김 정보. 앱을 켠 뒤 `repo list` 가 한 번도 성공하지 못했으면 비어 있다. */
+const hiddenRepoMemory: HiddenRepoMemory = { last: null }
 
 /**
  * `project list` 에 `repo list` 로 알아낸 숨긴 저장소 표시를 더한다(UX-14). `project list` 에는 숨김 정보가 없다(실측).
- * `repo list` 를 못 읽어도 프로젝트 목록은 돌려준다(숨긴 저장소를 거르지 못할 뿐이다).
+ * `repo list` 를 못 읽어도 프로젝트 목록은 돌려준다(직전에 읽은 숨김 정보를 쓰고, 없으면 거르지 못할 뿐이다).
  */
 export async function listProjectsWithHidden(): Promise<OrcaRunResult<OrcaProject[]>> {
   const [res, repos] = await Promise.all([orcaJson<unknown>(['project', 'list']), orcaJson<unknown>(['repo', 'list'])])
-  if (!res.ok) return res
-  const projects = pickProjects(res.result)
-  return { ok: true, result: repos.ok ? withHiddenRepoIds(projects, pickHiddenRepoIds(repos.result)) : projects }
+  return combineProjectsWithHidden(res, repos, hiddenRepoMemory)
 }
 
 export async function listProjects(): Promise<OrcaRunResult<OrcaProject[]>> {

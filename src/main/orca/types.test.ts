@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { OrcaProject } from '../../shared/contract/orca.ts'
-import { firstVisibleRepoId, pickHiddenRepoIds, pickRepoId, pickTerminalHandle, withHiddenRepoIds } from './types.ts'
+import { combineProjectsWithHidden, firstVisibleRepoId, type HiddenRepoMemory, pickHiddenRepoIds, pickRepoId, pickTerminalHandle, withHiddenRepoIds } from './types.ts'
 
 test('terminal create 응답에서 terminal.handle 을 꺼낸다(실측 모양)', () => {
   const raw = { terminal: { handle: 'term_abc', processId: 1, tabId: 't', title: 'x' } }
@@ -34,6 +34,7 @@ test('repo list 응답에서 hiddenAt 이 있는 저장소 id 만 숨긴 저장�
       { id: 'r-shown', path: 'C:/a', kind: 'git' },
       { id: 'r-hidden', path: 'C:/b', kind: 'git', hiddenAt: 1786884325101 },
       { id: 'r-null', hiddenAt: null },
+      { id: 'r-zero', hiddenAt: 0 },
       { hiddenAt: 1 },
       'junk',
     ],
@@ -41,6 +42,50 @@ test('repo list 응답에서 hiddenAt 이 있는 저장소 id 만 숨긴 저장�
   assert.deepEqual([...pickHiddenRepoIds(raw)], ['r-hidden'])
   assert.deepEqual([...pickHiddenRepoIds([{ id: 'r', hiddenAt: 5 }])], ['r'])
   for (const bad of [undefined, null, 'x', {}, { repos: 'x' }]) assert.equal(pickHiddenRepoIds(bad).size, 0)
+})
+
+const PROJECT_LIST = {
+  projects: [
+    { id: 'p-hidden', displayName: 'hidden-only', sourceRepoIds: ['r-hidden'] },
+    { id: 'p-mixed', displayName: 'mixed', sourceRepoIds: ['r-hidden', 'r-shown'] },
+  ],
+}
+const REPO_LIST = { repos: [{ id: 'r-hidden', hiddenAt: 1786884325101 }, { id: 'r-shown' }] }
+const ok = <T>(result: T): { ok: true; result: T } => ({ ok: true, result })
+const fail = (error: string): { ok: false; error: string } => ({ ok: false, error })
+const hiddenOf = (res: ReturnType<typeof combineProjectsWithHidden>): (string[] | undefined)[] =>
+  res.ok ? res.result.map((project) => project.hiddenRepoIds) : []
+
+test('combineProjectsWithHidden: repo list 가 성공하면 숨긴 저장소 표시를 붙이고 직전 값을 갱신한다', () => {
+  const memory: HiddenRepoMemory = { last: null }
+  const res = combineProjectsWithHidden(ok(PROJECT_LIST), ok(REPO_LIST), memory)
+  assert.deepEqual(hiddenOf(res), [['r-hidden'], ['r-hidden']])
+  assert.deepEqual([...(memory.last ?? [])], ['r-hidden'])
+  // 숨김을 푼 뒤의 성공은 집합을 새로 바꾼다(옛 숨김이 남지 않는다).
+  const after = combineProjectsWithHidden(ok(PROJECT_LIST), ok({ repos: [{ id: 'r-hidden' }, { id: 'r-shown' }] }), memory)
+  assert.deepEqual(hiddenOf(after), [undefined, undefined])
+  assert.deepEqual([...(memory.last ?? [])], [])
+})
+
+test('combineProjectsWithHidden: repo list 가 실패하면 직전 성공 집합을 쓰고, 한 번도 성공하지 못했으면 표시 없이 돌려준다', () => {
+  const never: HiddenRepoMemory = { last: null }
+  const first = combineProjectsWithHidden(ok(PROJECT_LIST), fail('repo list down'), never)
+  assert.equal(first.ok, true)
+  assert.deepEqual(hiddenOf(first), [undefined, undefined])
+  assert.equal(never.last, null, '실패는 직전 값을 만들지 않는다')
+
+  const memory: HiddenRepoMemory = { last: null }
+  combineProjectsWithHidden(ok(PROJECT_LIST), ok(REPO_LIST), memory)
+  const kept = combineProjectsWithHidden(ok(PROJECT_LIST), fail('repo list down'), memory)
+  assert.deepEqual(hiddenOf(kept), [['r-hidden'], ['r-hidden']])
+  assert.deepEqual([...(memory.last ?? [])], ['r-hidden'], '실패가 직전 값을 지우지 않는다')
+})
+
+test('combineProjectsWithHidden: project list 가 실패하면 그 실패를 돌려주고 직전 값은 그대로다', () => {
+  const memory: HiddenRepoMemory = { last: new Set(['r-hidden']) }
+  assert.deepEqual(combineProjectsWithHidden(fail('project list down'), ok(REPO_LIST), memory), fail('project list down'))
+  assert.deepEqual(combineProjectsWithHidden(fail('project list down'), fail('repo list down'), memory), fail('project list down'))
+  assert.deepEqual([...(memory.last ?? [])], ['r-hidden'])
 })
 
 test('withHiddenRepoIds: 숨긴 저장소가 있는 프로젝트에만 hiddenRepoIds 를 붙인다', () => {

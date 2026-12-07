@@ -6,9 +6,8 @@ import { randomUUID } from 'node:crypto';
 import type { OrcaService } from '../orca/index.ts';
 import { launchRoleSession } from '../pi/launch.ts';
 import { dataDir } from '../paths.ts';
-import { ensureFolderOnDisk, removeFolderIfEmptyOnDisk, repoPathOfRepoId } from '../projects/wire.ts';
+import { ensureFolderOnDisk, removeFolderIfEmptyOnDisk, repoIdOfPath, repoPathOfRepoId } from '../projects/wire.ts';
 import type { GroupStore } from '../state/groups.ts';
-import { normalizeRepoPath, repoPathKey } from '../state/projects.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import type { SettingsStore } from '../state/store.ts';
 import { executeCreateGroup, executeCreateSession } from './create-commands.ts';
@@ -24,14 +23,11 @@ export type CreateWireInput = {
 
 /** Orca 에서 이 경로의 저장소 id 를 찾는다. 없으면 등록하고 다시 찾는다. */
 async function resolveRepoId(orca: OrcaService, path: string): Promise<{ ok: true; result: string } | { ok: false; error: string }> {
-  const key = repoPathKey(normalizeRepoPath(path));
-  const find = (projects: readonly { path: string; repoIds?: readonly string[] }[]): string | null =>
-    projects.find((project) => repoPathKey(normalizeRepoPath(project.path)) === key)?.repoIds?.[0] ?? null;
-  const known = find(orca.get().projects);
+  const known = repoIdOfPath(orca.get().projects, path);
   if (known !== null) return { ok: true, result: known };
   const added = await orca.addProject(path);
   if (!added.ok) return { ok: false, error: added.error };
-  const registered = find(added.result);
+  const registered = repoIdOfPath(added.result, path);
   return registered === null ? { ok: false, error: '저장소를 Orca에서 찾을 수 없습니다' } : { ok: true, result: registered };
 }
 
