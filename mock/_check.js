@@ -327,6 +327,11 @@ for (const f of ['function isSearchKey', 'function isTextTarget', '/^[a-z]$/i.te
 // UX-07 후속 2: keydown 의 무시 조건에 다이얼로그 열림이 있고, preventDefault 보다 앞에서 거른다(앱은 Sidebar.tsx 에서 preventDefault 전에 빠져나간다).
 if (!js.includes('if (!$("dialog").classList.contains("hidden") || e.defaultPrevented || e.isComposing')) errs.push('UX-07: the Ctrl K keydown must ignore the key while a dialog is open');
 if (!/if \(!\$\("dialog"\)\.classList\.contains\("hidden"\) \|\| e\.defaultPrevented[^\n]*\n\s*e\.preventDefault\(\);/.test(js)) errs.push('UX-07: the dialog guard must come right before preventDefault in the Ctrl K keydown');
+// UX-12: 워크트리 삭제 확인은 열 때 미커밋 변경을 확인한다. 확인 중에는 삭제를 막고, 결과는 role="status" 영역에 확인 중 → 미커밋 있음 / 확인하지 못함 / (없음) 으로 바뀐다.
+for (const f of ['function worktreeChangesNotice', 'id="dlg-wtdel-changes" role="status"', '미커밋 변경을 확인하는 중입니다…', '미커밋 변경을 확인하지 못했습니다(', '삭제하면 변경 내용이 사라질 수 있습니다.', 'live.isConnected']) if (!js.includes(f)) errs.push('missing UX-12 hook ' + f);
+if (!/function worktreeDeleteDialog[\s\S]*?ok\.disabled = true;[\s\S]*?setHTML\(live, worktreeChangesNotice\(wt\)\);\s*ok\.disabled = false;/.test(js)) errs.push('UX-12: the delete button must stay disabled until the changes check ends');
+if (!M.worktrees.some((w) => w.unchecked && !w.dirty)) errs.push('UX-12: need a worktree whose changes could not be checked');
+if (!M.worktrees.some((w) => w.dirty && !w.unchecked)) errs.push('UX-12: need a dirty worktree');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')

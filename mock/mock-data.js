@@ -151,7 +151,8 @@ window.MOCK = {
     { id: "wt-infra-core", group: "g-infra", repo: "infra", name: "infra-core", branch: "feature/infra-migration", parent: null, dirty: true, orcaMissing: false },
     { id: "wt-infra-k8s", group: "g-infra", repo: "infra", name: "infra-k8s", branch: "feature/infra-migration", parent: null, dirty: false, orcaMissing: false },
     { id: "wt-infra-db", group: "g-infra", repo: "infra", name: "infra-db", branch: "feature/infra-migration", parent: null, dirty: true, orcaMissing: false },
-    { id: "wt-infra-obs", group: "g-infra", repo: "infra", name: "infra-obs", branch: "feature/infra-migration", parent: null, dirty: false, orcaMissing: false },
+    // unchecked: 삭제 확인에서 git status 를 읽지 못한 사유(UX-12). dirty 와 별개라 사이드바 알약은 그대로다.
+    { id: "wt-infra-obs", group: "g-infra", repo: "infra", name: "infra-obs", branch: "feature/infra-migration", parent: null, dirty: false, unchecked: "git: fatal: not a git repository (or any of the parent directories): .git", orcaMissing: false },
 
     { id: "wt-develop", group: "g-fix", repo: "api", name: "develop", branch: "develop", parent: null, dirty: false, orcaMissing: false },
     { id: "wt-fix-sec", group: "g-fix", repo: "api", name: "fix-sec", branch: "fix/security", parent: "wt-develop", dirty: true, orcaMissing: false },

@@ -2766,6 +2766,13 @@
     });
   }
 
+  // UX-12: 앱은 대화상자를 열 때 main 이 그 워크트리의 git status 를 읽어 돌려준다(`worktree:changes`). 목업은 짧은 지연 뒤 목업 데이터(dirty·unchecked)로 세 상태를 보인다.
+  function worktreeChangesNotice(wt) {
+    if (wt.unchecked) return '<div class="warn">미커밋 변경을 확인하지 못했습니다(' + esc(wt.unchecked) + '). 삭제하면 변경 내용이 사라질 수 있습니다.</div>';
+    if (wt.dirty) return '<div class="warn">미커밋 변경이 있습니다. 삭제하면 변경 내용이 사라집니다.</div>';
+    return '';
+  }
+
   function worktreeDeleteDialog(wid) {
     var wt = byId(M.worktrees, wid);
     if (!wt) return;
@@ -2776,9 +2783,20 @@
       okLabel: '삭제',
       danger: true,
       body: '<p><b>' + esc(wt.name) + '</b> 를 삭제합니다. 이 동작은 되돌릴 수 없습니다.</p>'
-        + '<div class="warn">Orca에서도 삭제됩니다. 세션 기록은 히스토리에 남습니다.</div>'
         + '<p class="muted">세션 ' + n + '개' + (kids.length ? ' · 자식 ' + kids.length + '개는 최상위로 이동' : '') + '</p>'
-        + (wt.dirty ? '<div class="warn">미커밋 변경이 있습니다. 삭제하면 변경 내용이 사라집니다.</div>' : ''),
+        + '<div id="dlg-wtdel-changes" role="status"><p class="muted">미커밋 변경을 확인하는 중입니다…</p></div>'
+        + '<div class="warn">Orca에서도 삭제됩니다. 세션 기록은 히스토리에 남습니다.</div>',
+      onOpen: function () {
+        // 확인이 끝나기 전에는 삭제할 수 없다(경고를 보기 전에 지우지 못하게 한다).
+        var ok = $("dlg-ok");
+        var live = $("dlg-wtdel-changes");
+        ok.disabled = true;
+        setTimeout(function () {
+          if (!live.isConnected) return; // 그 사이 닫혔거나 다른 대화상자로 바뀌었다
+          setHTML(live, worktreeChangesNotice(wt));
+          ok.disabled = false;
+        }, 700);
+      },
       onOk: function () {
         if (!state.orca) { toast('Orca 연결이 없어 삭제할 수 없습니다'); return false; }
         var name = wt.name;
