@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 
 async function launch(env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({ args: ['.'], env: { ...process.env, ...env, NODE_ENV: 'production' } })
@@ -20,19 +20,25 @@ async function launch(env: Record<string, string>): Promise<{ app: ElectronAppli
   return { app, page }
 }
 
-type Seed = { base: string; cwd: string; env: Record<string, string> }
+type Seed = { base: string; cwd: string; cwd2: string; env: Record<string, string> }
 
 /**
- * 그룹 `del` 하나와 그 워크트리 `wt-1`(폴더 `<base>/repo`)을 가진 격리 데이터 폴더를 만든다.
+ * 그룹 `del` 하나와 그 워크트리 `wt-1`(폴더 `<base>/repo`, 브랜치 `main`)을 가진 격리 데이터 폴더를 만든다.
  * `git: 'init'` 이면 그 폴더를 빈 git 저장소로 만들고, `'none'` 이면 git 저장소가 아닌 폴더로 둔다.
+ * `second` 를 주면 같은 그룹에 둘째 워크트리 `wt-2`(폴더 `<base>/repo2`, 브랜치 `feat/b`)를 더한다. `cwd2` 는 그 폴더다.
  */
-function seedGroup(git: 'init' | 'none'): Seed {
+function seedGroup(git: 'init' | 'none', second?: 'init' | 'none'): Seed {
   const base = mkdtempSync(join(tmpdir(), 'graph-pi-del-'))
   const cwd = join(base, 'repo')
+  const cwd2 = join(base, 'repo2')
   const data = join(base, 'data')
   mkdirSync(cwd, { recursive: true })
   mkdirSync(join(data, 'groups', 'del'), { recursive: true })
   if (git === 'init') execFileSync('git', ['init', '-q', '-b', 'main', cwd], { windowsHide: true })
+  if (second !== undefined) {
+    mkdirSync(cwd2, { recursive: true })
+    if (second === 'init') execFileSync('git', ['init', '-q', '-b', 'feat/b', cwd2], { windowsHide: true })
+  }
   const at = new Date().toISOString()
 
   writeFileSync(
@@ -49,8 +55,8 @@ function seedGroup(git: 'init' | 'none'): Seed {
           hubSessionId: null,
           parentRepo: cwd,
           createdAt: at,
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
+          worktreeIds: second === undefined ? ['wt-1'] : ['wt-1', 'wt-2'],
+          worktreePaths: second === undefined ? { 'wt-1': cwd } : { 'wt-1': cwd, 'wt-2': cwd2 },
           worktreeNames: {},
           sessionNames: {},
           worktreeTerminals: {},
@@ -69,7 +75,10 @@ function seedGroup(git: 'init' | 'none'): Seed {
     JSON.stringify({
       reachable: true,
       projects: [{ id: 'p-1', displayName: 'Del', path: cwd, repoIds: ['r-1'] }],
-      worktrees: [{ id: 'wt-1', displayName: 'del-main', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
+      worktrees: [
+        { id: 'wt-1', displayName: 'del-main', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null },
+        ...(second === undefined ? [] : [{ id: 'wt-2', displayName: 'del-b', branch: 'feat/b', path: cwd2, repoId: 'p-1', parentWorktreeId: null }]),
+      ],
       orchestration: null,
     }),
   )
@@ -77,6 +86,7 @@ function seedGroup(git: 'init' | 'none'): Seed {
   return {
     base,
     cwd,
+    cwd2,
     env: { GRAPH_PI_DATA_DIR: data, PI_SESSIONS_DIR: join(base, 'sessions'), GP_ORCA_FIXTURE: join(data, 'orca.json') },
   }
 }
@@ -87,6 +97,11 @@ async function openDeleteDialog(page: Page): Promise<void> {
   await expect(trigger).toHaveCount(1, { timeout: 20_000 })
   await trigger.click()
   await expect(page.locator('.dialog')).toBeVisible({ timeout: 10_000 })
+}
+
+/** 둘째 워크트리까지 있는 그룹에서 브랜치 이름으로 고른 줄의 삭제 버튼. */
+function deleteTriggerOf(page: Page, branch: string): Locator {
+  return page.locator('.wt-item').filter({ hasText: branch }).locator('.wt-del')
 }
 
 test('삭제는 확인 다이얼로그를 거치고, 취소는 아무것도 지우지 않는다', async () => {
@@ -133,6 +148,77 @@ test('UX-12: 미커밋 파일이 있는 워크트리의 삭제 확인에 `미커
     const dialog = page.locator('.dialog')
     await expect(dialog.getByText('미커밋 변경이 있습니다. 이 상태에서는 삭제가 거부될 수 있으니 먼저 커밋하거나 정리하세요.')).toBeVisible({ timeout: 20_000 })
     await expect(dialog).not.toContainText('확인하는 중')
+    await expect(dialog.locator('.btn.danger')).toBeEnabled()
+  } finally {
+    await app.close()
+    rmSync(seed.base, { recursive: true, force: true })
+  }
+})
+
+test('UX-12: 미커밋 워크트리의 확인을 취소하고 깨끗한 워크트리의 확인을 열면 앞의 경고가 남지 않는다', async () => {
+  const seed = seedGroup('init', 'init')
+  writeFileSync(join(seed.cwd, 'untracked.txt'), 'x')
+  const { app, page } = await launch(seed.env)
+  try {
+    const dialog = page.locator('.dialog')
+    await expect(page.locator('.wt-item')).toHaveCount(2, { timeout: 20_000 })
+
+    await deleteTriggerOf(page, 'main').click()
+    await expect(dialog.getByText('미커밋 변경이 있습니다.')).toBeVisible({ timeout: 20_000 })
+    await dialog.locator('.btn.ghost').click()
+    await expect(page.locator('.dialog')).toHaveCount(0)
+
+    await deleteTriggerOf(page, 'feat/b').click()
+    await expect(dialog).toBeVisible({ timeout: 10_000 })
+    // 확인이 끝난 뒤(status 영역이 빔)에 단언한다. 확인 중 문구도 경고도 없는 순간에 우연히 통과하지 않도록.
+    await expect(dialog.locator('.dlg-body [role="status"]')).toBeEmpty({ timeout: 20_000 })
+    await expect(dialog).not.toContainText('미커밋 변경')
+    await expect(dialog.locator('.btn.danger')).toBeEnabled()
+  } finally {
+    await app.close()
+    rmSync(seed.base, { recursive: true, force: true })
+  }
+})
+
+test('UX-12: 열려 있는 확인이 다른 워크트리의 확인으로 바뀌면 앞의 경고를 지우고 새 확인이 끝날 때까지 삭제를 막는다', async () => {
+  const seed = seedGroup('none', 'none')
+  const { app, page } = await launch(seed.env)
+  try {
+    // 첫째(wt-1)는 바로 dirty, 둘째(wt-2)는 사용자가 풀 때까지 답하지 않고 clean 이다. 바뀐 직후 앞의 답이 남아 있는지 확정해서 본다.
+    await app.evaluate(({ ipcMain }) => {
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      Object.defineProperty(globalThis, 'releaseWorktreeChanges', { value: release })
+      ipcMain.removeHandler('worktree:changes')
+      ipcMain.handle('worktree:changes', async (_event, request: { worktreeId: string }) => {
+        if (request.worktreeId !== 'wt-2') return { ok: true, changes: { kind: 'dirty' } }
+        await gate
+        return { ok: true, changes: { kind: 'clean' } }
+      })
+    })
+    const dialog = page.locator('.dialog')
+    await expect(page.locator('.wt-item')).toHaveCount(2, { timeout: 20_000 })
+    await deleteTriggerOf(page, 'main').click()
+    await expect(dialog.getByText('미커밋 변경이 있습니다.')).toBeVisible({ timeout: 20_000 })
+
+    // 열림 이벤트는 열려 있는 대화상자를 교체한다(대화상자가 떠 있는 동안 화면 뒤쪽은 inert 라 사용자가 직접 바꾸지는 못한다).
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree-delete', worktreeId: 'wt-2' } }))
+    })
+    await expect(dialog).toContainText('feat/b')
+    await expect(dialog.getByText('미커밋 변경을 확인하는 중입니다…')).toBeVisible()
+    await expect(dialog).not.toContainText('미커밋 변경이 있습니다')
+    await expect(dialog.locator('.btn.danger')).toBeDisabled()
+
+    await app.evaluate(() => {
+      const release: unknown = Reflect.get(globalThis, 'releaseWorktreeChanges')
+      if (typeof release !== 'function') throw new Error('릴리스 함수가 없습니다')
+      release()
+    })
+    await expect(dialog.locator('.dlg-body [role="status"]')).toBeEmpty()
+    await expect(dialog).not.toContainText('미커밋 변경')
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
     await app.close()

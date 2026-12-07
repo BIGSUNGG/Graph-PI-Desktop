@@ -10,7 +10,7 @@ import { EMPTY_ORCA_SNAPSHOT } from '../../shared/contract/orca.ts';
 import type { OrcaSnapshot } from '../../shared/contract/orca.ts';
 import { createGroupStore } from '../state/groups.ts';
 import { createProjectStore } from '../state/projects.ts';
-import { directoryState } from '../git/worktree-changes.ts';
+import { directoryState, NOT_A_GIT_WORKTREE } from '../git/worktree-changes.ts';
 import { projectDeleteDeps } from './delete-wire.ts';
 import type { DeleteWireInput } from './delete-wire.ts';
 
@@ -175,6 +175,76 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
     assert.deepEqual(removed, [{ id: 'wt-broken', force: false }]);
     await deps.removeWorktree('wt-broken', true);
     assert.deepEqual(removed[1], { id: 'wt-broken', force: true });
+  } finally {
+    for (const key of ['GRAPH_PI_DATA_DIR', 'GRAPH_PI_WORKSPACES_DIR', 'PI_SESSIONS_DIR']) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+    env.cleanup();
+  }
+});
+
+test('실제 git(UX-12 N5·N6): .git 이 없거나 비어 있는 워크트리는 위쪽 저장소가 깨끗해도 확인 불가로 남고 --force 없이 지운다', async () => {
+  const env = makeRepo();
+  const saved = { ...process.env };
+  process.env['GRAPH_PI_DATA_DIR'] = join(env.root, 'data');
+  process.env['GRAPH_PI_WORKSPACES_DIR'] = join(env.root, 'ws');
+  process.env['PI_SESSIONS_DIR'] = join(env.root, 'sessions');
+  try {
+    const groups = createGroupStore(join(env.root, 'groups.json'));
+    const projects = createProjectStore(join(env.root, 'projects.json'));
+    const project = await projects.create({ name: 'P', slug: 'p', folder: join(env.root, 'ws', 'p'), repos: [{ path: env.repo, orcaRepoId: 'r1' }] });
+    const group = await groups.create({ name: '기능', note: '', parentRepo: env.repo, hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
+    // 저장소 안의 무시된 폴더. 위쪽 저장소만 보면 "변경 없음" 이라 깨끗하다고 잘못 읽는다.
+    const noGit = join(env.repo, 'no-dotgit');
+    const emptyGit = join(env.repo, 'empty-dotgit');
+    mkdirSync(noGit);
+    mkdirSync(join(emptyGit, '.git'), { recursive: true });
+    for (const dir of [noGit, emptyGit]) writeFileSync(join(dir, 'precious.txt'), 'x');
+    writeFileSync(join(env.repo, '.gitignore'), 'no-dotgit/\nempty-dotgit/\n');
+    git(env.repo, 'add', '.gitignore');
+    git(env.repo, 'commit', '-q', '-m', 'ignore');
+    assert.equal(git(noGit, 'status', '--porcelain'), '', '재현 조건: 위쪽 저장소가 읽는 상태는 깨끗하다');
+    await groups.linkWorktree(group.id, 'wt-nogit', noGit);
+    await groups.linkWorktree(group.id, 'wt-emptygit', emptyGit);
+    const snapshot: OrcaSnapshot = {
+      ...EMPTY_ORCA_SNAPSHOT,
+      reachable: true,
+      projects: [{ id: 'proj', displayName: 'repo', path: env.repo, repoIds: ['r1'] }],
+      worktrees: [
+        { id: 'main', displayName: 'repo', branch: env.mainBranch, path: env.repo, repoId: 'r1', parentWorktreeId: null, isMainWorktree: true },
+        { id: 'wt-nogit', displayName: 'nogit', branch: 'feat/nogit', path: noGit, repoId: 'r1', parentWorktreeId: null },
+        { id: 'wt-emptygit', displayName: 'emptygit', branch: 'feat/emptygit', path: emptyGit, repoId: 'r1', parentWorktreeId: null },
+      ],
+    };
+    const removed: Array<{ id: string; force: boolean | undefined }> = [];
+    const deps = projectDeleteDeps({
+      projects,
+      groups,
+      orca: {
+        get: () => snapshot,
+        refresh: async () => snapshot,
+        closeTerminal: async () => ({ ok: true, result: undefined }),
+        removeWorktree: async (id, opts) => (removed.push({ id, force: opts?.force }), { ok: true, result: undefined }),
+        listWorktrees: async () => ({ ok: true, result: snapshot.worktrees }),
+        hideRepo: async () => ({ ok: true, result: undefined }),
+      },
+      files: () => [],
+      harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
+    });
+    const plan = await deps.plan(project);
+    assert.deepEqual(plan.preview.dirty, [], '깨끗하다고도 변경 있음이라고도 읽지 않는다');
+    assert.deepEqual(plan.preview.unchecked.map((item) => item.path).sort(), [emptyGit, noGit].sort());
+    const reasonOf = (path: string): string => plan.preview.unchecked.find((item) => item.path === path)?.reason ?? '';
+    assert.equal(reasonOf(noGit), NOT_A_GIT_WORKTREE);
+    assert.match(reasonOf(emptyGit), /not a git repository/);
+    assert.deepEqual(plan.worktrees.map((item) => item.force), [false, false]);
+    // 집행은 계획의 force 를 그대로 Orca 에 넘긴다.
+    for (const item of plan.worktrees) await deps.removeWorktree(item.id, item.force);
+    assert.deepEqual(removed, [
+      { id: 'wt-nogit', force: false },
+      { id: 'wt-emptygit', force: false },
+    ]);
   } finally {
     for (const key of ['GRAPH_PI_DATA_DIR', 'GRAPH_PI_WORKSPACES_DIR', 'PI_SESSIONS_DIR']) {
       if (saved[key] === undefined) delete process.env[key];

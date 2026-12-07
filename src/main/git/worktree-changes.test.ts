@@ -2,24 +2,27 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { directoryState, git, gitEntryState, gitFailure, gitResultOf, NOT_A_GIT_WORKTREE, worktreeChanges } from './worktree-changes.ts';
-import type { DirectoryState, GitEntryState, GitResult, WorktreeChangesDeps } from './worktree-changes.ts';
+import type { DirectoryState, GitEntryState, GitOptions, GitResult, WorktreeChangesDeps } from './worktree-changes.ts';
 
-/** 폴더 상태·.git 상태·git 결과를 정해 둔 가짜. 불린 git 인자를 기록한다. */
+/** 폴더 상태·.git 상태·git 결과를 정해 둔 가짜. 불린 git 인자와 옵션을 기록한다. */
 function fakeDeps(
   folder: DirectoryState,
   status: GitResult,
   dotGit: GitEntryState = { kind: 'present' },
-): WorktreeChangesDeps & { gitCalls: (readonly string[])[] } {
+): WorktreeChangesDeps & { gitCalls: (readonly string[])[]; gitOptions: (GitOptions | undefined)[] } {
   const gitCalls: (readonly string[])[] = [];
+  const gitOptions: (GitOptions | undefined)[] = [];
   return {
     gitCalls,
+    gitOptions,
     directoryState: async () => folder,
     gitEntryState: async () => dotGit,
-    git: async (args) => {
+    git: async (args, options) => {
       gitCalls.push(args);
+      gitOptions.push(options);
       return status;
     },
   };
@@ -82,6 +85,12 @@ test('worktreeChanges: 사용자 git 설정에 흔들리지 않도록 추적하�
   assert.deepEqual(deps.gitCalls, [['-C', 'C:/some/wt', 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none']]);
 });
 
+test('worktreeChanges: git 이 위쪽 저장소로 올라가지 못하도록 부모 폴더를 천장으로 넘긴다', async () => {
+  const deps = fakeDeps({ kind: 'directory' }, OK(''));
+  await worktreeChanges(join('C:/some', 'wt'), deps);
+  assert.deepEqual(deps.gitOptions, [{ ceiling: resolve(dirname(join('C:/some', 'wt'))) }]);
+});
+
 test('실제 git: 추적하지 않는 파일은 dirty, 비어 있는 저장소는 clean, .git 이 없는 폴더는 위쪽 저장소와 무관하게 unchecked, 없는 폴더는 absent', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-wtchg-')));
   try {
@@ -106,6 +115,29 @@ test('실제 git: 추적하지 않는 파일은 dirty, 비어 있는 저장소�
   }
 });
 
+test('실제 git(N5): .git 이 비어 있는 폴더는 위쪽 저장소가 깨끗해도 clean 이 아니라 unchecked 다', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-wtchg-ceil-')));
+  try {
+    const outer = join(root, 'outer');
+    const sub = join(outer, 'sub');
+    mkdirSync(join(sub, '.git'), { recursive: true });
+    writeFileSync(join(sub, 'u.txt'), 'precious');
+    writeFileSync(join(outer, '.gitignore'), 'sub/\n');
+    const run = (...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: outer, encoding: 'utf8', windowsHide: true });
+    run('init', '-q');
+    run('add', '.');
+    run('commit', '-q', '-m', 'init');
+    // 천장이 없으면 git 이 outer 를 찾아 무시된 sub/ 를 보고 "변경 없음" 으로 끝난다(재현 조건 확인).
+    assert.equal(run('-C', sub, 'status', '--porcelain').trim(), '');
+    const result = await worktreeChanges(sub);
+    assert.equal(result.kind, 'unchecked');
+    assert.match(result.kind === 'unchecked' ? result.reason : '', /not a git repository/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('실제 git: status.showUntrackedFiles=no 설정이 있어도 추적하지 않는 파일은 dirty 다', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-wtchg-cfg-')));
   try {
@@ -122,7 +154,7 @@ test('실제 git: status.showUntrackedFiles=no 설정이 있어도 추적하지 
   }
 });
 
-test('실제 git: 워크트리의 .git 은 파일이어도 있는 것으로 보고 변경을 읽는다', async () => {
+test('실제 git: git worktree add 로 만든 워크트리는 천장이 있어도 추적하지 않는 파일이 없으면 clean, 있으면 dirty 다', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-wtchg-wt-')));
   try {
     const repo = join(root, 'repo');
@@ -167,7 +199,18 @@ test('gitResultOf: 시간 초과·실행 파일 없음은 명령줄 없이 짧�
     stdout: '',
     stderr: '시간 초과(15초)',
   });
-  assert.deepEqual(gitResultOf(Object.assign(new Error(commandLine), { signal: 'SIGKILL', code: null }), '', ''), { code: -1, stdout: '', stderr: '시간 초과(15초)' });
+  // maxBuffer 초과도 Node 가 자식을 SIGTERM 으로 죽이고 killed 를 세우지만 시간 초과가 아니다(N4).
+  assert.deepEqual(
+    gitResultOf(Object.assign(new Error('stdout maxBuffer length exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', killed: true, signal: 'SIGTERM' }), 'partial', ''),
+    { code: -1, stdout: 'partial', stderr: 'git 출력이 너무 큽니다' },
+  );
+  // 시간 초과가 아닌 신호(외부에서 죽임)는 신호 이름을 밝힌다. killed 가 아니면 SIGTERM 이어도 시간 초과가 아니다.
+  assert.deepEqual(gitResultOf(Object.assign(new Error(commandLine), { signal: 'SIGKILL', code: null }), '', ''), { code: -1, stdout: '', stderr: '신호로 종료됨(SIGKILL)' });
+  assert.deepEqual(gitResultOf(Object.assign(new Error(commandLine), { killed: false, signal: 'SIGTERM', code: null }), '', ''), {
+    code: -1,
+    stdout: '',
+    stderr: '신호로 종료됨(SIGTERM)',
+  });
   assert.deepEqual(gitResultOf(Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', ''), { code: -1, stdout: '', stderr: 'git 을 찾지 못했습니다' });
   // 종료 코드가 있으면 error.message(명령줄 전체)를 쓰지 않고 stderr 그대로.
   assert.deepEqual(gitResultOf(Object.assign(new Error(commandLine), { code: 128 }), '', 'fatal: bad\n'), { code: 128, stdout: '', stderr: 'fatal: bad\n' });
