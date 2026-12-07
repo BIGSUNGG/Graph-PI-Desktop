@@ -105,6 +105,15 @@ export type HistorySearchResult = {
 
 export type DeleteGroupRequest = { groupId: string };
 
+/**
+ * 그룹 삭제 확인을 열 때 그룹의 세션 수를 읽는다(UX-10). 읽기만 한다: 세션 목록을 렌더러에 밀거나 허브를 되살리지 않는다.
+ * `runningSessions` 는 `state === 'running'` 인 세션(허브 포함), `totalSessions` 는 그룹의 모든 세션이다.
+ */
+export type GroupDeletePreviewRequest = { groupId: string };
+export type GroupDeletePreviewResult =
+  | { ok: true; runningSessions: number; totalSessions: number }
+  | { ok: false; error: string };
+
 /* ── IPC 채널 맵 ───────────────────────────────────────────────── */
 
 export type IpcRequests = {
@@ -133,6 +142,7 @@ export type IpcRequests = {
   'refs:create': { req: { groupId: string; kind: RefKind; handle: string }; res: { candidate: RefCandidate | null; error: string | null } };
 
   'group:delete': { req: DeleteGroupRequest; res: MutationResult };
+  'group:delete-preview': { req: GroupDeletePreviewRequest; res: GroupDeletePreviewResult };
 
   /** Pi 설정(`~/.pi/agent/models-store.json`)에서 읽은 모델 목록. 읽지 못하면 빈 배열. */
   'models:list': { req: void; res: SelectOption[] };

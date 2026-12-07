@@ -230,7 +230,7 @@ export function readGroups(fx: ProjectFixture): { id: string; name: string; proj
 }
 
 /** 가짜 Orca 가 흉내 내는 `orca <그룹> …` 의 그룹 이름. 그룹마다 `<그룹>.js` 스텁이 cwd 에 생긴다. */
-const FAKE_ORCA_GROUPS = ['repo', 'terminal', 'worktree', 'project', 'orchestration']
+const FAKE_ORCA_GROUPS = ['repo', 'terminal', 'worktree', 'project', 'orchestration', 'agent']
 
 /**
  * 가짜 Orca CLI 를 깐다: `GP_ORCA_BIN`(node 실행 파일)이 `node repo add --path … --json` 으로 불리면 node 는 cwd 의

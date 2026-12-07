@@ -9,6 +9,7 @@ import type {
   BotsSendRequest,
   CreateWorktreeRequest,
   DeleteGroupRequest,
+  GroupDeletePreviewRequest,
   HarnessAvailability,
   HarnessSnapshot,
   HistorySearchResult,
@@ -64,6 +65,7 @@ import { createQuestionCounts } from './state/question-counts.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
 import type { DeleteProjectDeps } from './projects/delete.ts';
 import type { GroupEditor } from './projects/group-edit.ts';
+import { previewGroupDelete } from './projects/group-delete-preview.ts';
 import type { ProjectHub } from './projects/hub.ts';
 import type { ProjectService } from './projects/service.ts';
 import {
@@ -848,6 +850,18 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
 
   // ── 그룹·워크트리 ─────────────────────────────────────────────
+  // 그룹 삭제 확인을 열 때 실행 중 세션 수를 읽는다. 읽기만 한다: `rememberSessions`(세션 맵 기록·`sessions` 푸시·`ensureHub`·메시지 전달)를 거치지 않는다(UX-10).
+  // 지금 디스크를 다시 스캔한다(`reuseScan` 없음): 3초 전 스캔을 재사용하면 그 뒤에 시작한 세션을 놓치고, 여는 순간 한 번이라 비용(약 150ms)이 문제 되지 않는다.
+  handle('group:delete-preview', ({ groupId }: GroupDeletePreviewRequest) =>
+    previewGroupDelete(
+      {
+        hasGroup: (id) => groups.get(id) !== null,
+        readSessions: async (id) =>
+          (await pi.sessions(id, rootsOf(id), groups.get(id)?.hubSessionId ?? null, excludedFor(id), { hubByIdOnly: hubByIdOnlyFor(id) })).sessions,
+      },
+      groupId,
+    ),
+  );
   handle('group:delete', async ({ groupId }: DeleteGroupRequest): Promise<MutationResult> => {
     const result = await groupEditor.remove(groupId);
     push({ type: 'status', status: await statusOf() });
@@ -1020,6 +1034,7 @@ const ipcChannels = [
   'refs:resolve',
   'refs:create',
   'group:delete',
+  'group:delete-preview',
   'worktree:create',
   'worktree:remove',
   'worktree:changes',

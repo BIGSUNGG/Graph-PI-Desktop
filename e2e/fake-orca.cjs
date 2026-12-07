@@ -7,7 +7,8 @@
  * 스텁이 이 파일을 읽어 JSON 봉투를 찍고 끝난다(`installFakeOrca` 가 만든다: e2e/project-fixture.ts).
  *
  * 호출한 인자는 `GP_FAKE_ORCA_LOG` 파일에 한 줄(JSON 배열)씩 남긴다. 아는 명령만 응답한다:
- * `repo add` → 저장소 id, `terminal create` → 터미널 핸들, 나머지(`repo hide`·`terminal close`…) → 빈 성공.
+ * `repo add` → 저장소 id, `terminal create` → 터미널 핸들, 나머지(`repo hide`·`terminal close`·`agent launch`…) → 빈 성공.
+ * `agent launch` 는 프로젝트 없음 그룹의 허브를 띄울 때 부른다: 호출만 남기고 터미널은 만들지 않는다.
  *
  * 삭제 실패 주입(그룹 삭제 부분 실패 e2e): `GP_FAKE_ORCA_FAIL_RM=<워크트리 id>` 이거나 `GP_FAKE_ORCA_FAIL_RM_FILE` 이 가리키는
  * 파일의 내용이 그 id 면 `worktree rm --worktree <id>` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.

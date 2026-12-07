@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  SESSIONS_MISSING_REASON,
+  SESSIONS_UNCHECKED_FALLBACK,
   deleteRowsOf,
   dirtyWarning,
   groupDeleteStopMessage,
@@ -101,16 +101,15 @@ test('행 표시: 확인 중·미커밋·확인 못 함·지움·실패·없음'
 
 /* ── 실행 중 세션 ──────────────────────────────────────────────── */
 
-test('세션 목록이 아직 없으면 기다리는 중이고, 늦으면 확인 못 함이다', () => {
-  assert.equal(sessionsStateOf(undefined, false), 'checking')
-  assert.deepEqual(sessionsStateOf(undefined, true), { kind: 'unchecked', reason: SESSIONS_MISSING_REASON })
+test('세션 수 조회 답을 세션 상태로 바꾼다(0 도 읽은 값이다)', () => {
+  assert.deepEqual(sessionsStateOf({ ok: true, runningSessions: 2, totalSessions: 4 }), { kind: 'ok', total: 4, running: 2 })
+  assert.deepEqual(sessionsStateOf({ ok: true, runningSessions: 0, totalSessions: 0 }), { kind: 'ok', total: 0, running: 0 })
 })
 
-test('세션 수와 실행 중 수를 센다(허브 세션 포함, 늦게 도착한 목록은 시간 초과보다 우선한다)', () => {
-  const list = [{ state: 'running' as const }, { state: 'done' as const }, { state: 'running' as const }, { state: 'idle' as const }]
-  assert.deepEqual(sessionsStateOf(list, false), { kind: 'ok', total: 4, running: 2 })
-  assert.deepEqual(sessionsStateOf(list, true), { kind: 'ok', total: 4, running: 2 })
-  assert.deepEqual(sessionsStateOf([], false), { kind: 'ok', total: 0, running: 0 })
+test('세션 수를 못 읽으면 0 이 아니라 확인 못 함이다(IPC 실패·거부 사유·빈 사유)', () => {
+  assert.deepEqual(sessionsStateOf(null), { kind: 'unchecked', reason: REQUEST_FAILED_MESSAGE })
+  assert.deepEqual(sessionsStateOf({ ok: false, error: '그룹을 찾을 수 없습니다.' }), { kind: 'unchecked', reason: '그룹을 찾을 수 없습니다.' })
+  assert.deepEqual(sessionsStateOf({ ok: false, error: '' }), { kind: 'unchecked', reason: SESSIONS_UNCHECKED_FALLBACK })
 })
 
 test('실행 중 세션 경고: 있으면 개수, 못 읽으면 사유, 없거나 기다리는 중이면 null', () => {
@@ -121,8 +120,8 @@ test('실행 중 세션 경고: 있으면 개수, 못 읽으면 사유, 없거�
     '실행 중인 세션이 2개 있습니다. 그룹을 지우면 이 그룹의 터미널이 닫혀 응답이 끊깁니다.',
   )
   assert.equal(
-    runningSessionsWarning({ kind: 'unchecked', reason: SESSIONS_MISSING_REASON }),
-    '실행 중 세션을 확인하지 못했습니다(세션 목록을 아직 받지 못했습니다)',
+    runningSessionsWarning({ kind: 'unchecked', reason: REQUEST_FAILED_MESSAGE }),
+    '실행 중 세션을 확인하지 못했습니다(요청을 보내지 못했습니다. 앱 연결을 확인하세요.)',
   )
 })
 
@@ -222,5 +221,7 @@ test('IPC 결과를 사유가 있는 결과로 바꾼다(null = 요청 실패, �
   assert.deepEqual(mutationOf(null, '대체'), { ok: false, reason: REQUEST_FAILED_MESSAGE })
   assert.deepEqual(mutationOf({ ok: false, error: '사유' }, '대체'), { ok: false, reason: '사유' })
   assert.deepEqual(mutationOf({ ok: false, error: null }, '대체'), { ok: false, reason: '대체' })
+  // 빈 사유는 `멈췄습니다: .` 로 새지 않도록 대체 문구를 쓴다(UX-10 리뷰 L1).
+  assert.deepEqual(mutationOf({ ok: false, error: '' }, '대체'), { ok: false, reason: '대체' })
   assert.deepEqual(mutationOf({ ok: true, error: null }, '대체'), { ok: true })
 })

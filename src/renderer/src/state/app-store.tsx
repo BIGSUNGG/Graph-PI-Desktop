@@ -34,6 +34,7 @@ import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
 import { acceptsHarnessPush } from './harness-push.ts';
 import { projectIdOfGroup } from './project-tree.ts';
 import { selectedProjectId } from './projects.ts';
+import { groupAfterStatus } from './selected-group.ts';
 import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
@@ -367,6 +368,23 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       },
     };
   }, []);
+
+  // 선택한 그룹이 상태에서 사라지면(그룹·프로젝트 삭제) 선택을 옮기고 저장한다. 옮긴 그룹의 세션·하네스는 위 `[groupId]` 효과가 읽는다.
+  const seenGroupIds = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (state.status === null) return;
+    const ids = state.status.groups.map((group) => group.id);
+    const next = groupAfterStatus(seenGroupIds.current, ids, latest.current.settings.lastGroupId);
+    seenGroupIds.current = ids;
+    if (next === undefined) return;
+    if (next !== null) {
+      actions.select({ kind: 'group', groupId: next });
+      return;
+    }
+    dispatch({ type: 'selection', selection: { kind: 'none' } });
+    dispatch({ type: 'patchSettings', patch: { lastGroupId: null } });
+    persistSettings({ lastGroupId: null });
+  }, [state.status, actions]);
 
   return (
     <AppStateContext.Provider value={state}>

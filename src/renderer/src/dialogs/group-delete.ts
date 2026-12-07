@@ -4,7 +4,7 @@
  * - 확인 요약: 행마다 미커밋 변경(`worktree:changes`)과 그룹의 실행 중 세션(렌더러가 받아 둔 세션 목록)을 경고 문구로 바꾼다.
  * - 삭제 순서: Orca 에 있는 행을 차례로 지우고 첫 실패에서 멈춘다. 다 지우면 그룹을 지운다. 다시 누르면 이미 지운 행은 건너뛴다.
  */
-import type { MutationResult, SessionState } from '../../../shared/contract/index.ts';
+import type { GroupDeletePreviewResult, MutationResult } from '../../../shared/contract/index.ts';
 import { REQUEST_FAILED_MESSAGE } from './invoke.ts';
 import type { ChangesState } from './worktree-changes.ts';
 
@@ -87,18 +87,17 @@ export function rowMarks(row: DeleteRow, change: ChangesState | undefined, outco
 
 export type SessionsState = 'checking' | { kind: 'ok'; total: number; running: number } | { kind: 'unchecked'; reason: string };
 
-/** 세션 목록을 기다리는 최대 시간. 3초 동기화가 모든 그룹의 목록을 밀어 주므로 정상이면 이 안에 온다. */
-export const SESSIONS_WAIT_MS = 10_000;
-export const SESSIONS_MISSING_REASON = '세션 목록을 아직 받지 못했습니다';
+export const SESSIONS_UNCHECKED_FALLBACK = '세션을 읽지 못했습니다';
 
 /**
- * 렌더러가 받아 둔 그룹의 세션 목록(`sessionsByGroup[그룹]`)에서 세션 수를 센다. 실행 중 = `state === 'running'`(허브 세션 포함, 보드·사이드바와 같은 판정).
- * 목록이 아직 없으면 기다리는 중(`checking`)이고, `timedOut` 이면 확인하지 못한 것(`unchecked`)이다. 열 때 IPC 를 부르지 않는다: `pi:sessions` 는
- * 허브를 되살리는(`ensureHub`) 부수효과가 있고 그룹의 세션을 렌더러에 밀어 지운 뒤에도 사이드바에 남게 한다.
+ * 열 때 한 번 부른 `group:delete-preview` 의 답(null = IPC 실패)을 세션 상태로 바꾼다. 실행 중 = `state === 'running'`(허브 세션 포함, 보드·사이드바와 같은 판정)은 main 이 센다.
+ * 읽지 못하면 0 으로 읽지 않고 확인 못 함(`unchecked`)이다. 답이 오기 전의 `checking` 은 대화상자가 들고 있다.
+ * 이 조회는 읽기 전용이다: `pi:sessions` 는 허브를 되살리는(`ensureHub`) 부수효과가 있고 그룹의 세션을 렌더러에 밀어 지운 뒤에도 사이드바에 남게 한다.
  */
-export function sessionsStateOf(list: readonly { state: SessionState }[] | undefined, timedOut: boolean): SessionsState {
-  if (list === undefined) return timedOut ? { kind: 'unchecked', reason: SESSIONS_MISSING_REASON } : 'checking';
-  return { kind: 'ok', total: list.length, running: list.filter((session) => session.state === 'running').length };
+export function sessionsStateOf(result: GroupDeletePreviewResult | null): SessionsState {
+  if (result === null) return { kind: 'unchecked', reason: REQUEST_FAILED_MESSAGE };
+  if (!result.ok) return { kind: 'unchecked', reason: result.error || SESSIONS_UNCHECKED_FALLBACK };
+  return { kind: 'ok', total: result.totalSessions, running: result.runningSessions };
 }
 
 export function runningSessionsWarning(sessions: SessionsState): string | null {
@@ -141,7 +140,7 @@ export type Mutation = { ok: true } | { ok: false; reason: string };
 /** `MutationResult`(null = IPC 실패)를 사유가 있는 결과로 바꾼다. */
 export function mutationOf(result: MutationResult | null, fallback: string): Mutation {
   if (result === null) return { ok: false, reason: REQUEST_FAILED_MESSAGE };
-  if (!result.ok) return { ok: false, reason: result.error ?? fallback };
+  if (!result.ok) return { ok: false, reason: result.error || fallback };
   return { ok: true };
 }
 
