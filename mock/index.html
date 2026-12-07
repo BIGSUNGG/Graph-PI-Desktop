@@ -2514,7 +2514,7 @@
         + wts.map(function (w) { return '<option value="' + w.id + '">' + esc(w.name) + "</option>"; }).join("")
         + "</select></label>"
         + '<label>이름 (선택)<input id="dlg-stitle" placeholder="비우면 첫 프롬프트로 짓습니다"></label>'
-        + '<label>모델<select id="dlg-smodel">' + M.models.map(function (m) { return "<option>" + esc(m) + "</option>"; }).join("") + "</select></label>"
+        + '<label>모델<select id="dlg-smodel"><option value="">pi 기본값</option>' + M.piModels.map(function (m) { return "<option>" + esc(m) + "</option>"; }).join("") + "</select></label>"
         + '<label>첫 프롬프트<textarea id="dlg-sprompt" rows="3" placeholder="무엇을 할까요?"></textarea></label>',
       onOk: function () {
         if (!state.orca) { toast("Orca 연결이 없어 세션을 시작할 수 없습니다"); return false; }
@@ -2523,7 +2523,7 @@
         if (!wt) { toast("워크트리를 선택하세요"); return false; }
         var id = "s-" + Date.now().toString(36);
         M.sessions.push({
-          id: id, title: t, wt: wt.id, model: $("dlg-smodel").value,
+          id: id, title: t, wt: wt.id, model: $("dlg-smodel").value || "pi 기본값",
           state: "running", started: now(), last: now(), tokens: 0, parent: null, group: wt.group
         });
         M.messages[id] = [{ role: "user", at: now(), text: $("dlg-sprompt").value || "(첫 프롬프트 없음)" }];
@@ -2763,7 +2763,7 @@
           + dfield('브랜치', '<input id="dlg-wtbranch" placeholder="비우면 feature/&lt;이름&gt;">')
           + dfield('베이스 브랜치', '<select id="dlg-wtbase">' + dopts(M.bases || ['main'], '') + '</select>')
           + '</div><div class="grid2">'
-          + dfield('모델', '<select id="dlg-wtmodel">' + dopts(M.models, M.models[0]) + '</select>')
+          + dfield('모델', '<select id="dlg-wtmodel"><option value="">pi 기본값</option>' + dopts(M.piModels, '') + '</select>')
           + dfield('부모 워크트리', '<select id="dlg-parent"><option value="">없음 (루트로 추가)</option>'
             + groupWtsOf(state.group).map(function (w) { return '<option value="' + w.id + '">' + esc(w.name) + ' · ' + esc(w.branch) + '</option>'; }).join('') + '</select>')
           + '</div>'
@@ -2823,7 +2823,7 @@
         var prompt = $('dlg-wtprompt').value.trim();
         if (prompt) {
           var sid = 's-' + Date.now().toString(36);
-          M.sessions.push({ id: sid, title: name, wt: id, group: state.group, model: $('dlg-wtmodel').value || M.models[0], state: 'running', started: now(), last: now(), tokens: 0, parent: null });
+          M.sessions.push({ id: sid, title: name, wt: id, group: state.group, model: $('dlg-wtmodel').value || 'pi 기본값', state: 'running', started: now(), last: now(), tokens: 0, parent: null });
           M.messages[sid] = [{ role: 'user', at: now(), text: prompt }];
           state.chat = sid;
           state.selected = { type: 'session', id: sid };

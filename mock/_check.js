@@ -370,6 +370,10 @@ else {
   if (!M.orcaRepos.some((r) => r.hidden)) errs.push('UX-14: need a hidden Orca repository so the exclusion is visible in the mock');
   if (M.orcaRepos.some((r) => r.hidden && M.repos.includes(r.name))) errs.push('UX-14: a hidden Orca repository must not also be in M.repos');
 }
+// UX-15: 새 세션·워크트리 추가의 모델 선택은 설정과 같은 목록(M.piModels = `pi --list-models`)이고 첫 선택지 `pi 기본값`(값 "")이 기본이다(규칙은 docs/30-specs/SPEC-graph-pi-ade.md 결정표 `모델 목록`).
+for (const f of [`<select id="dlg-smodel"><option value="">pi 기본값</option>' + M.piModels.map(`, `<select id="dlg-wtmodel"><option value="">pi 기본값</option>' + dopts(M.piModels, '')`, `model: $('dlg-wtmodel').value || 'pi 기본값'`, `model: $("dlg-smodel").value || "pi 기본값"`]) if (!js.includes(f)) errs.push('missing UX-15 hook ' + f);
+for (const f of ['M.models.map', 'dopts(M.models', '|| M.models[0]']) if (js.includes(f)) errs.push('UX-15: the session and worktree dialogs must list M.piModels, not ' + f);
+if (!Array.isArray(M.piModels) || M.piModels.length === 0) errs.push('UX-15: M.piModels must be a non-empty list');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
