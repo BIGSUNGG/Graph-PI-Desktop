@@ -5,12 +5,14 @@
  * pi 를 부르지 않는다: `GP_PI_BIN` 이 가짜 `cli.js`(e2e/project-fixture.ts `writeFakePiCli`)를 가리켜 `--list-models` 표를 흉내 낸다.
  *  - `held`: 신호 파일이 생길 때까지 표를 내지 않는다 → 테스트가 읽는 중 상태를 본 다음 `release()` 로 신호 파일을 만든다(시간에 기대지 않는다).
  *  - `ready`: 처음부터 바로 표를 낸다.
+ * 앱은 시작할 때 한 번 미리 읽으므로(`src/main/index.ts` `void listPiModels()`) 대화상자는 그 읽기에 합류하거나 캐시를 받는다.
+ * 가짜 pi 는 불릴 때마다 로그 파일에 한 줄을 남겨(`ctx.piCalls()`) 읽은 횟수를 센다.
  *  - `missing`: `GP_PI_BIN`·`APPDATA` 를 모두 빈 곳으로 돌려 `pi 실행 파일을 찾을 수 없습니다` 를 만든다(e2e/role-models.spec.ts 와 같다).
  * 데이터·세션·Orca 는 격리 폴더와 픽스처(e2e/project-fixture.ts)를 쓴다.
  *
  * 시작·추가 요청은 메인의 `pi:start`·`worktree:create` 처리기를 요청을 기록하는 것으로 바꿔 확인한다(진짜 세션·워크트리를 만들지 않는다).
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { launchProjectApp, makeProjectFixture, writeFakePiCli, type SeedOptions } from './project-fixture.ts'
@@ -38,22 +40,24 @@ const SEED: SeedOptions = {
 }
 
 type PiMode = 'held' | 'ready' | 'missing'
-type Ctx = { app: ElectronApplication; page: Page; release: () => void }
+type Ctx = { app: ElectronApplication; page: Page; release: () => void; piCalls: () => number }
 
 async function withModelApp(pi: PiMode, run: (ctx: Ctx) => Promise<void>): Promise<void> {
   const fx = makeProjectFixture(SEED)
   const signalFile = join(fx.base, 'pi-signal')
+  const logFile = join(fx.base, 'pi-calls.log')
   const release = (): void => writeFileSync(signalFile, '')
+  const piCalls = (): number => (existsSync(logFile) ? readFileSync(logFile, 'utf8').split(/\r?\n/).filter((line) => line !== '').length : 0)
   let app: ElectronApplication | undefined
   try {
     const emptyAppData = join(fx.base, 'appdata')
     mkdirSync(emptyAppData, { recursive: true })
-    const fakeCli = writeFakePiCli(join(fx.base, 'fake-pi-cli.js'), { table: TABLE, ...(pi === 'held' ? { signalFile } : {}) })
+    const fakeCli = writeFakePiCli(join(fx.base, 'fake-pi-cli.js'), { table: TABLE, logFile, ...(pi === 'held' ? { signalFile } : {}) })
     const launched = await launchProjectApp(fx, {
       env: { GP_PI_BIN: pi === 'missing' ? join(fx.base, 'missing-cli.js') : fakeCli, APPDATA: emptyAppData },
     })
     app = launched.app
-    await run({ app, page: launched.page, release })
+    await run({ app, page: launched.page, release, piCalls })
   } finally {
     // 기다리는 가짜 pi 가 남지 않게 신호 파일을 먼저 만든다.
     release()
@@ -247,5 +251,18 @@ test('워크트리 추가: 기본값으로 추가하면 요청 모델은 null �
     await page.getByRole('dialog').getByRole('button', { name: '추가', exact: true }).click()
     await expect(page.locator('#dialog')).toHaveCount(0)
     expect(await sentRequests(app, 'worktree:create')).toMatchObject([{ model: null }, { groupId: 'g1', name: 'payments', model: FREE_ID }])
+  })
+})
+
+test('앱이 시작할 때 목록을 한 번 미리 읽어 두어, 새 세션을 열면 읽는 중 없이 목록이 있고 다시 읽지 않는다', async () => {
+  await withModelApp('ready', async ({ page, piCalls }) => {
+    // 대화상자를 열지 않았는데 가짜 pi 가 한 번 불렸다(앱 시작 때 미리 읽기).
+    await expect.poll(piCalls).toBe(1)
+
+    await openSessionDialog(page)
+    await expect(page.locator('#dlg-s-model option')).toHaveText([DEFAULT_LABEL, ...IDS])
+    await expect(page.locator('#dlg-s-models-status')).toHaveText('')
+    // 대화상자는 같은 결과를 받았을 뿐 다시 읽지 않았다(메인이 첫 성공을 캐시한다).
+    expect(piCalls()).toBe(1)
   })
 })

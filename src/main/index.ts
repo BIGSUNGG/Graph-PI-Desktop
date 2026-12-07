@@ -11,6 +11,7 @@ import { createGroupEditor } from './projects/group-edit.ts';
 import { projectServiceDeps, removeFolderIfEmptyOnDisk, worktreeRepoPathOf } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
+import { listPiModels } from './pi/models.ts';
 import { createIndexService } from './db/index.ts';
 import { createGroupStore } from './state/groups.ts';
 import { createProjectStore } from './state/projects.ts';
@@ -136,6 +137,8 @@ void app.whenReady().then(() => {
   pi.start();
   index.start();
   createWindow();
+  // 모델 목록(`pi --list-models`, 첫 실행 약 21초)을 미리 읽어 두면 대화상자를 열 때 `읽는 중` 을 거의 보지 않는다. 시작을 막지 않고, 성공만 캐시된다(UX-15).
+  void listPiModels();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

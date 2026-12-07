@@ -24,7 +24,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 // DialogHost 의 Tab 순환과 같은 상수를 쓴다(`focus.ts` 는 type-only import 만 있어 로드 시점에 React·DOM 을 만지지 않는다).
 import { FOCUSABLE_SELECTOR as FOCUSABLE } from '../src/renderer/src/dialogs/focus.ts'
-import { openBoardAfterFirstRun, writeFakePiCli } from './project-fixture.ts'
+import { openBoardAfterFirstRun } from './project-fixture.ts'
 
 type Launched = { app: ElectronApplication; page: Page; base: string }
 
@@ -43,8 +43,6 @@ async function launch(seed?: (base: string) => Record<string, string> | void): P
       ...process.env,
       GRAPH_PI_DATA_DIR: join(base, 'data'),
       PI_SESSIONS_DIR: join(base, 'sessions'),
-      // 워크트리 추가 대화상자가 모델 목록을 읽는다 → 진짜 `pi --list-models` 대신 바로 답하는 가짜 pi.
-      GP_PI_BIN: writeFakePiCli(join(base, 'fake-pi-cli.js')),
       NODE_ENV: 'production',
       ...extra,
     },

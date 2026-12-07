@@ -4,8 +4,8 @@
  * Orca·pi 를 부르지 않는다: 데이터·작업 폴더·세션 폴더·Orca 스냅샷은 격리 폴더와 픽스처
  * (`GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`·`GP_ORCA_FIXTURE`)를 쓰고,
  * `GP_ORCA_BIN` 은 없는 파일을 가리켜 Orca 호출이 결정적으로 실패하게 한다(사용자의 Orca 를 건드리지 않는다).
- * pi 도 부르지 않는다: `GP_PI_BIN` 이 가짜 `cli.js`(`writeFakePiCli`)를 가리켜 `pi --list-models` 가 즉시 표를 낸다
- * (새 세션·워크트리 추가·앱 설정 대화상자가 모델 목록을 읽는다). 다른 표·지연이 필요한 spec 은 `env.GP_PI_BIN` 으로 덮어쓴다.
+ * pi 도 부르지 않는다: 앱이 시작할 때 모델 목록을 미리 읽는다(UX-15). `GP_PI_BIN` 은 playwright 전역 준비(`e2e/global-setup.ts`)가 가짜 `cli.js`(`writeFakePiCli`)로 두고
+ * 모든 spec 이 `...process.env` 로 물려받는다. 다른 표·지연이 필요한 spec 은 `env.GP_PI_BIN` 으로 덮어쓴다.
  * 저장소는 임시 폴더의 진짜 git 저장소다(커밋 1개).
  */
 import { execFileSync } from 'node:child_process'
@@ -174,11 +174,14 @@ export const FAKE_PI_TABLE = [
  * `pi --list-models` 를 흉내 내는 가짜 `cli.js` 를 `file` 에 쓴다(앱이 `GP_PI_BIN` 으로 가리킨다).
  * `signalFile` 을 주면 그 파일이 생길 때까지(50ms 주기, 상한 30초) 기다렸다가 표를 낸다 — 테스트가 읽는 중 상태를 본 뒤 신호 파일을 만든다.
  * 상한이 지나면 실패로 끝나(종료 코드 3) 대화상자가 실패를 보이므로 테스트가 멈춰 있지 않는다.
+ * `logFile` 을 주면 `--list-models` 로 불릴 때마다 한 줄을 덧붙인다(앱이 몇 번 읽었는지 세는 테스트용).
  */
-export function writeFakePiCli(file: string, options: { table?: string; signalFile?: string } = {}): string {
+export function writeFakePiCli(file: string, options: { table?: string; signalFile?: string; logFile?: string } = {}): string {
   const body = [
     `const fs = require('node:fs')`,
     `if (process.argv[2] !== '--list-models') process.exit(2)`,
+    `const log = ${JSON.stringify(options.logFile ?? null)}`,
+    `if (log !== null) fs.appendFileSync(log, 'list-models\\n')`,
     `const out = ${JSON.stringify(`${options.table ?? FAKE_PI_TABLE}\n`)}`,
     `const signal = ${JSON.stringify(options.signalFile ?? null)}`,
     `const started = Date.now()`,
@@ -213,7 +216,6 @@ export async function launchProjectApp(fx: ProjectFixture, options: LaunchOption
       PI_SESSIONS_DIR: fx.sessions,
       GP_ORCA_FIXTURE: fx.orcaFixture,
       GP_ORCA_BIN: fakeCwd === undefined ? fx.missingOrca : process.execPath,
-      GP_PI_BIN: writeFakePiCli(join(fx.base, 'fake-pi-default-cli.js')),
       GP_FAKE_ORCA_LOG: fakeOrcaLog(fx),
       NODE_ENV: 'production',
       ...options.env,
