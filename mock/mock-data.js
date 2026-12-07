@@ -126,7 +126,8 @@ window.MOCK = {
 
   worktrees: [
     { id: "wt-onb-web", group: "g-feature", repo: "web", name: "onb-web", branch: "feature/onboarding", parent: null, dirty: true, orcaMissing: false },
-    { id: "wt-onb-api", group: "g-feature", repo: "api", name: "onb-api", branch: "feature/onboarding", parent: null, dirty: true, orcaMissing: false },
+    // removeFail: 그룹 삭제에서 이 워크트리를 지우다 Orca 가 거부한 사유(UX-10). 목업은 첫 시도에만 실패하고 다시 누르면 이어서 지운다.
+    { id: "wt-onb-api", group: "g-feature", repo: "api", name: "onb-api", branch: "feature/onboarding", parent: null, dirty: true, removeFail: "orca: 워크트리 폴더가 다른 프로세스에서 사용 중입니다", orcaMissing: false },
     { id: "wt-onb-shared", group: "g-feature", repo: "shared", name: "onb-shared", branch: "feature/onboarding", parent: null, dirty: false, orcaMissing: false },
     { id: "wt-onb-worker", group: "g-feature", repo: "worker", name: "onb-worker", branch: "feature/onboarding", parent: null, dirty: false, orcaMissing: false },
 

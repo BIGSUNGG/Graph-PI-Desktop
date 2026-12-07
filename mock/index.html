@@ -2596,46 +2596,115 @@
     });
   }
 
+  // UX-10: 앱의 그룹 삭제 확인은 열릴 때 행 목록을 고정하고(워크트리를 하나 지우면 그룹에서 연결이 끊겨도 `지움` 으로 보인다),
+  // 행마다 미커밋 변경(`worktree:changes`)을, 그룹 단위로 실행 중 세션(`pi:sessions`)을 확인한다. 목업은 짧은 지연 뒤 목업 데이터(dirty·unchecked·세션 state)로 보인다.
+  // 확인이 끝나기 전에는 삭제할 수 없다. 워크트리는 차례로 지우고 첫 실패에서 멈추며 지운 것·남은 것을 알린다. 다시 누르면 남은 것부터 이어서 지운다.
+  // 이 확인 대화상자의 삭제(worktree:remove)도 --force 를 쓰지 않아 미커밋 변경이 있으면 Orca 가 삭제를 거부할 수 있다. 그래서 "사라진다" 가 아니라 "거부될 수 있다" 로 알린다.
   function groupDeleteDialog(gid) {
     var g = byId(M.groups, gid);
     if (!g) return;
-    var wts = groupWtsOf(gid);
-    var names = {};
+    var wts = groupWtsOf(gid).slice();
     var wtIds = {};
-    wts.forEach(function (w) { names[w.id] = w.name; wtIds[w.id] = 1; });
+    wts.forEach(function (w) { wtIds[w.id] = 1; });
     var sess = activeSessions().filter(function (s) { return s.group === gid || wtIds[s.wt]; });
     var running = sess.filter(function (s) { return s.state === 'running'; }).length;
-    var dirty = wts.filter(function (w) { return w.dirty; }).length;
-    var rows = wts.map(function (w) {
-      return '<div class="del-item"><span class="d' + (w.dirty ? ' dirty' : '') + '"></span><b>' + esc(w.name) + '</b>'
-        + '<span class="mono muted">' + esc(w.branch) + '</span>'
-        + (w.dirty ? '<span class="pill dirty"><span class="d"></span>미커밋</span>' : '')
-        + (w.orcaMissing ? '<span class="pill missing"><span class="d"></span>없음</span>' : '')
-        + '</div>';
-    }).join('');
+    var present = wts.filter(function (w) { return !w.orcaMissing; });
+    var done = {};       // 워크트리 id → 'removed' | 'failed' (없으면 남음)
+    var failedOnce = {}; // 목업은 삭제 실패를 첫 시도에만 보인다(다시 누르면 이어서 지운다)
+    var checking = true;
+    var error = '';
+    function nm(w) { return w.name; }
+    function left() { return present.filter(function (w) { return done[w.id] !== 'removed'; }); }
+    function rowsHTML() {
+      return wts.map(function (w) {
+        var st = done[w.id];
+        var pills = '';
+        var dot = '';
+        if (w.orcaMissing) pills = '<span class="pill missing"><span class="d"></span>없음</span>';
+        else if (st === 'removed') pills = '<span class="pill done"><span class="d"></span>지움</span>';
+        else {
+          if (checking) pills = '<span class="muted">확인 중</span>';
+          else if (w.dirty) { dot = ' dirty'; pills = '<span class="pill dirty"><span class="d"></span>미커밋</span>'; }
+          else if (w.unchecked) { dot = ' dirty'; pills = '<span class="pill dirty" title="' + esc(w.unchecked) + '"><span class="d"></span>확인 못 함</span>'; }
+          if (st === 'failed') pills += '<span class="pill failed"><span class="d"></span>실패</span>';
+        }
+        return '<div class="del-item"><span class="d' + dot + '"></span><b>' + esc(w.name) + '</b>'
+          + '<span class="mono muted">' + esc(w.branch) + '</span>' + pills + '</div>';
+      }).join('') || '<span class="muted">워크트리 없음</span>';
+    }
+    function statsHTML() {
+      var dirty = left().filter(function (w) { return w.dirty; }).length;
+      return '<span class="pill running"><span class="d"></span>실행 중 세션 ' + (checking ? '확인 중' : running + '개') + '</span>'
+        + '<span class="pill dirty"><span class="d"></span>미커밋 변경 ' + (checking ? '확인 중' : dirty + '개') + '</span>'
+        + '<span class="pill"><span class="d"></span>세션 ' + (checking ? '확인 중' : sess.length + '개') + '</span>';
+    }
+    function statusHTML() {
+      if (checking) return '<p class="muted">미커밋 변경을 확인하는 중입니다…</p><p class="muted">실행 중 세션을 확인하는 중입니다…</p>';
+      var rest = left();
+      var dirty = rest.filter(function (w) { return w.dirty; });
+      var unchecked = rest.filter(function (w) { return !w.dirty && w.unchecked; });
+      return (dirty.length ? '<div class="warn">미커밋 변경이 있는 워크트리 ' + dirty.length + '개(' + esc(dirty.map(nm).join(', ')) + '). 이 상태에서는 삭제가 거부될 수 있으니 먼저 커밋하거나 정리하세요.</div>' : '')
+        + (unchecked.length ? '<div class="warn">미커밋 변경을 확인하지 못한 워크트리 ' + unchecked.length + '개(' + esc(unchecked.map(function (w) { return w.name + ': ' + w.unchecked; }).join(', ')) + '). 변경이 있으면 삭제가 거부될 수 있습니다.</div>' : '')
+        + (running ? '<div class="warn">실행 중인 세션이 ' + running + '개 있습니다. 그룹을 지우면 이 그룹의 터미널이 닫혀 응답이 끊깁니다.</div>' : '');
+    }
+    function paint() {
+      setHTML($('dlg-gdel-list'), rowsHTML());
+      setHTML($('dlg-gdel-stats'), statsHTML());
+      setHTML($('dlg-gdel-status'), statusHTML());
+      setHTML($('dlg-gdel-error'), error ? '<div class="warn" role="alert">' + esc(error) + '</div>' : '');
+    }
     openDialog({
       title: '그룹 삭제',
       size: 'dialog-wide',
       okLabel: '삭제',
       danger: true,
       body: '<p><b>' + esc(g.name) + '</b> 그룹을 삭제할까요?</p>'
-        + '<p>이 그룹의 워크트리 ' + wts.length + '개가 Orca에서 함께 삭제됩니다. 세션 기록은 히스토리에 남습니다.</p>'
-        + '<div class="del-list">' + (rows || '<span class="muted">워크트리 없음</span>') + '</div>'
-        + '<div class="stats"><span class="pill running"><span class="d"></span>실행 중 세션 ' + running + '개</span>'
-        + '<span class="pill dirty"><span class="d"></span>미커밋 변경 ' + dirty + '개</span>'
-        + '<span class="pill"><span class="d"></span>세션 ' + sess.length + '개</span></div>'
-        + (running ? '<div class="warn">실행 중인 세션이 ' + running + '개 있습니다. 먼저 중단하지 않으면 응답이 끊길 수 있습니다.</div>' : '')
-        + (dirty ? '<div class="warn">미커밋 변경이 있는 워크트리 ' + dirty + '개. 삭제하면 변경 내용이 사라집니다.</div>' : ''),
+        + '<p>이 그룹의 워크트리 ' + present.length + '개가 Orca에서 함께 삭제됩니다. 세션 기록은 히스토리에 남습니다.</p>'
+        + '<div class="del-list" id="dlg-gdel-list"></div>'
+        + '<div class="stats" id="dlg-gdel-stats"></div>'
+        + '<div id="dlg-gdel-status" role="status"></div>'
+        + '<div id="dlg-gdel-error"></div>',
+      onOpen: function () {
+        var ok = $('dlg-ok');
+        var live = $('dlg-gdel-status');
+        ok.disabled = true; // 확인이 끝나기 전에는 삭제할 수 없다(경고를 보기 전에 지우지 못하게 한다).
+        paint();
+        setTimeout(function () {
+          if (!live.isConnected) return; // 그 사이 다른 대화상자가 열려 본문 DOM 이 교체됐다(닫기만 하면 DOM 은 남는다)
+          checking = false;
+          paint();
+          ok.disabled = false;
+        }, 700);
+      },
       onOk: function () {
         if (!state.orca) { toast('Orca 연결이 없어 삭제할 수 없습니다'); return false; }
+        error = '';
+        Object.keys(done).forEach(function (id) { if (done[id] === 'failed') delete done[id]; });
+        var failed = null;
+        for (var i = 0; i < present.length && !failed; i++) {
+          var w = present[i];
+          if (done[w.id] === 'removed') continue; // 이미 지운 행은 건너뛴다
+          if (w.removeFail && !failedOnce[w.id]) { failedOnce[w.id] = 1; done[w.id] = 'failed'; failed = w; continue; }
+          done[w.id] = 'removed';
+          M.worktrees = M.worktrees.filter(function (x) { return x.id !== w.id; });
+          M.sessions.forEach(function (s) { if (s.wt === w.id) { s.removed = true; s.state = 'idle'; s.wtName = w.name; } });
+        }
+        if (failed) {
+          var removed = present.filter(function (x) { return done[x.id] === 'removed'; });
+          error = '워크트리 ' + failed.name + ' 삭제에 실패해 멈췄습니다: ' + failed.removeFail + '. 지운 워크트리: ' + (removed.length ? removed.map(nm).join(', ') : '없음')
+            + '. 남은 워크트리: ' + left().map(nm).join(', ') + '. 그룹은 남아 있습니다. 다시 삭제를 누르면 남은 워크트리부터 이어서 지웁니다.';
+          paint();
+          renderBoard();
+          return false;
+        }
         M.worktrees = M.worktrees.filter(function (w) { return !wtIds[w.id]; });
         M.sessions.forEach(function (s) {
-          if (wtIds[s.wt]) { s.removed = true; s.state = 'idle'; s.wtName = names[s.wt] || s.wt; }
+          if (wtIds[s.wt]) { s.removed = true; s.state = 'idle'; s.wtName = (byId(wts, s.wt) || {}).name || s.wt; }
           else if (!s.wt && s.group === gid) { s.removed = true; s.state = 'idle'; s.wtName = '그룹 폴더'; }
         });
         M.groups = M.groups.filter(function (x) { return x.id !== gid; });
-        var left = M.groups[0];
-        state.group = left ? left.id : null;
+        var first = M.groups[0];
+        state.group = first ? first.id : null;
         state.chat = (activeSessions()[0] || {}).id || null;
         state.selected = { type: 'session', id: state.chat };
         renderBoard();

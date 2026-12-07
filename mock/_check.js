@@ -1,5 +1,6 @@
 const fs = require('fs');
-const html = fs.readFileSync('mock/index.html', 'utf8');
+// autocrlf 체크아웃(Windows)에서도 `\n` 으로 줄을 가르는 아래 점검이 같게 동작하도록 CRLF 를 LF 로 맞춘다.
+const html = fs.readFileSync('mock/index.html', 'utf8').replace(/\r\n/g, '\n');
 const js = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 global.window = {};
 eval(fs.readFileSync('mock/mock-data.js', 'utf8'));
@@ -335,6 +336,18 @@ const noticeBody = (/function worktreeChangesNotice[\s\S]*?\n  }\n/.exec(js) || 
 if (!noticeBody.includes('변경이 있으면 삭제가 거부될 수 있습니다.') || /사라집니다|사라질 수/.test(noticeBody)) errs.push('UX-12: the worktree delete notice must say the delete may be refused, not that the changes will be lost');
 if (!M.worktrees.some((w) => w.unchecked && !w.dirty)) errs.push('UX-12: need a worktree whose changes could not be checked');
 if (!M.worktrees.some((w) => w.dirty && !w.unchecked)) errs.push('UX-12: need a dirty worktree');
+// UX-10: 그룹 삭제 확인은 행마다 미커밋 변경·그룹의 실행 중 세션을 확인한다. 확인 중에는 삭제를 막고, 첫 실패에서 멈추며 지운 것·남은 것을 알리고, 다시 누르면 이어서 지운다.
+for (const f of ['id="dlg-gdel-status" role="status"', 'id="dlg-gdel-error"', '미커밋 변경이 있는 워크트리 ', '미커밋 변경을 확인하지 못한 워크트리 ', '실행 중인 세션이 ', '그룹을 지우면 이 그룹의 터미널이 닫혀 응답이 끊깁니다.', '삭제에 실패해 멈췄습니다: ', '. 지운 워크트리: ', '. 남은 워크트리: ', '그룹은 남아 있습니다. 다시 삭제를 누르면 남은 워크트리부터 이어서 지웁니다.', "if (done[w.id] === 'removed') continue;", '>지움</span>', '>실패</span>', '>확인 못 함</span>', '<span class="muted">확인 중</span>']) if (!js.includes(f)) errs.push('missing UX-10 hook ' + f);
+if (!/function groupDeleteDialog[\s\S]*?ok\.disabled = true;[\s\S]*?checking = false;\s*paint\(\);\s*ok\.disabled = false;/.test(js)) errs.push('UX-10: the group delete button must stay disabled until the checks end');
+const gdelBody = (/function groupDeleteDialog[\s\S]*?\n  }\n/.exec(js) || [''])[0];
+if (/사라집니다|사라질 수/.test(gdelBody)) errs.push('UX-10: the group delete dialog must say the delete may be refused, not that the changes will be lost');
+for (const gid of new Set(M.worktrees.filter((w) => w.removeFail).map((w) => w.group))) {
+  const rows = M.worktrees.filter((w) => w.group === gid && !w.orcaMissing);
+  const at = rows.findIndex((w) => w.removeFail);
+  if (at < 1 || at >= rows.length - 1) errs.push('UX-10: a worktree with removeFail needs one worktree before it (removed) and one after it (left) in group ' + gid);
+}
+if (!M.worktrees.some((w) => w.removeFail)) errs.push('UX-10: need a worktree whose delete fails (removeFail)');
+if (!M.worktrees.some((w) => w.orcaMissing)) errs.push('UX-10: need a worktree missing from Orca (shown as 없음, never deleted)');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
