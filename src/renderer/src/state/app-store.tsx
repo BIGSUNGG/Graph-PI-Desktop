@@ -35,7 +35,7 @@ import { acceptsHarnessPush } from './harness-push.ts';
 import { projectIdOfGroup } from './project-tree.ts';
 import { selectedProjectId } from './projects.ts';
 import { groupAfterStatus, groupAtStartup, withAutoSelectedGroup, withoutSelectedGroup } from './selected-group.ts';
-import { viewAtStartup } from './start-view.ts';
+import { settingsAfterLoad, viewAtStartup } from './start-view.ts';
 import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
@@ -216,6 +216,8 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
   // 액션은 한 번만 만든다. 그룹을 고를 때 소속 프로젝트를 찾으려면 최신 상태가 필요해 ref 로 읽는다.
   const latest = useRef(state);
   latest.current = state;
+  // 적재가 끝나기 전에 사용자가 고른 화면. 적재 결과(읽어 온 설정·시작 규칙)가 방금 고른 화면을 덮지 않게 한다.
+  const pickedView = useRef<ViewId | null>(null);
 
   useEffect(() => {
     const client = readApi();
@@ -229,7 +231,8 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       ]);
       if (!alive) return;
       if (status !== null) dispatch({ type: 'status', status });
-      if (settings !== null) dispatch({ type: 'settings', settings });
+      const picked = pickedView.current;
+      if (settings !== null) dispatch({ type: 'settings', settings: settingsAfterLoad(settings, picked) });
       // 새 데이터 디렉터리에서는 lastGroupId 가 비어 있다. 그룹이 있으면 첫 그룹을 골라야 화면이 빈다. 그룹이 없으면 낡은 id 를 비운다.
       if (status !== null && settings !== null) {
         const start = groupAtStartup(status.groups.map((group) => group.id), settings.lastGroupId);
@@ -238,7 +241,7 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
           persistSettings({ lastGroupId: start });
         }
         // 프로젝트도 그룹도 없으면 Bots 로 시작한다(UX-13). 저장된 화면을 덮고 저장한다 — view 는 "마지막 화면" 이다.
-        const view = viewAtStartup(status.projects.length, status.groups.length, settings.view);
+        const view = viewAtStartup(status.projects.length, status.groups.length, settings.view, picked);
         if (view !== undefined) {
           dispatch({ type: 'patchSettings', patch: { view } });
           persistSettings({ view });
@@ -309,6 +312,7 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         }
       },
       setView: (view) => {
+        pickedView.current = view;
         dispatch({ type: 'patchSettings', patch: { view } });
         persistSettings({ view });
       },

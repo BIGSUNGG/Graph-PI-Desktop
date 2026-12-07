@@ -1,12 +1,18 @@
-import type { ViewId } from '../../../shared/contract/index.ts'
+import type { Settings, ViewId } from '../../../shared/contract/index.ts'
 
 /**
- * 시작할 때(`app-store.tsx` load) 보여 줄 화면(UX-13). 규칙은 [[30-specs/SPEC-bots]] 빈 상태 표에 있다.
- * 프로젝트도 그룹도 하나도 없으면 저장된 화면(`saved`)이 무엇이든 Bots 다 — 아무것도 없을 때 다음 할 일(`새 프로젝트`)을 주는 곳은 Bots 빈 상태뿐이다.
- * 반환: `undefined` = 저장된 화면을 그대로 둔다, 그 밖 = 그 화면으로 옮긴다.
- * 그룹 수는 `status.groups` 전체다(`프로젝트 없음` 그룹도 그룹이다).
+ * 시작할 때(`app-store.tsx` load) 옮길 화면(UX-13). 규칙은 [[30-specs/SPEC-bots]] 상태·오류 처리 표의 `프로젝트·그룹이 하나도 없는 채로 앱을 시작함` 행이다.
+ * 반환: `undefined` = 저장된 화면(`saved`)을 그대로 둔다. `picked` = 적재 중 사용자가 이미 고른 화면(없으면 null)이면 규칙을 적용하지 않는다.
  */
-export function viewAtStartup(projectCount: number, groupCount: number, saved: ViewId): ViewId | undefined {
-  if (projectCount > 0 || groupCount > 0) return undefined
+export function viewAtStartup(projectCount: number, groupCount: number, saved: ViewId, picked: ViewId | null): ViewId | undefined {
+  if (picked !== null || projectCount > 0 || groupCount > 0) return undefined
   return saved === 'bots' ? undefined : 'bots'
+}
+
+/**
+ * 읽어 온 설정을 화면에 쓸 값으로 만든다. 적재 중 사용자가 고른 화면(`picked`)이 있으면 그 화면을 지키고,
+ * 읽어 온 설정의 나머지는 그대로 쓴다(사용자의 선택은 `setView` 가 이미 저장했다).
+ */
+export function settingsAfterLoad(settings: Settings, picked: ViewId | null): Settings {
+  return picked === null ? settings : { ...settings, view: picked }
 }

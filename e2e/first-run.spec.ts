@@ -7,7 +7,7 @@
  */
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { launchProjectApp, makeProjectFixture, type ProjectFixture, type SeedOptions } from './project-fixture.ts'
 
 type Opened = Awaited<ReturnType<typeof launchProjectApp>>
@@ -16,13 +16,32 @@ function storedView(fx: ProjectFixture): string | undefined {
   return (JSON.parse(readFileSync(join(fx.data, 'app-settings.json'), 'utf8')) as { view?: string }).view
 }
 
-async function withApp(seed: SeedOptions, run: (page: Page, fx: ProjectFixture) => Promise<void>, prepare?: (fx: ProjectFixture) => void): Promise<void> {
+type SettingsApi = { api: { invoke(channel: string, request?: unknown): Promise<{ view: string }> } }
+
+/**
+ * 렌더러가 이미 보낸 저장 요청 뒤에 처리되는 `app:settings:get` 으로 저장된 화면을 읽는다. 파일을 한 번 읽는 것과 달리
+ * 저장 요청이 디스크에 닿기 전에 지나가는 틈이 없다(group-delete.spec 의 같은 방식).
+ */
+function savedView(page: Page): Promise<string> {
+  return page.evaluate(async () => (await (window as unknown as SettingsApi).api.invoke('app:settings:get')).view)
+}
+
+/** 시작 상태(상태·설정·Orca 스냅샷)가 한 번에 적용됐다는 신호: Orca 알약이 `확인 중` 에서 `연결됨` 이 된다(banner.spec 과 같은 신호). */
+function orcaPill(page: Page): ReturnType<Page['locator']> {
+  return page.locator('.tb-right .pill')
+}
+
+async function withApp(
+  seed: SeedOptions,
+  run: (page: Page, fx: ProjectFixture, app: ElectronApplication) => Promise<void>,
+  prepare?: (fx: ProjectFixture) => void,
+): Promise<void> {
   const fx = makeProjectFixture(seed)
   prepare?.(fx)
   let opened: Opened | undefined
   try {
     opened = await launchProjectApp(fx)
-    await run(opened.page, fx)
+    await run(opened.page, fx, opened.app)
   } finally {
     await opened?.app.close()
     rmSync(fx.base, { recursive: true, force: true })
@@ -48,9 +67,10 @@ test('빈 데이터 폴더로 시작하면 Bots 가 열리고 새 프로젝트 �
       await expect(tab).toHaveClass(/is-active/)
       await expect(tab).toHaveAttribute('aria-selected', 'true')
 
-      // 보드로 시작하지 않았다: 보드의 빈 그룹 안내가 없고, 하네스 오경보 배너도 없다(UX-02).
+      // 보드로 시작하지 않았다: 보드의 빈 그룹 안내가 없고, 하네스 오경보 배너도 없다(UX-02). 배너는 상태가 도착한 뒤에 본다.
       await expect(page.locator('#view-board')).toHaveCount(0)
       await expect(page.getByText('빈 그룹 — 워크트리를 추가하세요.')).toHaveCount(0)
+      await expect(orcaPill(page)).toHaveText('Orca 연결됨')
       await expect(page.locator('.banner')).toHaveCount(0)
 
       // 누르면 새 프로젝트 대화상자가 열린다.
@@ -76,13 +96,13 @@ test('저장된 화면이 보드여도 프로젝트와 그룹이 없으면 Bots 
 test('프로젝트가 있으면 저장된 화면(보드)으로 시작하고 설정을 바꾸지 않는다', async () => {
   await withApp(
     { projects: (fx) => [{ id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] }], groups: () => [], lastProjectId: 'p1', view: 'board' },
-    async (page, fx) => {
+    async (page) => {
       // 상태가 도착했다는 신호: 사이드바에 프로젝트가 보인다. 설정은 같은 때 적재된다.
       await expect(page.locator('.sidebar')).toContainText('Nimbus')
       await expect(page.locator('.nav-item[data-view="board"]')).toHaveClass(/is-active/)
       await expect(page.locator('#view-board')).toBeVisible()
       await expect(page.locator('#view-bots')).toHaveCount(0)
-      expect(storedView(fx)).toBe('board')
+      expect(await savedView(page)).toBe('board')
     },
   )
 })
@@ -90,12 +110,66 @@ test('프로젝트가 있으면 저장된 화면(보드)으로 시작하고 설�
 test('프로젝트 없음 그룹만 있어도 저장된 화면(보드)으로 시작하고 설정을 바꾸지 않는다', async () => {
   await withApp(
     { projects: () => [], groups: () => [{ id: 'g1', name: '임시', projectId: null }], lastGroupId: 'g1', view: 'board' },
-    async (page, fx) => {
+    async (page) => {
       await expect(page.locator('.sidebar')).toContainText('임시')
       await expect(page.locator('.nav-item[data-view="board"]')).toHaveClass(/is-active/)
       await expect(page.locator('#view-board')).toBeVisible()
       await expect(page.locator('#view-bots')).toHaveCount(0)
-      expect(storedView(fx)).toBe('board')
+      expect(await savedView(page)).toBe('board')
+    },
+  )
+})
+
+/**
+ * 적재가 끝나기 전에 사용자가 탭을 누르면 적재 결과가 그 선택을 덮지 않는다.
+ * 메인의 `app:settings:get` 처리기를 열어 줄 때까지 붙잡는 것으로 바꾸고 화면을 다시 불러온다. 붙잡은 동안 렌더러는 상태·설정을 적용하지 않으므로(Orca 알약이 `확인 중`)
+ * 그 사이에 누른 탭이 "적재 중 고른 화면" 이다. 붙잡은 처리기는 저장된 화면이 보드이던 때의 설정을 돌려줘 사용자가 누르기 전에 읽은 옛 값을 흉내 낸다.
+ * 시작 상태가 한꺼번에 적용되면 알약이 `연결됨` 이 되므로 그것을 기다린 뒤 탭을 본다.
+ */
+async function pickWhileLoading(page: Page, app: ElectronApplication): Promise<void> {
+  await expect(orcaPill(page)).toHaveText('Orca 연결됨')
+  // 저장된 화면을 보드로 되돌려 두고(응답이 옛 설정이다) 그 값을 붙잡을 처리기가 돌려준다.
+  const stale = await page.evaluate(() => (window as unknown as { api: { invoke(channel: string, request?: unknown): Promise<unknown> } }).api.invoke('app:settings:set', { view: 'board' }))
+  await app.evaluate(({ ipcMain }, settings) => {
+    const holder = globalThis as { releaseSettings?: () => void }
+    const gate = new Promise<void>((resolve) => {
+      holder.releaseSettings = resolve
+    })
+    ipcMain.removeHandler('app:settings:get')
+    ipcMain.handle('app:settings:get', async () => {
+      await gate
+      return settings
+    })
+  }, stale)
+  await page.reload()
+  await expect(orcaPill(page)).toHaveText('Orca 확인 중')
+
+  const chat = page.getByRole('tab', { name: '대화' })
+  await chat.click()
+  await expect(chat).toHaveAttribute('aria-selected', 'true')
+
+  await app.evaluate(() => (globalThis as { releaseSettings?: () => void }).releaseSettings?.())
+  await expect(orcaPill(page)).toHaveText('Orca 연결됨')
+}
+
+test('적재 중에 누른 탭은 시작 규칙이 Bots 로 되돌리지 않는다', async () => {
+  await withApp(NOTHING, async (page, fx, app) => {
+    await pickWhileLoading(page, app)
+    await expect(page.getByRole('tab', { name: '대화' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#view-chat')).toBeVisible()
+    await expect(page.locator('#view-bots')).toHaveCount(0)
+    await expect.poll(() => storedView(fx)).toBe('chat')
+  })
+})
+
+test('적재 중에 누른 탭은 읽어 온 옛 설정의 화면에도 덮이지 않는다', async () => {
+  await withApp(
+    { projects: (fx) => [{ id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] }], groups: () => [], lastProjectId: 'p1', view: 'board' },
+    async (page, fx, app) => {
+      await pickWhileLoading(page, app)
+      await expect(page.getByRole('tab', { name: '대화' })).toHaveAttribute('aria-selected', 'true')
+      await expect(page.locator('#view-board')).toHaveCount(0)
+      await expect.poll(() => storedView(fx)).toBe('chat')
     },
   )
 })
