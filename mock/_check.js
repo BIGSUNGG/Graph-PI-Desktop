@@ -348,6 +348,14 @@ for (const gid of new Set(M.worktrees.filter((w) => w.removeFail).map((w) => w.g
 }
 if (!M.worktrees.some((w) => w.removeFail)) errs.push('UX-10: need a worktree whose delete fails (removeFail)');
 if (!M.worktrees.some((w) => w.orcaMissing)) errs.push('UX-10: need a worktree missing from Orca (shown as 없음, never deleted)');
+// UX-10 후속: 실행 중 세션 수를 읽지 못한 상태(삭제는 막지 않는다)와 워크트리는 모두 지웠는데 그룹만 실패한 상태도 목업에 있어야 한다.
+for (const f of ['실행 중 세션을 확인하지 못했습니다(', '실행 중 세션 ' + "' + (checking ? '확인 중' : sessFail ? '확인 못 함'", '개는 모두 지웠지만 ', '그룹을 지우지 못했습니다: ', '다시 삭제를 누르면 그룹만 지웁니다.', 'failedOnce.group']) if (!js.includes(f)) errs.push('missing UX-10 follow-up hook ' + f);
+const sessFailGroup = M.groups.find((g) => g.sessionsFail);
+const deleteFailGroup = M.groups.find((g) => g.deleteFail);
+if (!sessFailGroup) errs.push('UX-10: need a group whose running sessions could not be checked (sessionsFail)');
+if (!deleteFailGroup) errs.push('UX-10: need a group whose delete fails after its worktrees are removed (deleteFail)');
+else if (!M.worktrees.some((w) => w.group === deleteFailGroup.id && !w.orcaMissing) || M.worktrees.some((w) => w.group === deleteFailGroup.id && w.removeFail)) errs.push('UX-10: the deleteFail group needs worktrees that all delete fine (no removeFail), so only the group fails');
+if (sessFailGroup && deleteFailGroup && sessFailGroup.id === deleteFailGroup.id) errs.push('UX-10: sessionsFail and deleteFail must be on different groups so each state can be seen on its own');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')

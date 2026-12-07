@@ -117,8 +117,10 @@ window.MOCK = {
 
   groups: [
     { id: "g-feature", name: "고객 온보딩", note: "web · api · shared · worker", hubSessionId: "s-onb-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\gogaek-onboding" },
-    { id: "g-billing", name: "구독 결제", note: "web · api · worker", hubSessionId: "s-bill-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\gudok-gyeolje" },
-    { id: "g-loop", name: "API 성능 루프", note: "query · cache · index", hubSessionId: "s-perf-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\api-seongneung-rupeu" },
+    // deleteFail: 워크트리는 모두 지웠는데 그룹을 지우지 못한 사유(UX-10). 목업은 첫 시도에만 실패하고 다시 누르면 그룹만 지운다.
+    { id: "g-billing", name: "구독 결제", note: "web · api · worker", hubSessionId: "s-bill-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\gudok-gyeolje", deleteFail: "그룹 폴더를 다른 프로그램이 쓰고 있습니다" },
+    // sessionsFail: 그룹 삭제 확인을 열 때 실행 중 세션 수(`group:delete-preview`)를 읽지 못한 사유(UX-10). 이때도 삭제는 막지 않는다.
+    { id: "g-loop", name: "API 성능 루프", note: "query · cache · index", hubSessionId: "s-perf-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\api-seongneung-rupeu", sessionsFail: "요청을 보내지 못했습니다. 앱 연결을 확인하세요." },
     { id: "g-manual", name: "보안 점검", note: "api · web · audit", hubSessionId: "s-sec-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\boan-jeomgeom" },
     { id: "g-infra", name: "인프라 마이그레이션", note: "core · k8s · db · obs", hubSessionId: "s-infra-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\inpeura-maigeureisyeon" },
     { id: "g-fix", name: "릴리스 안정화", note: "develop · security · performance", hubSessionId: "s-fix-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\rilliseu-anjeonghwa" }
