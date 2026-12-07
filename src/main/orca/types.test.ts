@@ -81,11 +81,29 @@ test('combineProjectsWithHidden: repo list 가 실패하면 직전 성공 집합
   assert.deepEqual([...(memory.last ?? [])], ['r-hidden'], '실패가 직전 값을 지우지 않는다')
 })
 
-test('combineProjectsWithHidden: project list 가 실패하면 그 실패를 돌려주고 직전 값은 그대로다', () => {
-  const memory: HiddenRepoMemory = { last: new Set(['r-hidden']) }
+test('combineProjectsWithHidden: project list 가 실패하면 그 실패를 돌려주고, repo list 가 성공했으면 직전 값과 달라도 갱신한다', () => {
+  const memory: HiddenRepoMemory = { last: new Set(['r-old']) }
   assert.deepEqual(combineProjectsWithHidden(fail('project list down'), ok(REPO_LIST), memory), fail('project list down'))
+  assert.deepEqual([...(memory.last ?? [])], ['r-hidden'], '직전 집합(r-old)과 다른 repo list 로 갱신된다')
   assert.deepEqual(combineProjectsWithHidden(fail('project list down'), fail('repo list down'), memory), fail('project list down'))
-  assert.deepEqual([...(memory.last ?? [])], ['r-hidden'])
+  assert.deepEqual([...(memory.last ?? [])], ['r-hidden'], 'repo list 도 실패하면 직전 값이 남는다')
+})
+
+test('combineProjectsWithHidden: repos 배열이 없는 성공 응답은 실패처럼 직전 값을 쓰고 기억을 지우지 않는다', () => {
+  for (const shapeless of [{}, { repos: 'x' }, { repos: null }, null, 'x']) {
+    const memory: HiddenRepoMemory = { last: null }
+    combineProjectsWithHidden(ok(PROJECT_LIST), ok(REPO_LIST), memory)
+    const res = combineProjectsWithHidden(ok(PROJECT_LIST), ok(shapeless), memory)
+    assert.deepEqual(hiddenOf(res), [['r-hidden'], ['r-hidden']], JSON.stringify(shapeless))
+    assert.deepEqual([...(memory.last ?? [])], ['r-hidden'])
+    const fresh: HiddenRepoMemory = { last: null }
+    assert.deepEqual(hiddenOf(combineProjectsWithHidden(ok(PROJECT_LIST), ok(shapeless), fresh)), [undefined, undefined])
+    assert.equal(fresh.last, null, '한 번도 읽지 못했으면 모양 없는 응답이 빈 집합을 만들지 않는다')
+  }
+  // 빈 repos 배열은 올바른 응답이다: 숨긴 저장소가 없다는 뜻으로 기억을 바꾼다.
+  const memory: HiddenRepoMemory = { last: new Set(['r-hidden']) }
+  combineProjectsWithHidden(ok(PROJECT_LIST), ok({ repos: [] }), memory)
+  assert.deepEqual([...(memory.last ?? [])], [])
 })
 
 test('withHiddenRepoIds: 숨긴 저장소가 있는 프로젝트에만 hiddenRepoIds 를 붙인다', () => {

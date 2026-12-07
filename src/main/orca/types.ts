@@ -14,7 +14,7 @@ import type {
 } from '../../shared/contract/orca.ts'
 import type { OrcaRunResult } from './cli.ts'
 
-/** `orca project list` result 원형. 실측 필드(2026-12-07, Orca 1.4.291)는 `id`, `displayName`, `kind`, `sourceRepoIds`, `createdAt`, `updatedAt`, `badgeColor`. */
+/** `orca project list` result 원형. 실측 필드(2026-12-07, Orca 1.4.291)는 `id`, `displayName`, `kind`, `sourceRepoIds`, `createdAt`, `updatedAt`, `badgeColor`(80개 모두). 일부 항목(11개)에만 `repoIcon`, `providerIdentity`, `gitRemoteIdentity`. */
 export type OrcaProjectListRaw = { projects?: unknown }
 
 /** `orca worktree list` result 원형. 실측 필드는 `id`, `branch`, `baseRef`, `repoId`, `path`. */
@@ -159,16 +159,20 @@ export type HiddenRepoMemory = { last: ReadonlySet<string> | null }
 
 /**
  * `project list` 결과와 `repo list` 결과를 합쳐 숨긴 저장소 표시가 붙은 프로젝트 목록을 만든다(UX-14).
- * `project list` 가 실패하면 그 실패를 돌려준다. `repo list` 가 실패하면 `memory` 의 직전 성공 집합을 쓰고,
- * 한 번도 성공하지 못했으면 숨김 표시 없이 돌려준다. 성공하면 `memory` 를 갱신한다.
+ * `repo list` 가 `repos` 배열이 있는 성공 응답이면 `project list` 결과와 상관없이 `memory` 를 갱신한다.
+ * 실패했거나 `repos` 배열이 없는 응답이면 `memory` 의 직전 집합을 쓰고, 한 번도 성공하지 못했으면 숨김 표시 없이 돌려준다.
+ * `project list` 가 실패하면 그 실패를 돌려준다.
  */
 export function combineProjectsWithHidden(
   projectsRes: OrcaRunResult<unknown>,
   reposRes: OrcaRunResult<unknown>,
   memory: HiddenRepoMemory
 ): OrcaRunResult<OrcaProject[]> {
+  // 모양이 다른 성공 응답은 빈 집합으로 읽히므로 기억을 지우지 않게 `repos` 배열이 있을 때만 갱신한다(`pickArray` 와 같은 모양 규칙).
+  if (reposRes.ok && (Array.isArray(reposRes.result) || (isRecord(reposRes.result) && Array.isArray(reposRes.result['repos'])))) {
+    memory.last = pickHiddenRepoIds(reposRes.result)
+  }
   if (!projectsRes.ok) return projectsRes
-  if (reposRes.ok) memory.last = pickHiddenRepoIds(reposRes.result)
   const projects = pickProjects(projectsRes.result)
   return { ok: true, result: memory.last === null ? projects : withHiddenRepoIds(projects, memory.last) }
 }
