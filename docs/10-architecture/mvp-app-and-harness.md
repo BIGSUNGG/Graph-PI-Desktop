@@ -15,7 +15,7 @@ tags: [architecture, electron, harness]
 
 | 레이어 | 위치 | 책임 | 금지 |
 | --- | --- | --- | --- |
-| 계약 | `src/shared/contract/` | 모든 타입·상수(PRESETS/MODELS/DEFAULT_SETTINGS) | Electron·React import |
+| 계약 | `src/shared/contract/` | 모든 타입·상수(PRESETS/DEFAULT_SETTINGS) | Electron·React import |
 | 메인 어댑터 | `src/main/orca/`, `src/main/pi/`, `src/main/harness/`, `src/main/db/` | 외부 세계(CLI·파일·SQLite)를 계약 타입으로 정규화 | 렌더러 코드 참조 |
 | 메인 조립 | `src/main/index.ts`, `src/main/ipc.ts`, `src/main/state/` | 서비스 생성·수명, IPC 22채널, 앱 설정/그룹 저장 | 화면 그리기 |
 | 프리로드 | `src/preload/index.ts` | `window.api.invoke/subscribe` 만 노출 | 도메인 로직 |

@@ -301,7 +301,7 @@ tags: [bots, project, hub, room, role-models]
 | Q-A8 | 대화 화면 라벨 | 기존 `에이전트 · 보냄/받음` 라벨을 유지하고 새 형식은 Bots 방에만 쓴다. 근거: `src/renderer/src/chat/MessageStream.tsx:477`, `docs/30-specs/SPEC-hub-orchestration.md` §7. |
 | Q-A9 | 그룹 이름 유일성 범위 | 같은 프로젝트 안에서만 유일해야 한다(비교는 `-` 형식과 슬러그 둘 다, 대소문자 무시. 결정 15의 귀결). 근거: 그룹 이름 중복 오류 패턴(`0eb691d:mock/index.html:2507` `이미 있는 그룹 이름입니다.`), Windows 폴더 이름의 대소문자 무시. |
 | Q-A10 | 봇·허브 재생성 | 지금의 허브 재생성 계획(`planHub`)을 재사용한다. 역할 모델을 적용하고 첫 요청은 다시 보내지 않는다. 근거: `src/main/pi/hub.ts:51`, `docs/30-specs/SPEC-graph-pi-ade.md:67`. |
-| Q-A11 | 역할 설정의 모델 목록 | `pi --list-models`를 쓴다. 새 세션 대화상자(`WorktreeDialog`)의 목록 통일은 3단계 감사 후보로 넘긴다. 근거: 결정 12, `WorktreeDialog.tsx:53`은 그대로 둔다. |
+| Q-A11 | 역할 설정의 모델 목록 | `pi --list-models`를 쓴다. 새 세션·워크트리 추가 대화상자의 목록 통일은 3단계 감사 후보(UX-15)로 넘겼다가 끝냈다. 규칙은 [[30-specs/SPEC-graph-pi-ade]] 결정표 `모델 목록` 행에만 있다. 근거: 결정 12. |
 | Q-A12 | 사고 수준 | `off`·`minimal`·`low`·`medium`·`high`·`xhigh`·`max` 전체. 빈칸은 기본값. 모델이 지원하지 않으면 pi가 맞춘다. 근거: pi 문서 `cli.md:72`, [[10-architecture/projects-and-bots#실측 결과 (2026-12-06)]] 7.C 2번. |
 | Q-A13 | 설정 적용 시점 | 설정 변경은 새로 시작하는 세션부터 적용한다. 이미 도는 세션은 바꾸지 않는다. 근거: 실행 인자는 시작 때만 줄 수 있다([[10-architecture/projects-and-bots#실측 결과 (2026-12-06)]] 7.C 1·2번). |
 | Q-A14 | 설정 진입 위치 | 목업에 먼저 그린다. Orca 디자인 언어·새 색 없음. 근거: [[20-decisions/ADR-0008-mock-first-design]], 타이틀바 버튼 패턴 [[20-decisions/ADR-0010-board-background-gradient]]. |
