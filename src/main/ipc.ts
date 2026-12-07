@@ -850,7 +850,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
 
   // ── 그룹·워크트리 ─────────────────────────────────────────────
-  // 그룹 삭제 확인을 열 때 실행 중 세션 수를 읽는다. 읽기만 한다: `rememberSessions`(세션 맵 기록·`sessions` 푸시·`ensureHub`·메시지 전달)를 거치지 않는다(UX-10).
+  // 그룹 삭제 확인을 열 때 실행 중 세션 수를 읽는다. 사용자 상태는 바꾸지 않는다: `rememberSessions`(세션 맵 기록·`sessions` 푸시·`ensureHub`·메시지 전달)를 거치지 않는다(UX-10).
+  // 세션 폴더 스캔 캐시(`pi.sessions` 안)는 갱신될 수 있다.
   // 지금 디스크를 다시 스캔한다(`reuseScan` 없음): 3초 전 스캔을 재사용하면 그 뒤에 시작한 세션을 놓치고, 여는 순간 한 번이라 비용(약 150ms)이 문제 되지 않는다.
   handle('group:delete-preview', ({ groupId }: GroupDeletePreviewRequest) =>
     previewGroupDelete(

@@ -106,7 +106,8 @@ export type HistorySearchResult = {
 export type DeleteGroupRequest = { groupId: string };
 
 /**
- * 그룹 삭제 확인을 열 때 그룹의 세션 수를 읽는다(UX-10). 읽기만 한다: 세션 목록을 렌더러에 밀거나 허브를 되살리지 않는다.
+ * 그룹 삭제 확인을 열 때 그룹의 세션 수를 읽는다(UX-10). 사용자 상태는 바꾸지 않는다: 세션 맵에 쓰지 않고, 세션 목록을 렌더러에 밀지 않고, 허브를 되살리지 않는다.
+ * 세션 폴더 스캔의 캐시(스캔 결과·인덱스·통계 캐시)는 갱신될 수 있다.
  * `runningSessions` 는 `state === 'running'` 인 세션(허브 포함), `totalSessions` 는 그룹의 모든 세션이다.
  */
 export type GroupDeletePreviewRequest = { groupId: string };

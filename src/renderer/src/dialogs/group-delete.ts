@@ -92,7 +92,7 @@ export const SESSIONS_UNCHECKED_FALLBACK = '세션을 읽지 못했습니다';
 /**
  * 열 때 한 번 부른 `group:delete-preview` 의 답(null = IPC 실패)을 세션 상태로 바꾼다. 실행 중 = `state === 'running'`(허브 세션 포함, 보드·사이드바와 같은 판정)은 main 이 센다.
  * 읽지 못하면 0 으로 읽지 않고 확인 못 함(`unchecked`)이다. 답이 오기 전의 `checking` 은 대화상자가 들고 있다.
- * 이 조회는 읽기 전용이다: `pi:sessions` 는 허브를 되살리는(`ensureHub`) 부수효과가 있고 그룹의 세션을 렌더러에 밀어 지운 뒤에도 사이드바에 남게 한다.
+ * 이 조회는 사용자 상태를 바꾸지 않는다: `pi:sessions` 는 허브를 되살리는(`ensureHub`) 부수효과가 있고 그룹의 세션을 렌더러에 밀어 지운 뒤에도 사이드바에 남게 한다.
  */
 export function sessionsStateOf(result: GroupDeletePreviewResult | null): SessionsState {
   if (result === null) return { kind: 'unchecked', reason: REQUEST_FAILED_MESSAGE };

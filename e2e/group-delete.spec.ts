@@ -208,6 +208,44 @@ test('마지막 그룹을 지우면 선택이 비워지고 저장된다', async 
   }, { fakeOrca: true })
 })
 
+test('마지막 그룹을 지운 뒤 봇이 새 그룹을 만들면 그 그룹이 선택·저장되고 인스펙터가 그 그룹의 하네스를 따른다', async () => {
+  const seed: SeedOptions = { ...TWO_GROUPS, groups: () => [{ id: 'g1', name: '정산', projectId: 'p1' }] }
+  await withProjectApp(seed, async (page, fx) => {
+    const env = { ...process.env, GRAPH_PI_DATA_DIR: fx.data }
+    execFileSync(
+      process.execPath,
+      [HARNESS_CLI, 'goal', '--id', 'goal-g1', '--objective', '정산 목표를 정리한다', '--check', '확인', '--session', 's-g1', '--group', 'g1', '--writer', 'hub'],
+      { env, windowsHide: true },
+    )
+    await expect(page.locator('.g-obj')).toHaveText('정산 목표를 정리한다')
+    await openGroupDelete(page)
+    await page.locator('#dlg-ok').click()
+    await expect(page.locator('#dialog')).toBeHidden()
+    await expect(page.locator('.tb-tag')).toHaveText('그룹 없음')
+    await expect.poll(() => readLastGroupId(fx)).toBeNull()
+    await expect(page.locator('.g-obj')).toHaveCount(0) // 지운 그룹의 목표가 화면에 남지 않는다.
+    // 프로젝트의 봇이 `create-group` 명령을 쓰면 앱(3초 동기화)이 그룹을 만든다. UI 에는 그룹을 만드는 곳이 없다.
+    execFileSync(
+      process.execPath,
+      [HARNESS_CLI, 'command', '--project', 'p1', '--action', 'create-group', '--value', '신규', '--preset', 'manual', '--prompt', '새 그룹의 첫 프롬프트', '--session', 's-bot', '--writer', 's-bot'],
+      { env, windowsHide: true },
+    )
+    await expect(page.locator('.grp .grp-name', { hasText: '신규' })).toBeVisible({ timeout: 20_000 })
+    const created = readGroups(fx).find((group) => group.name === '신규')
+    expect(created).toBeDefined()
+    const id = created?.id ?? ''
+    await expect(page.locator(`.grp[data-group="${id}"]`)).toHaveClass(/is-active/)
+    await expect.poll(() => readLastGroupId(fx)).toBe(id)
+    // 선택이 null 에 머물면 하네스 푸시를 모두 버려 이 목표가 인스펙터에 뜨지 않는다.
+    execFileSync(
+      process.execPath,
+      [HARNESS_CLI, 'goal', '--id', 'goal-new', '--objective', '신규 목표를 정리한다', '--check', '확인', '--session', 's-new', '--group', id, '--writer', 'hub'],
+      { env, windowsHide: true },
+    )
+    await expect(page.locator('.g-obj')).toHaveText('신규 목표를 정리한다', { timeout: 20_000 })
+  }, { fakeOrca: true })
+})
+
 test('3초 동기화가 세션 목록을 밀어 준 비선택 그룹도 지우면 사이드바에서 사라지고, 선택은 그대로다', async () => {
   await withProjectApp(TWO_GROUPS, async (page, fx) => {
     await expect(page.locator('.grp[data-group="g2"] .grp-name')).toHaveText('결제')
@@ -236,7 +274,7 @@ test('3초 동기화가 세션 목록을 밀어 준 비선택 그룹도 지우�
       .toBe(true)
     await page.getByRole('button', { name: '결제 그룹 편집' }).click()
     await page.locator('#dlg-gedit-delete').click()
-    await expect(page.locator('#dlg-gdel-stats')).toContainText('세션 1개') // 열 때 읽기 전용으로 센다.
+    await expect(page.locator('#dlg-gdel-stats')).toContainText('세션 1개') // 열 때 사용자 상태를 바꾸지 않고 센다.
     await page.locator('#dlg-ok').click()
     await expect(page.locator('#dialog')).toBeHidden()
     await expect(page.locator('.grp[data-group="g2"]')).toHaveCount(0) // 푸시가 만든 키가 id 이름의 행으로 남지 않는다.
@@ -246,7 +284,7 @@ test('3초 동기화가 세션 목록을 밀어 준 비선택 그룹도 지우�
   }, { fakeOrca: true })
 })
 
-test('삭제 확인을 여는 것만으로 그 그룹의 허브를 띄우지 않는다(읽기 전용 조회)', async () => {
+test('삭제 확인을 여는 것만으로 그 그룹의 허브를 띄우지 않는다(사용자 상태를 바꾸지 않는 조회)', async () => {
   // `프로젝트 없음` 그룹은 세션이 없으면 허브를 띄운다(`ensureHub`). 선택하지 않은 그룹이라 3초 동기화도 띄우지 않는다.
   const seed: SeedOptions = {
     ...TWO_GROUPS,
@@ -260,7 +298,9 @@ test('삭제 확인을 여는 것만으로 그 그룹의 허브를 띄우지 않
     await page.locator('#dlg-gedit-delete').click()
     await expect(page.locator('#dlg-gdel-stats')).toContainText('실행 중 세션 0개')
     await expect(page.locator('#dlg-ok')).toBeEnabled()
-    // 조회가 허브를 띄웠다면(`ensureHub`) 답이 오기 전에 이미 Orca 호출이 남는다(그룹 폴더 `결제` 를 cwd 로). 정산(선택된 프로젝트 그룹)의 허브는 앱이 따로 띄우므로 결제 것만 본다.
+    // 조회가 허브를 띄웠다면(`ensureHub`) 답이 오기 전에 이미 Orca 호출이 남는다(그룹 폴더 `결제` 를 cwd 로). 옛 `pi:sessions` 는 `rememberSessions` 안에서 `ensureHub` 를 await 한 뒤
+    // 답했고(`src/main/ipc.ts`), 가짜 Orca 는 실행 즉시 로그를 남기므로 위 `실행 중 세션 0개` 가 보인 시점의 로그는 그 호출을 이미 담는다 — 되돌린 변이에서 이 단언이 실패함을 확인했다.
+    // 정산(선택된 프로젝트 그룹)의 허브는 앱이 따로 띄우므로 결제 것만 본다.
     expect(readFakeOrcaCalls(fx).filter((call) => call.some((arg) => arg.includes('결제')))).toEqual([])
     await page.getByRole('button', { name: '취소' }).click()
   }, { fakeOrca: true })

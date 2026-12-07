@@ -34,7 +34,7 @@ import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
 import { acceptsHarnessPush } from './harness-push.ts';
 import { projectIdOfGroup } from './project-tree.ts';
 import { selectedProjectId } from './projects.ts';
-import { groupAfterStatus } from './selected-group.ts';
+import { groupAfterStatus, withoutSelectedGroup } from './selected-group.ts';
 import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
@@ -46,6 +46,8 @@ export const INSPECTOR_MAX_HEIGHT = 720;
 export type AppState = {
   status: AppStatus | null;
   settings: Settings;
+  /** 저장된 설정을 읽어 온 뒤 true. 그 전의 `settings` 는 기본값이라 선택을 판단하는 데 쓰지 않는다. */
+  settingsLoaded: boolean;
   orca: OrcaSnapshot;
   sessionsByGroup: Record<string, PiSession[]>;
   harness: HarnessSnapshot | null;
@@ -84,6 +86,7 @@ type Action =
   | { type: 'status'; status: AppStatus }
   | { type: 'settings'; settings: Settings }
   | { type: 'patchSettings'; patch: Partial<Settings> }
+  | { type: 'groupGone' }
   | { type: 'orca'; snapshot: OrcaSnapshot }
   | { type: 'sessions'; groupId: string; sessions: PiSession[] }
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
@@ -96,6 +99,7 @@ type Action =
 const INITIAL_STATE: AppState = {
   status: null,
   settings: DEFAULT_SETTINGS,
+  settingsLoaded: false,
   orca: EMPTY_ORCA_SNAPSHOT,
   sessionsByGroup: {},
   harness: null,
@@ -115,9 +119,11 @@ function reducer(state: AppState, action: Action): AppState {
     case 'status':
       return { ...state, status: action.status, banner: action.status.banner };
     case 'settings':
-      return { ...state, settings: action.settings };
+      return { ...state, settings: action.settings, settingsLoaded: true };
     case 'patchSettings':
       return { ...state, settings: { ...state.settings, ...action.patch } };
+    case 'groupGone':
+      return withoutSelectedGroup(state);
     case 'orca':
       return { ...state, orca: action.snapshot };
     case 'sessions':
@@ -369,22 +375,24 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
     };
   }, []);
 
-  // 선택한 그룹이 상태에서 사라지면(그룹·프로젝트 삭제) 선택을 옮기고 저장한다. 옮긴 그룹의 세션·하네스는 위 `[groupId]` 효과가 읽는다.
+  // 선택을 상태의 그룹에 맞춘다: 선택한 그룹이 사라지면(그룹·프로젝트 삭제) 남은 첫 그룹(없으면 비움)으로, 선택이 비었는데 그룹이 생기면(마지막 그룹을
+  // 지운 뒤 봇이 새 그룹을 만든 때) 첫 그룹으로 옮기고 저장한다. 옮긴 그룹의 세션·하네스는 위 `[groupId]` 효과가 읽는다.
   const seenGroupIds = useRef<string[] | null>(null);
+  const { status, settingsLoaded } = state;
+  const selectedGroupId = state.settings.lastGroupId;
   useEffect(() => {
-    if (state.status === null) return;
-    const ids = state.status.groups.map((group) => group.id);
-    const next = groupAfterStatus(seenGroupIds.current, ids, latest.current.settings.lastGroupId);
+    if (status === null) return;
+    const ids = status.groups.map((group) => group.id);
+    const next = groupAfterStatus(seenGroupIds.current, ids, selectedGroupId, settingsLoaded);
     seenGroupIds.current = ids;
     if (next === undefined) return;
     if (next !== null) {
       actions.select({ kind: 'group', groupId: next });
       return;
     }
-    dispatch({ type: 'selection', selection: { kind: 'none' } });
-    dispatch({ type: 'patchSettings', patch: { lastGroupId: null } });
+    dispatch({ type: 'groupGone' });
     persistSettings({ lastGroupId: null });
-  }, [state.status, actions]);
+  }, [status, settingsLoaded, selectedGroupId, actions]);
 
   return (
     <AppStateContext.Provider value={state}>
