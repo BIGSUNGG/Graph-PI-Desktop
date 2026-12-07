@@ -382,6 +382,9 @@ for (const [name, text] of [['loading', LOADING_TEXT], ['failed', FAILED_TEXT]])
   if (n !== 2) errs.push('UX-15: the ' + name + ' text must appear exactly twice (settings dialog + modelsNote), found ' + n);
 }
 for (const f of [`id="' + p + '-models-status" role="status"`, `id="' + p + '-models-error" role="alert"`, `modelsNote("dlg-s", mst)`, `modelsNote('dlg-wt', mst)`, `modelsDemo("dlg-s", mst)`, `modelsDemo('dlg-wt', mst)`, `bindModelsDemo("dlg-s", mst, redrawModels)`, `bindModelsDemo('dlg-wt', mst, redrawModels)`]) if (!js.includes(f)) errs.push('missing UX-15 state hook ' + f);
+// UX-15 후속 2: 읽는 중·실패 예시로 모델 칸을 다시 그려도 고른 모델을 잃지 않는다(두 대화상자 모두 고른 값을 기억하고 목록이 채워지면 다시 고른다).
+for (const f of [`sel.onchange = function () { mst.chosen = sel.value; };`, `if (!(mst.loading || mst.failed)) sel.value = mst.chosen;`, `var sel = $("dlg-smodel");`, `var sel = $('dlg-wtmodel');`]) if (!js.includes(f)) errs.push('missing UX-15 chosen-model hook ' + f);
+if (js.split('sel.onchange = function () { mst.chosen = sel.value; };').length - 1 !== 2) errs.push('UX-15: both dialogs must remember the chosen model');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')

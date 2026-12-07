@@ -2523,13 +2523,17 @@
   function newSessionDialog() {
     var wts = groupWtsOf(state.group);
     if (!wts.length) { toast("그룹에 워크트리가 없습니다. 먼저 워크트리를 추가하세요"); return; }
-    var mst = { loading: false, failed: false };
+    var mst = { loading: false, failed: false, chosen: "" };
     function modelField() {
       return '<label>모델<select id="dlg-smodel" aria-describedby="dlg-s-models-status dlg-s-models-error"><option value="">pi 기본값</option>' + (mst.loading || mst.failed ? [] : M.piModels).map(function (m) { return "<option>" + esc(m) + "</option>"; }).join("") + "</select></label>"
         + modelsNote("dlg-s", mst);
     }
     function redrawModels() {
       setHTML($("dlg-s-models-field"), modelField());
+      var sel = $("dlg-smodel");
+      sel.onchange = function () { mst.chosen = sel.value; };
+      // 목록이 비는 동안은 pi 기본값으로 보이고(앱과 같다), 다시 채워지면 고른 값을 다시 고른다.
+      if (!(mst.loading || mst.failed)) sel.value = mst.chosen;
       setHTML($("dlg-s-models-demo-wrap"), modelsDemo("dlg-s", mst));
       bindModelsDemo("dlg-s", mst, redrawModels);
     }
@@ -2761,7 +2765,7 @@
   function worktreeDialog() {
     if (!state.group) { toast('그룹을 먼저 선택하세요'); return; }
     var tab = 'new', filter = state.repo;
-    var mst = { loading: false, failed: false };
+    var mst = { loading: false, failed: false, chosen: '' };
     var g = byId(M.groups, state.group);
     function importList() {
       var opts = filter ? M.orcaOnly.filter(function (o) { return o.repo === filter; }) : M.orcaOnly;
@@ -2810,6 +2814,9 @@
     }
     function redrawModels() {
       setHTML($('dlg-wt-models-field'), modelField());
+      var sel = $('dlg-wtmodel');
+      sel.onchange = function () { mst.chosen = sel.value; };
+      if (!(mst.loading || mst.failed)) sel.value = mst.chosen;
       setHTML($('dlg-wt-models-demo-wrap'), modelsDemo('dlg-wt', mst));
       bindModelsDemo('dlg-wt', mst, redrawModels);
     }
