@@ -21,12 +21,31 @@ export function groupAfterStatus(
   return ids[0] ?? null;
 }
 
+/**
+ * 시작할 때(`app-store.tsx` load) 저장된 선택(`saved`)을 상태의 그룹(`ids`)에 맞춘다. 반환: `undefined` = 그대로 둔다, 그 밖 = 그곳으로 옮긴다.
+ * 저장된 그룹이 있으면 그대로 둔다. 없으면 첫 그룹을 고르고, 그룹이 하나도 없으면 낡은 id 를 비운다(UX-10 재리뷰 2 L1) —
+ * 낡은 id 를 남기면 나중에 생긴 그룹이 `groupAfterStatus` 의 "이전 상태에 없던 id" 규칙에 걸려 선택되지 않는다.
+ */
+export function groupAtStartup(ids: readonly string[], saved: string | null): string | null | undefined {
+  if (saved !== null && ids.includes(saved)) return undefined;
+  if (ids[0] !== undefined) return ids[0];
+  return saved === null ? undefined : null;
+}
+
 /** 선택과 하네스를 비우는 데 필요한 상태 조각. */
 export type SelectionSlice = {
   settings: Settings;
   selection: Selection;
   harness: HarnessSnapshot | null;
 };
+
+/**
+ * 상태를 따라 그룹을 자동으로 고른 상태(`groupAfterStatus` 가 그룹을 돌려준 때). 사용자가 고른 것이 아니므로 `lastGroupId`·선택만 옮기고
+ * `lastProjectId` 는 그대로 둔다 — 사용자가 Bots 방에서 보던 프로젝트가 다른 프로젝트의 봇이 만든 그룹 때문에 바뀌지 않게 한다(UX-10 재리뷰 2 L2).
+ */
+export function withAutoSelectedGroup<S extends Pick<SelectionSlice, 'settings' | 'selection'>>(state: S, groupId: string): S {
+  return { ...state, selection: { kind: 'group', groupId }, settings: { ...state.settings, lastGroupId: groupId } };
+}
 
 /**
  * 선택한 그룹이 사라졌고 남은 그룹도 없을 때의 상태: 선택·저장된 그룹 id 를 비우고, 지운 그룹의 하네스 스냅샷도 버린다.

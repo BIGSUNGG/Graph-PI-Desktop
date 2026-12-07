@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts'
 import { EMPTY_HARNESS_SNAPSHOT } from '../../../shared/contract/harness.ts'
-import { groupAfterStatus, withoutSelectedGroup, type SelectionSlice } from './selected-group.ts'
+import { groupAfterStatus, groupAtStartup, withAutoSelectedGroup, withoutSelectedGroup, type SelectionSlice } from './selected-group.ts'
 
 test('선택한 그룹이 이전 상태에 있다가 빠지면 첫 그룹으로 옮긴다', () => {
   assert.equal(groupAfterStatus(['g1', 'g2', 'g3'], ['g2', 'g3'], 'g1', true), 'g2')
@@ -61,4 +61,36 @@ test('마지막 그룹이 사라지면 선택·저장된 그룹 id·하네스 �
   assert.equal(next.settings.view, 'board')
   assert.equal(next.status, '그대로')
   assert.equal(GONE_SLICE.settings.lastGroupId, 'g1') // 원본은 바꾸지 않는다.
+})
+
+test('시작할 때: 저장된 그룹이 상태에 있으면 그대로 둔다', () => {
+  assert.equal(groupAtStartup(['g1', 'g2'], 'g2'), undefined)
+})
+
+test('시작할 때: 저장된 그룹이 없거나 낡았고 그룹이 있으면 첫 그룹을 고른다', () => {
+  assert.equal(groupAtStartup(['g1', 'g2'], null), 'g1')
+  assert.equal(groupAtStartup(['g1', 'g2'], 'gone'), 'g1')
+})
+
+test('시작할 때: 그룹이 하나도 없으면 낡은 id 를 비우고(null), 이미 비어 있으면 그대로 둔다', () => {
+  assert.equal(groupAtStartup([], 'gone'), null)
+  assert.equal(groupAtStartup([], null), undefined)
+})
+
+test('시작할 때 낡은 id 를 비우면 나중에 생긴 그룹이 선택된다(L1)', () => {
+  // 낡은 id 를 남기면 이전 상태에 없던 id 라 선택되지 않는다. 비우면 N1 규칙이 새 그룹을 고른다.
+  assert.equal(groupAfterStatus([], ['g9'], 'gone', true), undefined)
+  const saved = groupAtStartup([], 'gone')
+  assert.equal(saved, null)
+  assert.equal(groupAfterStatus([], ['g9'], saved ?? null, true), 'g9')
+})
+
+test('자동으로 고른 그룹은 선택·lastGroupId 만 옮기고 사용자가 보던 프로젝트(lastProjectId)는 그대로 둔다(L2)', () => {
+  const next = withAutoSelectedGroup({ ...GONE_SLICE, settings: { ...GONE_SLICE.settings, lastGroupId: null } }, 'g9')
+  assert.deepEqual(next.selection, { kind: 'group', groupId: 'g9' })
+  assert.equal(next.settings.lastGroupId, 'g9')
+  assert.equal(next.settings.lastProjectId, 'p1')
+  assert.equal(next.settings.view, 'board')
+  assert.equal(next.status, '그대로')
+  assert.equal(GONE_SLICE.selection.kind, 'group') // 원본은 바꾸지 않는다.
 })

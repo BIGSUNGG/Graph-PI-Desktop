@@ -34,7 +34,7 @@ import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
 import { acceptsHarnessPush } from './harness-push.ts';
 import { projectIdOfGroup } from './project-tree.ts';
 import { selectedProjectId } from './projects.ts';
-import { groupAfterStatus, withoutSelectedGroup } from './selected-group.ts';
+import { groupAfterStatus, groupAtStartup, withAutoSelectedGroup, withoutSelectedGroup } from './selected-group.ts';
 import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
 import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
@@ -87,6 +87,7 @@ type Action =
   | { type: 'settings'; settings: Settings }
   | { type: 'patchSettings'; patch: Partial<Settings> }
   | { type: 'groupGone' }
+  | { type: 'groupFollowed'; groupId: string }
   | { type: 'orca'; snapshot: OrcaSnapshot }
   | { type: 'sessions'; groupId: string; sessions: PiSession[] }
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
@@ -124,6 +125,8 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, settings: { ...state.settings, ...action.patch } };
     case 'groupGone':
       return withoutSelectedGroup(state);
+    case 'groupFollowed':
+      return withAutoSelectedGroup(state, action.groupId);
     case 'orca':
       return { ...state, orca: action.snapshot };
     case 'sessions':
@@ -226,13 +229,12 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       if (!alive) return;
       if (status !== null) dispatch({ type: 'status', status });
       if (settings !== null) dispatch({ type: 'settings', settings });
-      // 새 데이터 디렉터리에서는 lastGroupId 가 비어 있다. 그룹이 있으면 첫 그룹을 골라야 화면이 빈다.
+      // 새 데이터 디렉터리에서는 lastGroupId 가 비어 있다. 그룹이 있으면 첫 그룹을 골라야 화면이 빈다. 그룹이 없으면 낡은 id 를 비운다.
       if (status !== null && settings !== null) {
-        const known = status.groups.some((group) => group.id === settings.lastGroupId);
-        const first = status.groups[0];
-        if (!known && first !== undefined) {
-          dispatch({ type: 'patchSettings', patch: { lastGroupId: first.id } });
-          persistSettings({ lastGroupId: first.id });
+        const start = groupAtStartup(status.groups.map((group) => group.id), settings.lastGroupId);
+        if (start !== undefined) {
+          dispatch({ type: 'patchSettings', patch: { lastGroupId: start } });
+          persistSettings({ lastGroupId: start });
         }
       }
       if (snapshot !== null) dispatch({ type: 'orca', snapshot });
@@ -387,7 +389,9 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
     seenGroupIds.current = ids;
     if (next === undefined) return;
     if (next !== null) {
-      actions.select({ kind: 'group', groupId: next });
+      // 사용자가 고른 것이 아니라 상태를 따라가는 것이다: 선택·lastGroupId 만 옮기고 사용자가 보던 프로젝트(lastProjectId)는 그대로 둔다.
+      dispatch({ type: 'groupFollowed', groupId: next });
+      persistSettings({ lastGroupId: next });
       return;
     }
     dispatch({ type: 'groupGone' });

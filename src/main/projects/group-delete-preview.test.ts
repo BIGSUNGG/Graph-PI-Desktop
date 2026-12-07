@@ -25,7 +25,7 @@ function deps(groups: string[], sessions: { state: SessionState }[] | Error) {
 test('실행 중 세션과 전체 세션을 센다(허브 포함, running 만 실행 중)', async () => {
   const { deps: d, calls } = deps(['g1'], [{ state: 'running' }, { state: 'running' }, { state: 'done' }, { state: 'idle' }, { state: 'failed' }]);
   assert.deepEqual(await previewGroupDelete(d, 'g1'), { ok: true, runningSessions: 2, totalSessions: 5 });
-  // 읽기만 한다: 그룹 확인 한 번, 세션 읽기 한 번(같은 그룹). 다른 일을 시킬 수단이 의존에 없다.
+  // 의존 호출은 두 개뿐이다(그룹 확인, 세션 읽기): 그룹 확인 한 번, 세션 읽기 한 번(같은 그룹). 다른 일을 시킬 수단이 의존에 없다.
   assert.deepEqual(calls, ['hasGroup:g1', 'readSessions:g1']);
 });
 

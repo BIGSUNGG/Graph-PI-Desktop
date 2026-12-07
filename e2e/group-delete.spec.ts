@@ -208,8 +208,15 @@ test('마지막 그룹을 지우면 선택이 비워지고 저장된다', async 
   }, { fakeOrca: true })
 })
 
-test('마지막 그룹을 지운 뒤 봇이 새 그룹을 만들면 그 그룹이 선택·저장되고 인스펙터가 그 그룹의 하네스를 따른다', async () => {
-  const seed: SeedOptions = { ...TWO_GROUPS, groups: () => [{ id: 'g1', name: '정산', projectId: 'p1' }] }
+test('마지막 그룹을 지운 뒤 다른 프로젝트의 봇이 새 그룹을 만들면 그 그룹이 선택·저장되고 인스펙터가 그 그룹의 하네스를 따르며, 보던 프로젝트는 그대로다', async () => {
+  const seed: SeedOptions = {
+    ...TWO_GROUPS,
+    projects: (fx) => [
+      { id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] },
+      { id: 'p2', name: 'Orbit', slug: 'orbit', repos: [fx.repoB] },
+    ],
+    groups: () => [{ id: 'g1', name: '정산', projectId: 'p1' }],
+  }
   await withProjectApp(seed, async (page, fx) => {
     const env = { ...process.env, GRAPH_PI_DATA_DIR: fx.data }
     execFileSync(
@@ -224,10 +231,10 @@ test('마지막 그룹을 지운 뒤 봇이 새 그룹을 만들면 그 그룹�
     await expect(page.locator('.tb-tag')).toHaveText('그룹 없음')
     await expect.poll(() => readLastGroupId(fx)).toBeNull()
     await expect(page.locator('.g-obj')).toHaveCount(0) // 지운 그룹의 목표가 화면에 남지 않는다.
-    // 프로젝트의 봇이 `create-group` 명령을 쓰면 앱(3초 동기화)이 그룹을 만든다. UI 에는 그룹을 만드는 곳이 없다.
+    // 프로젝트의 봇이 `create-group` 명령을 쓰면 앱(3초 동기화)이 그룹을 만든다. UI 에는 그룹을 만드는 곳이 없다. 사용자가 보던 프로젝트(p1)가 아니라 p2 의 봇이다.
     execFileSync(
       process.execPath,
-      [HARNESS_CLI, 'command', '--project', 'p1', '--action', 'create-group', '--value', '신규', '--preset', 'manual', '--prompt', '새 그룹의 첫 프롬프트', '--session', 's-bot', '--writer', 's-bot'],
+      [HARNESS_CLI, 'command', '--project', 'p2', '--action', 'create-group', '--value', '신규', '--preset', 'manual', '--prompt', '새 그룹의 첫 프롬프트', '--session', 's-bot', '--writer', 's-bot'],
       { env, windowsHide: true },
     )
     await expect(page.locator('.grp .grp-name', { hasText: '신규' })).toBeVisible({ timeout: 20_000 })
@@ -236,6 +243,9 @@ test('마지막 그룹을 지운 뒤 봇이 새 그룹을 만들면 그 그룹�
     const id = created?.id ?? ''
     await expect(page.locator(`.grp[data-group="${id}"]`)).toHaveClass(/is-active/)
     await expect.poll(() => readLastGroupId(fx)).toBe(id)
+    // 자동 선택은 사용자가 고른 것이 아니므로 보던 프로젝트를 옮기지 않는다. 설정 읽기는 앞선 저장 요청 뒤에 처리되어 고정 대기 없이 순서가 보장된다.
+    const saved = await page.evaluate(() => (window as unknown as { api: { invoke(channel: string, request?: unknown): Promise<{ lastProjectId: string | null }> } }).api.invoke('app:settings:get'))
+    expect(saved.lastProjectId).toBe('p1')
     // 선택이 null 에 머물면 하네스 푸시를 모두 버려 이 목표가 인스펙터에 뜨지 않는다.
     execFileSync(
       process.execPath,
@@ -243,6 +253,25 @@ test('마지막 그룹을 지운 뒤 봇이 새 그룹을 만들면 그 그룹�
       { env, windowsHide: true },
     )
     await expect(page.locator('.g-obj')).toHaveText('신규 목표를 정리한다', { timeout: 20_000 })
+  }, { fakeOrca: true })
+})
+
+test('낡은 그룹 id 가 저장된 채 그룹 0개로 시작해도 나중에 봇이 만든 그룹이 선택·저장된다', async () => {
+  const seed: SeedOptions = { ...TWO_GROUPS, groups: () => [], lastGroupId: 'gone' }
+  await withProjectApp(seed, async (page, fx) => {
+    await expect(page.locator('.tb-tag')).toHaveText('그룹 없음')
+    await expect.poll(() => readLastGroupId(fx)).toBeNull() // 시작할 때 낡은 id 를 비운다.
+    const env = { ...process.env, GRAPH_PI_DATA_DIR: fx.data }
+    execFileSync(
+      process.execPath,
+      [HARNESS_CLI, 'command', '--project', 'p1', '--action', 'create-group', '--value', '신규', '--preset', 'manual', '--prompt', '새 그룹의 첫 프롬프트', '--session', 's-bot', '--writer', 's-bot'],
+      { env, windowsHide: true },
+    )
+    await expect(page.locator('.grp .grp-name', { hasText: '신규' })).toBeVisible({ timeout: 20_000 })
+    const id = readGroups(fx).find((group) => group.name === '신규')?.id ?? ''
+    expect(id).not.toBe('')
+    await expect(page.locator(`.grp[data-group="${id}"]`)).toHaveClass(/is-active/)
+    await expect.poll(() => readLastGroupId(fx)).toBe(id)
   }, { fakeOrca: true })
 })
 
@@ -300,6 +329,7 @@ test('삭제 확인을 여는 것만으로 그 그룹의 허브를 띄우지 않
     await expect(page.locator('#dlg-ok')).toBeEnabled()
     // 조회가 허브를 띄웠다면(`ensureHub`) 답이 오기 전에 이미 Orca 호출이 남는다(그룹 폴더 `결제` 를 cwd 로). 옛 `pi:sessions` 는 `rememberSessions` 안에서 `ensureHub` 를 await 한 뒤
     // 답했고(`src/main/ipc.ts`), 가짜 Orca 는 실행 즉시 로그를 남기므로 위 `실행 중 세션 0개` 가 보인 시점의 로그는 그 호출을 이미 담는다 — 되돌린 변이에서 이 단언이 실패함을 확인했다.
+    // 한계(UX-10 재리뷰 2 L4): 이 읽기는 답 직후 한 번뿐이라, 답을 보낸 뒤 비동기로 띄운 허브 기동은 잡지 못한다. 그 경우는 이 e2e 로 막지 못한다.
     // 정산(선택된 프로젝트 그룹)의 허브는 앱이 따로 띄우므로 결제 것만 본다.
     expect(readFakeOrcaCalls(fx).filter((call) => call.some((arg) => arg.includes('결제')))).toEqual([])
     await page.getByRole('button', { name: '취소' }).click()
