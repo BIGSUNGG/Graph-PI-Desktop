@@ -72,6 +72,25 @@ export type RemoveWorktreeRequest = {
   deleteRunningSessions: boolean;
 };
 
+/**
+ * 워크트리 폴더의 미커밋 변경 조회 결과(UX-12). `absent` 는 폴더가 이미 없다는 뜻이라 변경도 없다.
+ * `unchecked` 는 폴더나 git 을 읽지 못해 알 수 없다는 뜻이다(깨끗하다로 읽지 않는다).
+ */
+export type WorktreeChanges =
+  | { kind: 'clean' }
+  | { kind: 'dirty' }
+  | { kind: 'absent' }
+  | { kind: 'unchecked'; reason: string };
+
+/** 삭제 확인 대화상자가 열릴 때 보낸다. 경로는 받지 않고 main 이 Orca 스냅샷의 워크트리 행에서 찾는다. */
+export type WorktreeChangesRequest = {
+  groupId: string;
+  worktreeId: string;
+};
+
+/** 소속 확인(`worktree:remove` 와 같은 규칙)에서 거부되면 `ok: false` 와 사유. */
+export type WorktreeChangesResult = { ok: true; changes: WorktreeChanges } | { ok: false; error: string };
+
 export type HistorySearchResult = {
   hits: Array<{
     sessionId: string;
@@ -135,6 +154,8 @@ export type IpcRequests = {
 
   'worktree:create': { req: CreateWorktreeRequest; res: MutationResult };
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };
+  /** 삭제 확인을 열 때 그 워크트리의 미커밋 변경을 git 으로 조회한다. */
+  'worktree:changes': { req: WorktreeChangesRequest; res: WorktreeChangesResult };
 };
 
 export type IpcChannel = keyof IpcRequests;

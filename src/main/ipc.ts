@@ -21,6 +21,8 @@ import type {
   Settings,
   StartSessionRequest,
   StartSessionResult,
+  WorktreeChangesRequest,
+  WorktreeChangesResult,
 } from '../shared/contract/index.ts';
 import { EVT_CHANNEL, type IpcChannel, type IpcRequest, type IpcResult } from '../shared/contract/index.ts';
 import type { HistoryListQuery, HistorySearchQuery } from '../shared/contract/history.ts';
@@ -39,7 +41,8 @@ const HUB_FALLBACK_PRESET: PresetKind = 'manual';
 import { groupStateFile, projectStateFile } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
-import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeRemoveRefusal } from './harness/commands.ts';
+import { hubWorktreeRemover, ownedWorktreeName, runCommands, WORKTREE_UNKNOWN, worktreeRemoveRefusal } from './harness/commands.ts';
+import { worktreeChanges } from './git/worktree-changes.ts';
 import { nextSeq, settled } from './harness/message-records.ts';
 import { ROOM_USER } from '../shared/bots/names.ts';
 import { answerResumeFailedMessage } from './bots/messages.ts';
@@ -882,6 +885,17 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return { ok: true, error: null };
   });
 
+  handle('worktree:changes', async (request: WorktreeChangesRequest): Promise<WorktreeChangesResult> => {
+    // 삭제와 같은 소속 규칙(결정 44·50). 경로는 요청에서 받지 않고 Orca 스냅샷의 행에서 찾는다.
+    const worktrees = orca.get().worktrees;
+    const refusal = worktreeRemoveRefusal({ groupId: request.groupId, worktreeId: request.worktreeId, groups: groups.list(), worktrees });
+    if (refusal !== null) return { ok: false, error: refusal };
+    const row = worktrees.find((candidate) => candidate.id === request.worktreeId);
+    // 소속 확인이 행의 존재를 이미 보장하지만, 경로 없이 git 을 부르지 않도록 한 번 더 막는다.
+    if (row === undefined) return { ok: false, error: WORKTREE_UNKNOWN };
+    return { ok: true, changes: await worktreeChanges(row.path) };
+  });
+
   // ── 구독 ──────────────────────────────────────────────────────
   unsubscribers.push(
     () => clearInterval(sync),
@@ -1008,6 +1022,7 @@ const ipcChannels = [
   'group:delete',
   'worktree:create',
   'worktree:remove',
+  'worktree:changes',
   'models:pi',
   'bots:room',
   'bots:send',

@@ -2,8 +2,7 @@
  * `DeleteProjectDeps` 의 실제 구현: Orca·git·파일·상태 저장소에 연결한다.
  * 무엇을 지울지의 판단은 `delete.ts` 에 있고 여기에는 조회와 호출만 있다(단위 테스트는 delete.test.ts 가 가짜로 한다).
  */
-import { execFile } from 'node:child_process';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import type { HarnessRecord } from '../../shared/contract/harness.ts';
 import type { HarnessSnapshot } from '../../shared/contract/harness.ts';
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
@@ -11,6 +10,7 @@ import type { SessionFileInfo } from '../../shared/contract/pi.ts';
 import { failPendingCommands, PROJECT_DELETING_FAILURE } from '../harness/commands.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { OrcaService } from '../orca/index.ts';
+import { git, gitFailure, worktreeChanges } from '../git/worktree-changes.ts';
 import { dataDir, workspacesDir } from '../paths.ts';
 import { sessionsRoot } from '../pi/session-file.ts';
 import type { GroupStore } from '../state/groups.ts';
@@ -19,20 +19,6 @@ import { repoPathKey } from '../state/projects.ts';
 import { planProjectDelete } from './delete.ts';
 import type { DeleteFacts, DeleteGroup, DeleteProjectDeps } from './delete.ts';
 import { repoPathOfRepoId } from './wire.ts';
-
-const GIT_TIMEOUT_MS = 15_000;
-
-type GitResult = { code: number; stdout: string; stderr: string };
-
-/** git 을 부르고 종료 코드를 그대로 돌려준다. 실행 자체가 안 되면(없음·타임아웃) code -1. */
-function git(args: readonly string[]): Promise<GitResult> {
-  return new Promise((resolve) => {
-    execFile('git', [...args], { timeout: GIT_TIMEOUT_MS, windowsHide: true, encoding: 'utf8' }, (error, stdout, stderr) => {
-      if (error === null) resolve({ code: 0, stdout, stderr });
-      else resolve({ code: typeof error.code === 'number' ? error.code : -1, stdout: stdout ?? '', stderr: stderr || error.message });
-    });
-  });
-}
 
 export type DeleteWireInput = {
   projects: ProjectStore;
@@ -71,23 +57,6 @@ async function listDirOrNull(path: string): Promise<string[] | null> {
   }
 }
 
-export type DirectoryState = { kind: 'directory' } | { kind: 'absent' } | { kind: 'unreadable'; reason: string };
-
-/** 워크트리 폴더 상태. 없음(ENOENT·ENOTDIR)만 "없음" 이고, 권한·잠금 같은 다른 오류는 읽지 못함이다. */
-export async function directoryState(path: string, statFn: (path: string) => Promise<{ isDirectory(): boolean }> = stat): Promise<DirectoryState> {
-  try {
-    return (await statFn(path)).isDirectory() ? { kind: 'directory' } : { kind: 'absent' };
-  } catch (error) {
-    const code = error instanceof Error && 'code' in error ? String((error as { code: unknown }).code) : '';
-    if (code === 'ENOENT' || code === 'ENOTDIR') return { kind: 'absent' };
-    return { kind: 'unreadable', reason: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-function gitFailure(result: GitResult): string {
-  return `git: ${result.stderr.trim() || (result.code === -1 ? '실행하지 못했습니다' : `종료 코드 ${result.code}`)}`;
-}
-
 const ok = (): OrcaRunResult<void> => ({ ok: true, result: undefined });
 const failed = (error: string): OrcaRunResult<void> => ({ ok: false, error });
 
@@ -115,15 +84,9 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
     const uncheckedPaths = new Map<string, string>();
     for (const row of linked) {
       // 폴더가 이미 없으면 미커밋 변경도 없다. 읽지 못한 경우는 없는 것으로 보지 않고 확인 불가로 남긴다(검토 04d M-4).
-      const folder = await directoryState(row.path);
-      if (folder.kind === 'absent') continue;
-      if (folder.kind === 'unreadable') {
-        uncheckedPaths.set(row.path, folder.reason);
-        continue;
-      }
-      const status = await git(['-C', row.path, 'status', '--porcelain']);
-      if (status.code !== 0) uncheckedPaths.set(row.path, gitFailure(status));
-      else if (status.stdout.trim() !== '') dirtyPaths.add(row.path);
+      const changes = await worktreeChanges(row.path);
+      if (changes.kind === 'unchecked') uncheckedPaths.set(row.path, changes.reason);
+      else if (changes.kind === 'dirty') dirtyPaths.add(row.path);
     }
 
     const unmerged: { repoPath: string; branch: string }[] = [];

@@ -2,9 +2,10 @@
  * 워크트리 삭제 확인 다이얼로그(목업 mock/index.html:2243-2261, 2663-2690).
  * `삭제` 버튼을 **명시적으로 눌렀을 때만** `worktree:remove` 를 호출한다.
  * 배경 클릭·Esc·취소로 닫히면 아무것도 지우지 않는다. 성공했을 때만 스스로 닫힌다.
+ * 열릴 때 main 에 그 워크트리의 미커밋 변경을 묻고(`worktree:changes`, UX-12), 답이 올 때까지 `삭제` 를 막는다.
  */
-import { useState, type ReactElement } from 'react';
-import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../shared/contract/index.ts';
+import { useEffect, useState, type ReactElement } from 'react';
+import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, WorktreeChanges } from '../../../shared/contract/index.ts';
 import { useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
 
 /** `window.api` 는 preload 없이 렌더되는 단위 환경에서 undefined 일 수 있다. */
@@ -30,6 +31,9 @@ async function invoke<K extends IpcChannel>(
   }
 }
 
+/** 변경 확인 상태: 묻는 중이거나 main 이 돌려준 결과. 읽지 못했으면 `unchecked` 로 같은 경고 경로를 탄다. */
+type ChangesState = 'checking' | WorktreeChanges;
+
 export function DeleteWorktreeDialog(props: {
   worktreeId: string;
   onClose: () => void;
@@ -40,6 +44,22 @@ export function DeleteWorktreeDialog(props: {
   const groupId = group === null ? null : group.id;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [changes, setChanges] = useState<ChangesState>('checking');
+
+  useEffect(() => {
+    if (groupId === null) return;
+    let current = true;
+    void (async () => {
+      const result = await invoke('worktree:changes', { groupId, worktreeId: props.worktreeId });
+      if (!current) return; // 닫혔거나 다른 워크트리로 바뀐 뒤의 답은 버린다
+      if (result === null) setChanges({ kind: 'unchecked', reason: '요청을 보내지 못했습니다' });
+      else if (!result.ok) setChanges({ kind: 'unchecked', reason: result.error });
+      else setChanges(result.changes);
+    })();
+    return () => {
+      current = false;
+    };
+  }, [groupId, props.worktreeId]);
 
   /** 확인 클릭 = 이 함수 실행. 다른 경로(배경·Esc·취소)는 삭제를 부르지 않는다. */
   const confirmDelete = async (): Promise<void> => {
@@ -85,9 +105,17 @@ export function DeleteWorktreeDialog(props: {
             <p className="muted">
               {worktree.repo} · {worktree.branch}
             </p>
-            {worktree.dirty ? (
-              <div className="warn">미커밋 변경이 있습니다. 삭제하면 변경 내용이 사라집니다.</div>
-            ) : null}
+            <div role="status">
+              {changes === 'checking' ? (
+                <p className="muted">미커밋 변경을 확인하는 중입니다…</p>
+              ) : changes.kind === 'dirty' ? (
+                <div className="warn">미커밋 변경이 있습니다. 삭제하면 변경 내용이 사라집니다.</div>
+              ) : changes.kind === 'unchecked' ? (
+                <div className="warn">
+                  미커밋 변경을 확인하지 못했습니다({changes.reason}). 삭제하면 변경 내용이 사라질 수 있습니다.
+                </div>
+              ) : null}
+            </div>
             <div className="warn">
               Orca 목록에서도 삭제됩니다. 세션 기록은 히스토리에 남습니다.
             </div>
@@ -114,7 +142,7 @@ export function DeleteWorktreeDialog(props: {
         <button
           className="btn danger"
           type="button"
-          disabled={busy || groupId === null || worktree === null}
+          disabled={busy || changes === 'checking' || groupId === null || worktree === null}
           onClick={() => {
             void confirmDelete();
           }}

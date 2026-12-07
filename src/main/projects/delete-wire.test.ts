@@ -10,7 +10,8 @@ import { EMPTY_ORCA_SNAPSHOT } from '../../shared/contract/orca.ts';
 import type { OrcaSnapshot } from '../../shared/contract/orca.ts';
 import { createGroupStore } from '../state/groups.ts';
 import { createProjectStore } from '../state/projects.ts';
-import { directoryState, projectDeleteDeps } from './delete-wire.ts';
+import { directoryState } from '../git/worktree-changes.ts';
+import { projectDeleteDeps } from './delete-wire.ts';
 import type { DeleteWireInput } from './delete-wire.ts';
 
 // 실제 git 으로 미커밋 변경·병합되지 않은 브랜치·브랜치 삭제 조회를 확인한다(임시 저장소만 쓴다).
