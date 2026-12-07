@@ -41,7 +41,7 @@ const HUB_FALLBACK_PRESET: PresetKind = 'manual';
 import { groupStateFile, projectStateFile } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
-import { hubWorktreeRemover, ownedWorktreeName, runCommands, WORKTREE_UNKNOWN, worktreeRemoveRefusal } from './harness/commands.ts';
+import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor, worktreeRemoveRefusal } from './harness/commands.ts';
 import { worktreeChanges } from './git/worktree-changes.ts';
 import { nextSeq, settled } from './harness/message-records.ts';
 import { ROOM_USER } from '../shared/bots/names.ts';
@@ -885,16 +885,16 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return { ok: true, error: null };
   });
 
-  handle('worktree:changes', async (request: WorktreeChangesRequest): Promise<WorktreeChangesResult> => {
-    // 삭제와 같은 소속 규칙(결정 44·50). 경로는 요청에서 받지 않고 Orca 스냅샷의 행에서 찾는다.
-    const worktrees = orca.get().worktrees;
-    const refusal = worktreeRemoveRefusal({ groupId: request.groupId, worktreeId: request.worktreeId, groups: groups.list(), worktrees });
-    if (refusal !== null) return { ok: false, error: refusal };
-    const row = worktrees.find((candidate) => candidate.id === request.worktreeId);
-    // 소속 확인이 행의 존재를 이미 보장하지만, 경로 없이 git 을 부르지 않도록 한 번 더 막는다.
-    if (row === undefined) return { ok: false, error: WORKTREE_UNKNOWN };
-    return { ok: true, changes: await worktreeChanges(row.path) };
-  });
+  handle('worktree:changes', (request: WorktreeChangesRequest): Promise<WorktreeChangesResult> =>
+    // 소속 규칙·경로 출처(요청이 아니라 Orca 행)는 worktreeChangesFor 가 지키고 단위 테스트가 고정한다.
+    worktreeChangesFor({
+      groupId: request.groupId,
+      worktreeId: request.worktreeId,
+      groups: groups.list(),
+      worktrees: orca.get().worktrees,
+      read: worktreeChanges,
+    }),
+  );
 
   // ── 구독 ──────────────────────────────────────────────────────
   unsubscribers.push(

@@ -167,7 +167,7 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
       const ref = `refs/heads/${branch}`;
       const exists = await git(['-C', repoPath, 'rev-parse', '--verify', '--quiet', ref]);
       if (exists.code === 1) return ok();
-      if (exists.code !== 0) return failed(`git: ${exists.stderr.trim() || '실행하지 못했습니다'}`);
+      if (exists.code !== 0) return failed(gitFailure(exists));
       const removed = await git(['-C', repoPath, 'branch', force ? '-D' : '-d', '--', branch]);
       return removed.code === 0 ? ok() : failed(`git: ${removed.stderr.trim() || '브랜치를 지우지 못했습니다'}`);
     },

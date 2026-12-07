@@ -133,10 +133,11 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
     const projects = createProjectStore(join(env.root, 'projects.json'));
     const project = await projects.create({ name: 'P', slug: 'p', folder: join(env.root, 'ws', 'p'), repos: [{ path: env.repo, orcaRepoId: 'r1' }] });
     const group = await groups.create({ name: '기능', note: '', parentRepo: env.repo, hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
-    // git 저장소가 아닌 폴더(.git 이 없는 워크트리): git status 가 128 로 실패한다.
+    // .git 이 있지만 git 이 읽지 못하는 워크트리(깨진 gitdir 포인터): git status 가 128 로 실패한다.
     const broken = join(env.root, 'not-a-worktree');
     mkdirSync(broken);
     writeFileSync(join(broken, 'precious.txt'), 'x');
+    writeFileSync(join(broken, '.git'), `gitdir: ${join(env.root, 'nowhere')}\n`);
     await groups.linkWorktree(group.id, 'wt-broken', broken);
     const snapshot: OrcaSnapshot = {
       ...EMPTY_ORCA_SNAPSHOT,

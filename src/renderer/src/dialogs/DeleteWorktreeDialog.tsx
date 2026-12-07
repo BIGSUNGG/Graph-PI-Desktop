@@ -47,7 +47,12 @@ export function DeleteWorktreeDialog(props: {
   const [changes, setChanges] = useState<ChangesState>('checking');
 
   useEffect(() => {
-    if (groupId === null) return;
+    // 다른 그룹·워크트리로 바뀌어도 이전 답이 남지 않도록 매번 확인 중에서 시작한다.
+    setChanges('checking');
+    if (groupId === null) {
+      setChanges({ kind: 'unchecked', reason: '그룹을 찾지 못했습니다' });
+      return;
+    }
     let current = true;
     void (async () => {
       const result = await invoke('worktree:changes', { groupId, worktreeId: props.worktreeId });
@@ -109,10 +114,12 @@ export function DeleteWorktreeDialog(props: {
               {changes === 'checking' ? (
                 <p className="muted">미커밋 변경을 확인하는 중입니다…</p>
               ) : changes.kind === 'dirty' ? (
-                <div className="warn">미커밋 변경이 있습니다. 삭제하면 변경 내용이 사라집니다.</div>
+                <div className="warn">
+                  미커밋 변경이 있습니다. 이 상태에서는 삭제가 거부될 수 있으니 먼저 커밋하거나 정리하세요.
+                </div>
               ) : changes.kind === 'unchecked' ? (
                 <div className="warn">
-                  미커밋 변경을 확인하지 못했습니다({changes.reason}). 삭제하면 변경 내용이 사라질 수 있습니다.
+                  미커밋 변경을 확인하지 못했습니다({changes.reason}). 변경이 있으면 삭제가 거부될 수 있습니다.
                 </div>
               ) : null}
             </div>

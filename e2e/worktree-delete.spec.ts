@@ -131,7 +131,7 @@ test('UX-12: 미커밋 파일이 있는 워크트리의 삭제 확인에 `미커
   try {
     await openDeleteDialog(page)
     const dialog = page.locator('.dialog')
-    await expect(dialog.getByText('미커밋 변경이 있습니다. 삭제하면 변경 내용이 사라집니다.')).toBeVisible({ timeout: 20_000 })
+    await expect(dialog.getByText('미커밋 변경이 있습니다. 이 상태에서는 삭제가 거부될 수 있으니 먼저 커밋하거나 정리하세요.')).toBeVisible({ timeout: 20_000 })
     await expect(dialog).not.toContainText('확인하는 중')
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
@@ -162,8 +162,8 @@ test('UX-12: git 저장소가 아니어서 읽지 못하면 깨끗하다고 하�
   try {
     await openDeleteDialog(page)
     const dialog = page.locator('.dialog')
-    await expect(dialog.getByText('미커밋 변경을 확인하지 못했습니다(git:')).toBeVisible({ timeout: 20_000 })
-    await expect(dialog).toContainText('삭제하면 변경 내용이 사라질 수 있습니다.')
+    await expect(dialog.getByText('미커밋 변경을 확인하지 못했습니다(워크트리 폴더가 git 저장소가 아닙니다)')).toBeVisible({ timeout: 20_000 })
+    await expect(dialog).toContainText('변경이 있으면 삭제가 거부될 수 있습니다.')
     await expect(dialog).not.toContainText('미커밋 변경이 있습니다')
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
@@ -200,7 +200,7 @@ test('UX-12: 확인이 끝나기 전에는 삭제를 누를 수 없고, 끝나�
       if (typeof release !== 'function') throw new Error('릴리스 함수가 없습니다')
       release()
     })
-    await expect(dialog.getByText('미커밋 변경이 있습니다. 삭제하면 변경 내용이 사라집니다.')).toBeVisible()
+    await expect(dialog.getByText('미커밋 변경이 있습니다. 이 상태에서는 삭제가 거부될 수 있으니 먼저 커밋하거나 정리하세요.')).toBeVisible()
     await expect(dialog).not.toContainText('확인하는 중')
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {

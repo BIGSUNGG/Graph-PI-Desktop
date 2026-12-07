@@ -4,15 +4,20 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { directoryState, worktreeChanges } from './worktree-changes.ts';
-import type { DirectoryState, GitResult, WorktreeChangesDeps } from './worktree-changes.ts';
+import { directoryState, git, gitEntryState, gitFailure, gitResultOf, NOT_A_GIT_WORKTREE, worktreeChanges } from './worktree-changes.ts';
+import type { DirectoryState, GitEntryState, GitResult, WorktreeChangesDeps } from './worktree-changes.ts';
 
-/** 폴더 상태와 git 결과를 정해 둔 가짜. 불린 git 인자를 기록한다. */
-function fakeDeps(folder: DirectoryState, status: GitResult): WorktreeChangesDeps & { gitCalls: (readonly string[])[] } {
+/** 폴더 상태·.git 상태·git 결과를 정해 둔 가짜. 불린 git 인자를 기록한다. */
+function fakeDeps(
+  folder: DirectoryState,
+  status: GitResult,
+  dotGit: GitEntryState = { kind: 'present' },
+): WorktreeChangesDeps & { gitCalls: (readonly string[])[] } {
   const gitCalls: (readonly string[])[] = [];
   return {
     gitCalls,
     directoryState: async () => folder,
+    gitEntryState: async () => dotGit,
     git: async (args) => {
       gitCalls.push(args);
       return status;
@@ -40,6 +45,18 @@ test('worktreeChanges: 폴더를 읽지 못하면 깨끗하다고 읽지 않고 
   assert.deepEqual(deps.gitCalls, []);
 });
 
+test('worktreeChanges: 폴더에 .git 이 없으면 git 을 부르지 않고 unchecked 다(위쪽 저장소를 읽지 않는다)', async () => {
+  const deps = fakeDeps({ kind: 'directory' }, OK('?? from-a-parent-repo.txt'), { kind: 'absent' });
+  assert.deepEqual(await worktreeChanges('C:/w', deps), { kind: 'unchecked', reason: NOT_A_GIT_WORKTREE });
+  assert.deepEqual(deps.gitCalls, []);
+  // .git 을 읽지 못하면 있는 것으로도 없는 것으로도 보지 않고 그 사유로 unchecked.
+  const locked = fakeDeps({ kind: 'directory' }, OK(''), { kind: 'unreadable', reason: 'EACCES: permission denied' });
+  assert.deepEqual(await worktreeChanges('C:/w', locked), { kind: 'unchecked', reason: 'EACCES: permission denied' });
+  assert.deepEqual(locked.gitCalls, []);
+  // 폴더 자체가 없으면 .git 을 보기 전에 absent.
+  assert.deepEqual(await worktreeChanges('C:/w', fakeDeps({ kind: 'absent' }, OK(''), { kind: 'absent' })), { kind: 'absent' });
+});
+
 test('worktreeChanges: git 이 실패하면 unchecked 이고 stdout 에 변경이 있어도 dirty 로 읽지 않는다', async () => {
   const failed: GitResult = { code: 128, stdout: '?? x', stderr: 'fatal: not a git repository\n' };
   assert.deepEqual(await worktreeChanges('C:/w', fakeDeps({ kind: 'directory' }, failed)), { kind: 'unchecked', reason: 'git: fatal: not a git repository' });
@@ -48,20 +65,24 @@ test('worktreeChanges: git 이 실패하면 unchecked 이고 stdout 에 변경�
     kind: 'unchecked',
     reason: 'git: 종료 코드 3',
   });
-  // git 을 실행하지 못한 경우(없음·타임아웃)는 code -1.
+  // git 을 실행하지 못한 경우(없음·타임아웃)는 code -1 이고 사유는 래퍼가 stderr 에 적는다. 적지 못한 code -1 은 일반 문구다.
+  assert.deepEqual(await worktreeChanges('C:/w', fakeDeps({ kind: 'directory' }, { code: -1, stdout: '', stderr: '시간 초과(15초)' })), {
+    kind: 'unchecked',
+    reason: '시간 초과(15초)',
+  });
   assert.deepEqual(await worktreeChanges('C:/w', fakeDeps({ kind: 'directory' }, { code: -1, stdout: '', stderr: '' })), {
     kind: 'unchecked',
-    reason: 'git: 실행하지 못했습니다',
+    reason: 'git 을 실행하지 못했습니다',
   });
 });
 
-test('worktreeChanges: 대상 폴더에 대해 git -C <경로> status --porcelain 을 부른다', async () => {
+test('worktreeChanges: 사용자 git 설정에 흔들리지 않도록 추적하지 않는 파일·서브모듈 변경을 명시해 센다', async () => {
   const deps = fakeDeps({ kind: 'directory' }, OK(''));
   await worktreeChanges('C:/some/wt', deps);
-  assert.deepEqual(deps.gitCalls, [['-C', 'C:/some/wt', 'status', '--porcelain']]);
+  assert.deepEqual(deps.gitCalls, [['-C', 'C:/some/wt', 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none']]);
 });
 
-test('실제 git: 추적하지 않는 파일은 dirty, 비어 있는 저장소는 clean, git 저장소가 아닌 폴더는 unchecked, 없는 폴더는 absent', async () => {
+test('실제 git: 추적하지 않는 파일은 dirty, 비어 있는 저장소는 clean, .git 이 없는 폴더는 위쪽 저장소와 무관하게 unchecked, 없는 폴더는 absent', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-wtchg-')));
   try {
     const repo = join(root, 'repo');
@@ -71,13 +92,108 @@ test('실제 git: 추적하지 않는 파일은 dirty, 비어 있는 저장소�
     writeFileSync(join(repo, 'new.txt'), 'x');
     assert.deepEqual(await worktreeChanges(repo), { kind: 'dirty' });
 
-    // 저장소 밖의 임시 폴더는 부모에도 .git 이 없어야 git 이 실패한다. 테스트 임시 루트(OS 임시 폴더)는 저장소 안이 아니다.
+    // 저장소 안쪽 폴더는 git 이 위로 올라가 repo 를 찾지만 .git 이 없으므로 읽지 않는다. OS 임시 폴더 위쪽 환경에 기대지 않는다.
+    const inner = join(repo, 'inner');
+    mkdirSync(inner);
+    assert.deepEqual(await worktreeChanges(inner), { kind: 'unchecked', reason: NOT_A_GIT_WORKTREE });
     const plain = join(root, 'plain');
     mkdirSync(plain);
-    const result = await worktreeChanges(plain);
-    assert.equal(result.kind, 'unchecked');
+    assert.deepEqual(await worktreeChanges(plain), { kind: 'unchecked', reason: NOT_A_GIT_WORKTREE });
 
     assert.deepEqual(await worktreeChanges(join(root, 'nope')), { kind: 'absent' });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('실제 git: status.showUntrackedFiles=no 설정이 있어도 추적하지 않는 파일은 dirty 다', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-wtchg-cfg-')));
+  try {
+    const repo = join(root, 'repo');
+    mkdirSync(repo);
+    execFileSync('git', ['init', '-q'], { cwd: repo, windowsHide: true });
+    execFileSync('git', ['config', 'status.showUntrackedFiles', 'no'], { cwd: repo, windowsHide: true });
+    writeFileSync(join(repo, 'new.txt'), 'x');
+    // 설정이 실제로 적용되는지 먼저 확인한다(인자 없이 부르는 git status 는 이 파일을 세지 않는다).
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8', windowsHide: true }).trim(), '');
+    assert.deepEqual(await worktreeChanges(repo), { kind: 'dirty' });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('실제 git: 워크트리의 .git 은 파일이어도 있는 것으로 보고 변경을 읽는다', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-wtchg-wt-')));
+  try {
+    const repo = join(root, 'repo');
+    mkdirSync(repo);
+    const run = (cwd: string, ...args: string[]): void => {
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, windowsHide: true });
+    };
+    run(repo, 'init', '-q');
+    writeFileSync(join(repo, 'a.txt'), 'a');
+    run(repo, 'add', '.');
+    run(repo, 'commit', '-q', '-m', 'init');
+    const wt = join(root, 'wt');
+    run(repo, 'worktree', 'add', '-q', '-b', 'feat/x', wt);
+    assert.deepEqual(await gitEntryState(wt), { kind: 'present' });
+    assert.deepEqual(await worktreeChanges(wt), { kind: 'clean' });
+    writeFileSync(join(wt, 'dirty.txt'), 'x');
+    assert.deepEqual(await worktreeChanges(wt), { kind: 'dirty' });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('gitEntryState: 파일·폴더 모두 있음, 없으면 absent, 그 밖의 stat 오류는 unreadable 이다', async () => {
+  const isDirectory = (value: boolean) => async () => ({ isDirectory: () => value });
+  assert.deepEqual(await gitEntryState('C:/w', isDirectory(true)), { kind: 'present' });
+  assert.deepEqual(await gitEntryState('C:/w', isDirectory(false)), { kind: 'present' });
+  const paths: string[] = [];
+  await gitEntryState('C:/w', async (path) => (paths.push(path), { isDirectory: () => true }));
+  assert.deepEqual(paths, [join('C:/w', '.git')]);
+  assert.deepEqual(await gitEntryState('C:/w', () => Promise.reject(Object.assign(new Error('nope'), { code: 'ENOENT' }))), { kind: 'absent' });
+  assert.deepEqual(await gitEntryState('C:/w', () => Promise.reject(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }))), {
+    kind: 'unreadable',
+    reason: 'EACCES: permission denied',
+  });
+});
+
+test('gitResultOf: 시간 초과·실행 파일 없음은 명령줄 없이 짧은 사유로, 종료 코드 실패는 stderr 를 그대로 둔다', () => {
+  const commandLine = 'Command failed: git -C C:/very/long/path status --porcelain';
+  assert.deepEqual(gitResultOf(null, 'out', ''), { code: 0, stdout: 'out', stderr: '' });
+  assert.deepEqual(gitResultOf(Object.assign(new Error(commandLine), { killed: true, signal: 'SIGTERM', code: null }), '', ''), {
+    code: -1,
+    stdout: '',
+    stderr: '시간 초과(15초)',
+  });
+  assert.deepEqual(gitResultOf(Object.assign(new Error(commandLine), { signal: 'SIGKILL', code: null }), '', ''), { code: -1, stdout: '', stderr: '시간 초과(15초)' });
+  assert.deepEqual(gitResultOf(Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', ''), { code: -1, stdout: '', stderr: 'git 을 찾지 못했습니다' });
+  // 종료 코드가 있으면 error.message(명령줄 전체)를 쓰지 않고 stderr 그대로.
+  assert.deepEqual(gitResultOf(Object.assign(new Error(commandLine), { code: 128 }), '', 'fatal: bad\n'), { code: 128, stdout: '', stderr: 'fatal: bad\n' });
+  assert.deepEqual(gitResultOf(Object.assign(new Error(commandLine), { code: 128 }), '', ''), { code: 128, stdout: '', stderr: '' });
+  // 그 밖의 실행 실패(EACCES 등)는 code -1, 사유 없음.
+  assert.deepEqual(gitResultOf(Object.assign(new Error('spawn git EACCES'), { code: 'EACCES' }), '', ''), { code: -1, stdout: '', stderr: '' });
+});
+
+test('gitFailure: 실행하지 못했으면 래퍼의 사유 그대로, 종료 코드 실패는 git: + stderr 첫 줄(없으면 종료 코드)', () => {
+  assert.equal(gitFailure({ code: -1, stdout: '', stderr: '시간 초과(15초)' }), '시간 초과(15초)');
+  assert.equal(gitFailure({ code: -1, stdout: '', stderr: 'git 을 찾지 못했습니다' }), 'git 을 찾지 못했습니다');
+  assert.equal(gitFailure({ code: -1, stdout: '', stderr: '' }), 'git 을 실행하지 못했습니다');
+  assert.equal(gitFailure({ code: 128, stdout: '', stderr: '\nfatal: not a git repository\nsecond line\n' }), 'git: fatal: not a git repository');
+  assert.equal(gitFailure({ code: 3, stdout: '', stderr: '  \n' }), 'git: 종료 코드 3');
+});
+
+test('실제 git 래퍼: 종료 코드로 실패하면 사유는 stderr 첫 줄 한 줄이고 명령줄을 담지 않는다', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-gitwrap-')));
+  try {
+    const result = await git(['-C', join(root, 'no-such-folder'), 'status', '--porcelain']);
+    assert.notEqual(result.code, 0);
+    assert.notEqual(result.code, -1, 'git 이 실행돼 종료 코드를 돌려줘야 한다');
+    const reason = gitFailure(result);
+    assert.match(reason, /^git: /);
+    assert.equal(reason.includes('\n'), false);
+    assert.equal(reason.includes('Command failed'), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

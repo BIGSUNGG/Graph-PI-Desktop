@@ -375,7 +375,7 @@ export function DialogHost(): ReactElement {
         {open.kind === 'session' ? <SessionDialog onClose={close} /> : null}
         {open.kind === 'settings' ? <SettingsDialog onClose={close} /> : null}
         {open.kind === 'worktree-delete' ? (
-          <DeleteWorktreeDialog worktreeId={open.worktreeId} onClose={close} />
+          <DeleteWorktreeDialog key={open.worktreeId} worktreeId={open.worktreeId} onClose={close} />
         ) : null}
       </div>
     </div>

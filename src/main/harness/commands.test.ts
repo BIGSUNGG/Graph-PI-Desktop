@@ -8,6 +8,7 @@ import {
   planCommand,
   PROJECT_DELETING_FAILURE,
   runCommands,
+  worktreeChangesFor,
   worktreeRemoveRefusal,
   WORKTREE_NOT_OWNED,
   WORKTREE_UNKNOWN,
@@ -230,3 +231,36 @@ test('worktree:remove 소속 확인(결정 44): 프로젝트 없음 그룹은 �
   assert.equal(ask('wt-a'), `${WORKTREE_NOT_OWNED}: wt-a`);
   assert.equal(ask('wt-main'), `${WORKTREE_NOT_OWNED}: wt-main`);
 });
+
+test('worktree:changes(UX-12): 소속 규칙을 어기면 거부하고 git 조회(read)를 부르지 않는다', async () => {
+  const groups = [
+    { id: 'gp', projectId: 'p1', worktreeIds: ['wt-a', 'wt-main', 'wt-ghost'] },
+    { id: 'gq', projectId: 'p2', worktreeIds: ['wt-b'] },
+  ]
+  const worktrees = [
+    { id: 'wt-a', displayName: 'a', path: 'C:/ws/a' },
+    { id: 'wt-b', displayName: 'b', path: 'C:/ws/b' },
+    { id: 'wt-main', displayName: 'main', path: 'C:/repo', isMainWorktree: true },
+  ]
+  const reads: string[] = []
+  const read = async (path: string) => (reads.push(path), { kind: 'clean' } as const)
+  const ask = (groupId: string, worktreeId: string) => worktreeChangesFor({ groupId, worktreeId, groups, worktrees, read })
+  assert.deepEqual(await ask('gp', 'wt-b'), { ok: false, error: `${WORKTREE_NOT_OWNED}: wt-b` }) // 다른 프로젝트 그룹의 워크트리
+  assert.deepEqual(await ask('gp', 'wt-main'), { ok: false, error: `${WORKTREE_NOT_OWNED}: wt-main` }) // 본 체크아웃
+  assert.deepEqual(await ask('nope', 'wt-a'), { ok: false, error: `${WORKTREE_NOT_OWNED}: wt-a` }) // 없는 그룹
+  assert.deepEqual(await ask('gp', 'wt-ghost'), { ok: false, error: WORKTREE_UNKNOWN }) // 소유하지만 Orca 목록에 행이 없음
+  assert.deepEqual(reads, [])
+})
+
+test('worktree:changes(UX-12): 조회 경로는 요청이 아니라 Orca 목록의 그 행에서 읽고 결과를 그대로 돌려준다', async () => {
+  const groups = [{ id: 'gp', projectId: 'p1', worktreeIds: ['wt-a', 'wt-b'] }]
+  const worktrees = [
+    { id: 'wt-a', displayName: 'a', path: 'C:/ws/a' },
+    { id: 'wt-b', displayName: 'b', path: 'C:/ws/b' },
+  ]
+  const reads: string[] = []
+  const read = async (path: string) => (reads.push(path), path === 'C:/ws/b' ? ({ kind: 'dirty' } as const) : ({ kind: 'clean' } as const))
+  assert.deepEqual(await worktreeChangesFor({ groupId: 'gp', worktreeId: 'wt-b', groups, worktrees, read }), { ok: true, changes: { kind: 'dirty' } })
+  assert.deepEqual(await worktreeChangesFor({ groupId: 'gp', worktreeId: 'wt-a', groups, worktrees, read }), { ok: true, changes: { kind: 'clean' } })
+  assert.deepEqual(reads, ['C:/ws/b', 'C:/ws/a'])
+})

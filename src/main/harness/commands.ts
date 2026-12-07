@@ -5,6 +5,7 @@
  * 규칙(무엇을 거부하는가)을 테스트할 수 있다. 확인 대화상자는 두지 않는다 — 요청 즉시 실행.
  */
 import type { AgentCommandRecord } from '../../shared/contract/harness.ts';
+import type { WorktreeChanges, WorktreeChangesResult } from '../../shared/contract/index.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import { runCreateCommand } from './create-commands.ts';
 import type { CreateCommandDeps } from './create-commands.ts';
@@ -66,6 +67,25 @@ export function worktreeRemoveRefusal(input: {
   const row = input.worktrees.find((candidate) => candidate.id === input.worktreeId);
   if (row === undefined) return WORKTREE_UNKNOWN;
   return row.isMainWorktree === true ? refuse : null;
+}
+
+/**
+ * `worktree:changes` 핸들러의 본문(UX-12). 삭제와 같은 소속 규칙(`worktreeRemoveRefusal`)을 먼저 거치고, 거부되면 `read` 를 부르지 않는다.
+ * 조회할 경로는 요청이 아니라 Orca 목록의 그 워크트리 행(`path`)에서 읽는다 — 렌더러가 넘긴 임의 경로로 git 을 부르지 않는 신뢰 경계다.
+ */
+export async function worktreeChangesFor(input: {
+  groupId: string;
+  worktreeId: string;
+  groups: readonly { id: string; projectId: string | null; worktreeIds: readonly string[] }[];
+  worktrees: readonly (BoardWorktreeRow & { path: string })[];
+  read: (path: string) => Promise<WorktreeChanges>;
+}): Promise<WorktreeChangesResult> {
+  const refusal = worktreeRemoveRefusal(input);
+  if (refusal !== null) return { ok: false, error: refusal };
+  const row = input.worktrees.find((candidate) => candidate.id === input.worktreeId);
+  // 소속 검사가 행의 존재를 이미 보장한다. 이 분기는 `row` 의 타입을 좁혀 경로 없이 git 을 부르지 않게 하려는 것이다.
+  if (row === undefined) return { ok: false, error: WORKTREE_UNKNOWN };
+  return { ok: true, changes: await input.read(row.path) };
 }
 
 export type CommandPlan =
