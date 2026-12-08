@@ -8,7 +8,7 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { asksMockup, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, newOrcaWorktrees, summarizeLoop } from './scenario-judge.mjs'
 import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
-import { hubTimeoutMs } from './scenario-project.mjs'
+import { hubTimeoutMs, runHubLoop } from './scenario-project.mjs'
 import { worktreeRows } from './scenario-orca.mjs'
 import { closeTerminals } from './scenario-roles.mjs'
 
@@ -182,6 +182,41 @@ expect('허브 제한: 실행 상한이 더 작음', hubTimeoutMs(25 * 60_000, 4
 expect('허브 제한: 남은 시간이 더 작음(마감을 넘기지 않음)', hubTimeoutMs(25 * 60_000, 40_000), 40_000)
 expect('허브 제한: 남은 시간이 30초 미만이면 실행하지 않음', hubTimeoutMs(25 * 60_000, 29_999), null)
 expect('허브 제한: 남은 시간이 0 이하', hubTimeoutMs(25 * 60_000, -5), null)
+
+// ── 허브 실행 루프(`runHubLoop`)를 가짜 io 로 돌린다: 전체 마감 때문에 허브 실행을 건너뛰면 몇 번째든 failure 가 선다(거짓 PASS 보다 거짓 FAIL)
+// remainingMs: 루프가 마감을 볼 때마다 차례로 돌려줄 남은 시간(ms). 다 쓰면 마지막 값을 되풀이한다. runs: 실행마다 { status, timedOut, pending }.
+const FULL = 10 * 60_000
+const SHORT = 10_000
+const loopWith = async ({ remainingMs, runs, done = false, extraTurns = [], nudgeText = null, answerQuestions = true, maxContinuations = 6 }) => {
+  const fails = []
+  let looked = 0
+  let ran = 0
+  const io = {
+    remaining: () => remainingMs[Math.min(looked++, remainingMs.length - 1)],
+    log: () => undefined,
+    failed: () => fails.length > 0,
+    fail: (reason) => fails.push(reason),
+    isDone: () => done,
+    answerCount: () => 0,
+    answerAfterExit: async () => undefined,
+    runHub: async () => ({ status: 0, timedOut: false, tail: '', ...runs[Math.min(ran++, runs.length - 1)] }),
+    turnOf: async (n, kind, run) => ({ n, kind, exit: run.status, timedOut: run.timedOut, tail: '', questions: 0, pendingQuestions: run.pending ?? 0, createSessionCommands: 0, worktrees: 0, answered: 0 }),
+  }
+  const result = await runHubLoop({ label: 'x', firstText: 'first', continueText: 'go on', extraTurns, nudgeText, answerQuestions, maxContinuations, runLimitMs: 25 * 60_000, totalLimitMs: 60 * 60_000, io })
+  return { turns: result.turns.map((turn) => turn.kind), timedOut: result.timedOut, failure: fails.length === 0 ? null : fails[0] }
+}
+const ASKED = { pending: 1 }
+expect('허브 루프: 첫 실행이 마감으로 건너뛰어지면 failure', (await loopWith({ remainingMs: [SHORT], runs: [{}] })).failure !== null, true)
+expect('허브 루프: 이어 실행(질문 답변 뒤)이 마감으로 건너뛰어지면 failure', (await loopWith({ remainingMs: [FULL, SHORT], runs: [ASKED] })).failure !== null, true)
+expect('허브 루프: 이어 실행(extra)이 마감으로 건너뛰어지면 failure', (await loopWith({ remainingMs: [FULL, SHORT], runs: [{}], extraTurns: ['api?'] })).failure !== null, true)
+expect('허브 루프: 이어 실행(nudge)이 마감으로 건너뛰어지면 failure', (await loopWith({ remainingMs: [FULL, SHORT], runs: [{}], nudgeText: 'again' })).failure !== null, true)
+expect('허브 루프: 건너뛴 실행 번호가 사유에 있음', (await loopWith({ remainingMs: [FULL, SHORT], runs: [ASKED] })).failure?.includes('2번째'), true)
+expect('허브 루프: 건너뛰어도 이미 돈 실행은 기록에 남고 timedOut 이 선다', await loopWith({ remainingMs: [FULL, SHORT], runs: [ASKED] }).then(({ turns, timedOut }) => ({ turns, timedOut })), { turns: ['first'], timedOut: true })
+expect('허브 루프: 마감 안에서 이어 실행까지 돌고 끝나면 failure 없음', await loopWith({ remainingMs: [FULL], runs: [ASKED, {}] }), { turns: ['first', 'after-answer'], timedOut: false, failure: null })
+expect('허브 루프: 남은 시간이 충분하고 isDone 이면 failure 없음', await loopWith({ remainingMs: [FULL], runs: [ASKED], done: true }), { turns: ['first'], timedOut: false, failure: null })
+expect('허브 루프: 허브 자체 시간초과는 failure 가 아니다(판정이 본다)', await loopWith({ remainingMs: [FULL], runs: [{ status: null, timedOut: true }] }), { turns: ['first'], timedOut: true, failure: null })
+expect('허브 루프: 비정상 종료는 failure 가 아니다(판정이 본다)', await loopWith({ remainingMs: [FULL], runs: [{ status: 1 }] }), { turns: ['first'], timedOut: false, failure: null })
+expect('허브 루프: 이어 실행 한도에 닿으면 failure 없음', await loopWith({ remainingMs: [FULL], runs: [ASKED], maxContinuations: 1 }).then(({ turns, failure }) => ({ turns, failure })), { turns: ['first', 'after-answer'], failure: null })
 
 // ── 역할 세션 터미널 정리: 이미 없는 터미널(terminal_handle_stale)은 정리 실패가 아니다
 const GONE = { ok: false, error: 'terminal_handle_stale: terminal_handle_stale' }

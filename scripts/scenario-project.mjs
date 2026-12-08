@@ -39,6 +39,62 @@ const MIN_HUB_RUN_MS = 30_000
  */
 export const hubTimeoutMs = (runLimitMs, remainingMs) => (remainingMs < MIN_HUB_RUN_MS ? null : Math.min(runLimitMs, remainingMs))
 
+/**
+ * 허브 실행 루프: 질문이 있으면 답하고 이어 실행 → 보낼 메시지가 있으면 이어 실행 → 끝나지 않았으면 nudge.
+ * 부수효과는 모두 `io` 로 받는다 — `check-scenario-project` 가 가짜 `io` 로 Orca·pi 없이 이 루프를 돌려 본다.
+ *
+ * io: { remaining() → 전체 마감까지 남은 ms, log(line), failed() → 실패 사유가 이미 있나, fail(reason),
+ *       isDone(), answerCount(), answerAfterExit() → 허브가 끝난 뒤 남은 질문에 답한다(Promise),
+ *       runHub(kind, text, timeoutMs) → { status, timedOut, tail }, turnOf(n, kind, run, answered) → turn }
+ * 돌려주는 값: { turns, timedOut }
+ */
+export async function runHubLoop({ label, firstText, continueText, extraTurns, nudgeText, answerQuestions, maxContinuations, runLimitMs, totalLimitMs, io }) {
+  const turns = []
+  const extras = [...extraTurns]
+  let text = firstText
+  let kind = 'first'
+  let continuations = 0
+  let timedOut = false
+  for (;;) {
+    // 허브 실행은 전체 마감을 넘기지 않는다. 남은 시간이 모자라면 실행하지 않는다 — 첫 실행이든 이어 실행이든 그 시나리오는 끝까지 가지 못한 것이라 항상 실패다(거짓 PASS 보다 거짓 FAIL).
+    // 허브가 상한 안에서 스스로 끝난 경우(isDone·이어 실행 한도·exit≠0·허브 자체 시간초과)는 여기 오지 않고 판정이 기록으로 본다.
+    const hubMs = hubTimeoutMs(runLimitMs, io.remaining())
+    if (hubMs === null) {
+      timedOut = true
+      io.fail(`남은 시간이 모자라 허브 ${turns.length + 1}번째 실행(${kind === 'first' ? '첫 실행' : `이어 실행 ${kind}`})을 건너뛰었습니다(전체 ${Math.round(totalLimitMs / 60_000)}분)`)
+      io.log(`${label} 전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분)에 도달했습니다`)
+      break
+    }
+    const answersBefore = io.answerCount()
+    const run = await io.runHub(kind, text, hubMs)
+    const turn = await io.turnOf(turns.length + 1, kind, run, io.answerCount() - answersBefore)
+    turns.push(turn)
+    io.log(
+      `${label} 허브 ${turn.n}(${kind}): exit=${run.status}${run.timedOut ? ' 시간초과' : ''} questions=${turn.questions}(대기 ${turn.pendingQuestions}) create-session=${turn.createSessionCommands} worktrees=${turn.worktrees} ${run.tail}`,
+    )
+    if (run.timedOut) timedOut = true
+    if (run.timedOut || run.status !== 0 || continuations >= maxContinuations || io.failed()) break
+    if (io.isDone()) break
+    if (turn.pendingQuestions > 0 && answerQuestions) {
+      // 허브가 끝난 뒤에야 남은 질문이 있으면(대비책) 지금 답하고 이어 실행한다.
+      await io.answerAfterExit()
+      turn.answered = io.answerCount() - answersBefore
+      text = continueText
+      kind = 'after-answer'
+    } else if (extras.length > 0) {
+      text = extras.shift()
+      kind = 'extra'
+    } else if (turn.pendingQuestions === 0 && nudgeText !== null) {
+      text = nudgeText
+      kind = 'nudge'
+    } else {
+      break
+    }
+    continuations += 1
+  }
+  return { turns, timedOut }
+}
+
 const oneLine = (text) => String(text).split(NL).join(' ').slice(0, 300)
 const norm = (path) => resolve(String(path)).replaceAll('\\', '/').replace(/\/+$/u, '').toLowerCase()
 const inside = (parent, child) => norm(child).startsWith(`${norm(parent)}/`)
@@ -441,49 +497,32 @@ export async function runProjectScenario(opts) {
     const roleLaunches = () =>
       roles === null ? [] : roles.launched.filter((entry) => !entry.resume).map(({ role, sessionId, cwd, terminalId }) => ({ role, sessionId, cwd, terminalId, repo: tagOfCwd(cwd) }))
 
-    // ── 허브 실행 루프: 질문이 있으면 답하고 이어 실행 → 보낼 메시지가 있으면 이어 실행 → 끝나지 않았으면 nudge.
-    const turns = []
-    const extras = [...extraTurns]
-    let text = firstText
-    let kind = 'first'
-    let continuations = 0
-    let timedOut = false
-    for (;;) {
-      // 허브 실행은 전체 마감을 넘기지 않는다. 남은 시간이 모자라면 실행하지 않는다 — 한 번도 못 돌렸으면 실패다.
-      const hubMs = hubTimeoutMs(runLimitMs, remaining())
-      if (hubMs === null) {
-        timedOut = true
-        if (turns.length === 0) failure ??= `남은 시간이 모자라 허브를 실행하지 못했습니다(전체 ${Math.round(totalLimitMs / 60_000)}분)`
-        log(`${label} 전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분)에 도달했습니다`)
-        break
-      }
-      const answersBefore = answers.length
-      const run = await runHub({ args: kind === 'first' ? argsFirst : argsResume, text, timeoutMs: hubMs })
-      const turn = await turnOf(turns.length + 1, kind, run, answers.length - answersBefore)
-      turns.push(turn)
-      log(
-        `${label} 허브 ${turn.n}(${kind}): exit=${run.status}${run.timedOut ? ' 시간초과' : ''} questions=${turn.questions}(대기 ${turn.pendingQuestions}) create-session=${turn.createSessionCommands} worktrees=${turn.worktrees} ${run.tail}`,
-      )
-      if (run.timedOut) timedOut = true
-      if (run.timedOut || run.status !== 0 || continuations >= maxContinuations || failure !== null) break
-      if (isDone(readJsonl(stateFile))) break
-      if (turn.pendingQuestions > 0 && answerQuestions) {
-        // 허브가 끝난 뒤에야 남은 질문이 있으면(대비책) 지금 답하고 이어 실행한다.
-        await guarded('질문 답변(answerNow, 허브 종료 뒤)', answerNow(0, 'after-exit'))
-        turn.answered = answers.length - answersBefore
-        text = continueText
-        kind = 'after-answer'
-      } else if (extras.length > 0) {
-        text = extras.shift()
-        kind = 'extra'
-      } else if (turn.pendingQuestions === 0 && nudgeText !== null) {
-        text = nudgeText
-        kind = 'nudge'
-      } else {
-        break
-      }
-      continuations += 1
-    }
+    // ── 허브 실행 루프(`runHubLoop`): Orca·pi 에 닿는 일만 여기서 넘긴다.
+    const { turns, timedOut } = await runHubLoop({
+      label,
+      firstText,
+      continueText,
+      extraTurns,
+      nudgeText,
+      answerQuestions,
+      maxContinuations,
+      runLimitMs,
+      totalLimitMs,
+      io: {
+        remaining,
+        log,
+        failed: () => failure !== null,
+        fail: (reason) => {
+          failure ??= reason
+        },
+        isDone: () => isDone(readJsonl(stateFile)),
+        answerCount: () => answers.length,
+        answerAfterExit: () => guarded('질문 답변(answerNow, 허브 종료 뒤)', answerNow(0, 'after-exit')),
+        runHub: (kind, text, timeoutMs) => runHub({ args: kind === 'first' ? argsFirst : argsResume, text, timeoutMs }),
+        turnOf,
+      },
+    })
+
 
     // ── 허브가 끝난 뒤 시나리오가 일으킬 일(허브 시나리오: 프론트 세션이 백엔드 세션에 API 정보를 묻는다). 펌프는 그동안에도 돈다.
     const lastTurn = turns[turns.length - 1]
