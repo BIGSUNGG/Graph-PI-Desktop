@@ -935,6 +935,8 @@
       "proof": "manual",
       "evidence": [
         "scripts/scenario-hub.mjs",
+        "scripts/scenario-project.mjs",
+        "scripts/scenario-judge.mjs",
         "src/main/preset.ts"
       ],
       "status": "done",
@@ -950,6 +952,8 @@
       "proof": "manual",
       "evidence": [
         "scripts/scenario-hub.mjs",
+        "scripts/scenario-project.mjs",
+        "scripts/scenario-judge.mjs",
         "src/main/preset.ts"
       ],
       "status": "done",
@@ -965,6 +969,8 @@
       "proof": "manual",
       "evidence": [
         "scripts/scenario-hub.mjs",
+        "scripts/scenario-project.mjs",
+        "scripts/scenario-judge.mjs",
         "src/renderer/src/chat/MessageStream.tsx",
         "src/main/ipc.ts"
       ],
@@ -981,6 +987,8 @@
       "proof": "manual",
       "evidence": [
         "scripts/scenario-loop.mjs",
+        "scripts/scenario-project.mjs",
+        "scripts/scenario-judge.mjs",
         "src/main/preset.ts"
       ],
       "status": "done",
@@ -996,6 +1004,8 @@
       "proof": "manual",
       "evidence": [
         "scripts/scenario-manual.mjs",
+        "scripts/scenario-project.mjs",
+        "scripts/scenario-judge.mjs",
         "src/main/preset.ts",
         "src/main/preset.test.ts",
         "src/main/harness/create-commands.ts"
@@ -1029,6 +1039,8 @@
       "proof": "manual",
       "evidence": [
         "scripts/scenario-loop.mjs",
+        "scripts/scenario-project.mjs",
+        "scripts/scenario-judge.mjs",
         "packages/harness/src/policy/list-policy.ts"
       ],
       "status": "done",

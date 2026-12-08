@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-07
+updated: 2026-12-08
 tags: [architecture, project, bot, hub, room, harness, launch]
 ---
 
@@ -9,7 +9,9 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 
 한 줄 요약: 프로젝트(저장소 묶음) 아래에 그룹을 두고 프로젝트마다 봇 코디네이터를 `orca terminal create --command pi …`로 띄우며, 봇·허브·세션의 `say`·`ask` 기록을 하네스 상태에서 시간순으로 합쳐 Bots 방을 만든다. 변경할 모듈, 공개 API, 데이터, 메시지 흐름, 검증, 커밋 분할안, 실측 결과를 적는다.
 
-관련 문서: [[30-specs/SPEC-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[10-architecture/mvp-app-and-harness]]
+관련 문서: [[30-specs/SPEC-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[10-architecture/mvp-app-and-harness]]
+
+> **2026-12-08 갱신**: 그룹은 항상 프로젝트 안에 있다. `프로젝트 없음` 그룹, 그룹 이동(`group:move`·`moveGroup`), 그룹의 `parentRepo`, 프로젝트 없는 허브 지시는 제거되었다. 아래 설계·기록 절에 남은 그 서술은 당시 기준이며, 현재 구조는 [[10-architecture/projects-and-bots#프로젝트 필수 그룹 (ADR-0014)]] 가 기준이다.
 
 이 문서의 표기: **[실측]**은 2026-12-06에 실제로 실행해 확인한 것, **[코드]**는 이 저장소 코드를 읽어 확인한 것, **[설계]**는 이번에 정한 구조, **[미실측]**은 확인하지 않은 것이다. 코드 위치는 HEAD `0eb691d` 기준이다. 설계 검토(보고서 `C:/tmp/gpd-bots/review-03.md`, 2026-12-06)를 반영한 내용과 반영하지 않은 항목의 이유는 맨 아래 '검토 반영' 절에 모아 둔다. 결정 20·21은 SPEC-bots 결정표에 있다.
 
@@ -97,9 +99,9 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | `project:restart-bot` | `{ projectId }` → `MutationResult` | `봇 다시 시작` |
 | `project:delete-preview` | `{ projectId }` → `ProjectDeletePreview` — `{ groups, worktrees, dirty: { name, branch, path }[], unmerged: { repo, branch }[], excluded: { kind: 'main-worktree' \| 'main-branch'; name: string }[], kept: string[], runningSessions }` | 미커밋은 `worktreeChanges()`(`src/main/git/worktree-changes.ts`)로 읽는다. 조회 규칙은 아래 `worktree:changes` 행에만 적는다. `excluded`는 지우지 않는 항목(프로젝트 저장소의 메인 워크트리·그 현재 브랜치) |
 | `project:delete` | `{ projectId, confirmName, confirmedPreview }` → `{ ok: true; error: null; kept: string[] } \| { ok: false; error } \| { ok: false; changed: true; preview: ProjectDeletePreview; error }` | 앱이 이름 일치를 다시 검사하고, 멈춘 뒤 미리보기를 다시 계산해 `confirmedPreview`와 `samePreview`로 비교한다(결정 21). 다르면 아무것도 지우지 않고 `changed`와 새 미리보기를 돌려준다 |
-| `group:move` | `{ groupId, projectId: string \| null }` → `MutationResult` | 저장소 불일치·이름 중복은 오류 문구 반환 |
+| `group:move` | (제거됨, [[20-decisions/ADR-0014-groups-require-project]]) | 당시: `{ groupId, projectId: string \| null }` → `MutationResult`. 저장소 불일치·이름 중복은 오류 문구 반환 |
 | `worktree:changes` | `{ groupId, worktreeId }` → `{ ok: true; changes: WorktreeChanges } \| { ok: false; error }` — `WorktreeChanges` 는 `clean` · `dirty` · `absent` · `unchecked { reason }` | 워크트리 삭제 대화상자가 열릴 때 한 번 부른다(UX-12, 보이는 규칙은 [[30-specs/SPEC-graph-pi-ade]] 6번 8항). `worktree:remove` 와 같은 소속·메인 거부(`worktreeRemoveRefusal`)를 먼저 거치고, 경로는 요청이 아니라 Orca 목록의 그 워크트리 행에서 읽는다. 이 본문은 순수 함수 `worktreeChangesFor()`(`src/main/harness/commands.ts`, 단위 테스트 있음)이고 `ipc.ts` 는 그것을 부르기만 한다. 조회는 프로젝트 삭제와 같은 `worktreeChanges()`(`src/main/git/worktree-changes.ts`): 폴더가 없으면 `absent`, 폴더에 `.git` 이 없으면 git 을 부르지 않고 `unchecked`, 있으면 `git -C <path> status --porcelain --untracked-files=normal --ignore-submodules=none`(부모 폴더를 `GIT_CEILING_DIRECTORIES` 로 넘겨 `.git` 이 비어 있어도 git 이 위쪽 저장소를 읽지 못하게 한다). git 은 15초 안에 끝나야 하고 시간 초과·출력 초과·신호 종료·종료 코드 실패는 각각 짧은 사유의 `unchecked` 다 |
-| `group:update` | `{ groupId, name, note, parentRepo? }` → `MutationResult` | 결정 24. `name`은 `validateGroupName`(같은 프로젝트 안 유일, 예약어·`/`·`"`·제어 문자 거부). `parentRepo`는 `프로젝트 없음` 그룹에서만 받는다. 프로젝트 그룹의 이름을 바꿔도 그룹 폴더(`<프로젝트 폴더>/<그룹 슬러그>`)는 옮기지 않는다(프로젝트 이름 변경과 같은 패턴, SPEC 결정 13 세부) |
+| `group:update` | `{ groupId, name, note, parentRepo? }` → `MutationResult` | 결정 24. `name`은 `validateGroupName`(같은 프로젝트 안 유일, 예약어·`/`·`"`·제어 문자 거부). `parentRepo` 는 제거되었다(ADR-0014, 당시에는 `프로젝트 없음` 그룹에서만 받았다). 프로젝트 그룹의 이름을 바꿔도 그룹 폴더(`<프로젝트 폴더>/<그룹 슬러그>`)는 옮기지 않는다(프로젝트 이름 변경과 같은 패턴, SPEC 결정 13 세부) |
 | 유지 | `group:delete` | 결정 24. 동작은 기존 그룹 삭제 기획을 따른다 |
 | `group:delete-preview` | `{ groupId }` → `{ ok: true; runningSessions; totalSessions } \| { ok: false; error }` | 그룹 삭제 확인이 열릴 때 한 번 부른다(UX-10, 보이는 규칙은 [[30-specs/SPEC-graph-pi-ade]] 6번 8항). 사용자 상태를 바꾸지 않는다(세션 폴더 스캔 캐시는 갱신될 수 있다): 순수 함수 `previewGroupDelete()`(`src/main/projects/group-delete-preview.ts`, 단위 테스트 있음)가 그룹이 있는지 보고 `pi.sessions` 로 그 그룹의 세션을 다시 읽어 `state === 'running'`(허브 포함)과 전체를 센다. `rememberSessions` 를 거치지 않으므로 세션 맵 기록·`sessions` 푸시·`ensureHub`·메시지 전달이 없다(`pi:sessions` 는 이를 모두 하므로 이 확인이 부르지 않는다). 그룹이 없거나 읽기가 실패하면 `ok: false` 와 사유 |
 | `bots:room` | `{ projectId }` → `BotsRoomView` | 계산 결과. 푸시 `{ type: 'bots', projectId }`로 다시 읽는다. 봇(프로젝트 범위)의 질문 카드는 이 경로로만 렌더러에 간다 |
@@ -327,7 +329,9 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 후보 판정: 프로젝트 워크트리 브랜치 중 해당 저장소 본 체크아웃의 현재 브랜치에 병합되지 않은 것. 판정 명령(예: `git branch --no-merged`)은 **[미실측]**이며 구현 단계에서 임시 저장소로 실측한 뒤 확정한다. 이 목록이 삭제할 브랜치 목록과 같다: 삭제 때는 미리보기에 있던 브랜치만 지운다(워크트리 레코드가 아니라 미리보기 시점의 `orca worktree list` 결과가 출처다).
 
-### 그룹 이동 (`ProjectService.moveGroup`)
+### 그룹 이동 (`ProjectService.moveGroup`) — 제거됨
+
+> 제거되었다([[20-decisions/ADR-0014-groups-require-project]]). 그룹은 만든 프로젝트에서 옮기지 않는다. 아래는 당시 설계다.
 
 `projectId`가 `null`이 아니면 그룹의 워크트리가 쓰는 저장소(`GroupRecord.worktreePaths`의 저장소 경로)가 모두 대상 프로젝트의 `repos`에 있어야 한다. 아니면 SPEC 오류 문구로 막는다. 같은 이름의 그룹이 대상에 있으면 막는다(`toNameForm`과 슬러그를 대소문자 무시로 비교). `null`로 빼는 것은 허용한다. 그룹 폴더(`hubCwd`)는 옮기지 않는다(소유는 그룹을 따라간다. 지금 속한 프로젝트의 삭제가 그 폴더를 지우고, 옛 프로젝트의 삭제는 남긴다, 결정 41). 워크트리가 쓰는 저장소를 알아내는 방법(워크트리 경로 → 저장소)은 Orca 워크트리 정보(`OrcaWorktree`)를 쓰며 구현 단계에서 필드 이름을 확정한다 [미실측].
 
@@ -1123,6 +1127,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 시나리오 회귀 (hub·loop·manual)
 
+> 이 절은 2026-12-07 시점의 기록이다. 세 시나리오는 2026-12-08 에 프로젝트 필수 그룹 흐름으로 바뀌었다(위 `시나리오 스크립트`). 아래의 `scenario-orca.mjs` 정리는 당시 `--force` 로 워크트리를 지웠으나 지금은 `--force` 없이 지우고 남은 것은 로그로 남긴다.
+
 실행은 환경 변수 `SCENARIO_MODEL=anthropic/claude-haiku-5-5 SCENARIO_THINKING=xhigh`로 했고, 실행 뒤에 Orca 워크트리·터미널과 임시 폴더가 남지 않았다(저장소 등록은 `hiddenAt`이 붙은 채로 남는다).
 
 | 시나리오 | 결과 | 시간 | 내용 |
@@ -1139,6 +1145,47 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 모델 선택 근거: 설계의 기본 모델(`opencode-go/deepseek-v4.1-flash`)은 월 사용 한도(429 `GoUsageLimitError`, 약 2026-12-10에 풀림)로 쓸 수 없었고, 코디네이터가 대체 모델 사용을 승인했다. 네 시나리오 스크립트 모두 `SCENARIO_MODEL`·`SCENARIO_THINKING`으로 모델을 바꿀 수 있다(기본값은 설계 그대로 deepseek `max`).
 
+## 프로젝트 필수 그룹 (ADR-0014)
+
+모든 그룹은 프로젝트 안에 있다. 대상·건너뛰는 경우·워크트리 처리·배너 문구의 규칙은 [[30-specs/SPEC-bots#시작 시 자동 삭제]] 가 단일 기준이고, 결정 근거는 [[20-decisions/ADR-0014-groups-require-project]] 다. 여기에는 구조만 적는다.
+
+### 자동 삭제 모듈
+
+| 모듈 | 책임 | 공개 API | 의존 |
+| --- | --- | --- | --- |
+| `src/main/state/loose-groups.ts` | 지울 그룹을 고르는 순수 규칙 | `looseGroupIds(groups, projectIds): string[]`(`projectId` 가 null 이거나 없는 프로젝트를 가리키는 그룹), `needsOrca(group): boolean`(워크트리·터미널·폴더 저장소 등록이 있으면 참) | 없음 |
+| `src/main/projects/worktree-remove.ts` | 그룹의 워크트리 하나를 force 없이 지운다 | `removeGroupWorktree(deps, { groupId, worktreeId }): Promise<MutationResult>`(사용자 `worktree:remove`), `removeWorktreeForCleanup(deps, groupId, worktreeId): Promise<WorktreeOutcome>`(`removed`·`gone`·`kept`) | 그룹 저장소, Orca |
+| `src/main/projects/loose-cleanup.ts` | 시작 시 자동 삭제 실행기 | `createLooseGroupCleanup(deps): LooseGroupCleanup` — `run({ orcaReady })`, `hasDeferred()`, `pendingIds()`, `summary()` | 위 두 모듈, 그룹 삭제(`groupEditor.remove`), `ProjectStore` |
+| `src/main/state/banner.ts` | 지운 그룹이 있으면 배너 `loose-groups-removed` 를 후보에 넣는다(우선순위 Orca 끊김 > 이 알림 > 하네스) | `looseRemovedBanner(removed): Banner \| null` | `looseCleanup.summary()` 가 `app:status` 의 `looseRemoved` 로 들어온다 |
+
+- 실행은 그룹마다 워크트리를 force 없이 하나씩 지우고(Orca 가 거부하면 남기고 계속) 그룹을 지운다. 이미 없는 그룹·워크트리는 건너뛰므로 다시 실행해도 안전하다.
+- `groups.json`·`projects.json` 을 읽지 못했거나, `projects.json` 이 없는데 프로젝트에 속한 그룹이 있으면 아무것도 지우지 않고 로그만 남긴다(`ProjectStore.missing()`). 모든 그룹이 고아로 보이기 때문이다.
+- Orca 가 필요한 그룹(`needsOrca`)은 Orca 가 연결될 때까지 미룬다. 미룬 그룹과 지우다 실패한 그룹은 `pendingIds()` 로 화면·펌프에서 숨긴다.
+
+### 시작 순서 (`src/main/index.ts`)
+
+1. `createGroupStore`·`createProjectStore`(읽지 못한 파일은 `loadError()` 를 로그에 남기고 쓰기를 막는다).
+2. `createLooseGroupCleanup` 를 만들고 `run({ orcaReady: false })` 를 창을 열기 전에 기다린다. Orca 가 필요 없는 그룹이 먼저 사라져야 첫 실행 판단이 삭제 뒤 기준이 된다. 실패해도 앱 시작을 막지 않고 다음 시작에 다시 시도한다.
+3. 창·IPC 를 만든다. `src/main/ipc.ts` 의 동기화 루프가 Orca 가 처음 연결될 때 `hasDeferred()` 이면 `run({ orcaReady: true })` 를 한 번 더 부르고 상태를 푸시한다.
+
+### 제거된 경로
+
+- 그룹 이동(`group:move`·`ProjectService.moveGroup`)과 그룹 편집의 `parentRepo`.
+- `프로젝트 없음` 구역과 그 허브 지시(`hubInitialPrompt`·`LOOP_STEP_NO_PROJECT`)·`adoptByCwd`·`hubByIdOnly` 같은 프로젝트 없는 분기(`hub.ts`·`lineage.ts`·`commands.ts`·`ipc.ts`·`service.ts`, 렌더러 `project-tree.ts`·`Sidebar.tsx`).
+- 허브 지시는 프로젝트 그룹용 하나만 남았다(`hubSystemPrompt`·`hubFirstPrompt`). 한 번 쓰는 첫 프롬프트는 `-p` 인자의 `@파일` 로 들어간다.
+
+### 시나리오 스크립트
+
+`scripts/scenario-hub.mjs`·`scenario-loop.mjs`·`scenario-manual.mjs` 는 앱과 같은 순서로 프로젝트·그룹을 만든 뒤 허브를 실제 pi 로 돌린다. 상세 절차·환경 변수·결과 줄은 [[40-guides/hub-scenario-check]] 에 있다.
+
+| 파일 | 책임 | 공개 API |
+| --- | --- | --- |
+| `scripts/scenario-project.mjs` | 임시 데이터·저장소·Orca 등록 → 프로젝트 생성(`projectService.create`) → 그룹 생성(`planCreateGroup`·`executeCreateGroup`) → 허브 실행(앱이 만든 `--session-id`·`--append-system-prompt`·모델 인자를 그대로 쓰고 `@첫프롬프트` 만 뺀 이어 실행) → 허브가 남긴 `command` 를 앱 실행기(`runCommands`)로 처리하는 미니 펌프 → 질문 답변 → 정리 | `runProjectScenario(opts)`, `printEvidence(result)`, `runAndExit(main)`, `MODEL`·`THINKING` |
+| `scripts/scenario-judge.mjs` | 기록으로 PASS/FAIL 을 가르는 순수 함수(Orca·모델 불필요) | `judgeFeature`·`judgeLoop`·`judgeManual`·`summarizeLoop` |
+| `scripts/scenario-hub.mjs`·`scenario-loop.mjs`·`scenario-manual.mjs` | 프리셋별 첫 요청·이어 말하기·판정 출력 | 없음(스크립트) |
+| `scripts/scenario-orca.mjs` | 임시 Orca 저장소 등록과 정리(`useOrcaRepo`) | 정리는 시나리오가 만든 워크트리를 `--force` 없이 지우고 못 지운 것은 `scenario cleanup 남김 worktree <경로>` 로 남긴다 |
+| `scripts/fake-pi.mjs`·`scripts/check-scenario-project.mjs` | 모델 없는 기계 검증: 판정 순수 함수 단위 확인, `--live` 면 가짜 pi 로 시나리오 3개를 끝까지 | `npm run check:scenario-project` |
+
 ## 관련 문서
 
 - [[30-specs/SPEC-bots]]
@@ -1149,6 +1196,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - [[20-decisions/ADR-0011-project-and-bot-coordinator]]
 - [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]]
 - [[20-decisions/ADR-0013-project-scope-harness-channel]]
+- [[20-decisions/ADR-0014-groups-require-project]]
 - [[10-architecture/mvp-app-and-harness]]
 - [[40-guides/hub-scenario-check]]
 - [[40-guides/build-and-verify]]

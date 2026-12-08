@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-06
+updated: 2026-12-08
 tags: []
 ---
 
@@ -14,8 +14,8 @@ tags: []
 | 문서 | 상태 | 한 줄 요약 |
 | --- | --- | --- |
 
-| [[40-guides/build-and-verify]] | active | 설치·타입체크·빌드·단위·E2E·Orca 스모크 명령과 알려진 함정(TS7·Vite8·lens·워커 셸 없음) |
-| [[40-guides/hub-scenario-check]] | active | `[시나리오]` 판정 행을 실제 모델 실행으로 관찰하는 절차(프롬프트 재사용·질문 답변·워크트리 id 차집합·필드 함정·Orca 등록과 뒤처리)와 봇 → 허브 → 역할 세션 전체 흐름 `npm run scenario:bots` 실행법 |
+| [[40-guides/build-and-verify]] | active | 설치·타입체크·빌드·단위·E2E·Orca 스모크·시나리오 명령과 알려진 함정(TS7·Vite8·lens·워커 셸 없음) |
+| [[40-guides/hub-scenario-check]] | active | `[시나리오]` 판정 행을 실제 모델 실행으로 관찰하는 절차(프로젝트·그룹을 앱 함수로 만든 뒤 허브 실행·질문 답변·미니 펌프·판정 기준·필드 함정·Orca 등록과 force 없는 뒤처리, 모델 없는 `check:scenario-project`)와 봇 → 허브 → 역할 세션 전체 흐름 `npm run scenario:bots` 실행법 |
 
 ## 작성 규칙
 

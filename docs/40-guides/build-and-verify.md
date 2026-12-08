@@ -1,7 +1,7 @@
 ---
 type: guide
 status: active
-updated: 2026-12-07
+updated: 2026-12-08
 tags: [guide, build, verification]
 ---
 
@@ -31,6 +31,8 @@ npm install          # 루트에서 1회. npm workspaces(packages/*) 를 함께 
 | `npm run smoke:integration` | `smoke:orca` 의 ②단계만 따로 실행 | PASS (steps failed=0) |
 | `npm run smoke:chat` | 실제 PTY 세션 + `sendPrompt` 문장이 세션 파일에 남는지 | PASS (steps failed=0) |
 | `npm run scenario:bots` | 실제 pi·Orca 로 봇 → 그룹·허브 → 역할 세션 → 사용자 답 → 방 → 프로젝트 삭제를 끝까지 판정(6~11분, 모델 호출·Orca 워크트리 생성) | 출력 끝 `scenario PASS` 와 exit 0. 절차는 [[40-guides/hub-scenario-check]] |
+| `npm run check:scenario-project` | 시나리오 판정 순수 함수 검증(모델·Orca 불필요). `-- --live` 를 붙이면 가짜 pi 로 hub·loop·manual 시나리오를 끝까지 돌려 도우미 배선과 워크트리 정리를 본다(실제 Orca 필요, 모델 호출 없음) | 출력 끝 `check-scenario-project PASS` 와 exit 0 |
+| `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-hub.mjs` (`scenario-loop`·`scenario-manual` 도 같다) | 실제 pi·Orca 로 프리셋 허브가 지시를 따르는지 판정(분 단위~30분 이상, 모델 호출·Orca 워크트리 생성). 결과 줄·정리는 [[40-guides/hub-scenario-check]] | `row58`~`row64` 줄이 PASS 이고 exit 0 |
 | `npm run scenario:audit-chain` | Goal→Audit→승인/거부→다음 항목 배정 CLI 체인 | PASS (체크 전부 PASS) |
 | `GRAPH_PI_ENABLE_GPU=1 npm run dev` | 기본은 소프트웨어 렌더링. GPU 가속은 이 변수로만 켠다(E2E 전체 실행에서 렌더러 크래시 재현) | 선택 |
 
@@ -51,7 +53,8 @@ npm run typecheck && npm run build && npm test && npx playwright test
 | `GP_ORCA_BIN` | Orca CLI 실행 파일 경로 | Windows 기본 설치 경로 후보 |
 | `GRAPH_PI_WORKSPACES_DIR` | 앱이 프로젝트·그룹 폴더를 만드는 작업 폴더 루트 | `~/orca/workspaces` |
 | `PI_CODING_AGENT_SESSION_DIR` | **pi 자신이** 세션 파일을 쓰는 루트(`PI_SESSIONS_DIR`는 앱만 읽는다). 시나리오가 임시 폴더로 준다 | `~/.pi/agent/sessions` |
-| `SCENARIO_MODEL`·`SCENARIO_THINKING` | `scripts/scenario-bots.mjs`·`scenario-hub`·`scenario-loop`·`scenario-manual`의 모델·사고 수준 | `opencode-go/deepseek-v4.1-flash`·`max` |
+| `SCENARIO_MODEL`·`SCENARIO_THINKING` | `scripts/scenario-bots.mjs`·`scenario-hub`·`scenario-loop`·`scenario-manual`의 모델·사고 수준 | `scenario-bots`: `opencode-go/deepseek-v4.1-flash`·`max`. hub·loop·manual: `anthropic/claude-haiku-5-5`·`xhigh` |
+| `SCENARIO_PI_CLI`·`SCENARIO_ORCA_BIN` | hub·loop·manual 이 쓰는 pi `cli.js`(가짜 pi 로 바꿔 모델 없이 돌릴 때)와 Orca CLI 실행 파일 | 이 PC 의 npm 전역 pi 번들 · `%LOCALAPPDATA%/Programs/Orca/resources/bin/orca.exe` |
 
 E2E 는 `GRAPH_PI_DATA_DIR` 를 임시 디렉터리로 준다. 실제 사용자 데이터를 건드리지 않는다.
 
