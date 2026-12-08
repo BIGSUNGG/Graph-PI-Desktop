@@ -40,6 +40,7 @@ import {
   childGoalSummary,
   childGoalsOf,
   groupAggregate,
+  isTopLevelGoal,
   latestAuditOf,
   sessionSlots,
 } from '../state/selectors.ts';
@@ -247,7 +248,7 @@ function pickGoal(input: {
   const strict = input.isHub
     ? input.goals.filter(
         (goal) =>
-          goal.parentListItemId === null &&
+          isTopLevelGoal(goal) &&
           input.hubSessionId !== null &&
           goal.sessionId === input.hubSessionId,
       )
@@ -256,7 +257,7 @@ function pickGoal(input: {
   const scoped =
     strict.length > 0 || !input.isHub
       ? strict
-      : input.goals.filter((goal) => goal.parentListItemId === null);
+      : input.goals.filter(isTopLevelGoal);
   // 감사 중이거나 사유가 있는 일시정지는 사용자가 먼저 봐야 하므로 활성 Goal 보다 앞에 둔다(수용기준 45).
   const attention = scoped.filter(
     (goal) => goal.status === 'auditing' || (goal.status === 'paused' && goal.pauseReason !== null),

@@ -244,17 +244,56 @@ test('프로젝트 그룹 허브의 프리셋 지시는 create-session 으로 �
   assert.ok(!presetInstruction('manual', true).join('\n').includes('orca worktree create'));
 });
 
-// AX-10: `loop` 는 생성할 때 `--goal` 이 필수다. 하위 Goal 을 먼저 만들게 하지 않으면 허브가 붙일 Goal id 가 없다. 문구 전체가 아니라 순서 계약만 고정한다.
-test('Loop 프리셋 지시문은 하위 Goal(--parent-goal)을 먼저 만들고 그 id 로 loop --goal 을 만들게 한다(AX-10)', () => {
+// AX-10: `loop` 는 생성할 때 `--goal` 이 필수다. 하위 Goal 을 먼저 만들게 하지 않으면 허브가 붙일 Goal id 가 없다. 문구 전체가 아니라 순서·소유 계약만 고정한다.
+test('Loop 프리셋 지시문은 하위 Goal(--parent-goal)을 먼저 만들고 그 하위 Goal id 로 loop --goal 을 만들게 한다(AX-10)', () => {
   for (const projectGroup of [false, true]) {
     const text = presetInstruction('loop', projectGroup).join('\n');
     const label = projectGroup ? '프로젝트 그룹' : '프로젝트 없음';
-    const parentAt = text.indexOf('--parent-goal');
-    const loopAt = text.indexOf('loop --goal');
-    assert.ok(parentAt >= 0, `${label}: --parent-goal 안내 누락`);
-    assert.ok(loopAt >= 0, `${label}: loop --goal 안내 누락`);
+    const parentAt = text.indexOf('--parent-goal <허브 Goal id>');
+    const loopAt = text.search(/loop (--session <세션 id> )?--goal <하위 Goal id>/);
+    assert.ok(parentAt >= 0, `${label}: --parent-goal <허브 Goal id> 안내 누락`);
+    assert.ok(loopAt >= 0, `${label}: Loop 를 하위 Goal id(--goal <하위 Goal id>)에 붙이는 안내 누락`);
     assert.ok(parentAt < loopAt, `${label}: 하위 Goal(--parent-goal)이 loop --goal 보다 먼저여야 한다`);
   }
+});
+
+test('프로젝트 그룹 Loop 지시문은 세션을 먼저 만들고 하위 Goal·Loop 를 그 세션 소유로 만든다(AX-10, 결정 1)', () => {
+  const text = presetInstruction('loop', true).join('\n');
+  const sessionAt = text.indexOf('command --action create-session');
+  const goalAt = text.indexOf('goal --session <세션 id> --parent-goal <허브 Goal id>');
+  const loopAt = text.indexOf('loop --session <세션 id> --goal <하위 Goal id>');
+  assert.ok(sessionAt >= 0 && goalAt >= 0 && loopAt >= 0, '세션 소유 하위 Goal·Loop 안내 누락');
+  assert.ok(sessionAt < goalAt && goalAt < loopAt, 'create-session → 하위 Goal → Loop 순서여야 한다');
+  assert.ok(text.includes('say --to <세션 id>'), '세션에 하위 Goal id·Loop id 를 say 로 넘기는 안내 누락');
+});
+
+test('프로젝트 없음 Loop 지시문은 하위 Goal·Loop 를 허브 소유로 만들고 역할 지시에 CLI·그룹 id·하위 Goal id·Loop id 를 적게 한다(AX-10, 결정 1)', () => {
+  const text = presetInstruction('loop', false).join('\n');
+  assert.ok(!text.includes('--session <세션 id>'), '세션 id 를 모르는 그룹인데 세션 소유로 만들게 한다');
+  assert.ok(text.includes('`node "<cli 경로>"`'), '역할 지시에 적을 CLI 호출 형태 누락');
+  assert.ok(text.includes('그룹 id, 그 조합의 하위 Goal id·Loop id'), '역할 지시에 적을 id 목록 누락');
+});
+
+test('Loop 세션 규칙은 loop measure 의 --group·--value 와 goal complete 의 --group 을 적고 셸에서 깨질 글자가 없다(AX-10)', () => {
+  for (const projectGroup of [false, true]) {
+    const text = presetInstruction('loop', projectGroup).join('\n');
+    // 세션 규칙은 허브가 세션에 보내는 --text·--prompt 에 그대로 넣는 한 문장이다(문장 끝은 줄 끝).
+    const rule = /세션 규칙: [^\n]*/.exec(text)?.[0] ?? '';
+    assert.ok(rule.includes('loop measure --group <그룹 id> --loop <Loop id> --value <측정값>'), `${projectGroup}: loop measure 안내 누락`);
+    assert.ok(rule.includes('goal complete --group <그룹 id> --id <하위 Goal id>'), `${projectGroup}: goal complete 안내 누락`);
+    assert.ok(rule.includes('Audit 승인 기록이 없으면 거부'), `${projectGroup}: Audit 승인 필요 안내 누락`);
+    assert.ok(!/["`$!]/.test(rule), `${projectGroup}: 세션 규칙에 셸이 해석하는 글자가 있다`);
+  }
+});
+
+test('허브 지시문에는 질문 도구가 없으니 결정은 ask 로 남기라는 규칙이 있고 봇·역할 세션에는 넣지 않는다(AX-10, 결정 2)', () => {
+  for (const hub of [hubSystemPrompt(makeContext()), hubSystemPrompt(makeProjectHub())]) {
+    assert.ok(hub.includes('ask_user_question 같은 질문 도구가 없다'), '질문 도구 없음 안내 누락');
+    assert.ok(hub.includes('`ask` 명령'), 'ask 명령 안내 누락');
+    assert.ok(hub.includes('최종 답변이나 터미널 글로 묻지 않는다'), '최종 답변으로 묻지 말라는 규칙 누락');
+  }
+  assert.ok(!botSystemPrompt(makeBot()).includes('ask_user_question'));
+  assert.ok(!roleSystemPrompt(makeRole()).includes('ask_user_question'));
 });
 
 test('봇 지시문: 도구 제한, create-group 사용법, say --to 사용자 의무, 기존 그룹 허브 이름, 병합 규칙', () => {

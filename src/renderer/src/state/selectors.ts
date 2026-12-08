@@ -147,6 +147,15 @@ export function topAttention(slots: readonly SlotState[]): SlotState | null {
   return top;
 }
 
+/**
+ * 부모 Goal·부모 List 항목이 모두 없는 최상위 Goal. 그룹 Goal 은 이 중에서만 고른다.
+ * 하위 Goal(`parentGoalId`)은 소유자가 허브 세션이어도 그룹 Goal 이 아니다 — 프로젝트 없음 그룹의 Loop 프리셋은
+ * 세션 id 를 몰라 하위 Goal 을 허브 소유로 만든다(AX-10, 사용자 결정 2026-12-08).
+ */
+export function isTopLevelGoal(goal: GoalRecord): boolean {
+  return goal.parentListItemId === null && goal.parentGoalId === null;
+}
+
 export function latestGoalOf(goals: readonly GoalRecord[]): GoalRecord | null {
   const open = goals.find((goal) => goal.status === 'active' || goal.status === 'auditing');
   if (open !== undefined) return open;
@@ -436,7 +445,7 @@ export function groupAggregate(
 
   const groupGoal = latestGoalOf(
     harness.goals.filter(
-      (goal) => hub !== null && goal.sessionId === hub.id && goal.parentListItemId === null,
+      (goal) => hub !== null && goal.sessionId === hub.id && isTopLevelGoal(goal),
     ),
   );
   // 허브 List 항목은 허브 Goal(`parentGoalId`) 이 소유한다. 계약·하네스 따라 허브 세션 소유 항목도 포함한다.

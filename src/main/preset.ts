@@ -67,17 +67,43 @@ export const MANUAL_WAIT_LINE =
   '첫 요청이 없으므로 Manual 로 취급한다. 사용자가 요청을 보낼 때까지 기다려라.';
 
 /**
- * Loop 프리셋 2단계의 공통 부분(AX-10). `loop` 는 생성할 때 `--goal` 이 필수라서 허브가 그룹 Goal → 하위 Goal → Loop 순서로
- * 직접 만든다. 세션은 허브 Goal id 를 모르므로 하위 Goal id 와 Loop id 는 허브가 세션 지시에 적어 넘긴다.
+ * Loop 프리셋 2단계(AX-10). `loop` 는 생성할 때 `--goal` 이 필수라서 허브가 허브 Goal → 하위 Goal → Loop 순서로 직접 만든다.
+ * 세션은 허브 Goal id 를 모르므로 하위 Goal id 와 Loop id 는 허브가 세션에 적어 넘긴다.
+ * 프로젝트 그룹은 세션 id 를 create-session 결과로 알 수 있어서 하위 Goal·Loop 를 세션 소유(`--session`)로 만들고,
+ * 프로젝트 없음 그룹은 세션 id 를 알 수 없어 허브 소유로 만든다(사용자 결정 2026-12-08).
  */
-const LOOP_GOAL_STEPS = [
-  '먼저 첫 요청을 목표로 하는 그룹 Goal 을 하나 만든다(`goal --objective "<첫 요청 요약>" --check "<완료 조건>"`).',
-  '그다음 프론트엔드·백엔드 × 성능·보안·아키텍처 조합 6개마다 차례로 한다:',
-  '(a) 하위 Goal 을 만든다(`goal --parent-goal <그룹 Goal id> --objective "<조합 목표>" --check "<완료 조건>"`).',
-  '(b) 출력 `ok goal <id> …` 의 id 로 Loop 를 만든다(`loop --goal <하위 Goal id> --target "<목표>" --measure "<측정 명령>"`).',
-].join(' ');
+const LOOP_HUB_GOAL_STEP =
+  '먼저 첫 요청을 목표로 하는 허브 Goal 을 하나 만든다(`goal --objective "<첫 요청 요약>" --check "<완료 조건>"`). 출력 `ok goal <id> …` 의 id 가 허브 Goal id 다.';
+const LOOP_COMBO_STEP = '그다음 프론트엔드·백엔드 × 성능·보안·아키텍처 조합 6개마다 차례로 한다:';
+/** sessionFlag 는 프로젝트 그룹에서만 `--session <세션 id> ` 를 넘긴다(세션 소유 Loop). */
+const loopStep = (sessionFlag: string) =>
+  `출력 \`ok goal <id> …\` 의 id 로 Loop 를 만든다(\`loop ${sessionFlag}--goal <하위 Goal id> --target "<목표>" --measure "<측정 명령>"\`).`;
+/**
+ * 세션 규칙. 허브가 세션에 보내는 `--text`·`--prompt` 에 그대로 넣으므로 큰따옴표·백틱·`$`·`!` 를 쓰지 않는다(QUOTING_LINE).
+ * `loop measure` 는 --group 과 --value 가 필수고, `goal complete` 는 Audit 승인 기록이 없으면 거부된다(audit-required).
+ */
 const LOOP_SESSION_RULE =
-  '세션은 새 Goal·Loop 를 만들지 않고 받은 Goal 로 일한다: 회차는 `loop measure --loop <id>`, 완료 주장은 `goal complete --id <id>` 로 한다.';
+  '세션 규칙: 새 Goal·Loop 를 만들지 않고 받은 하위 Goal 로 일한다. 회차마다 loop measure --group <그룹 id> --loop <Loop id> --value <측정값> 으로 측정값을 기록한다. 마치면 허브에 say 로 보고한다. 완료 주장은 goal complete --group <그룹 id> --id <하위 Goal id> 인데 Audit 승인 기록이 없으면 거부되므로, 거부되면 허브에 보고한다.';
+
+const LOOP_STEP_NO_PROJECT = [
+  LOOP_HUB_GOAL_STEP,
+  LOOP_COMBO_STEP,
+  '(a) 하위 Goal 을 만든다(`goal --parent-goal <허브 Goal id> --objective "<조합 목표>" --check "<완료 조건>"`).',
+  `(b) ${loopStep('')}`,
+  '(c) 워크트리·세션을 붙인다(`orca worktree create … --prompt`). 세션은 시스템 지시를 받지 않으니 `--prompt` 의 역할 지시에 하네스 CLI 호출 형태(허브 시스템 지시의 상태 기록 규칙에 적힌 `node "<cli 경로>"`), 그룹 id, 그 조합의 하위 Goal id·Loop id 와 아래 세션 규칙 문장을 적는다.',
+  LOOP_SESSION_RULE,
+].join(' ');
+
+const LOOP_STEP_PROJECT = [
+  LOOP_HUB_GOAL_STEP,
+  LOOP_COMBO_STEP,
+  '(a) 세션을 먼저 만든다(`command --action create-session`). `--prompt` 에는 맡을 조합과 일의 내용만 적는다.',
+  '(b) `show --group <그룹 id> --type command` 의 command 레코드 result 에 남은 `session=<세션 id> …` 에서 세션 id 를 읽는다(status 가 failed 이면 result 의 사유를 고쳐 다시 요청한다).',
+  '(c) 그 세션 소유의 하위 Goal 을 만든다(`goal --session <세션 id> --parent-goal <허브 Goal id> --objective "<조합 목표>" --check "<완료 조건>"`).',
+  `(d) ${loopStep('--session <세션 id> ')}`,
+  '(e) 세션은 (a) 의 첫 지시로 이미 일을 시작했을 수 있으니 `say --to <세션 id> --text "<내용>"` 으로 하위 Goal id·Loop id 와 아래 세션 규칙 문장을 보낸다. 그룹 id 와 두 id 는 실제 값으로 바꿔 넣는다.',
+  LOOP_SESSION_RULE,
+].join(' ');
 
 /**
  * 프리셋별 실행 지시. flow 문구만으로는 무엇을 언제 만드는지 알 수 없어서, 허브가 그대로 따를 수 있는 단계로 적는다.
@@ -92,7 +118,7 @@ const PRESET_STEPS: Record<PresetKind, string[]> = {
   ],
   loop: [
     '1) 검토 축 분해: 첫 요청을 보안·속도·확장성·유지보수성 관점으로 나눈다.',
-    `2) Loop 6개: ${LOOP_GOAL_STEPS} (c) 워크트리·세션을 붙이고, \`orca worktree create … --prompt\` 의 역할 지시에 그 조합의 하위 Goal id 와 Loop id 를 적는다. ${LOOP_SESSION_RULE}`,
+    `2) Loop 6개: ${LOOP_STEP_NO_PROJECT}`,
     '3) 종료 시 통합: loop 가 끝나면 허브가 결과를 통합해 `loop` 상태와 요약을 남긴다.',
     '4) 다음 주기: 통합 결과에서 남은 항목을 골라 다음 loop 또는 하위 Goal 로 배정한다.',
   ],
@@ -116,7 +142,7 @@ const PROJECT_PRESET_STEPS: Record<PresetKind, string[]> = {
   ],
   loop: [
     PRESET_STEPS.loop[0] ?? '',
-    `2) Loop 6개: ${LOOP_GOAL_STEPS} (c) \`create-session\` 으로 세션을 붙이고, \`--prompt\` 의 역할 지시에 그 조합의 하위 Goal id 와 Loop id 를 적는다. ${LOOP_SESSION_RULE}`,
+    `2) Loop 6개: ${LOOP_STEP_PROJECT}`,
     PRESET_STEPS.loop[2] ?? '',
     PRESET_STEPS.loop[3] ?? '',
   ],
@@ -166,6 +192,13 @@ const MERGE_RULE_LINES = [
 
 /** 봇은 워크트리·브랜치 정리를 사용자에게 먼저 묻는다(허브의 결정 23 과 다르다). */
 const BOT_CLEANUP_LINE = '워크트리·브랜치 정리(삭제)는 하기 전에 `ask` 로 묻는다.';
+
+/**
+ * 허브는 질문 도구(ask_user_question 등)가 없는 세션이다. 실제 모델이 결정을 `ask` 로 남기지 않고 최종 답변 글로 묻고 멈춘
+ * 실패가 시나리오에서 두 번 나와(AX-10 후속, 사용자 결정 2026-12-08) 한 줄로 못 박는다. 봇·역할 세션 지시는 이 규칙의 범위 밖이다.
+ */
+const HUB_ASK_RULE =
+  '이 세션에는 ask_user_question 같은 질문 도구가 없다. 사용자에게 받아야 할 결정·승인은 모두 `ask` 명령(이 세션의 질문 창구)으로 남기고, 최종 답변이나 터미널 글로 묻지 않는다(터미널 글은 사용자가 보지 않는다).';
 
 /** 셸이 해석하는 글자 때문에 명령 인자(--text·--prompt·--value)의 내용이 달라지지 않게 하는 규칙(검토 04c R-13, 결정 15). */
 const QUOTING_LINE =
@@ -222,6 +255,9 @@ function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): st
     '',
     ...MERGE_RULE_LINES,
     '',
+    '## 사용자 질문',
+    HUB_ASK_RULE,
+    '',
     '## 질문 응답 확인',
     `질문의 답은 ${cli} show --group ${ctx.groupId} --type question --status answered 로 확인한다. 출력은 답이 온 question 레코드 배열이고 각 레코드의 answer 가 답이다. 질문을 올릴 때 ask 출력 \`ok question <id> seq=…\` 의 질문 id 를 \`--id <id>\` 로 더하면 그 질문 하나만 나온다.`,
     '답이 아직 없으면 기다린다. 같은 질문을 중복 생성하지 않는다.',
@@ -249,6 +285,9 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '',
     '## 워크트리·세션 생성',
     'orca worktree create --name <이름> --repo <repoRef> --agent pi --prompt "<지시>" 로 만든다.',
+    '',
+    '## 사용자 질문',
+    HUB_ASK_RULE,
     '',
     '## 질문 응답 확인',
     `질문의 답은 node "${ctx.cliPath}" show --group ${ctx.groupId} --type question --status answered 로 확인한다. 출력은 답이 온 question 레코드 배열이고 각 레코드의 answer 가 답이다. 질문을 올릴 때 ask 출력 \`ok question <id> seq=…\` 의 질문 id 를 \`--id <id>\` 로 더하면 그 질문 하나만 나온다.`,
