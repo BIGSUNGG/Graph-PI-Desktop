@@ -940,8 +940,8 @@
         "src/main/preset.ts"
       ],
       "status": "done",
-      "note": "실제 모델(deepseek-v4.1-flash) 허브 세션 2회 실행으로 관찰: 1단계 질문 4건·워크트리 0개, 답변 후 2단계 워크트리 3개·목업 선택 질문 1건. 명령 `node scripts/scenario-hub.mjs` 가 row58/row59 PASS 출력. 대화 기록은 worklog 2026-11-24 \"허브 시나리오 관찰\".",
-      "auditedAt": "2026-11-24"
+      "note": "2026-12-08 실제 모델 anthropic/claude-haiku-5-5 xhigh, 프로젝트 그룹 흐름(`node scripts/scenario-hub.mjs`, HEAD 3e5e0c9): 첫 답 직전 질문 5건·create-session 0·워크트리 0 → row58=PASS. 출력은 worklog 2026-12-08 `리뷰와 코디네이터 확인 (프로젝트필수그룹)`.",
+      "auditedAt": "2026-12-08"
     },
     {
       "id": "59",
@@ -957,9 +957,9 @@
         "scripts/scenario-roles.mjs",
         "src/main/preset.ts"
       ],
-      "status": "done",
-      "note": "실제 모델 허브 실행 관찰(run graph-pi-scenario-BjSUko): 답변 후 워크트리 3개 생성 + 목업 선택 질문 1건(pending) 기록. 명령 `node scripts/scenario-hub.mjs` 의 2단계 판정. 프리셋 지시 보강 후 재현됨(2026-11-24).",
-      "auditedAt": "2026-11-24"
+      "status": "partial",
+      "note": "2026-12-08 실제 모델 anthropic/claude-haiku-5-5 xhigh, 프로젝트 그룹 흐름(HEAD 3e5e0c9): 답변 5건 뒤 백엔드·프론트엔드 워크트리와 역할 세션이 각 1개 생겼으나 25분 안에 프론트엔드 목업 질문이 없어 row59=FAIL. 옛 비프로젝트 흐름 관찰(2026-11-24)은 더 이상 이 흐름의 증거가 아니다. 재검증은 /list 후속-허브시나리오재검증.",
+      "auditedAt": "2026-12-08"
     },
     {
       "id": "60",
@@ -978,9 +978,9 @@
         "e2e/agent-message-label.spec.ts",
         "src/main/ipc.ts"
       ],
-      "status": "done",
-      "note": "실제 모델 허브 실행 관찰(run graph-pi-scenario-DmNw22): message 레코드 2건이 서로 다른 두 세션(toSessionId 2개)에 남았고 본문에 백엔드 API 계약이 담겼다. 앱은 이 레코드를 양쪽 채팅에 에이전트 라벨로 그린다(MessageStream 의 AgentMessageRow, 단위 테스트 messages.test.ts).",
-      "auditedAt": "2026-11-24"
+      "status": "partial",
+      "note": "2026-12-08 실제 모델 anthropic/claude-haiku-5-5 xhigh, 프로젝트 그룹 흐름(HEAD 3e5e0c9): 세션 사이 message 가 delivered 되지 않아(백엔드 → 허브 보고는 허브가 `pi -p` 라 pending) row60=FAIL. 보낸·받은 양쪽 채팅의 `에이전트` 라벨 표시는 e2e/agent-message-label.spec.ts 가 확인한다. 재검증은 /list 후속-허브시나리오재검증.",
+      "auditedAt": "2026-12-08"
     },
     {
       "id": "61",
@@ -995,9 +995,9 @@
         "scripts/scenario-judge.mjs",
         "src/main/preset.ts"
       ],
-      "status": "done",
-      "note": "실제 모델 허브 실행(run graph-pi-loop-SO4K5q): loop 레코드 12건(프론트엔드·백엔드 × 성능·보안·아키텍처, 2주기), 신규 워크트리 7개, audit 6건, 허브 통합 기록 생성. 명령 `node scripts/scenario-loop.mjs` → row61=PASS. 허브 통합 기록·다음 항목 배정은 시나리오가 판정하지 않는다(부분 판정).",
-      "auditedAt": "2026-11-24"
+      "status": "partial",
+      "note": "2026-12-08 실제 모델 anthropic/claude-haiku-5-5 xhigh, 프로젝트 그룹 흐름 3회(HEAD 3e5e0c9, aee79ff, 264a499): loops=6 goals=7 subGoals=6 linkedLoops=6 worktrees=6 sessions=6 → row61=PASS. 시나리오의 역할 세션은 기록만 하는 대역이라 loop 종료 뒤 허브 통합 기록은 관찰하지 않았다. 하위 Goal 이 감사로 넘어가는 경로가 프롬프트에 없어(AX-10 리뷰 관측) /list 후속-완료감사경로 에 달려 있다.",
+      "auditedAt": "2026-12-08"
     },
     {
       "id": "62",
@@ -1015,8 +1015,8 @@
         "src/main/harness/create-commands.ts"
       ],
       "status": "done",
-      "note": "실제 모델 실행 관찰(tag=mww9u7kj): Manual 프롬프트에 프리셋 단계 지시가 없고 첫 요청이 실렸으며, 허브가 스스로 구조를 정해 question 레코드를 남겼다.",
-      "auditedAt": "2026-11-26"
+      "note": "2026-12-08 실제 모델 anthropic/claude-haiku-5-5 xhigh, 프로젝트 그룹 흐름 2회(HEAD 4b0fc9a, 264a499): 첫 요청 있는 Manual 그룹은 프리셋 단계 지시 없이 허브가 exit 0 으로 질문 1~2건을 올려 구조를 정했다(row62a=PASS). 첫 요청 없는 Manual 그룹은 허브 첫 프롬프트에 대기 문구가 있고 exit 0, create-session 0·워크트리 0(그룹 기록과 Orca 목록 전후 차이 모두)이었다(row62b=PASS) → row62=PASS.",
+      "auditedAt": "2026-12-08"
     },
     {
       "id": "63",
@@ -1047,9 +1047,9 @@
         "scripts/scenario-judge.mjs",
         "packages/harness/src/policy/list-policy.ts"
       ],
-      "status": "done",
-      "note": "같은 실행에서 하위 Goal 20건(6개 항목 × 축)이 생성됐고, 허브가 첫 주기 audit 6건으로 승인 판정 후 다음 항목 배정 질문(`ask-…`)을 남겼다. `node scripts/scenario-loop.mjs` → row64=PASS. 허브 통합 기록·다음 항목 배정은 시나리오가 판정하지 않는다(부분 판정).",
-      "auditedAt": "2026-11-24"
+      "status": "partial",
+      "note": "2026-12-08 실제 모델 anthropic/claude-haiku-5-5 xhigh, 프로젝트 그룹 흐름 3회(HEAD 3e5e0c9, aee79ff, 264a499): 허브 Goal 에 parentGoalId 로 연결된 하위 Goal 6개와 그 Goal 에 연결된 Loop 6개 → row64=PASS. \"유효 하위 Goal 승인 후 다음 항목 배정\"은 프로젝트 흐름에서 관찰하지 않았다. 하위 Goal 감사 경로가 없어 /list 후속-완료감사경로 에 달려 있다.",
+      "auditedAt": "2026-12-08"
     }
   ]
 }
