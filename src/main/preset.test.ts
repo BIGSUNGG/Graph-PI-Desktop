@@ -70,6 +70,23 @@ test('firstPrompt 가 비면 "첫 요청:" 줄이 없고 Manual 대기 문구가
   assert.ok(prompt.includes('기다'), '대기 지시 누락');
 });
 
+// 첫 요청이 비면 Manual 로 취급하고 기다리라는 줄이 나가므로 "그대로 진행한다" 는 승인 범위 문장이 함께 있으면 두 지시가 부딪친다(AX-10 5차 리뷰 낮음 3).
+test('firstPrompt 가 비면 Feature·Loop 허브 입력에 승인 범위 문장이 없다(AX-10)', () => {
+  const variants = [(preset: PresetKind, firstPrompt: string) => makeContext({ preset, firstPrompt }), (preset: PresetKind, firstPrompt: string) => makeProjectHub({ preset, firstPrompt })];
+  for (const make of variants) {
+    for (const kind of ['feature', 'loop'] as const) {
+      for (const firstPrompt of ['', '  ']) {
+        const ctx = make(kind, firstPrompt);
+        for (const input of [hubFirstPrompt(ctx), hubInitialPrompt(ctx)]) {
+          assert.ok(input.includes(MANUAL_WAIT_LINE), `${kind}: 대기 문구 누락`);
+          assert.ok(!input.includes('이 프리셋 흐름은') && !input.includes('그대로 진행한다'), `${kind}: 첫 요청이 비었는데 승인 범위 문장이 있다`);
+        }
+      }
+      assert.ok(hubFirstPrompt(make(kind, '보안 검토')).includes('이 프리셋 흐름은'), `${kind}: 첫 요청이 있는데 승인 범위 문장이 없다`);
+    }
+  }
+});
+
 test('firstPrompt 가 있으면 "첫 요청: …" 줄이 들어가고 대기 문구는 없다', () => {
   const prompt = hubInitialPrompt(makeContext({ firstPrompt: '보안·속도·확장성을 검토해.' }));
   assert.ok(prompt.includes('첫 요청: 보안·속도·확장성을 검토해.'), '첫 요청 줄 누락');
@@ -230,7 +247,7 @@ test('hubFirstPrompt 는 프리셋 지시 + 첫 요청이고 hubInitialPrompt = 
   }
 });
 
-// AX-10 시나리오 5회차: 허브가 Loop 6개·워크트리 생성을 ask 로 되묻다 추천안(보고서만)으로 범위를 줄이고 멈췄다(사용자 결정 2026-12-08).
+// AX-10 시나리오 5회차: 허브가 ask 로 '개선 범위' 를 물었고 추천안 '보고서만' 이 답으로 기록되자 Loop 6개·워크트리 생성을 '승인 범위 밖' 이라며 멈췄다(사용자 결정 2026-12-08).
 test('Feature·Loop 허브 첫 입력에는 프리셋 흐름이 승인 범위라는 문장이 있고 Manual 에는 없다(AX-10)', () => {
   const scope = /이 프리셋 흐름은[^\n]*/;
   const variants = [(preset: PresetKind) => makeContext({ preset }), (preset: PresetKind) => makeProjectHub({ preset })];
@@ -245,6 +262,12 @@ test('Feature·Loop 허브 첫 입력에는 프리셋 흐름이 승인 범위라
         assert.ok(line.includes('흐름이 정하지 않은 것만 ask 로 묻는다'), `${kind}: 정해지지 않은 것만 묻는다는 뜻 누락`);
         assert.ok(!/["`$!]/.test(line), `${kind}: 문장에 셸이 해석하는 글자가 있다`);
       }
+      // 승인 범위 문장은 `따라야 할 흐름:` 줄 바로 다음이다(생성 단계 줄보다 앞).
+      const lines = presetInstruction(kind, ctx.project !== undefined);
+      const flowAt = lines.findIndex((text) => text.startsWith('따라야 할 흐름:'));
+      const scopeAt = lines.findIndex((text) => text.startsWith('이 프리셋 흐름은'));
+      assert.ok(flowAt >= 0 && scopeAt >= 0, `${kind}: 흐름 줄 또는 승인 범위 문장 누락`);
+      assert.equal(scopeAt - flowAt, 1, `${kind}: 승인 범위 문장이 흐름 줄 바로 다음이 아니다`);
     }
     const manual = make('manual');
     assert.ok(!scope.test(hubFirstPrompt(manual)) && !scope.test(hubInitialPrompt(manual)), 'Manual 에 승인 범위 문장이 있다');

@@ -150,19 +150,20 @@ const PROJECT_PRESET_STEPS: Record<PresetKind, string[]> = {
 };
 
 /**
- * 프리셋 흐름은 사용자가 그룹을 만들 때 고른 승인 범위다. 허브가 흐름의 생성 단계(Loop 6개·워크트리·세션)를 `ask` 로 되묻다
- * 추천안으로 범위를 줄이고 멈춘 시나리오 실패(AX-10, 사용자 결정 2026-12-08)에서 만들었다. Manual 은 구조를 허브가 정하므로 넣지 않는다(SPEC §4).
+ * 프리셋 흐름은 그룹을 만들 때 정해진 승인 범위다. 허브가 `ask` 로 '개선 범위' 를 물었고 추천안 "보고서만" 이 답으로 기록되자
+ * Loop 6개·워크트리 생성을 "승인 범위 밖" 이라며 멈춘 시나리오 실패(AX-10, 사용자 결정 2026-12-08)에서 만들었다. Manual 은 구조를 허브가 정하므로 넣지 않는다(SPEC §4).
  * 셸이 해석하는 글자(큰따옴표·백틱·달러·느낌표)를 쓰지 않는다.
  */
 const PRESET_SCOPE_LINE =
-  '이 프리셋 흐름은 사용자가 그룹을 만들 때 고른 승인 범위다. 흐름이 정한 생성 단계(예: Loop 프리셋의 Loop 6개·워크트리·세션 생성)를 할지 말지는 ask 로 묻지 않고 그대로 진행한다. 측정 기준·세부 범위처럼 흐름이 정하지 않은 것만 ask 로 묻는다.';
+  '이 프리셋 흐름은 그룹을 만들 때 정해진 승인 범위다. 흐름이 정한 생성 단계(예: Loop 프리셋의 Loop 6개·워크트리·세션 생성)를 할지 말지는 ask 로 묻지 않고 그대로 진행한다. 측정 기준·세부 범위처럼 흐름이 정하지 않은 것만 ask 로 묻는다.';
 
 /**
  * 프리셋(kind)의 flow 를 허브가 따를 지시문 배열로 바꾼다.
  * 흐름 항목은 순서를 잃지 않도록 한 줄에 `1) … → 2) …` 로 이어 붙인다.
  * projectGroup 이면 워크트리·세션 단계를 create-session 으로 안내한다.
+ * withScopeLine 이 false 면 승인 범위 문장을 뺀다(첫 요청이 없어 Manual 로 기다리는 허브에 "그대로 진행한다" 가 충돌한다).
  */
-export function presetInstruction(kind: PresetKind, projectGroup = false): string[] {
+export function presetInstruction(kind: PresetKind, projectGroup = false, withScopeLine = true): string[] {
   const meta = PRESETS.find((item) => item.id === kind);
   if (meta === undefined) {
     return [`프리셋 "${kind}" 의 흐름 정보가 없다. Manual 로 취급하고 요청에 맞춰 구조를 스스로 정한다.`];
@@ -171,7 +172,7 @@ export function presetInstruction(kind: PresetKind, projectGroup = false): strin
   return [
     `프리셋 ${meta.name}: ${meta.desc}`,
     `따라야 할 흐름: ${flow}`,
-    ...(kind === 'manual' ? [] : [PRESET_SCOPE_LINE]),
+    ...(kind === 'manual' || !withScopeLine ? [] : [PRESET_SCOPE_LINE]),
     ...(projectGroup ? PROJECT_PRESET_STEPS : PRESET_STEPS)[kind],
     meta.required
       ? '이 프리셋은 첫 요청이 필수다. 첫 요청 없이 워크트리·세션을 만들지 않는다.'
@@ -313,7 +314,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
 export function hubFirstPrompt(ctx: HubContext): string {
   const first = ctx.firstPrompt.trim();
   return [
-    presetInstruction(ctx.preset, ctx.project !== undefined).join(LF),
+    presetInstruction(ctx.preset, ctx.project !== undefined, first !== '').join(LF),
     first === '' ? MANUAL_WAIT_LINE : `첫 요청: ${first}`,
   ].join(LF + LF);
 }
