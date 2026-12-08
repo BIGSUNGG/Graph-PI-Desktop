@@ -38,6 +38,8 @@ function setup(
     kept?: string[];
     /** 지킬 id 저장이 던지게 한다(쓰기 실패). */
     keptWriteFails?: boolean;
+    /** 지킬 id 삭제가 던지게 한다(쓰기 실패). */
+    keptRemoveFails?: boolean;
   } = {},
 ) {
   let records = seeds.map(group);
@@ -57,6 +59,10 @@ function setup(
       add: (ids) => {
         if (options.keptWriteFails === true) throw new Error('쓸 수 없음');
         kept = [...new Set([...kept, ...ids])];
+      },
+      remove: (ids) => {
+        if (options.keptRemoveFails === true) throw new Error('쓸 수 없음');
+        kept = kept.filter((id) => !ids.includes(id));
       },
     },
     removeWorktree: async (groupId, worktreeId) => {
@@ -269,6 +275,57 @@ test('id 저장이 실패해도 건너뛰기는 그대로고 로그만 남긴다
   assert.deepEqual(ids(), ['g1']);
   assert.equal(logs.length, 1);
   assert.match(logs[0] ?? '', /projects\.json.*저장하지 못했습니다/);
+});
+
+test('id 저장이 실패해도 같은 프로세스에서 projects.json 이 생긴 뒤 재실행하면 그 그룹을 지우지 않는다', async () => {
+  const { cleanup, calls, logs, ids, fileAppears, savedKept } = setup(
+    [{ id: 'g-kept', projectId: 'p-old' }, { id: 'g-ok', projectId: 'p1' }, { id: 'g-null', projectId: null }],
+    { projectMissing: true, keptWriteFails: true },
+  );
+  await cleanup.run({ orcaReady: true });
+  assert.deepEqual(savedKept(), [], '저장은 실패했다');
+  assert.deepEqual(ids(), ['g-kept', 'g-ok', 'g-null']);
+  // 같은 실행 중 사용자가 프로젝트를 만들어 projects.json 이 생기고, Orca 가 연결돼 다시 돈다.
+  fileAppears();
+  logs.length = 0;
+  assert.deepEqual(cleanup.pendingIds(), ['g-null'], '저장 실패한 id 도 메모리로 지킨다');
+  const second = await cleanup.run({ orcaReady: true });
+  assert.deepEqual(second.removed, ['g-null']);
+  assert.deepEqual(calls, ['group:g-null']);
+  assert.deepEqual(ids(), ['g-kept', 'g-ok']);
+  assert.equal(logs.filter((line) => line.includes('p-old')).length, 1);
+});
+
+test('어느 그룹도 가리키지 않는 보호 id 는 시작할 때 지운다. 쓰이는 id 는 남긴다', async () => {
+  const { cleanup, savedKept, logs } = setup(
+    [{ id: 'g-kept', projectId: 'p-old' }, { id: 'g-ok', projectId: 'p1' }],
+    { kept: ['p-old', 'p-gone', 'p1'] },
+  );
+  await cleanup.run({ orcaReady: true });
+  assert.deepEqual(savedKept(), ['p-old', 'p1'], 'p-gone 은 가리키는 그룹이 없어 지운다');
+  assert.deepEqual(logs.filter((line) => line.includes('p-gone')), []);
+  // 다시 불러도 같다.
+  await cleanup.run({ orcaReady: true });
+  assert.deepEqual(savedKept(), ['p-old', 'p1']);
+});
+
+test('보호 id 를 지우지 못해도 자동 삭제는 계속되고 로그만 남는다. 저장 파일을 읽지 못하면 지우지 않는다', async () => {
+  const failing = setup([{ id: 'g-null', projectId: null }], { kept: ['p-gone'], keptRemoveFails: true });
+  const result = await failing.cleanup.run({ orcaReady: true });
+  assert.deepEqual(result.removed, ['g-null']);
+  assert.deepEqual(failing.savedKept(), ['p-gone']);
+  assert.equal(failing.logs.filter((line) => line.includes('보호 프로젝트 id')).length, 1);
+
+  const broken = setup([{ id: 'g1', projectId: 'p-old' }], { kept: ['p-old', 'p-gone'], projectError: '손상' });
+  await broken.cleanup.run({ orcaReady: true });
+  assert.deepEqual(broken.savedKept(), ['p-old', 'p-gone'], '건너뛰는 시작에서는 보호 id 를 손대지 않는다');
+});
+
+test('보호 로그는 run 을 여러 번 불러도 그룹당 한 줄만 남긴다', async () => {
+  const { cleanup, logs } = setup([{ id: 'g-kept', projectId: 'p-old' }, { id: 'g-ok', projectId: 'p1' }], { kept: ['p-old'] });
+  await cleanup.run({ orcaReady: false });
+  await cleanup.run({ orcaReady: true });
+  assert.equal(logs.filter((line) => line.includes('g-kept')).length, 1);
 });
 
 test('파일이 생긴 뒤에도 저장된 id 를 가리키는 그룹은 지우지 않고 로그를 남긴다. 저장되지 않은 고아 id 와 projectId 없는 그룹은 지운다', async () => {

@@ -131,6 +131,7 @@ void app.whenReady().then(async () => {
     keptProjectIds: {
       list: () => settings.get().keptProjectIds,
       add: (ids) => { settings.set({ keptProjectIds: [...new Set([...settings.get().keptProjectIds, ...ids])] }); },
+      remove: (ids) => { settings.set({ keptProjectIds: settings.get().keptProjectIds.filter((id) => !ids.includes(id)) }); },
     },
     removeWorktree: (groupId, worktreeId) => removeWorktreeForCleanup({ groups, orca }, groupId, worktreeId),
     removeGroup: (groupId) => groupEditor.remove(groupId),

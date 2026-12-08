@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { PiMessage, PiMessageRole, PiSession, TokenUsage } from '../../../shared/contract/index.ts'
+import type { AgentMessageRecord, PiMessage, PiMessageRole, PiSession, TokenUsage } from '../../../shared/contract/index.ts'
 import {
   BOTTOM_SLACK_PX,
+  agentMessageLabel,
+  agentMessagesOf,
   consumeScrollPlan,
   findSession,
   growthSignature,
@@ -375,4 +377,39 @@ test('piRowId·harnessRowId: Pi id 가 harness/h 접두로 시작해도 에이�
   // 구 접두(`harness:`)나 새 접두로 시작하는 Pi id 도 에이전트 행 id 와 다르다.
   assert.notEqual(piRowId('harness:cf'), harnessRowId('cf'))
   assert.notEqual(piRowId('h:cf'), harnessRowId('cf'))
+})
+
+function agentMessage(id: string, from: string, to: string): AgentMessageRecord {
+  return {
+    type: 'message',
+    id,
+    groupId: 'g1',
+    seq: 1,
+    at: '2026-12-08T10:00:00.000Z',
+    schemaVersion: 1,
+    writer: from,
+    fromSessionId: from,
+    toSessionId: to,
+    body: 'API 알려줘',
+    status: 'delivered',
+    createdAt: '2026-12-08T10:00:00.000Z',
+    deliveredAt: '2026-12-08T10:00:01.000Z',
+    failureReason: null,
+    resumeAttempted: false,
+  }
+}
+
+test('에이전트 메시지는 보낸 세션과 받은 세션 두 채팅 모두에 `에이전트` 라벨로 붙는다(수용기준 60)', () => {
+  const messages = [agentMessage('m1', 'fe', 'be'), agentMessage('m2', 'x', 'y')]
+  // 프론트(보낸 쪽) 채팅
+  const fe = agentMessagesOf(messages, 'fe')
+  assert.deepEqual(fe.map((message) => message.id), ['m1'])
+  assert.equal(agentMessageLabel(fe[0]!, 'fe'), '에이전트 · 보냄')
+  // 백엔드(받은 쪽) 채팅은 같은 레코드를 방향만 바꿔 그린다.
+  const be = agentMessagesOf(messages, 'be')
+  assert.deepEqual(be.map((message) => message.id), ['m1'])
+  assert.equal(agentMessageLabel(be[0]!, 'be'), '에이전트 · 받음')
+  // 관계없는 세션과 세션 없음에는 붙지 않는다.
+  assert.deepEqual(agentMessagesOf(messages, 'other'), [])
+  assert.deepEqual(agentMessagesOf(messages, null), [])
 })

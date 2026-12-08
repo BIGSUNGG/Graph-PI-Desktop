@@ -14,11 +14,14 @@ import type {
 import { clockOf } from '../board/layout.ts';
 import { useApp } from '../state/hooks.ts';
 import {
+  agentMessageLabel,
+  agentMessagesOf,
   consumeScrollPlan,
   findSession,
   harnessRowId,
   isLatestRead,
   isNearBottom,
+  isOutgoingAgentMessage,
   nextGrowthSignature,
   piRowId,
   pickAnchor,
@@ -132,9 +135,7 @@ export function MessageStream(props: {
   const growthRef = useRef('');
   const growth = nextGrowthSignature(growthRef.current, session);
   growthRef.current = growth;
-  const agentMessages = (harness?.messages ?? []).filter(
-    (message) => message.fromSessionId === sessionId || message.toSessionId === sessionId,
-  );
+  const agentMessages = agentMessagesOf(harness?.messages ?? [], sessionId);
   // 상태가 바뀌면(전달→실패) 행 높이가 달라지므로 마지막 상태까지 스크롤 키에 넣는다.
   const agentKey = agentMessages.map((message) => `${message.id}:${message.status}`).join('|');
   const [messages, setMessages] = useState<PiMessage[]>([]);
@@ -470,11 +471,11 @@ function AgentMessageRow(props: {
   /** 다른 행과 겹치지 않는 행 식별자(빈·중복 id 방어는 `turnRows` 와 같은 규칙). */
   rowId: string;
 }): ReactElement {
-  const out = props.sessionId !== null && props.message.fromSessionId === props.sessionId;
+  const out = isOutgoingAgentMessage(props.message, props.sessionId);
   return (
     <div className={`msg agent-msg${out ? ' is-out' : ''}`} data-row-id={harnessRowId(props.rowId)}>
       <div className="head">
-        <span>에이전트 · {out ? '보냄' : '받음'}</span>
+        <span>{agentMessageLabel(props.message, props.sessionId)}</span>
         <span>{clockOf(props.message.createdAt)}</span>
       </div>
       <div className="bubble">{props.message.body}</div>

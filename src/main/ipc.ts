@@ -42,15 +42,13 @@ import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor 
 import type { LooseGroupCleanup } from './projects/loose-cleanup.ts';
 import { removeGroupWorktree } from './projects/worktree-remove.ts';
 import { worktreeChanges } from './git/worktree-changes.ts';
-import { nextSeq, settled } from './harness/message-records.ts';
-import { ROOM_USER } from '../shared/bots/names.ts';
 import { answerResumeFailedMessage } from './bots/messages.ts';
 import type { RoleResumer } from './bots/resume.ts';
 import { createBotsService } from './bots/service.ts';
 import { botsServiceDeps } from './bots/wire.ts';
 import type { CreateCommandDeps } from './harness/create-commands.ts';
 import { resumePrompt } from './harness/resume.ts';
-import { deliveryInputFor, deliveryText, planDelivery } from './pi/messages.ts';
+import { deliverBatch } from './pi/deliver.ts';
 import { listPiModels } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
 import { createRef, refTarget } from './refs/create.ts';
@@ -206,7 +204,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   /**
    * 대기 중인 에이전트 메시지를 받는 세션에 전달한다(수용기준 24·25).
-   * 판정(어디로 보낼지)은 `planDelivery` 가 하고 여기서는 실행과 상태 전이 기록만 한다.
+   * 판정(어디로 보낼지)과 순서는 `deliverBatch`(`planDelivery`·`settled`)가 하고 여기서는 읽기·push·재진입 방지만 한다.
    */
   const deliverMessages = async (groupId: string): Promise<void> => {
     if (isPaused(groupId) || delivering.has(groupId)) return;
@@ -220,60 +218,21 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       if (pending.length === 0) return;
 
       const live = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
-      // 같은 배치에서 같은 세션을 두 번 재개하면 Pi 프로세스가 중복된다 — 재개한 세션은 실행 중으로 본다.
-      let known = live.sessions;
-      let seq = nextSeq(snapshot);
-      // 전달문(AX-09)의 답장 명령에 쓸 CLI 경로·허브 id 는 배치 안에서 같다.
-      const hubSessionId = groups.get(groupId)?.hubSessionId ?? null;
-      const cliPath = harnessCliPath();
-
-      for (const message of pending) {
-        const at = new Date().toISOString();
-        // 손상·수기 편집 레코드 하나가 배치를 멈추지 않게 한다: 스토어는 body 타입을 검사하지 않으므로
-        // (store.ts isRecord) body 가 문자열이 아니면 그 메시지만 실패로 정리하고 다음 메시지를 계속 처리한다.
-        if (typeof message.body !== 'string') {
-          await harness.append(groupId, settled(message, seq++, '메시지 본문(body)이 문자열이 아닙니다', false, at));
-          continue;
-        }
-
-        // 사용자에게 가는 말은 방에 보이는 것이 곧 전달이다(결정 14). 보낼 터미널이 없다.
-        if (message.toSessionId === ROOM_USER) {
-          await harness.append(groupId, settled(message, seq++, null, false, at));
-          continue;
-        }
-
-        const recipient = known.find((session) => session.id === message.toSessionId) ?? null;
-        const plan = planDelivery({
-          message,
-          sessions: known,
-          terminalId: recipient === null ? null : terminalIdFor(groupId, recipient),
-          now: Date.now(),
-        });
-
-        // 재개도 전달도 불가능하면 메시지는 그대로 두고 실패 사유만 덧붙인다(수용기준 25).
-        if (plan.action === 'fail') {
-          await harness.append(groupId, settled(message, seq++, plan.reason, false, at));
-          continue;
-        }
-
-        // 받는 세션은 본문만으로는 보낸 세션·답장 방법을 모른다 — 실시간 전달·자동 재개가 같은 문장을 쓴다.
-        const text = deliveryText(
-          deliveryInputFor({ message, groupId, cliPath, sessions: known, hubSessionId }),
-        );
-
-        if (plan.action === 'deliver') {
-          const sent = await orca.sendPrompt(plan.terminalId, text);
-          let failure: string | null = null;
-          if (!sent.ok) failure = sent.error;
-          await harness.append(groupId, settled(message, seq++, failure, false, at));
-          continue;
-        }
-
-        // 세션은 앱이 기록한 id 로만 재개한다(결정 35). 기록에 없으면 `받는 세션이 없습니다` 로 실패한다.
-        const resumed = await resumer.resume({ projectId, sessionId: message.toSessionId, cwd: plan.cwd, prompt: text });
-        if (resumed.ok) known = known.map((entry) => (entry.id === message.toSessionId ? { ...entry, state: 'running' } : entry));
-        await harness.append(groupId, settled(message, seq++, resumed.ok ? null : resumed.error, true, at));
-      }
+      // 전달 순서는 시나리오(scripts/scenario-roles.mjs)와 같은 `deliverBatch` 가 정한다. 여기서는 터미널·재개·기록만 잇는다.
+      await deliverBatch({
+        groupId,
+        hubSessionId: groups.get(groupId)?.hubSessionId ?? null,
+        cliPath: harnessCliPath(),
+        snapshot,
+        pending,
+        sessions: live.sessions,
+        terminalIdFor: (session) => terminalIdFor(groupId, session),
+        sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
+        resume: (resumeInput) => resumer.resume({ projectId, ...resumeInput }),
+        append: async (record) => {
+          await harness.append(groupId, record);
+        },
+      });
 
       // 전달·실패가 두 채팅에 바로 보여야 하므로 전이가 끝난 스냅샷을 민다.
       await pushHarness(groupId);

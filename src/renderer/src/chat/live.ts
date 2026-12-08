@@ -9,7 +9,7 @@
  * `state` 는 활동 창(60초)만 지나도 바뀌어 파일 성장과 무관하므로 넣지 않는다
  * (`src/main/pi/session-file.ts:509-517` `stateOf`).
  */
-import type { PiMessage, PiSession } from '../../../shared/contract/index.ts';
+import type { AgentMessageRecord, PiMessage, PiSession } from '../../../shared/contract/index.ts';
 
 /** 바닥 판정 여유(px). 마지막 말풍선 높이 안쪽이면 '바닥을 보고 있다' 로 본다. */
 export const BOTTOM_SLACK_PX = 48;
@@ -351,4 +351,21 @@ export function turnRows(turns: readonly Turn[]): TurnRow[] {
     const key = user ?? agent ?? claim(`turn@${index}`);
     return { turn, ids: { key, divider: null, user, agent } };
   });
+}
+
+/**
+ * 이 세션 채팅에 붙는 에이전트 메시지(수용기준 24): 이 세션이 보냈거나 받은 것. 보낸 세션과 받은 세션의 채팅이 같은 레코드를 쓴다.
+ */
+export function agentMessagesOf(messages: readonly AgentMessageRecord[], sessionId: string | null): AgentMessageRecord[] {
+  return messages.filter((message) => message.fromSessionId === sessionId || message.toSessionId === sessionId);
+}
+
+/** 이 세션이 보낸 메시지인가. 아니면 받은 쪽이다. */
+export function isOutgoingAgentMessage(message: AgentMessageRecord, sessionId: string | null): boolean {
+  return sessionId !== null && message.fromSessionId === sessionId;
+}
+
+/** 에이전트 메시지 행의 머리 라벨: 보낸 세션 채팅은 `에이전트 · 보냄`, 받은 세션 채팅은 `에이전트 · 받음`. */
+export function agentMessageLabel(message: AgentMessageRecord, sessionId: string | null): string {
+  return `에이전트 · ${isOutgoingAgentMessage(message, sessionId) ? '보냄' : '받음'}`;
 }
