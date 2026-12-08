@@ -92,7 +92,7 @@ Loop는 레포지토리마다 같은 검토 축을 병렬로 돌리고, 각 세�
 5. 세션 Goal 완료를 주장하면 자식 Goal이 없는 경우 세션 Audit이 그 세션 작업만, 자식 Goal이 있는 경우 상위 세션 Audit이 자기 작업과 직계 자식 결과를 읽기 전용으로 검증한다. 승인되면 Goal은 `complete`가 되고, 거부되면 Goal은 `active`로 돌아가 상한 안에서 loop를 계속한다.
 6. 각 하위 Goal이 승인될 때마다 허브가 그 결과를 통합한다. 변경을 검토하고, 축 사이의 충돌·중복을 조정하고, 공유 명세와 TODO를 갱신한다. 통합의 git 의미(병합 대상 브랜치·순서·충돌 처리·push 여부)는 미정이다.
 7. 현재 List 항목의 유효 하위 Goal이 모두 승인되어야 허브는 다음 항목(다음 검토 주기)을 배정한다. 대체되지 않은 `aborted`가 있으면 항목은 `차단`으로 남고, 재시도·재배정·범위 수정으로만 푼다.
-8. 모든 항목이 끝나면 각 상위 Goal은 직계 자식 Goal의 Audit이 승인·생략된 뒤 상위 세션 Audit을 시작하고, 허브는 그룹 Audit에 올린다. 그룹 Audit은 그룹 Goal이 만든 세션의 직계 하위 Goal Audit이 모두 승인·생략된 뒤에 시작하며, 감사 에이전트가 생략할 수 있다. 승인하거나 생략하면 완료, 거부되면 남은 항목이나 범위를 조정한다. 허브가 Loop를 쓰면 이 오케스트레이션 주기를 반복한다.
+8. 모든 항목이 끝나면 각 상위 Goal은 직계 자식 Goal의 Audit이 승인·생략된 뒤 상위 세션 Audit을 시작하고, 허브는 그룹 Audit에 올린다. 그룹 Audit은 그룹 Goal의 직계 하위 Goal Audit이 모두 승인·생략된 뒤에 시작하며(대상은 §10.4 그룹 Audit 대상 항목), 감사 에이전트가 생략할 수 있다. 승인하거나 생략하면 완료, 거부되면 남은 항목이나 범위를 조정한다. 허브가 Loop를 쓰면 이 오케스트레이션 주기를 반복한다.
 9. 사용자는 보드에서 각 세션의 Goal·Loop·Audit 상태와 허브 항목의 진행을 보고, 질문이 오면 답한다.
 
 Loop의 최대 회차·시간·토큰 기본값, 정체(plateau) 판정, 사용자 조정 가능 여부는 미정이다. 그룹 전체 주기의 상한·종료 조건·중지 수단도 미정이다. 확정 전에는 허브가 하위 세션에 설정을 전달하고 앱이 그 설정을 표시하는 안을 기본으로 검토한다.
@@ -116,7 +116,7 @@ Manual에는 프리셋 지시가 없다. 허브의 판단이 곧 그룹 구조�
 | TODO | 그룹 TODO·세션 TODO 생성, 수정, 완료 | 없음 |
 | Goal·List | 자신의 Goal·List 생성, 하위 세션에 Goal 배정, 진행·감사 상태 조회 | 없음 |
 | Loop | 하위 Goal의 Loop 설정 전달, 중지 요청 | 없음 |
-| Audit | 자식 없는 세션의 세션 Audit, 자식 있는 세션의 상위 세션 Audit, 그룹 생성 세션의 하위 Goal 승인 후 그룹 Audit 요청 | 없음 |
+| Audit | 자식 없는 세션의 세션 Audit, 자식 있는 세션의 상위 세션 Audit, 그룹 Goal의 하위 Goal 승인 후 그룹 Audit 요청 | 없음 |
 | 사용자 질문 | 에이전트 질문 생성 | 질문 자체는 사용자 답변을 기다림 |
 | 그룹 | 생성·삭제·그룹 필드 편집 불가(그룹은 봇이 만든다, [[30-specs/SPEC-bots]]) | 해당 없음 |
 
@@ -262,7 +262,7 @@ Goal·List·Loop·Audit은 세션의 작업을 결과 단위로 관리하고, �
 
 #### 10.4 Audit
 
-- Audit은 세 가지 표시를 가진다. **세션 Audit**은 자식 Goal이 없는 Goal의 작업만 검사한다. **상위 세션 Audit**은 자식 Goal이 있는 비허브 Goal의 자기 작업과 직계 자식 결과의 통합을 검사한다. **그룹 Audit**은 허브 Goal의 상위 세션 Audit으로, 그룹 Goal이 만든 세션에서 진행된 하위 Goal의 통합을 검사한다.
+- Audit은 세 가지 표시를 가진다. **세션 Audit**은 자식 Goal이 없는 Goal의 작업만 검사한다. **상위 세션 Audit**은 자식 Goal이 있는 비허브 Goal의 자기 작업과 직계 자식 결과의 통합을 검사한다. **그룹 Audit**은 허브 Goal의 상위 세션 Audit으로, 그룹 Goal의 직계 하위 Goal의 통합을 검사한다.
 - Goal은 `parentGoalId`로 직계 자식 Goal을 가진다. 자식 Goal의 소유 세션(`sessionId`)은 부모 Goal을 만든 세션과 같을 필요가 없다(Loop 프리셋의 소유 규칙은 §3 흐름 3번). Goal→Goal→Goal 다단계를 지원하며 순환은 금지한다. 자식 Goal이 없으면 세션 Audit, 있으면 상위 세션 Audit 대상이다.
 - 상위 세션·그룹 Audit은 직계 자식 Goal이 모두 `complete`이고 최신 Audit이 `approved` 또는 `skipped`일 때만 시작할 수 있다. 자식 Audit이 하위 계층을 정산하므로 부모는 직계 자식만 확인한다. 감사 에이전트가 통합 감사를 생략할 수 있고, 생략하면 부모 Goal은 `complete`가 되며 사유·시각·판단 주체를 남긴다.
 - 그룹 Audit 대상은 그룹 Goal을 `parentGoalId`로 가리키는 직계 하위 Goal로 한정한다. 판정은 `parentGoalId`만 보고 하위 Goal의 소유 세션은 보지 않는다(`packages/harness/src/policy/audit-policy.ts` `requiresGroupAudit`). 다른 Goal은 대상이 아니며, 이런 하위 Goal이 하나도 없으면 그룹 Audit을 만들지 않는다.
@@ -520,7 +520,7 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 | Loop 정의 | Goal 하나를 측정값 또는 Audit 기준으로 반복하는 실행 단위. 회차는 1회 반복, 주기는 허브가 항목을 통합하고 다음 항목으로 넘어가는 단위. |
 | Loop 측정 | 측정값은 선택. 없으면 Audit 승인만 품질 기준으로 쓰고 상한은 적용한다. 측정값은 하네스가 기록한다. |
 | Loop 종료 | 측정 목표 달성·Audit 승인·최대 회차/시간/토큰·중지. 거부 시 상한 내 계속, 상한 소진 시 Loop `stopped`·Goal `paused`(`loop_bounds`). |
-| Audit 주체 | 세션 Audit은 해당 세션 작업만, 상위 세션 Audit은 자기 작업과 직계 자식 결과를, 그룹 Audit은 그룹 Goal이 만든 세션의 하위 Goal Audit 승인 후 통합 결과를 검사한다. |
+| Audit 주체 | 세션 Audit은 해당 세션 작업만, 상위 세션 Audit은 자기 작업과 직계 자식 결과를, 그룹 Audit은 그룹 Goal의 직계 하위 Goal Audit 승인 후 통합 결과를 검사한다(대상은 §10.4). |
 | Audit 범위 | 대상과 관련된 워크트리를 읽기 전용으로 검사한다. 소스·설정·의존성을 수정하는 쓰기 도구는 비활성이고, 테스트·측정 명령은 실행할 수 있다. |
 | Audit verdict | `approved`, `rejected`, `impossible`, `error`. error는 verdict가 아니라 인프라 실패다. |
 | Audit 결과 처리 | 승인→complete, 거부→active+실패 조건, 불가능→aborted, 오류→paused. 허브 Goal 거부 시 보완 항목을 만들어 계속한다. |
@@ -617,8 +617,8 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 - [x] [보장] Goal은 Audit 승인으로만 `complete`가 되고, 승인 없는 Goal은 List 다음 항목을 활성화하지 않는다. — 근거: packages/harness/src/policy/goal-policy.ts, packages/harness/src/cli.ts(goal complete), [[2026-11-25]]
 - [x] [보장] 자식 Goal이 없는 세션 Goal 완료를 주장하면 세션 Audit이 만들어지고, 그 세션의 Audit 탭에 표시된다. 보드·사이드바에는 독립 Audit 카드가 없고, 계보의 감사 세션은 `Audit` 배지가 붙은 자식 세션으로 표시된다. — 근거: packages/harness/src/policy/audit-gate.test.ts(requiresSessionAudit), src/main/harness/audit-run.ts, [[2026-11-25]]
 - [x] [보장] 자식 Goal이 있는 세션 Goal은 직계 자식 Goal의 Audit이 모두 승인·생략된 뒤 상위 세션 Audit을 시작하고, 자기 작업과 자식 결과를 통합 검사한다. 감사 에이전트가 생략하면 상위 Goal은 complete가 되며 사유가 남는다. — 근거: packages/harness/src/policy/audit-gate.test.ts(부모 감사 게이트), [[2026-11-25]]
-- [x] [보장] 그룹 Audit은 그룹 Goal이 만든 세션에서 진행된 직계 하위 Goal의 최신 Audit이 모두 승인·생략된 뒤에만 시작할 수 있고, 감사 에이전트가 생략하면 그룹 Goal은 complete가 되며 생략 사유가 남는다. — 근거: packages/harness/src/policy/audit-gate.test.ts(그룹 감사 판정), [[2026-11-25]]
-- [x] [보장] 그룹 Goal이 만든 세션에서 진행된 하위 Goal이 없으면 그룹 Audit을 실행하지 않는다. — 근거: packages/harness/src/policy/audit-policy.ts(requiresGroupAudit), audit-gate.test.ts, [[2026-11-25]]
+- [x] [보장] 그룹 Audit은 그룹 Goal의 직계 하위 Goal(`parentGoalId`)의 최신 Audit이 모두 승인·생략된 뒤에만 시작할 수 있고, 감사 에이전트가 생략하면 그룹 Goal은 complete가 되며 생략 사유가 남는다. — 근거: packages/harness/src/policy/audit-gate.test.ts(그룹 감사 판정), [[2026-11-25]]
+- [x] [보장] 그룹 Goal을 `parentGoalId`로 가리키는 하위 Goal이 없으면 그룹 Audit을 실행하지 않는다. — 근거: packages/harness/src/policy/audit-policy.ts(requiresGroupAudit), audit-gate.test.ts, [[2026-11-25]]
 - [x] [보장] Audit은 읽기 전용이며 쓰기 도구 호출이 거부된다. 테스트·측정 명령은 실행할 수 있고, 감사 중 워크트리가 바뀌면 verdict 없이 `error`로 끝난다. — 근거: packages/harness/src/policy/audit-policy.ts(auditWriteRefused), [[2026-11-25]]
 - [x] [보장] Goal이 `auditing`이면 소유 세션의 새 작업이 거부되고, Audit은 시작 시 커밋 해시를 고정한다. — 근거: packages/harness/src/policy/audit-policy.ts(auditWriteRefused·pinCommit), [[2026-11-25]]
 - [x] [보장] Audit 거부 시 Goal이 `active`로 돌아가 실패 조건이 표시되고, 상한이 남은 Loop는 계속된다. — 근거: packages/harness/src/policy/audit-policy.ts(applyAuditVerdict), [[2026-11-25]]

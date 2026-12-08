@@ -56,7 +56,7 @@ tags: []
 | Audit 세션 | 감사를 수행하는 읽기 전용 실행 단위. 작업 세션과 분리되며, 보드의 독립 카드가 아니라 세션 또는 허브 Audit 탭과 이력에 남는다. 세션 계보에서는 자식 세션으로 표시되고 `Audit` 배지가 붙는다. | [[SPEC-hub-orchestration]] |
 | 세션 Audit | 자식 Goal이 없는 세션 Goal 완료 주장 시 그 세션에서 작업한 내용만 검사하는 Audit. | [[SPEC-hub-orchestration]] |
 | 상위 세션 Audit | 자식 Goal이 있는 비허브 세션의 Goal을 검사하는 Audit. 직계 자식 Goal의 Audit이 모두 승인·생략된 뒤 자기 작업과 자식 결과의 통합을 검사하며, 감사 에이전트가 생략할 수 있다. 생략하면 상위 Goal은 완료된다. | [[SPEC-hub-orchestration]] |
-| 그룹 Audit | 그룹 Goal이 만든 세션에서 진행된 직계 하위 Goal의 Audit이 모두 승인·생략된 뒤 허브 Goal의 통합 결과를 검사하는 상위 세션 Audit. 해당 하위 Goal이 없으면 실행하지 않으며, 감사 에이전트가 생략할 수 있다. 생략하면 그룹 Goal은 완료된다. | [[SPEC-hub-orchestration]] |
+| 그룹 Audit | 그룹 Goal의 직계 하위 Goal(`parentGoalId`로 가리키는 Goal)의 Audit이 모두 승인·생략된 뒤 허브 Goal의 통합 결과를 검사하는 상위 세션 Audit. 하위 Goal이 없으면 실행하지 않으며, 감사 에이전트가 생략할 수 있다. 생략하면 그룹 Goal은 완료된다. | [[SPEC-hub-orchestration]] |
 | 게이트 | 상위 세션·그룹 Audit을 시작할 수 있는지 직계 자식 Goal의 승인·생략 수로 판정하는 조건. 앱은 `시작 가능 · 2/2 세션 승인` 처럼 표시한다. | [[SPEC-hub-orchestration]] |
 | 완료 조건 | Goal이 완료됐다고 판정하는 데 필요한 조건. 하나 이상이어야 하며, Audit이 조건별 증거와 통과/실패를 기록한다. | [[SPEC-hub-orchestration]] |
 | 유효 하위 Goal | 허브 항목의 `childGoalIds` 중 재시도로 대체되지 않은 Goal. `supersededByGoalId`가 있는 Goal은 빠진다. | [[SPEC-hub-orchestration]] |
