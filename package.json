@@ -21,7 +21,8 @@
     "scenario:audit-chain": "node scripts/scenario-audit-chain.mjs",
     "smoke:resume": "node scripts/smoke-resume.mjs",
     "scenario:audit-order": "node scripts/scenario-audit-order.mjs",
-    "scenario:bots": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-bots.mjs"
+    "scenario:bots": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-bots.mjs",
+    "check:scenario-project": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-scenario-project.mjs"
   },
   "dependencies": {
     "react": "19.3.1",
