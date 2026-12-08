@@ -203,8 +203,8 @@ test('프로젝트 그룹 허브는 정리 전에 묻지 않는다: 결정 23 �
   assert.ok(botSystemPrompt(makeBot()).includes('정리(삭제)는 하기 전에 `ask` 로 묻는다'));
 });
 
-test('봇·프로젝트 허브·역할 세션 지시문에는 명령 인자 따옴표 규칙이 있다(검토 04c R-13)', () => {
-  for (const text of [botSystemPrompt(makeBot()), hubSystemPrompt(makeProjectHub()), roleSystemPrompt(makeRole())]) {
+test('봇·프로젝트 허브·프로젝트 없음 허브·역할 세션 지시문에는 명령 인자 따옴표 규칙이 있다(검토 04c R-13, AX-10)', () => {
+  for (const text of [botSystemPrompt(makeBot()), hubSystemPrompt(makeProjectHub()), hubSystemPrompt(makeContext()), roleSystemPrompt(makeRole())]) {
     assert.ok(text.includes('명령 인자(--text·--prompt·--value 등)는 큰따옴표로 감싼다'), '따옴표 규칙 누락');
     assert.ok(text.includes('셸이 해석해 내용이 달라진다'), '이유 누락');
   }
@@ -264,25 +264,54 @@ test('프로젝트 그룹 Loop 지시문은 세션을 먼저 만들고 하위 Go
   const loopAt = text.indexOf('loop --session <세션 id> --goal <하위 Goal id>');
   assert.ok(sessionAt >= 0 && goalAt >= 0 && loopAt >= 0, '세션 소유 하위 Goal·Loop 안내 누락');
   assert.ok(sessionAt < goalAt && goalAt < loopAt, 'create-session → 하위 Goal → Loop 순서여야 한다');
+  // command 는 pending 으로 시작해 앱이 처리한 뒤 result 가 채워진다 — 출력 id 로 그 command 하나를 조회하고 pending 이면 기다리게 한다.
+  const showAt = text.indexOf('show --group <그룹 id> --type command --id <command id>');
+  assert.ok(showAt >= 0, 'command id 로 조회하는 안내 누락');
+  assert.ok(sessionAt < showAt && showAt < goalAt, 'create-session 결과 조회가 하위 Goal 생성보다 먼저여야 한다');
+  assert.ok(/status 가 pending 이면 [^.]*기다/.test(text), 'pending 이면 기다리라는 안내 누락');
   assert.ok(text.includes('say --to <세션 id>'), '세션에 하위 Goal id·Loop id 를 say 로 넘기는 안내 누락');
 });
 
 test('프로젝트 없음 Loop 지시문은 하위 Goal·Loop 를 허브 소유로 만들고 역할 지시에 CLI·그룹 id·하위 Goal id·Loop id 를 적게 한다(AX-10, 결정 1)', () => {
   const text = presetInstruction('loop', false).join('\n');
   assert.ok(!text.includes('--session <세션 id>'), '세션 id 를 모르는 그룹인데 세션 소유로 만들게 한다');
-  assert.ok(text.includes('`node "<cli 경로>"`'), '역할 지시에 적을 CLI 호출 형태 누락');
-  assert.ok(text.includes('그룹 id, 그 조합의 하위 Goal id·Loop id'), '역할 지시에 적을 id 목록 누락');
+  // 역할 지시는 `--prompt "…"` 안에 들어가므로 그 안의 CLI 경로는 큰따옴표 없이 작은따옴표로 적게 한다.
+  assert.ok(text.includes("`node '<cli 경로>'`"), '역할 지시에 적을 CLI 호출 형태(작은따옴표 경로) 누락');
+  assert.ok(!text.includes('`node "<cli 경로>"`'), '큰따옴표 경로를 --prompt 안에 적게 한다');
+  assert.ok(text.includes('그룹 id, 그 조합의 하위 Goal id·Loop id, 허브 세션 id'), '역할 지시에 적을 id 목록 누락');
+  // 프로젝트 없음 세션은 허브 id 를 모르므로 허브 bash 의 PI_SESSION_ID 로 알려 주고 그 id 로 보고하게 한다.
+  assert.ok(text.includes('echo $PI_SESSION_ID'), '허브 세션 id 를 확인하는 방법 누락');
+  assert.ok(text.includes('say --to <허브 세션 id>'), '세션이 허브 id 로 보고하는 안내 누락');
 });
 
-test('Loop 세션 규칙은 loop measure 의 --group·--value 와 goal complete 의 --group 을 적고 셸에서 깨질 글자가 없다(AX-10)', () => {
+test('Loop 세션 규칙은 loop measure 의 --group·--value 와 audit start 로 완료를 주장하게 하고 goal complete 는 시키지 않으며 셸에서 깨질 글자가 없다(AX-10)', () => {
   for (const projectGroup of [false, true]) {
     const text = presetInstruction('loop', projectGroup).join('\n');
     // 세션 규칙은 허브가 세션에 보내는 --text·--prompt 에 그대로 넣는 한 문장이다(문장 끝은 줄 끝).
     const rule = /세션 규칙: [^\n]*/.exec(text)?.[0] ?? '';
     assert.ok(rule.includes('loop measure --group <그룹 id> --loop <Loop id> --value <측정값>'), `${projectGroup}: loop measure 안내 누락`);
-    assert.ok(rule.includes('goal complete --group <그룹 id> --id <하위 Goal id>'), `${projectGroup}: goal complete 안내 누락`);
-    assert.ok(rule.includes('Audit 승인 기록이 없으면 거부'), `${projectGroup}: Audit 승인 필요 안내 누락`);
+    assert.ok(rule.includes('audit start --group <그룹 id> --goal <하위 Goal id>'), `${projectGroup}: audit start 안내 누락`);
+    assert.ok(!rule.includes('goal complete --group'), `${projectGroup}: 세션이 goal complete 를 직접 하게 한다(승인 기록이 없어 거부된다)`);
     assert.ok(!/["`$!]/.test(rule), `${projectGroup}: 세션 규칙에 셸이 해석하는 글자가 있다`);
+  }
+});
+
+// 완료 경로(SPEC-hub-orchestration §10.1·§10.4): 세션이 audit start 로 주장 → 허브가 audit finish 로 판정 → 승인이면 허브가 goal complete.
+test('Loop 프리셋 허브 지시는 세션 완료 알림 뒤 audit finish 로 판정하고 그다음 goal complete 로 닫게 한다(AX-10)', () => {
+  for (const projectGroup of [false, true]) {
+    const text = presetInstruction('loop', projectGroup).join('\n');
+    const finishAt = text.indexOf('audit finish --group <그룹 id> --goal <하위 Goal id> --verdict approved');
+    const completeAt = text.indexOf('goal complete --group <그룹 id> --id <하위 Goal id>');
+    assert.ok(finishAt >= 0, `${projectGroup}: audit finish 판정 안내 누락`);
+    assert.ok(completeAt >= 0, `${projectGroup}: 허브의 goal complete 안내 누락`);
+    assert.ok(finishAt < completeAt, `${projectGroup}: audit finish 가 goal complete 보다 먼저여야 한다`);
+  }
+});
+
+test('허브 명령 목록에 audit start·audit finish 가 있다(AX-10)', () => {
+  for (const hub of [hubSystemPrompt(makeContext()), hubSystemPrompt(makeProjectHub())]) {
+    assert.ok(hub.includes('audit start --goal <goalId>'), 'audit start 안내 누락');
+    assert.ok(hub.includes('audit finish --goal <goalId> --verdict'), 'audit finish 안내 누락');
   }
 });
 

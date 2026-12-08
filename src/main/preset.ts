@@ -79,18 +79,26 @@ const LOOP_COMBO_STEP = '그다음 프론트엔드·백엔드 × 성능·보안�
 const loopStep = (sessionFlag: string) =>
   `출력 \`ok goal <id> …\` 의 id 로 Loop 를 만든다(\`loop ${sessionFlag}--goal <하위 Goal id> --target "<목표>" --measure "<측정 명령>"\`).`;
 /**
+ * 완료 판정(허브). 세션이 완료를 알리면 허브가 audit finish 로 판정하고 승인이면 goal complete 로 닫는다(SPEC-hub-orchestration §10.1·§10.4).
+ * `goal complete` 는 Audit 승인 기록이 없으면 거부되고(audit-required), 다른 세션(허브)이 세션 소유 Goal 을 판정·완료할 수 있다(CLI 실측).
+ * 세션 규칙 앞에 둔다 — 세션 규칙은 허브가 세션에 그대로 보내는 문장이라 이 문장의 큰따옴표가 섞이면 안 된다.
+ */
+const LOOP_JUDGE_STEP =
+  '세션이 완료를 알리면(say) 허브는 결과를 확인하고 `audit finish --group <그룹 id> --goal <하위 Goal id> --verdict approved --summary "<근거>"` 로 판정한다(거부는 `--verdict rejected` 이고 사유를 세션에 say 로 알린다). 승인이면 `goal complete --group <그룹 id> --id <하위 Goal id>` 로 완료한다.';
+/**
  * 세션 규칙. 허브가 세션에 보내는 `--text`·`--prompt` 에 그대로 넣으므로 큰따옴표·백틱·`$`·`!` 를 쓰지 않는다(QUOTING_LINE).
- * `loop measure` 는 --group 과 --value 가 필수고, `goal complete` 는 Audit 승인 기록이 없으면 거부된다(audit-required).
+ * 세션은 완료를 `audit start` 로 주장한다(Goal 이 auditing 이 되어 소유 세션의 쓰기가 막힌다). 판정·완료는 허브가 한다.
  */
 const LOOP_SESSION_RULE =
-  '세션 규칙: 새 Goal·Loop 를 만들지 않고 받은 하위 Goal 로 일한다. 회차마다 loop measure --group <그룹 id> --loop <Loop id> --value <측정값> 으로 측정값을 기록한다. 마치면 허브에 say 로 보고한다. 완료 주장은 goal complete --group <그룹 id> --id <하위 Goal id> 인데 Audit 승인 기록이 없으면 거부되므로, 거부되면 허브에 보고한다.';
+  '세션 규칙: 새 Goal·Loop 를 만들지 않고 받은 하위 Goal 로 일한다. 회차마다 loop measure --group <그룹 id> --loop <Loop id> --value <측정값> 으로 측정값을 기록한다. 일을 마치면 audit start --group <그룹 id> --goal <하위 Goal id> 로 완료를 주장한 다음 허브에 say 로 알린다. 감사 중에는 쓰기가 막히고, goal complete 는 허브가 하므로 직접 하지 않는다.';
 
 const LOOP_STEP_NO_PROJECT = [
   LOOP_HUB_GOAL_STEP,
   LOOP_COMBO_STEP,
   '(a) 하위 Goal 을 만든다(`goal --parent-goal <허브 Goal id> --objective "<조합 목표>" --check "<완료 조건>"`).',
   `(b) ${loopStep('')}`,
-  '(c) 워크트리·세션을 붙인다(`orca worktree create … --prompt`). 세션은 시스템 지시를 받지 않으니 `--prompt` 의 역할 지시에 하네스 CLI 호출 형태(허브 시스템 지시의 상태 기록 규칙에 적힌 `node "<cli 경로>"`), 그룹 id, 그 조합의 하위 Goal id·Loop id 와 아래 세션 규칙 문장을 적는다.',
+  '(c) 워크트리·세션을 붙인다(`orca worktree create … --prompt`). 세션은 시스템 지시를 받지 않으니 `--prompt` 의 역할 지시에 아래를 적는다: 하네스 CLI 호출 형태, 그룹 id, 그 조합의 하위 Goal id·Loop id, 허브 세션 id 와 아래 세션 규칙 문장. 역할 지시는 `--prompt` 의 큰따옴표 안에 들어가므로 지시 안의 CLI 호출에는 큰따옴표를 쓰지 않는다. 허브 시스템 지시의 상태 기록 규칙에 적힌 node 명령에서 경로만 작은따옴표로 바꿔 `node \'<cli 경로>\'` 로 적는다. 허브 세션 id 는 허브 bash 에서 `echo $PI_SESSION_ID` 로 확인한 실제 값이고, 세션은 그 id 로 `say --to <허브 세션 id>` 보고한다.',
+  LOOP_JUDGE_STEP,
   LOOP_SESSION_RULE,
 ].join(' ');
 
@@ -98,10 +106,11 @@ const LOOP_STEP_PROJECT = [
   LOOP_HUB_GOAL_STEP,
   LOOP_COMBO_STEP,
   '(a) 세션을 먼저 만든다(`command --action create-session`). `--prompt` 에는 맡을 조합과 일의 내용만 적는다.',
-  '(b) `show --group <그룹 id> --type command` 의 command 레코드 result 에 남은 `session=<세션 id> …` 에서 세션 id 를 읽는다(status 가 failed 이면 result 의 사유를 고쳐 다시 요청한다).',
+  '(b) (a) 의 출력 `ok command <command id> …` 의 id 로 `show --group <그룹 id> --type command --id <command id>` 를 조회한다. status 가 pending 이면 앱이 처리할 때까지 기다렸다가 다시 조회하고, done 이면 result 의 `session=<세션 id> …` 에서 세션 id 를 읽고, failed 이면 result 의 사유를 고쳐 다시 요청한다.',
   '(c) 그 세션 소유의 하위 Goal 을 만든다(`goal --session <세션 id> --parent-goal <허브 Goal id> --objective "<조합 목표>" --check "<완료 조건>"`).',
   `(d) ${loopStep('--session <세션 id> ')}`,
   '(e) 세션은 (a) 의 첫 지시로 이미 일을 시작했을 수 있으니 `say --to <세션 id> --text "<내용>"` 으로 하위 Goal id·Loop id 와 아래 세션 규칙 문장을 보낸다. 그룹 id 와 두 id 는 실제 값으로 바꿔 넣는다.',
+  LOOP_JUDGE_STEP,
   LOOP_SESSION_RULE,
 ].join(' ');
 
@@ -238,6 +247,7 @@ function projectHubSystemPrompt(ctx: HubContext, project: ProjectHubContext): st
     'show: 현재 하네스 상태를 JSON 으로 출력한다. --type <종류> --status <상태> --id <id> 를 주면 맞는 레코드 배열만 출력한다.',
     'say: 세션 사이 메시지는 --from <sessionId> --to <sessionId> --text "<내용>" (그룹 범위의 --to 는 세션 id). 사용자에게는 --to 사용자.',
     'list / loop / todo / audit: 각각 생성 명령이다 (list --title, loop --goal --target --measure, todo --text, audit --goal --verdict).',
+    'audit 는 단계로도 쓴다: audit start --goal <goalId> 로 감사를 시작하고, audit finish --goal <goalId> --verdict approved|rejected|impossible --summary "<근거>" 로 판정한다.',
     'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session --target <id> [--value "<새 이름>"].',
     helpLine(cli),
     '',
@@ -274,6 +284,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '## 상태 기록 규칙',
     '상태(goal·list·loop·todo·audit·ask·say·command)는 반드시 CLI 로만 기록한다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',
     `  node "${ctx.cliPath}" <command> --group ${ctx.groupId} --writer hub ...`,
+    QUOTING_LINE,
     '',
     '## 사용 가능한 명령',
     'goal: 목표 생성은 --objective "<목표>" [--check "<완료 조건>" ...], 완료 주장은 "goal complete --id <goalId> [--summary "<요약>"]" 로 한다.',
@@ -281,6 +292,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
     'show: 현재 하네스 상태를 JSON 으로 출력한다. --type <종류> --status <상태> --id <id> 를 주면 맞는 레코드 배열만 출력한다.',
     'say: 에이전트 메시지는 --from <sessionId> --to <sessionId> --text "<내용>".',
     'list / loop / todo / audit: 각각 생성 명령이다 (list --title, loop --goal --target --measure, todo --text, audit --goal --verdict).',
+    'audit 는 단계로도 쓴다: audit start --goal <goalId> 로 감사를 시작하고, audit finish --goal <goalId> --verdict approved|rejected|impossible --summary "<근거>" 로 판정한다.',
     'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session --target <id> [--value "<새 이름>"].',
     '',
     '## 워크트리·세션 생성',

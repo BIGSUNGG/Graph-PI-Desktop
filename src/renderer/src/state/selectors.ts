@@ -152,8 +152,43 @@ export function topAttention(slots: readonly SlotState[]): SlotState | null {
  * 하위 Goal(`parentGoalId`)은 소유자가 허브 세션이어도 그룹 Goal 이 아니다 — 프로젝트 없음 그룹의 Loop 프리셋은
  * 세션 id 를 몰라 하위 Goal 을 허브 소유로 만든다(AX-10, 사용자 결정 2026-12-08).
  */
-export function isTopLevelGoal(goal: GoalRecord): boolean {
+function isTopLevelGoal(goal: GoalRecord): boolean {
   return goal.parentListItemId === null && goal.parentGoalId === null;
+}
+
+/**
+ * 인스펙터가 보여 줄 Goal. 허브 스코프는 허브 세션 소유 최상위 Goal(`isTopLevelGoal`)만 고르고, 하위 Goal 은 허브 소유여도 고르지 않는다.
+ * 감사 중·사유 있는 일시정지 > 진행 > 그 밖, 같은 순위에서는 최신 `updatedAt`.
+ */
+export function pickGoal(input: {
+  goals: readonly GoalRecord[];
+  sessionId: string | null;
+  hubSessionId: string | null;
+  isHub: boolean;
+}): GoalRecord | null {
+  const strict = input.isHub
+    ? input.goals.filter(
+        (goal) =>
+          isTopLevelGoal(goal) &&
+          input.hubSessionId !== null &&
+          goal.sessionId === input.hubSessionId,
+      )
+    : input.goals.filter((goal) => goal.sessionId === input.sessionId);
+  // 허브 세션의 Goal 을 못 찾으면 부모 없는 Goal 로 넓힌다(기존 동작 유지).
+  const scoped =
+    strict.length > 0 || !input.isHub
+      ? strict
+      : input.goals.filter(isTopLevelGoal);
+  // 감사 중이거나 사유가 있는 일시정지는 사용자가 먼저 봐야 하므로 활성 Goal 보다 앞에 둔다(수용기준 45).
+  const attention = scoped.filter(
+    (goal) => goal.status === 'auditing' || (goal.status === 'paused' && goal.pauseReason !== null),
+  );
+  const active = scoped.filter((goal) => goal.status === 'active');
+  const pool = attention.length > 0 ? attention : active.length > 0 ? active : scoped;
+  return pool.reduce<GoalRecord | null>(
+    (latest, goal) => (latest === null || goal.updatedAt > latest.updatedAt ? goal : latest),
+    null,
+  );
 }
 
 export function latestGoalOf(goals: readonly GoalRecord[]): GoalRecord | null {
