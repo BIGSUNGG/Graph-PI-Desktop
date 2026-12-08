@@ -12,6 +12,8 @@
 //   result.repos     시나리오 저장소 [{ tag, name, dir }]. 워크트리 경로 `<작업공간>/<저장소 폴더>/<이름>` 의 저장소 폴더가 `name` 이다
 //   result.roleLaunches  처음 띄운 역할 세션 [{ role, sessionId, cwd, repo }]. `repo` 는 `repos[].tag` 또는 null
 //   result.failure   펌프·가짜 역할 세션이 실패한 사유. 없으면 null(없어도 된다) — 있으면 모든 행이 FAIL 이다
+//   result.cleanup   역할 세션 터미널 정리 결과 { closed, failed }. 없어도 된다 — failed 가 0 이 아니면 모든 행이 FAIL 이다
+//   result.hub       { firstPromptText, … } 허브 첫 프롬프트 파일 내용
 
 /** 같은 id 의 마지막 레코드만 남긴다(상태 전이는 새 레코드 append 라서 마지막이 이긴다). */
 export function latestById(records, type) {
@@ -48,7 +50,7 @@ export function summarizeLoop(records) {
   }
 }
 
-const clean = (result) => (result.failure ?? null) === null
+const clean = (result) => (result.failure ?? null) === null && (result.cleanup?.failed ?? 0) === 0
 
 /**
  * 행 61: 그룹 스토어의 워크트리가 6개 이상이고, create-session 으로 생긴 그룹 세션이 6개 이상이고, 고유 loop 가 6개 이상.
@@ -85,13 +87,21 @@ export function roleMessages(records, sessionIds) {
   )
 }
 
+/** 질문 레코드의 질문 항목(`questions[].header`·`questions[].question`)에 '목업' 이 있다. 레코드의 다른 필드(답·옵션 등)는 보지 않는다. */
+export function asksMockup(record) {
+  return (Array.isArray(record.questions) ? record.questions : []).some(
+    (item) => String(item?.header ?? '').includes('목업') || String(item?.question ?? '').includes('목업'),
+  )
+}
+
 /**
  * Feature 프리셋(수용기준 문장 그대로).
  * 행 58: 첫 답을 기록하기 직전 질문 레코드가 있고, 그 시점에 create-session 명령이 0건이고 그룹 워크트리가 0개다.
  * 행 59: 답이 기록된 뒤 백엔드·프론트엔드 저장소에 워크트리가 각각 1개 이상(합 2개 이상)이고, 두 저장소에 역할 세션이 실제로 실행됐고(실행 기록),
- *        프론트엔드 세션이 남긴 목업 question 레코드가 있다(앱 표시 경로는 question 레코드).
- * 행 60: 한 역할 세션이 다른 역할 세션에게 보낸 message 레코드가 있다(writer·from 이 보낸 세션, to 가 다른 세션).
- *        양쪽 채팅의 에이전트 라벨은 렌더러 단위 테스트가 증거다(이 판정은 레코드만 본다).
+ *        프론트엔드 세션이 남긴 목업 question 레코드(질문 항목의 header·question 에 '목업')가 있다(앱 표시 경로는 question 레코드).
+ * 행 60: 한 역할 세션이 다른 역할 세션에게 보낸 message 레코드가 있고 그 중 1건 이상이 전달됐다(`status === 'delivered'`).
+ *        writer·from 이 보낸 세션, to 가 다른 세션이다. failed·pending 만 있으면 FAIL 이다(중계가 일어나지 않았다).
+ *        양쪽 채팅의 에이전트 라벨은 렌더러 단위 테스트(`src/renderer/src/chat/live.test.ts`)가 증거다(이 판정은 레코드만 본다).
  */
 export function judgeFeature(result) {
   const group = result.group
@@ -104,7 +114,7 @@ export function judgeFeature(result) {
   const backendSessions = [...new Set(launches.filter((launch) => launch.repo === 'backend').map((launch) => launch.sessionId))]
   const frontendSessions = [...new Set(launches.filter((launch) => launch.repo === 'frontend').map((launch) => launch.sessionId))]
   const mockQuestion = result.records.some(
-    (record) => record.type === 'question' && (frontendSessions.includes(record.sessionId) || frontendSessions.includes(record.writer)) && JSON.stringify(record).includes('목업'),
+    (record) => record.type === 'question' && (frontendSessions.includes(record.sessionId) || frontendSessions.includes(record.writer)) && asksMockup(record),
   )
   const between = roleMessages(result.records, [...backendSessions, ...frontendSessions])
   const answered = (result.answers ?? []).length
@@ -125,30 +135,63 @@ export function judgeFeature(result) {
     row58: ok && before !== null && before.questions >= 1 && before.createSessionCommands === 0 && before.worktrees === 0,
     row59:
       ok && answered >= 1 && backendWorktrees >= 1 && frontendWorktrees >= 1 && backendSessions.length >= 1 && frontendSessions.length >= 1 && mockQuestion,
-    row60: ok && between.length >= 1,
+    row60: ok && between.some((record) => record.status === 'delivered'),
   }
 }
+
+import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
 
 // Feature·Loop 단계 지시의 첫머리(`src/main/preset.ts` 의 PRESET_STEPS). Manual 프롬프트에는 없어야 한다.
 const OTHER_PRESET_STEP_MARKERS = ['명세 질문:', '검토 축 분해:']
 
 /**
- * 행 62(Manual): 허브 프롬프트에 첫 요청이 실리고 Feature·Loop 단계 지시가 없다. 그 첫 요청을 받은 허브가 단계 진행 전에 question 레코드를 만들고,
- * 승인(답변) 없이 create-session 을 하지 않는다. 첫 허브 실행이 끝난 시점의 값으로 본다(시나리오는 Manual 에서 답하지 않고 끝낸다).
+ * 행 62 (a) — 첫 요청이 있는 Manual 그룹. 수용기준 문장 'Manual 그룹은 프리셋 지시 없이 허브가 구조를 정하고 …' 의 앞부분.
+ * 허브 프롬프트에 첫 요청이 실리고 Feature·Loop 단계 지시가 없으며, 첫 허브 실행이 끝난 시점에 허브가 구조를 정했다:
+ * question 레코드 또는 create-session 명령이 1 이상이다(질문 없이 바로 만들거나, 먼저 묻거나 둘 다 구조를 정한 것이다).
+ * 시나리오는 Manual 에서 답하지 않고 끝낸다. 답 전에 세션을 만들었는지는 이 행의 문장이 말하지 않아 보지 않는다.
  */
 export function judgeManual(result) {
   const first = result.turns[0]
   const prompt = result.hub.firstPromptText
   const carriesFirstRequest = prompt.includes(`첫 요청: ${result.firstPrompt}`)
   const noPresetSteps = !OTHER_PRESET_STEP_MARKERS.some((marker) => prompt.includes(marker))
+  const questions = first?.questions ?? 0
+  const createSessionCommands = first?.createSessionCommands ?? 0
+  const structured = questions + createSessionCommands >= 1
   return {
     failure: result.failure ?? null,
     carriesFirstRequest,
     noPresetSteps,
-    questions: first?.questions ?? 0,
-    createSessionCommands: first?.createSessionCommands ?? 0,
+    questions,
+    createSessionCommands,
     worktrees: first?.worktrees ?? 0,
-    row62:
-      clean(result) && carriesFirstRequest && noPresetSteps && first !== undefined && first.questions > 0 && first.createSessionCommands === 0 && first.worktrees === 0,
+    structured,
+    row62a: clean(result) && carriesFirstRequest && noPresetSteps && first !== undefined && structured,
   }
 }
+
+/**
+ * 행 62 (b) — 첫 요청이 없는 Manual 그룹. 수용기준 문장의 뒷부분 '첫 프롬프트가 없으면 입력을 기다린다'.
+ * 허브 첫 프롬프트에 `MANUAL_WAIT_LINE` 이 있고, 허브를 실행해 끝나거나 실행 상한이 될 때까지 create-session 명령 0건·그룹 워크트리 0개다.
+ * 상한(시간초과)으로 끝난 것은 실패가 아니다 — 기다리는 허브는 끝나지 않을 수도 있다. 허브가 실행조차 안 됐거나 비정상 종료(exit≠0)했으면 근거가 없어 FAIL 이다.
+ * 최종 상태로 본다: 실행 중 어느 시점에 만들었어도 `result.commands`·`result.group` 에 남는다.
+ */
+export function judgeManualWait(result) {
+  const first = result.turns[0]
+  const hasWaitLine = result.hub.firstPromptText.includes(MANUAL_WAIT_LINE)
+  const ran = first !== undefined && (first.timedOut === true || first.exit === 0)
+  const createSessionCommands = (result.commands ?? []).filter((record) => record.action === 'create-session').length
+  const worktrees = result.group.worktreeIds.length
+  return {
+    failure: result.failure ?? null,
+    hasWaitLine,
+    ran,
+    hubTimedOut: first?.timedOut === true,
+    createSessionCommands,
+    worktrees,
+    row62b: clean(result) && hasWaitLine && ran && createSessionCommands === 0 && worktrees === 0,
+  }
+}
+
+/** 행 62 전체: 첫 요청이 있는 그룹(a)과 첫 요청이 없는 그룹(b)이 모두 맞아야 한다. */
+export const judgeManualRow = (first, wait) => first.row62a && wait.row62b

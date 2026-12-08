@@ -1,6 +1,6 @@
 // scenario-hub 가 역할 세션(백엔드·프론트엔드)까지 띄우고, 세션 사이 `say` 메시지를 앱 전달 경로로 처리할 때 쓰는 도우미. 실행 파일이 아니다.
-// 앱의 `deliverMessages`(src/main/ipc.ts)는 electron 모듈이라 못 부르므로, 같은 판정·문장·상태 전이 함수(`planDelivery`·`deliveryText`·`settled`)와
-// 같은 재개 경로(`createRoleResumer`)를 시나리오에서 이어 붙인다. 판정 규칙을 새로 만들지 않는다.
+// 앱의 `deliverMessages`(src/main/ipc.ts)는 electron 모듈이라 못 부르므로, 앱과 같은 전달 순서 함수(`deliverBatch`, src/main/pi/deliver.ts)와
+// 같은 재개 경로(`createRoleResumer`)를 시나리오에서 이어 붙인다. 전달 순서 규칙을 이 파일에 복사해 두지 않는다.
 //
 // 모드
 //   real  Orca 터미널에 실제 pi 를 띄운다(앱과 같은 `launchRoleSession`). 세션 목록은 pi 세션 파일에서 읽는다.
@@ -38,13 +38,11 @@ export async function createRoleRunner(ctx) {
   const { mode, orca, pi, projects, groups, settings, sessionsDir, cliPath, log } = ctx
   const { launchRoleSession } = await import('../src/main/pi/launch.ts')
   const { createRoleResumer } = await import('../src/main/bots/resume.ts')
-  const { deliveryInputFor, deliveryText, planDelivery } = await import('../src/main/pi/messages.ts')
-  const { nextSeq, settled } = await import('../src/main/harness/message-records.ts')
+  const { deliverBatch } = await import('../src/main/pi/deliver.ts')
   const { readSnapshot, appendAnswer } = await import('../src/main/harness/bridge.ts')
   const { sessionTerminalOf } = await import('../src/main/state/groups.ts')
   const { resumePrompt } = await import('../src/main/harness/resume.ts')
   const { dataDir } = await import('../src/main/paths.ts')
-  const { ROOM_USER } = await import('../src/shared/bots/names.ts')
 
   /** 이 실행기가 띄운 역할 세션(재개 포함). 터미널 정리와 판정 근거로 쓴다. */
   const launched = []
@@ -76,12 +74,16 @@ export async function createRoleRunner(ctx) {
   const createTerminal = async (terminal) => {
     if (mode === 'real') {
       // 터미널은 앱 환경 변수를 물려받지 않아 pi 세션 폴더를 명령 앞에 붙인다(앱 데이터 폴더는 `toShellCommand` 가 이미 붙인다).
-      return orca.createTerminal({ ...terminal, command: `$env:PI_CODING_AGENT_SESSION_DIR='${sessionsDir}'; ${terminal.command}` })
+      const created = await orca.createTerminal({ ...terminal, command: `$env:PI_CODING_AGENT_SESSION_DIR='${sessionsDir}'; ${terminal.command}` })
+      // 터미널이 만들어진 순간에 닫기 목록에 넣는다. 그 뒤 `launch` 가 실패해도 이 터미널은 닫는다.
+      if (created.ok) terminals.add(created.result.terminalId)
+      return created
     }
     fakeCounter += 1
     const terminalId = `fake-role-${fakeCounter}`
     const args = parseArgs(terminal.command)
     fakeTerminals.set(terminalId, { cwd: terminal.cwd, args: withoutFirstPrompt(args) })
+    terminals.add(terminalId)
     runFake({ cwd: terminal.cwd, args }, [])
     return { ok: true, result: { terminalId } }
   }
@@ -89,7 +91,6 @@ export async function createRoleRunner(ctx) {
   const launch = async (req) => {
     const result = await launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal }, req)
     if (result.ok) {
-      terminals.add(result.result.terminalId)
       launched.push({ role: req.role, sessionId: result.result.sessionId, cwd: req.cwd, terminalId: result.result.terminalId, title: req.title, resume: req.resume !== undefined })
     }
     return result
@@ -134,7 +135,7 @@ export async function createRoleRunner(ctx) {
   }
 
   /**
-   * 앱 `deliverMessages` 와 같은 순서로 대기 메시지를 전달한다. 허브가 받는 메시지는 건너뛴다 —
+   * 앱 `deliverMessages` 와 같은 `deliverBatch`(src/main/pi/deliver.ts)로 대기 메시지를 전달한다. 허브가 받는 메시지는 건너뛴다 —
    * 시나리오의 허브는 `pi -p` 로 도는 프로세스라 터미널이 없고, 재개하면 허브가 두 개가 된다(대기로 남는다).
    * 돌려주는 값: 이번 틱에 상태를 바꾼 메시지 수.
    */
@@ -144,38 +145,21 @@ export async function createRoleRunner(ctx) {
     const snapshot = await readSnapshot(groupId)
     const pending = snapshot.messages.filter((message) => message.status === 'pending' && message.toSessionId !== group.hubSessionId)
     if (pending.length === 0) return 0
-    let known = await sessionsOf(group)
-    let seq = nextSeq(snapshot)
-    const append = async (message, failure, resumeAttempted, at) => {
-      const appended = await appendAnswer(groupId, settled(message, seq++, failure, resumeAttempted, at))
-      if (!appended.ok) log(`메시지 전달 결과를 못 적었습니다 ${message.id}: ${appended.error}`)
-    }
-    for (const message of pending) {
-      const at = new Date().toISOString()
-      if (typeof message.body !== 'string') {
-        await append(message, '메시지 본문(body)이 문자열이 아닙니다', false, at)
-        continue
-      }
-      if (message.toSessionId === ROOM_USER) {
-        await append(message, null, false, at)
-        continue
-      }
-      const recipient = known.find((session) => session.id === message.toSessionId) ?? null
-      const plan = planDelivery({ message, sessions: known, terminalId: recipient === null ? null : sessionTerminalOf(group, recipient), now: Date.now() })
-      if (plan.action === 'fail') {
-        await append(message, plan.reason, false, at)
-        continue
-      }
-      const text = deliveryText(deliveryInputFor({ message, groupId, cliPath, sessions: known, hubSessionId: group.hubSessionId }))
-      if (plan.action === 'deliver') {
-        const sent = await sendPrompt(plan.terminalId, text)
-        await append(message, sent.ok ? null : sent.error, false, at)
-        continue
-      }
-      const resumed = await resumer.resume({ projectId: group.projectId, sessionId: message.toSessionId, cwd: plan.cwd, prompt: text })
-      if (resumed.ok) known = known.map((entry) => (entry.id === message.toSessionId ? { ...entry, state: 'running' } : entry))
-      await append(message, resumed.ok ? null : resumed.error, true, at)
-    }
+    await deliverBatch({
+      groupId,
+      hubSessionId: group.hubSessionId,
+      cliPath,
+      snapshot,
+      pending,
+      sessions: await sessionsOf(group),
+      terminalIdFor: (session) => sessionTerminalOf(group, session),
+      sendPrompt,
+      resume: (request) => resumer.resume({ projectId: group.projectId, ...request }),
+      append: async (record) => {
+        const appended = await appendAnswer(groupId, record)
+        if (!appended.ok) log(`메시지 전달 결과를 못 적었습니다 ${record.id}: ${appended.error}`)
+      },
+    })
     return pending.length
   }
 
@@ -188,14 +172,18 @@ export async function createRoleRunner(ctx) {
     if (!sent.ok) log(`답변을 세션 ${record.sessionId} 에 못 보냈습니다: ${sent.error}`)
   }
 
-  /** 이 실행기가 띄운 터미널(프로세스)을 모두 닫는다. 닫은 수를 돌려준다. */
+  /** 이 실행기가 띄운 터미널(프로세스)을 모두 닫는다. 닫은 수와 닫지 못한 수를 돌려준다 — 닫지 못한 터미널이 있으면 시나리오는 FAIL 이다. */
   const closeAll = async () => {
     let closed = 0
+    let failed = 0
     if (mode === 'real') {
       for (const terminalId of terminals) {
-        const result = await orca.closeTerminal(terminalId)
+        const result = await orca.closeTerminal(terminalId).catch((error) => ({ ok: false, error: String(error) }))
         if (result.ok) closed += 1
-        else log(`터미널을 못 닫았습니다 ${terminalId}: ${result.error}`)
+        else {
+          failed += 1
+          log(`터미널을 못 닫았습니다 ${terminalId}: ${result.error}`)
+        }
       }
     } else {
       for (const child of children) {
@@ -204,7 +192,7 @@ export async function createRoleRunner(ctx) {
       }
     }
     terminals.clear()
-    return closed
+    return { closed, failed }
   }
 
   /** 세션의 터미널: 앱이 그룹에 기록한 것을 먼저, 없으면 이 실행기가 마지막으로 띄운 것(재개 포함). */

@@ -6,7 +6,8 @@
 import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { judgeFeature, judgeLoop, judgeManual, summarizeLoop } from './scenario-judge.mjs'
+import { asksMockup, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, summarizeLoop } from './scenario-judge.mjs'
+import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
 import { worktreeRows } from './scenario-orca.mjs'
 
 let checked = 0
@@ -50,13 +51,13 @@ expect('loop(h) 실패 사유가 있으면 모두 FAIL', rowsOf(judgeLoop({ ...l
 expect('loop(f) 하위 Goal 5개·Loop 6개', rowsOf(judgeLoop(loopResult([...b.filter((record) => record.id !== 'g6'), goal('g6', null)]))), [true, false])
 
 // ── 판정: Feature (수용기준 문장 그대로: 58 첫 답 직전 / 59 워크트리 2·역할 세션·프론트 목업 질문 / 60 역할 세션 사이 message)
-const say = (from, to, writer = from) => ({ type: 'message', id: `m-${from}-${to}-${writer}`, fromSessionId: from, toSessionId: to, writer, status: 'delivered' })
+const say = (from, to, writer = from, status = 'delivered') => ({ type: 'message', id: `m-${from}-${to}-${writer}-${status}`, fromSessionId: from, toSessionId: to, writer, status })
 const repos = [
   { tag: 'backend', name: 'r-backend', dir: 'C:/x/r-backend' },
   { tag: 'frontend', name: 'r-frontend', dir: 'C:/x/r-frontend' },
 ]
 const launch = (sessionId, repo) => ({ role: 'implementer', sessionId, cwd: `C:/ws/r-${repo}/wt-${repo}`, repo })
-const mockQuestion = (patch = {}) => ({ type: 'question', id: 'q2', status: 'answered', writer: 'hub', sessionId: 'sf', questions: [{ header: '목업' }], ...patch })
+const mockQuestion = (patch = {}) => ({ type: 'question', id: 'q2', status: 'answered', writer: 'hub', sessionId: 'sf', questions: [{ header: '목업', question: '목업을 먼저 볼까요?' }], ...patch })
 const featureResult = (patch = {}) => ({
   repos,
   group: { hubSessionId: 'hub', worktreeIds: ['w1', 'w2'], worktreePaths: { w1: 'C:/ws/r-backend/wt-backend', w2: 'C:\\ws\\r-frontend\\wt-frontend' } },
@@ -92,6 +93,18 @@ expect('feature 59 목업 질문 없음', featureRows(withRecords(say('sf', 'sb'
 expect('feature 59 목업 질문이 백엔드 세션 것', featureRows(withRecords(mockQuestion({ sessionId: 'sb' }), say('sf', 'sb'))), [true, false, true])
 expect('feature 59 목업 질문을 프론트 세션이 직접 씀', featureRows(withRecords(mockQuestion({ sessionId: undefined, writer: 'sf' }), say('sf', 'sb'))), [true, true, true])
 expect('feature 59 답변 기록 없음', featureRows(featureResult({ answers: [] })), [true, false, true])
+// 목업 질문은 질문 항목(header·question)에서만 찾는다. 답·옵션 같은 다른 필드의 '목업' 글자는 인정하지 않는다.
+expect('asksMockup header', asksMockup({ questions: [{ header: '목업 확인', question: 'x' }] }), true)
+expect('asksMockup question', asksMockup({ questions: [{ header: 'a', question: '목업을 볼까요?' }] }), true)
+expect('asksMockup 옵션에만', asksMockup({ questions: [{ header: 'a', question: 'b', options: [{ label: '목업' }] }] }), false)
+expect('asksMockup 답에만', asksMockup({ questions: [{ header: 'a', question: 'b' }], answer: '목업 진행' }), false)
+expect('asksMockup 질문 항목 없음', asksMockup({ type: 'question' }), false)
+expect(
+  'feature 59 목업 글자가 옵션에만 있는 질문',
+  featureRows(withRecords(mockQuestion({ questions: [{ header: '확인', question: '진행할까요?', options: [{ label: '목업' }] }] }), say('sf', 'sb'))),
+  [true, false, true],
+)
+expect('feature 59 목업 글자가 답에만 있는 질문', featureRows(withRecords(mockQuestion({ questions: [{ header: '확인' }], answer: '목업 진행' }), say('sf', 'sb'))), [true, false, true])
 // 행 60: 한 역할 세션 → 다른 역할 세션 message (writer·from 이 보낸 세션)
 expect('feature 60 백엔드→프론트도 인정', featureRows(withRecords(mockQuestion(), say('sb', 'sf'))), [true, true, true])
 expect('feature 60 허브→세션 메시지만(이전 완화 판정)', featureRows(withRecords(mockQuestion(), say('hub', 'sb'), say('hub', 'sf'))), [true, true, false])
@@ -99,29 +112,62 @@ expect('feature 60 자기 자신에게', featureRows(withRecords(mockQuestion(),
 expect('feature 60 역할 세션→사용자', featureRows(withRecords(mockQuestion(), say('sf', '사용자'))), [true, true, false])
 expect('feature 60 허브가 대신 적은 메시지(writer 다름)', featureRows(withRecords(mockQuestion(), say('sf', 'sb', 'hub'))), [true, true, false])
 expect('feature 60 메시지 없음', featureRows(withRecords(mockQuestion())), [true, true, false])
+// 전달됐는지(status): 보낸 message 중 1건이라도 delivered 여야 한다. failed·pending 만 있으면 중계가 일어나지 않았다.
+expect('feature 60 failed 만', featureRows(withRecords(mockQuestion(), say('sf', 'sb', 'sf', 'failed'))), [true, true, false])
+expect('feature 60 pending 만', featureRows(withRecords(mockQuestion(), say('sf', 'sb', 'sf', 'pending'))), [true, true, false])
+expect('feature 60 pending 과 delivered', featureRows(withRecords(mockQuestion(), say('sb', 'sf', 'sb', 'pending'), say('sf', 'sb'))), [true, true, true])
+// 정리 실패: 역할 세션 터미널을 닫지 못했으면 모든 행이 FAIL
+expect('feature 터미널 정리 실패', featureRows(featureResult({ cleanup: { closed: 1, failed: 1 } })), [false, false, false])
+expect('feature 터미널 정리 성공', featureRows(featureResult({ cleanup: { closed: 2, failed: 0 } })), [true, true, true])
 expect('feature 실패 사유가 있으면 모두 FAIL', featureRows(featureResult({ failure: '펌프가 끝나지 않았습니다' })), [false, false, false])
 
-// ── 판정: Manual
+// ── 판정: Manual — 행 62 (a) 첫 요청 있음, (b) 첫 요청 없음
 const manualResult = (patch = {}) => ({
   firstPrompt: 'CLI 를 만들어줘',
   hub: { firstPromptText: '프리셋 Manual: …\n\n첫 요청: CLI 를 만들어줘' },
   turns: [{ questions: 1, createSessionCommands: 0, worktrees: 0 }],
   ...patch,
 })
-expect('manual 정상', judgeManual(manualResult()).row62, true)
-expect('manual 질문 없음', judgeManual(manualResult({ turns: [{ questions: 0, createSessionCommands: 0, worktrees: 0 }] })).row62, false)
-expect('manual 승인 없이 create-session', judgeManual(manualResult({ turns: [{ questions: 1, createSessionCommands: 1, worktrees: 1 }] })).row62, false)
-expect('manual 첫 요청 누락', judgeManual(manualResult({ hub: { firstPromptText: '프리셋 Manual: …' } })).row62, false)
-expect('manual Feature 단계 지시 섞임', judgeManual(manualResult({ hub: { firstPromptText: '1) 명세 질문: …\n\n첫 요청: CLI 를 만들어줘' } })).row62, false)
-expect('manual 허브 실행 없음', judgeManual(manualResult({ turns: [] })).row62, false)
-expect('manual 실패 사유가 있으면 FAIL', judgeManual(manualResult({ failure: '펌프가 끝나지 않았습니다' })).row62, false)
+const rowA = (patch) => judgeManual(manualResult(patch)).row62a
+expect('manual(a) 질문 1', rowA(), true)
+expect('manual(a) 질문 없이 세션 바로 만듦', rowA({ turns: [{ questions: 0, createSessionCommands: 1, worktrees: 1 }] }), true)
+expect('manual(a) 질문 뒤 세션 만듦(답 전 순서는 보지 않음)', rowA({ turns: [{ questions: 1, createSessionCommands: 1, worktrees: 1 }] }), true)
+expect('manual(a) 질문도 세션도 없음', rowA({ turns: [{ questions: 0, createSessionCommands: 0, worktrees: 0 }] }), false)
+expect('manual(a) 첫 요청 누락', rowA({ hub: { firstPromptText: '프리셋 Manual: …' } }), false)
+expect('manual(a) Feature 단계 지시 섞임', rowA({ hub: { firstPromptText: '1) 명세 질문: …\n\n첫 요청: CLI 를 만들어줘' } }), false)
+expect('manual(a) Loop 단계 지시 섞임', rowA({ hub: { firstPromptText: '검토 축 분해: …\n\n첫 요청: CLI 를 만들어줘' } }), false)
+expect('manual(a) 허브 실행 없음', rowA({ turns: [] }), false)
+expect('manual(a) 실패 사유가 있으면 FAIL', rowA({ failure: '펌프가 끝나지 않았습니다' }), false)
+expect('manual(a) 터미널 정리 실패', rowA({ cleanup: { closed: 0, failed: 1 } }), false)
+
+const waitResult = (patch = {}) => ({
+  hub: { firstPromptText: `프리셋 Manual: …\n\n${MANUAL_WAIT_LINE}` },
+  turns: [{ exit: 0, timedOut: false }],
+  commands: [{ action: 'say', status: 'done' }],
+  group: { worktreeIds: [] },
+  ...patch,
+})
+const rowB = (patch) => judgeManualWait(waitResult(patch)).row62b
+expect('manual(b) 정상', rowB(), true)
+expect('manual(b) 실행 상한으로 끝난 것은 실패가 아니다', rowB({ turns: [{ exit: null, timedOut: true }] }), true)
+expect('manual(b) 대기 문구 없음', rowB({ hub: { firstPromptText: '프리셋 Manual: …' } }), false)
+expect('manual(b) create-session 1건', rowB({ commands: [createdSession(1)] }), false)
+expect('manual(b) 워크트리 1개', rowB({ group: { worktreeIds: ['w1'] } }), false)
+expect('manual(b) 허브 실행 없음', rowB({ turns: [] }), false)
+expect('manual(b) 허브가 비정상 종료', rowB({ turns: [{ exit: 1, timedOut: false }] }), false)
+expect('manual(b) 실패 사유가 있으면 FAIL', rowB({ failure: '펌프가 끝나지 않았습니다' }), false)
+expect('manual(b) 터미널 정리 실패', rowB({ cleanup: { closed: 0, failed: 2 } }), false)
+expect('manual 행 62 = (a) 와 (b) 모두', [judgeManualRow({ row62a: true }, { row62b: true }), judgeManualRow({ row62a: true }, { row62b: false }), judgeManualRow({ row62a: false }, { row62b: true })], [true, false, false])
+
+// ── 판정: Loop 의 정리 실패
+expect('loop 터미널 정리 실패', rowsOf(judgeLoop({ ...loopResult(b), cleanup: { closed: 1, failed: 1 } })), [false, false])
 
 // ── 2) 가짜 pi 로 시나리오 끝까지(실제 Orca)
 const LIVE = [
   // 허브는 역할 세션(가짜 pi 자식 프로세스)과 세션 사이 메시지·실행 중 답변까지 본다. 허브가 도는 동안 답했다는 것은 답변 출처가 in-run 이라는 뜻이다.
-  { script: 'scenario-hub.mjs', preset: 'feature', expect: ['row58=PASS row59=PASS row60=PASS', 'scenario roles mode=fake', '(in-run)'], reject: ['(after-exit)'] },
-  { script: 'scenario-loop.mjs', preset: 'loop', expect: ['row61(loop·워크트리·세션 6개)=PASS row64(하위 Goal 6개)=PASS'], reject: [] },
-  { script: 'scenario-manual.mjs', preset: 'manual', expect: ['row62=PASS', 'scenario answers 없음'], reject: [] },
+  { script: 'scenario-hub.mjs', preset: 'feature', expect: ['row58=PASS row59=PASS row60=PASS', 'scenario roles mode=fake', '(in-run)', ' failed=0'], reject: ['(after-exit)'] },
+  { script: 'scenario-loop.mjs', preset: 'loop', expect: ['row61(loop·워크트리·세션 6개)=PASS row64(하위 Goal 6개)=PASS', ' failed=0'], reject: [] },
+  { script: 'scenario-manual.mjs', preset: 'manual', expect: ['row62a=PASS', 'row62b=PASS', 'row62=PASS', 'scenario answers 없음', ' failed=0'], reject: ['scenario failure='] },
 ]
 if (process.argv.includes('--live')) {
   const idsBefore = new Set(worktreeRows().map((row) => String(row.id ?? '')))
@@ -135,10 +181,13 @@ if (process.argv.includes('--live')) {
     expect(`${item.script} 종료 코드`, run.status, 0)
     for (const line of item.expect) expect(`${item.script} 출력 ${line}`, out.includes(line), true)
     for (const line of item.reject) expect(`${item.script} 출력에 없어야 함 ${line}`, out.includes(line), false)
-    const root = / data=(\S+)/u.exec(out)?.[1]
+    // Manual 처럼 그룹을 여럿 도는 시나리오는 `scenario data=` 줄이 여럿이다. 모두 모은다.
+    const roots = [...out.matchAll(/^scenario data=(\S+)/gmu)].map((match) => match[1])
     // 통과했을 때만 임시 폴더를 지운다. 실패하면 원인을 볼 수 있게 남기고 경로를 알린다.
-    if (root !== undefined && failures.length === failuresBefore) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
-    else if (root !== undefined) console.log(`check live ${item.script} 실패: 임시 폴더를 남겼습니다 ${root}`)
+    for (const root of roots) {
+      if (failures.length === failuresBefore) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+      else console.log(`check live ${item.script} 실패: 임시 폴더를 남겼습니다 ${root}`)
+    }
   }
   const leftover = worktreeRows().filter((row) => !idsBefore.has(String(row.id ?? '')) && row.isMainWorktree !== true)
   expect('시나리오가 만든 워크트리 정리', leftover.map((row) => row.path), [])

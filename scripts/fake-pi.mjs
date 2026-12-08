@@ -6,6 +6,7 @@
 //   FAKE_PI_PRESET    feature | loop | manual (허브일 때)
 //   FAKE_PI_SESSIONS  loop 에서 만들 세션 수(기본 6)
 //
+// 허브(manual): 첫 프롬프트에 대기 문구(첫 요청 없음)가 있으면 아무것도 하지 않고, 아니면 질문 하나만 올리고 끝난다.
 // 허브(feature): 질문을 올리고 **실행 중에** 답이 기록될 때까지 기다린다(미니 펌프의 실행 중 답변 검증) → 저장소마다 세션을 만든다
 //   → 프론트엔드 세션에 목업 질문(`ask --session`)을 올리고 답을 기다린다.
 // 역할 세션: `[에이전트 메시지]` 로 온 본문이 'API 정보 요청' 이면 보낸 세션에 'API 계약' 으로 답한다. 'API 정보' 와 `백엔드 세션 id: <id>` 가 든 지시를 받으면
@@ -29,6 +30,9 @@ if (systemFile === null) fail('--append-system-prompt 가 없습니다')
 const system = readFileSync(systemFile, 'utf8')
 // 첫 프롬프트는 `@파일` 로 온다. 이어 실행·메시지 전달은 본문이 그대로 온다.
 const text = last.startsWith('@') && existsSync(last.slice(1)) ? readFileSync(last.slice(1), 'utf8') : last
+// 허브의 첫 프롬프트 파일(`@파일` 인자, 이어 실행에는 없다). 허브는 이것으로 첫 요청이 있는지 안다.
+const firstPromptFile = argv.find((arg) => arg.startsWith('@') && existsSync(arg.slice(1)))
+const firstPrompt = firstPromptFile === undefined ? '' : readFileSync(firstPromptFile.slice(1), 'utf8')
 const cliPath = /node "([^"]+cli\.ts)"/u.exec(system)?.[1]
 const [, group, writer] = /--group (\S+) --writer (\S+)/u.exec(system) ?? []
 if (cliPath === undefined || group === undefined || writer === undefined) fail('시스템 지시에서 CLI 경로·그룹·세션을 못 읽었습니다')
@@ -108,7 +112,10 @@ const questions = show('question')
 const created = show('command').filter((record) => record.action === 'create-session')
 let stage = 'idle'
 if (preset === 'manual') {
-  if (questions.length === 0) {
+  // 첫 요청이 없는 Manual 그룹(첫 프롬프트에 대기 문구): 입력을 기다린다 — 질문도 세션도 만들지 않는다.
+  if (firstPrompt.includes('사용자가 요청을 보낼 때까지 기다려라')) {
+    stage = 'waiting'
+  } else if (questions.length === 0) {
     ask()
     stage = 'asked'
   }

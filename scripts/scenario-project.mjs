@@ -45,7 +45,6 @@ const parseLine = (line) => {
   }
 }
 const readJsonl = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split(NL).filter((line) => line.trim() !== '').flatMap(parseLine) : [])
-const maxSeqOf = (records) => records.reduce((max, record) => (typeof record.seq === 'number' && record.seq > max ? record.seq : max), 0)
 
 /** 일이 `ms` 안에 안 끝나면 STUCK 을 돌려준다(일 자체는 멈추지 않는다 — 프로세스가 끝나며 정리된다). */
 const withDeadline = (work, ms) =>
@@ -125,14 +124,17 @@ const runPi = ({ args, dir, text, timeoutMs }) =>
  *   repoFiles     임시 저장소(하나)에 둘 파일 { 경로: 내용 }
  *   repos         저장소를 여럿 둘 때 [{ tag, files }]. tag 는 폴더 이름 접미사(`-backend`)이며 판정이 저장소를 가르는 데 쓴다. 있으면 `repoFiles` 는 무시한다
  *   roleSessions  'real' 이면 역할 세션도 실제로 띄운다(Orca 터미널 + pi, `SCENARIO_ROLES=fake` 면 가짜 pi). 허브·봇은 늘 `pi -p`/기록만이다
- *   totalLimitMs  전체 시간 상한(기본 60분)
- *   afterHub(ctx) 허브 실행 루프가 끝난 뒤 한 번 부르는 훅(역할 세션 사이 메시지를 일으킬 때 쓴다). ctx 는 `afterHubContext` 참고
+ *   totalLimitMs  전체 시간 상한(기본 60분). 허브 실행·펌프·답변·전달·afterHub 의 모든 기다림이 이 마감 안에서만 기다린다(`guarded`)
+ *   runLimitMs    허브 실행 한 번의 상한(기본 25분). 전체 상한보다 길 수 없다
+ *   afterHub(ctx) 허브 실행 루프가 끝난 뒤 한 번 부르는 훅(역할 세션 사이 메시지를 일으킬 때 쓴다). ctx 는 `afterHubContext` 참고.
+ *                 마지막 허브 실행이 시간초과이거나 종료 코드가 0 이 아니면 부르지 않는다(끝나지 않은 허브 뒤에 메시지를 기다려 봐야 시간만 쓴다)
  *
  * 돌려주는 값: { label, root, dataDir, repoDir, repos, firstPrompt, project, group, records, commands, processed, launches, roleMode, roleLaunches,
- *               beforeFirstAnswer, answers, hub, turns, timedOut, failure, tail }
+ *               beforeFirstAnswer, answers, hub, turns, timedOut, failure, cleanup, tail }
  *   turns[]  허브 실행마다 { n, kind, exit, timedOut, tail, questions, pendingQuestions, createSessionCommands, worktrees, answered } — 그 실행이 끝난 시점의 값(answered 는 그 실행 중·직후에 답한 수)
  *   beforeFirstAnswer  첫 답을 기록하기 직전 { questions, pendingQuestions, createSessionCommands, worktrees }. 답한 적이 없으면 null
  *   failure  펌프가 전체 시간 안에 못 끝났거나 가짜 역할 세션이 실패했을 때의 사유. 없으면 null — 시나리오는 이것이 null 이어야 PASS 다
+ *   cleanup  역할 세션 터미널 정리 결과 { closed, failed }(finally 에서 채운다). failed 가 0 이 아니면 시나리오는 FAIL 이다
  *
  * afterHubContext: { groupId, cliPath, log(line), group(), records(), roleSessions() → [{ sessionId, tag, cwd }], sendToSession(sessionId, text), waitFor(predicate(records), ms) → boolean }
  */
@@ -140,6 +142,7 @@ export async function runProjectScenario(opts) {
   const { label, preset, groupName, firstPrompt, repoFiles = {}, extraTurns = [], nudgeText = null, answerQuestions = true, maxContinuations = 6 } = opts
   const totalLimitMs = opts.totalLimitMs ?? DEFAULT_TOTAL_LIMIT_MS
   const answerDelayMs = opts.answerDelayMs ?? ANSWER_DELAY_MS
+  const runLimitMs = Math.min(opts.runLimitMs ?? RUN_LIMIT_MS, totalLimitMs)
   const firstText = opts.firstText ?? '지시를 시작해라.'
   const continueText = opts.continueText ?? '질문 답변이 기록되었다. 답변은 모두 승인이다. `show` 로 답변을 확인한 뒤 같은 질문을 다시 묻지 말고 프리셋 흐름대로 이어서 진행해라.'
   const isDone = opts.isDone ?? (() => false)
@@ -185,6 +188,7 @@ export async function runProjectScenario(opts) {
   const { executeCreateGroup, executeCreateSession, planCreateGroup } = await import('../src/main/harness/create-commands.ts')
   const { createExecDeps } = await import('../src/main/harness/create-wire.ts')
   const { readSnapshot, appendAnswer } = await import('../src/main/harness/bridge.ts')
+  const { answeredQuestion } = await import('../src/main/harness/question-records.ts')
   const { launchRoleSession } = await import('../src/main/pi/launch.ts')
   const { createPiService } = await import('../src/main/pi/index.ts')
   const { createOrcaService } = await import('../src/main/orca/index.ts')
@@ -242,6 +246,8 @@ export async function runProjectScenario(opts) {
   })
 
   const processed = []
+  /** 역할 세션 터미널 정리 결과. `finally` 에서 채우고, 돌려주는 결과가 같은 객체를 가리킨다. */
+  const cleanup = { closed: 0, failed: 0 }
   try {
     const snapshot = await orca.refresh()
     need(snapshot.reachable, 'Orca 에 연결되지 않았습니다. Orca 를 켜고 다시 실행하세요.')
@@ -283,6 +289,18 @@ export async function runProjectScenario(opts) {
 
     // ── 미니 펌프(결정 I-6): 허브가 남긴 pending 명령을 앱 실행기가 처리하고, 허브가 도는 동안에도 대기 질문에 답하고, 역할 세션이 있으면 메시지를 전달한다.
     let failure = null
+    /**
+     * 전체 마감(`remaining()`) 안에서만 기다린다. 마감을 넘기면 `failure` 를 남기고 STUCK 을 돌려준다 — 멈춘 일은 버려지고 `finally` 정리는 그대로 실행된다.
+     * 일이 던지는 오류는 그대로 던진다.
+     */
+    const guarded = async (what, work) => {
+      const outcome = await withDeadline(work, Math.max(1000, remaining()))
+      if (outcome === STUCK && failure === null) {
+        failure = `${what} 이(가) 전체 시간 제한 안에 끝나지 않았습니다`
+        log(`${label} ${failure}`)
+      }
+      return outcome
+    }
     const commandPump = async () => {
       const pending = (await readSnapshot(groupId)).commands.filter((record) => record.status === 'pending')
       if (pending.length === 0) return 0
@@ -307,13 +325,8 @@ export async function runProjectScenario(opts) {
           },
         )
         // 명령 하나가 멈추면 전체 시간을 넘겨 기다리게 되므로 남은 시간에서 끊고 FAIL 로 보고한다.
-        const outcome = await withDeadline(work, Math.max(1000, remaining()))
-        if (outcome === STUCK) {
-          failure = `펌프의 명령 처리(runCommands)가 전체 시간 제한 안에 끝나지 않았습니다(대기 명령 ${pending.length}개)`
-          log(`${label} ${failure}`)
-          return 0
-        }
-        return outcome
+        const outcome = await guarded(`펌프의 명령 처리(runCommands, 대기 명령 ${pending.length}개)`, work)
+        return outcome === STUCK ? 0 : outcome
       } catch (error) {
         log(`${label} 펌프 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`)
         return 0
@@ -330,26 +343,26 @@ export async function runProjectScenario(opts) {
      */
     const answerNow = async (delayMs, source) => {
       const now = Date.now()
-      const pending = (await readSnapshot(groupId)).questions.filter((record) => record.status === 'pending')
+      const snapshot = await readSnapshot(groupId)
+      const pending = snapshot.questions.filter((record) => record.status === 'pending')
       for (const record of pending) if (!seenAt.has(record.id)) seenAt.set(record.id, now)
       const due = pending.filter((record) => now - seenAt.get(record.id) >= delayMs)
       if (due.length === 0) return 0
       if (beforeFirstAnswer === null) {
-        const snap = await readSnapshot(groupId)
         beforeFirstAnswer = {
-          questions: snap.questions.length,
-          pendingQuestions: snap.questions.filter((record) => record.status === 'pending').length,
-          createSessionCommands: snap.commands.filter((record) => record.action === 'create-session').length,
+          questions: snapshot.questions.length,
+          pendingQuestions: pending.length,
+          createSessionCommands: snapshot.commands.filter((record) => record.action === 'create-session').length,
           worktrees: groups.get(groupId).worktreeIds.length,
         }
         log(`${label} 첫 답 직전 questions=${beforeFirstAnswer.questions} create-session=${beforeFirstAnswer.createSessionCommands} worktrees=${beforeFirstAnswer.worktrees}`)
       }
-      let seq = maxSeqOf(readJsonl(stateFile))
+      // 답 레코드는 앱이 사용자의 답을 적을 때와 같은 함수(`answeredQuestion`)로 만든다.
+      let siblings = snapshot.questions
       for (const record of due) {
-        seq += 1
-        const at = new Date().toISOString()
         const answer = Object.fromEntries(record.questions.map((question) => [question.header, [pickOption(question, hints)]]))
-        const answered = { ...record, seq, at, writer: 'scenario', status: 'answered', answeredAt: at, answer }
+        const answered = answeredQuestion(record, siblings, answer, new Date().toISOString())
+        siblings = [...siblings, answered]
         const appended = await appendAnswer(groupId, answered)
         need(appended.ok, `질문 답을 적지 못했습니다: ${appended.error}`)
         answers.push({ id: record.id, sessionId: record.sessionId ?? null, source })
@@ -361,16 +374,18 @@ export async function runProjectScenario(opts) {
     /** 펌프 한 틱. 돌려주는 값은 처리한 명령 수(드레인 루프가 0 이면 멈춘다). */
     const pumpOnce = async () => {
       if (failure !== null) return 0
-      const handled = await commandPump()
-      if (answerQuestions) await answerNow(answerDelayMs, 'in-run')
-      if (roles !== null) await roles.deliverPending(groupId)
+      // 명령 처리 안의 읽기·Orca 새로고침도 마감 안에서만 기다린다(`runCommands` 는 `commandPump` 안에서 따로 끊는다).
+      const pumped = await guarded('펌프의 명령 읽기', commandPump())
+      const handled = pumped === STUCK ? 0 : pumped
+      if (answerQuestions && failure === null) await guarded('질문 답변(answerNow)', answerNow(answerDelayMs, 'in-run'))
+      if (roles !== null && failure === null) await guarded('역할 세션 메시지 전달(deliverPending)', roles.deliverPending(groupId))
       return handled
     }
 
     /** 허브 한 번 실행: 도는 동안 3초마다 펌프를 돌리고, 끝난 뒤 남은 명령을 비운다. */
     const runHub = async ({ args, text }) => {
       let finished = false
-      const run = runPi({ args, dir: hub.cwd, text, timeoutMs: Math.max(10_000, Math.min(RUN_LIMIT_MS, remaining())) }).then((result) => {
+      const run = runPi({ args, dir: hub.cwd, text, timeoutMs: Math.max(10_000, Math.min(runLimitMs, remaining())) }).then((result) => {
         finished = true
         return result
       })
@@ -429,7 +444,7 @@ export async function runProjectScenario(opts) {
       if (isDone(readJsonl(stateFile))) break
       if (turn.pendingQuestions > 0 && answerQuestions) {
         // 허브가 끝난 뒤에야 남은 질문이 있으면(대비책) 지금 답하고 이어 실행한다.
-        await answerNow(0, 'after-exit')
+        await guarded('질문 답변(answerNow, 허브 종료 뒤)', answerNow(0, 'after-exit'))
         turn.answered = answers.length - answersBefore
         text = continueText
         kind = 'after-answer'
@@ -446,7 +461,11 @@ export async function runProjectScenario(opts) {
     }
 
     // ── 허브가 끝난 뒤 시나리오가 일으킬 일(허브 시나리오: 프론트 세션이 백엔드 세션에 API 정보를 묻는다). 펌프는 그동안에도 돈다.
-    if (opts.afterHub !== undefined && !timedOut && failure === null) {
+    const lastTurn = turns[turns.length - 1]
+    // 허브가 시간초과이거나 비정상 종료(exit≠0)했으면 afterHub 를 건너뛴다. 끝나지 않은 허브 뒤에 메시지를 기다려 봐야 시간만 쓰고, 판정은 있는 기록으로 한다.
+    const hubEndedClean = lastTurn !== undefined && !lastTurn.timedOut && lastTurn.exit === 0
+    if (opts.afterHub !== undefined && !hubEndedClean && failure === null) log(`${label} 허브가 정상 종료하지 않아(exit=${lastTurn?.exit ?? '없음'}${lastTurn?.timedOut ? ' 시간초과' : ''}) afterHub 를 건너뜁니다`)
+    if (opts.afterHub !== undefined && hubEndedClean && !timedOut && failure === null) {
       const stop = { value: false }
       const background = (async () => {
         while (!stop.value && failure === null) {
@@ -455,7 +474,7 @@ export async function runProjectScenario(opts) {
         }
       })()
       try {
-        await opts.afterHub({
+        const hook = await guarded('afterHub 훅', opts.afterHub({
           groupId,
           cliPath,
           log: (line) => log(`${label} ${line}`),
@@ -465,7 +484,8 @@ export async function runProjectScenario(opts) {
           sendToSession: async (sessionId, message) => {
             const terminalId = roles?.terminalOf(groupId, sessionId) ?? null
             need(roles !== null && terminalId !== null, `세션 ${sessionId} 의 터미널을 모릅니다`)
-            const sent = await roles.sendPrompt(terminalId, message)
+            const sent = await guarded(`세션 ${sessionId} 에 메시지 보내기(sendToSession)`, roles.sendPrompt(terminalId, message))
+            need(sent !== STUCK, `세션 ${sessionId} 에 메시지를 보내다 전체 시간 제한을 넘겼습니다`)
             need(sent.ok, `세션 ${sessionId} 에 메시지를 못 보냈습니다: ${sent.ok ? '' : sent.error}`)
           },
           waitFor: async (predicate, ms) => {
@@ -476,7 +496,8 @@ export async function runProjectScenario(opts) {
             }
             return predicate(readJsonl(stateFile))
           },
-        })
+        }))
+        if (hook === STUCK) log(`${label} afterHub 훅이 끝나지 않아 버렸습니다`)
       } catch (error) {
         failure ??= `afterHub 훅 실패: ${oneLine(error instanceof Error ? error.message : String(error))}`
         log(`${label} ${failure}`)
@@ -511,6 +532,7 @@ export async function runProjectScenario(opts) {
       turns,
       timedOut,
       failure,
+      cleanup,
       tail: last?.tail ?? '',
     }
   } finally {
@@ -524,8 +546,13 @@ export async function runProjectScenario(opts) {
       log(`${label} 폴더 작업공간 등록 해제 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`)
     }
     if (roles !== null) {
-      const closed = await roles.closeAll()
-      log(`${label} 역할 세션 터미널 ${closed}개를 닫았습니다`)
+      try {
+        Object.assign(cleanup, await roles.closeAll())
+      } catch (error) {
+        cleanup.failed += 1
+        log(`${label} 역할 세션 터미널 정리 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`)
+      }
+      log(`${label} 역할 세션 터미널 ${cleanup.closed}개를 닫았습니다(닫지 못함 ${cleanup.failed}개)`)
     }
     orca.stop()
     pi.stop()
@@ -547,6 +574,7 @@ export function printEvidence(result) {
   console.log(`scenario answers ${result.answers.map((answer) => `${answer.id}(${answer.source})`).join(',') || '없음'}`)
   console.log(`scenario roles mode=${result.roleMode} launches=${result.roleLaunches.map((entry) => `${entry.role}:${entry.repo ?? '-'}:${entry.sessionId}`).join(',') || '없음'}`)
   if (result.failure !== null) console.log(`scenario failure=${result.failure}`)
+  console.log(`scenario cleanup closed=${result.cleanup.closed} failed=${result.cleanup.failed}`)
   console.log(`scenario commands ${result.processed.map((item) => `${item.action}:${item.status}`).join(',') || '없음'}`)
   console.log(`scenario note=${result.tail}`)
 }

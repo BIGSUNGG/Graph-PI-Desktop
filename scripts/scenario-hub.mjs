@@ -12,7 +12,7 @@ const REPLY_WAIT_MS = 2 * 60_000
 
 /**
  * 프론트엔드 세션이 백엔드 세션에게 API 정보를 묻도록 시킨다(수용기준 60의 '세션끼리 중계'를 일으키는 입력).
- * 한 줄로 보낸다(터미널 입력). 본문에는 따옴표·백틱 같은 특수문자를 쓰지 않는다(`QUOTING_LINE`).
+ * 한 줄로 보낸다(터미널 입력). 본문에는 따옴표·백틱 같은 특수문자를 쓰지 않는다.
  */
 const requestText = ({ groupId, cliPath }, backend, frontend) =>
   `백엔드 세션 id: ${backend} 에게 로그인 API 정보를 하네스 say 로 요청해라. 실행할 명령: node "${cliPath}" say --group ${groupId} --writer ${frontend} --from ${frontend} --to ${backend} --text "API 정보 요청" — 보낸 뒤 끝낸다.`
@@ -42,7 +42,7 @@ await runAndExit(async () => {
       ctx.log(`프론트엔드 세션(${frontend.sessionId})에 백엔드 세션(${backend.sessionId})에게 API 정보를 묻도록 보냈습니다`)
       const relayed = await ctx.waitFor((records) => roleMessages(records, ids).some((record) => record.status === 'delivered'), MESSAGE_WAIT_MS)
       ctx.log(`세션 사이 message 전달 ${relayed ? '확인' : '못 봄(시간 초과)'}`)
-      // 백엔드 → 프론트엔드 답장은 판정에 쓰지 않는 참고다(모델이 답하지 않아도 행 60 은 첫 메시지로 판정한다).
+      // 백엔드 → 프론트엔드 답장은 판정에 쓰지 않는 참고다(행 60 은 세션 사이 메시지가 delivered 로 1건 이상 남았는지로 판정한다).
       const replied = await ctx.waitFor((records) => roleMessages(records, ids).some((record) => record.fromSessionId === backend.sessionId), REPLY_WAIT_MS)
       ctx.log(`백엔드 → 프론트엔드 답장 ${replied ? '확인' : '못 봄'}`)
     },
