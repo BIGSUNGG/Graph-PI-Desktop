@@ -5,6 +5,7 @@
 import type { OrcaProject, OrcaWorktree } from '../../shared/contract/orca.ts'
 import { orcaJson, type OrcaRunResult } from './cli.ts'
 import { combineProjectsWithHidden, type HiddenRepoMemory, pickRepoId, pickWorktrees } from './types.ts'
+import { listWorktreeRows } from './worktree-list.ts'
 
 /** 폴링과 워크트리 생성이 함께 쓰는 직전 성공 숨김 정보. 앱을 켠 뒤 `repo list` 가 한 번도 성공하지 못했으면 비어 있다. */
 const hiddenRepoMemory: HiddenRepoMemory = { last: null }
@@ -24,7 +25,7 @@ export async function listProjects(): Promise<OrcaRunResult<OrcaProject[]>> {
   const projects = listed.result
   // 실측: `project list` 응답에는 filesystem 경로가 없다. 저장소 루트 워크트리에서 채운다.
   if (projects.some((project) => project.path === '')) {
-    const worktrees = await orcaJson<unknown>(['worktree', 'list'])
+    const worktrees = await listWorktreeRows()
     if (worktrees.ok) {
       const roots = pickWorktrees(worktrees.result).filter((tree) => tree.isMainWorktree === true)
       for (const project of projects) {
@@ -71,7 +72,7 @@ export async function addProject(path: string): Promise<OrcaRunResult<OrcaProjec
 }
 
 export async function listWorktrees(): Promise<OrcaRunResult<OrcaWorktree[]>> {
-  const res = await orcaJson<unknown>(['worktree', 'list'])
+  const res = await listWorktreeRows()
   if (!res.ok) return res
   return { ok: true, result: pickWorktrees(res.result) }
 }

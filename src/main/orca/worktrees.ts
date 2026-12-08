@@ -5,6 +5,7 @@
 import type { OrcaWorktree } from '../../shared/contract/orca.ts'
 import { orcaJson, type OrcaRunResult } from './cli.ts'
 import { listProjectsWithHidden } from './projects.ts'
+import { listWorktreeRows } from './worktree-list.ts'
 import { firstVisibleRepoId, isRecord, pickWorktree, pickWorktrees } from './types.ts'
 
 export type CreateWorktreeInput = {
@@ -39,7 +40,7 @@ async function resolveRepoSelector(selector: string): Promise<string> {
     const repoId = hit === undefined ? undefined : firstVisibleRepoId(hit)
     if (repoId !== undefined && repoId !== '') return repoId
   }
-  const trees = await orcaJson<unknown>(['worktree', 'list'])
+  const trees = await listWorktreeRows()
   if (trees.ok) {
     const rows = pickWorktrees(trees.result)
     const byRepo = rows.find((row) => row.repoId === selector)

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, rmSync, rmdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { WORKTREE_LIST_LIMIT } from '../src/main/orca/worktree-list.ts'
 
 const ORCA = process.env['SCENARIO_ORCA_BIN'] ?? join(process.env['LOCALAPPDATA'] ?? '', 'Programs/Orca/resources/bin/orca.exe')
 const norm = (path) => String(path ?? '').replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase()
@@ -17,7 +18,7 @@ const orcaJson = (args) => {
   }
 }
 
-export const worktreeRows = () => orcaJson(['worktree', 'list'])?.worktrees ?? []
+export const worktreeRows = () => orcaJson(['worktree', 'list', '--limit', String(WORKTREE_LIST_LIMIT)])?.worktrees ?? []
 
 /** 임시 git 저장소를 Orca 에 등록하고 저장소 id 를 돌려준다(못 하면 null). */
 function registerRepo(repoPath) {

@@ -7,6 +7,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { WORKTREE_LIST_LIMIT } from '../src/main/orca/worktree-list.ts'
 
 const TIMEOUT_MS = 20_000
 const STDERR_TAIL = 400
@@ -176,7 +177,7 @@ async function checkProjectList() {
 }
 
 async function checkWorktreeList() {
-  const res = await runOrca(['worktree', 'list'])
+  const res = await runOrca(['worktree', 'list', '--limit', String(WORKTREE_LIST_LIMIT)])
   if (!res.ok) return fail('worktree list', res.error)
   const count = countOf(res.result, 'worktrees')
   if (count < 0) return fail('worktree list', 'worktrees[] 없음')

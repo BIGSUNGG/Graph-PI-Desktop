@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { WORKTREE_LIST_LIMIT } from '../src/main/orca/worktree-list.ts'
 
 const NL = String.fromCharCode(10)
 const cwd = process.cwd()
@@ -82,7 +83,7 @@ const orcaCli = (args) => {
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 /** 폴더 저장소(앱이 만든 프로젝트·그룹 폴더)는 메인 체크아웃 행으로 나온다 — 워크트리 판정에서 뺀다(검토 M8). */
-const worktreeRows = () => (orcaCli(['worktree', 'list', '--json']).worktrees ?? []).filter((row) => row.isMainWorktree !== true)
+const worktreeRows = () => (orcaCli(['worktree', 'list', '--limit', String(WORKTREE_LIST_LIMIT), '--json']).worktrees ?? []).filter((row) => row.isMainWorktree !== true)
 const worktreeIds = () => new Set(worktreeRows().map((row) => String(row.id)))
 const terminalRows = () => orcaCli(['terminal', 'list', '--json']).terminals ?? []
 
