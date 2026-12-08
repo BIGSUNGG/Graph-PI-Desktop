@@ -45,6 +45,7 @@ tags: [orca, pi, cli]
 | 터미널 읽기 | `orca terminal read [--terminal] [--cursor] [--limit] [--screen]` | 사용 가능 |
 | 터미널 입력 | `orca terminal send [--terminal] [--text] [--enter] [--interrupt] [--wait-submit <s>]` | 사용 가능 |
 | 터미널 대기 | `orca terminal wait --for exit\|tui-idle [--timeout-ms]` | 사용 가능 |
+| 터미널 닫기 | `orca terminal close --terminal <handle> [--tab]` | 실측 2026-12-08: 끝났거나 이미 닫은 핸들을 그냥 닫으면 종료 코드 0·`ok:true`·`ptyKilled:true`. 발급된 적 없거나 stale 인 핸들, 없어진 탭에 `--tab` 을 주면 종료 코드 1·`terminal_handle_stale`. 시나리오 정리는 후자를 '이미 닫힘'(`gone`)으로 세고 실패로 보지 않는다. |
 | 오케스트레이션 Run | `orca orchestration run-list --json`, `run-show --id <id>` | run 4건 반환 |
 | 오케스트레이션 작업 | `orca orchestration task-list --run <id> --brief --json` | `{tasks:[{id,status,title}],runId}` |
 | 오케스트레이션 워커 | `orca orchestration worker-list --json` | `workers[]` (`dispatchId`, `taskId`, `state`, `outcome`, `liveness`, `terminal`, `terminalState`, `workspace`, `attention`) |

@@ -15,7 +15,7 @@ tags: []
 | --- | --- | --- |
 
 | [[40-guides/build-and-verify]] | active | 설치·타입체크·빌드·단위·E2E·Orca 스모크·시나리오 명령과 알려진 함정(TS7·Vite8·lens·워커 셸 없음) |
-| [[40-guides/hub-scenario-check]] | active | `[시나리오]` 판정 행을 실제 모델 실행으로 관찰하는 절차(프로젝트·그룹을 앱 함수로 만든 뒤 허브 실행·허브가 도는 중의 질문 답변·미니 펌프·허브 시나리오의 실제 역할 세션·수용기준 그대로의 판정 기준(Manual 은 첫 요청 있는·없는 그룹 둘)·필드 함정·Orca 등록과 force 없는 뒤처리·역할 세션 터미널 정리 실패는 FAIL, 모델 없는 `check:scenario-project`)와 봇 → 허브 → 역할 세션 전체 흐름 `npm run scenario:bots` 실행법 |
+| [[40-guides/hub-scenario-check]] | active | `[시나리오]` 판정 행을 실제 모델 실행으로 관찰하는 절차(프로젝트·그룹을 앱 함수로 만든 뒤 허브 실행·허브가 도는 중의 질문 답변·미니 펌프·허브 시나리오의 실제 역할 세션·수용기준 그대로의 판정 기준(Manual 은 첫 요청 있는·없는 그룹 둘)·필드 함정·Orca 등록과 force 없는 뒤처리·역할 세션 터미널 정리 실패는 FAIL(이미 닫힘은 `gone`)·정리 단계 2분 상한, 모델 없는 `check:scenario-project`)와 봇 → 허브 → 역할 세션 전체 흐름 `npm run scenario:bots` 실행법 |
 
 ## 작성 규칙
 
