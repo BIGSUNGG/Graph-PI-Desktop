@@ -135,11 +135,10 @@ for (const [name, want] of [
   if (got !== want) errs.push('slug(' + name + '): ' + got);
 }
 for (const g of M.groups) if (g.parentRepo !== M.workspacesRoot + '\\' + M.slug(g.name)) errs.push('group parentRepo: ' + g.id + ' = ' + g.parentRepo);
-// R14(결정 9): 봇이 만든 프로젝트 그룹의 폴더(hubCwd)는 <프로젝트 폴더>\<그룹 슬러그>이고 parentRepo 는 프로젝트 없음 그룹의 옛 값이다.
+// R14(결정 9, ADR-0014): 모든 그룹의 폴더(hubCwd)는 <프로젝트 폴더>\<그룹 슬러그>이고 parentRepo 는 워크트리 폴더 시드의 기준일 뿐이다.
 for (const g of M.groups) {
   const p = M.projects.filter((x) => x.id === g.project)[0];
-  if (p && p.id === 'p-nimbus' && g.hubCwd !== p.folder + '\\' + M.slug(g.name)) errs.push('project group hubCwd: ' + g.id + ' = ' + g.hubCwd);
-  if (!p && g.hubCwd) errs.push('no-project group must not have hubCwd: ' + g.id);
+  if (p && g.hubCwd !== p.folder + '\\' + M.slug(g.name)) errs.push('project group hubCwd: ' + g.id + ' = ' + g.hubCwd);
 }
 for (const w of M.worktrees) {
   const g = M.groups.filter((x) => x.id === w.group)[0];
@@ -149,8 +148,9 @@ for (const w of M.worktrees) {
   else if (w.path !== want) errs.push('worktree path mismatch: ' + w.id + ' = ' + w.path);
 }
 if (/M\.repo(?!s)/.test(js)) errs.push('M.repo still referenced');
-if (!js.includes('id="dlg-grepo-edit"')) errs.push('missing id="dlg-grepo-edit"');
-for (const f of ['dlg-gname-err', 'dlg-grepo-wrap', 'function groupNameError', 'dlg-pdel-excluded', 'dlg-models-loading', 'dlg-settings-save-error', 'M.roomSessions[s.id] && s.id !== g.hubSessionId']) if (!js.includes(f)) errs.push('missing ' + f);
+// ADR-0014: 그룹 편집은 이름·메모·그룹 삭제만이다. 프로젝트 선택·부모 저장소·폴더 안내·이동 안내와 이동 검사 함수는 없다.
+for (const f of ['id="dlg-gproject"', 'dlg-gproject-err', 'id="dlg-grepo-edit"', 'dlg-grepo-wrap', 'dlg-gfolder', 'dlg-gmove-note', 'function groupMoveError', 'canMove']) if ((html + js).includes(f)) errs.push('removed group move/parent-repo UI still present: ' + f);
+for (const f of ['dlg-gname-err', 'function groupNameError', 'dlg-pdel-excluded', 'dlg-models-loading', 'dlg-settings-save-error', 'M.roomSessions[s.id] && s.id !== g.hubSessionId']) if (!js.includes(f)) errs.push('missing ' + f);
 if (M.sessions.some((s) => s.id === 's-infra-qa') && M.roomSessions['s-infra-qa']) errs.push('user-launched session must not be a room participant');
 // 사용자 그룹 생성 UI 는 없다(SPEC-bots 결정 7). 그룹은 봇이 만든다.
 for (const f of ['id="dlg-grepo"', 'id="dlg-gdup"', 'id="dlg-gprompt"', 'id="dlg-gname"', 'id="group-new"', 'groupCreateDialog', 'PRESET_INFO', 'data-preset="manual"']) {
@@ -162,24 +162,18 @@ if (!js.includes('id="dlg-wtprompt" rows="4"')) errs.push('worktree add: prompt 
 // 프로젝트·봇 (SPEC-bots): 화면 전환 맨 위 Bots, 프로젝트 대화상자, 역할별 모델
 if (!/<nav class="nav" id="nav">\s*<button class="nav-item[^"]*" data-view="bots">/.test(html)) errs.push('Bots nav button must be first in the nav');
 for (const id of ['view-bots', 'n-bots', 'bots-log', 'bots-composer', 'bots-input', 'bots-menu', 'bots-list', 'bots-send', 'project-new', 'settings-open']) if (!declared.has(id)) errs.push('missing bots id: ' + id);
-for (const f of ['function renderBots', 'function projectCreateDialog', 'function projectEditDialog', 'function projectDeleteDialog', 'function settingsDialog', 'function parseRoomInput', 'function groupMoveError', 'id="dlg-pname"', 'id="dlg-prepo"', 'id="dlg-pdel-name"', 'id="dlg-gproject"', 'id="dlg-role-', '프로젝트 없음', '이 삭제는 되돌릴 수 없습니다', '병합되지 않은 브랜치', '비워 두면 pi 기본 모델을 씁니다', '받는 이름을 찾을 수 없습니다', 'from: "user", to: r.key']) if (!js.includes(f)) errs.push('missing bots hook ' + f);
+for (const f of ['function renderBots', 'function projectCreateDialog', 'function projectEditDialog', 'function projectDeleteDialog', 'function settingsDialog', 'function parseRoomInput', 'id="dlg-pname"', 'id="dlg-prepo"', 'id="dlg-pdel-name"', 'id="dlg-role-', '프로젝트 없음', '이 삭제는 되돌릴 수 없습니다', '병합되지 않은 브랜치', '비워 두면 pi 기본 모델을 씁니다', '받는 이름을 찾을 수 없습니다', 'from: "user", to: r.key']) if (!js.includes(f)) errs.push('missing bots hook ' + f);
 if (!Array.isArray(M.projects) || M.projects.length < 2) errs.push('projects missing');
 const roleKeys = Object.keys(M.roleLabels || {});
 if (roleKeys.join() !== 'bot,hub,planner,implementer,reviewer') errs.push('role slots must be bot,hub,planner,implementer,reviewer');
 if (roleKeys.some((r) => !M.roleModels || !M.roleModels[r] || !('model' in M.roleModels[r]) || !('thinking' in M.roleModels[r]))) errs.push('roleModels slot missing');
 if (!M.projects.every((p) => p.repos.length >= 1 && p.repos.every((r) => REPOS.includes(r)))) errs.push('project repo invalid');
-if (!M.groups.every((g) => g.project === null || M.projects.some((p) => p.id === g.project))) errs.push('group project orphan');
-if (!M.groups.some((g) => g.project === null)) errs.push('no group without project');
+if (!M.groups.every((g) => M.projects.some((p) => p.id === g.project))) errs.push('every group must belong to an existing project (ADR-0014)');
 // 그룹의 워크트리가 쓰는 저장소는 그 프로젝트의 저장소에 있어야 한다(결정 17의 불변식).
 for (const g of M.groups) {
   const p = M.projects.filter((x) => x.id === g.project)[0];
   if (p) for (const w of M.worktrees) if (w.group === g.id && !p.repos.includes(w.repo)) errs.push('worktree repo outside project: ' + w.id);
 }
-// 이동 오류 데모가 성립해야 한다: 프로젝트 없음 그룹 중 프로젝트 저장소에 없는 저장소를 쓰는 그룹이 있고, 옮길 수 있는 그룹도 있다.
-const canMove = (g, p) => M.worktrees.filter((w) => w.group === g.id).every((w) => p.repos.includes(w.repo));
-const loose = M.groups.filter((g) => g.project === null);
-if (!loose.some((g) => M.projects.some((p) => !canMove(g, p)))) errs.push('no blocked group move example');
-if (!loose.some((g) => M.projects.some((p) => canMove(g, p)))) errs.push('no allowed group move example');
 // 방: 기록은 시간순이고 보낸·받는 이름이 실제 참가자이며, 질문·메시지 참조가 맞는다. 도구 호출·사고 기록은 없다.
 const partKey = (k) => k === 'user' || k === 'bot' || M.sessions.some((s) => s.id === k);
 for (const pid of Object.keys(M.room)) {
@@ -223,8 +217,8 @@ for (const f of ['data-via=', 'function projectDeleteDialog', 'id="dlg-pdel-chan
 if (!/setHTML\(\$\("dlg-body"\), body\(shown, "삭제 대상이 바뀌었습니다/.test(js)) errs.push('delete dialog must redraw the body with the new list');
 // 결정 33: 앱이 만들지 않은 항목은 `남겨 둘 항목`으로 미리 보이고 삭제는 그것만 남기고 성공으로 끝난다(결과는 대화상자 안 문구).
 for (const f of ['dlg-pdel-kept', 'dlg-pdel-result', '남겨 둘 항목', 'dlg-pdel-unchecked', '확인 불가']) if (!(html + js).includes(f)) errs.push('missing decision-33 hook: ' + f);
-// 결정 41: 이동한 그룹의 폴더는 옮기지 않고(이동 대화상자 안내), 다른 그룹이 쓰는 폴더는 그룹 이름을 붙여 남겨 둘 항목에 보인다.
-for (const f of ['dlg-gmove-note', '그룹 폴더 위치는 바뀌지 않습니다', '다른 그룹이 쓰는 폴더']) if (!(html + js).includes(f)) errs.push('missing decision-41 hook: ' + f);
+// 결정 41(ADR-0014 뒤): 이동이 없으므로 이동 안내는 없다. 다른 그룹이 쓰는 폴더는 그룹 이름을 붙여 남겨 둘 항목에 보인다.
+for (const f of ['다른 그룹이 쓰는 폴더']) if (!(html + js).includes(f)) errs.push('missing decision-41 hook: ' + f);
 if (!M.projects.some((p) => (p.kept || []).length > 0)) errs.push('no project with kept items example');
 if (M.projects.some((p) => p.deleting && /앱이 만들지 않은 항목/.test(p.deleting.lastError))) errs.push('kept items must not be a delete failure (decision 33)');
 // 삭제 실패로 멈춘 프로젝트: 봇을 시작하지 않고 메시지를 받지 않는다(M7).
@@ -308,16 +302,30 @@ for (const f of ['function groupPending', 'function projectPending', 'function p
 if (!/\.grp-q\{[^}]*color:var\(--amber\)/.test(html)) errs.push('missing .grp-q style');
 const pendingGroups = M.questions.filter((q) => q.status === 'pending').map((q) => q.group);
 if (new Set(pendingGroups).size < 2) errs.push('AI-04: need pending questions in at least two groups (one is not selected)');
-if (!M.groups.some((g) => g.project === null && pendingGroups.includes(g.id))) errs.push('AI-04: need a pending question in a group without project');
+if (!M.groups.some((g) => g.project && pendingGroups.includes(g.id))) errs.push('AI-04: need a pending question in a project group');
 if (!M.botQuestions.some((q) => q.status === 'pending')) errs.push('AI-04: need a pending bot question (project total = bot + groups)');
 // UX-02: 배너는 role="status" 이고 × 로 닫는다. 닫은 배너만 숨기고(키로 기억), 문제가 풀리면 잊는다.
 // 라이브 영역은 배너가 없을 때도 DOM 에 있어야 보조기술이 배너가 생길 때 읽는다: 두 배너를 감싼 래퍼가 role="status" 를 갖고 배너 자신은 갖지 않는다(중첩 라이브 영역 방지).
-if (!/<div class="banner-live" id="banner-live" role="status">\s*<div class="banner hidden" id="banner">[\s\S]*?<div class="banner hidden" id="harness-banner">[\s\S]*?<\/div>\s*<\/div>\s*<header class="topbar">/.test(html)) errs.push('UX-02: #banner and #harness-banner must sit inside <div class="banner-live" role="status">');
-for (const id of ['banner', 'harness-banner']) {
+if (!/<div class="banner-live" id="banner-live" role="status">\s*<div class="banner hidden" id="banner">[\s\S]*?<div class="banner hidden" id="loose-banner">[\s\S]*?<div class="banner hidden" id="harness-banner">[\s\S]*?<\/div>\s*<\/div>\s*<header class="topbar">/.test(html)) errs.push('UX-02: #banner, #loose-banner and #harness-banner must sit inside <div class="banner-live" role="status">');
+const bannerClose = { banner: 'banner-close', 'loose-banner': 'loose-banner-close', 'harness-banner': 'harness-banner-close' };
+for (const id of Object.keys(bannerClose)) {
   if (new RegExp('id="' + id + '"[^>]*role="status"').test(html)) errs.push('UX-02: #' + id + ' must not carry its own role="status" (the .banner-live wrapper does)');
-  if (!new RegExp('id="' + (id === 'banner' ? 'banner-close' : 'harness-banner-close') + '"[^>]*aria-label="배너 닫기"').test(html)) errs.push('UX-02: #' + id + ' needs a close button named 배너 닫기');
+  if (!new RegExp('id="' + bannerClose[id] + '"[^>]*aria-label="배너 닫기"').test(html)) errs.push('UX-02: #' + id + ' needs a close button named 배너 닫기');
 }
-for (const f of ['function dismissBanner', 'dismissed: {}', 'delete state.dismissed[keys.orca]', 'delete state.dismissed[keys.harness]', 'return { orca: "orca-off", harness: "harness-missing:" + state.group }']) if (!js.includes(f)) errs.push('missing UX-02 hook ' + f);
+for (const f of ['function dismissBanner', 'dismissed: {}', 'delete state.dismissed[keys.orca]', 'delete state.dismissed[keys.loose]', 'delete state.dismissed[keys.harness]', 'return { orca: "orca-off", loose: "loose-removed", harness: "harness-missing:" + state.group }']) if (!js.includes(f)) errs.push('missing UX-02 hook ' + f);
+// 시작 시 자동 삭제 알림(SPEC-bots `시작 시 자동 삭제`, ADR-0014): 우선순위는 Orca 끊김 > 이 알림 > 하네스. 문구·`닫기`·두 장면 해시·데모 버튼이 있다.
+if (!/candidates\.push\(keys\.orca\);[\s\S]*?candidates\.push\(keys\.loose\);[\s\S]*?candidates\.push\(keys\.harness\)/.test(js)) errs.push('loose banner priority must be Orca > loose > harness');
+for (const f of ['id="loose-banner-close"', '>닫기</button>', 'id="loose-demo"', 'function looseFromHash', 'function setLoose', '"#loose-groups-removed"', '"#loose-groups-removed-kept"', '$("loose-banner-close").onclick = function () { dismissBanner(bannerKeys().loose); };']) if (!(html + js).includes(f)) errs.push('missing loose-banner hook ' + f);
+{
+  // 문구는 목업이 그대로 만든다(SPEC-bots `상태·오류 처리`). 실행하지 않고 소스의 조각으로 확인한다.
+  const lt = (js.match(/  function looseText[\s\S]*?\n  }\n/) || [''])[0];
+  for (const f of ['"프로젝트에 속하지 않은 그룹 " + l.groups + "개를 지웠습니다."', '" 워크트리 " + l.kept + "개는 미커밋 변경이 있어 Orca 에 남겼습니다."']) if (!lt.includes(f)) errs.push('loose banner text lacks ' + f);
+  // 사이드바에 `프로젝트 없음` 구역이 없고, 그룹 편집 대화상자에는 프로젝트 선택·부모 저장소가 없다.
+  for (const f of ['proj-none', 'projectGroups(null)', 'class="proj-head static"']) if ((html + js).includes(f)) errs.push('no-project sidebar section still present: ' + f);
+  const edit = (js.match(/  function groupEditDialog[\s\S]*?\n  }\n/) || [''])[0];
+  for (const f of ['id="dlg-gedit"', 'id="dlg-gnote"', '그룹 삭제']) if (!edit.includes(f)) errs.push('group edit dialog lacks ' + f);
+  for (const f of ['<select', 'dlg-gproject', '부모 저장소', 'g.project =', 'g.parentRepo =']) if (edit.includes(f)) errs.push('group edit dialog must not contain ' + f);
+}
 // UX-07: 검색 버튼과 Ctrl/⌘+K 는 같은 동작(히스토리 검색 입력 포커스·전체 선택)이다. 옛 토스트는 없다. 입력 id 는 history-search.
 if (html.includes('검색 팔레트는 목업 범위 밖입니다')) errs.push('UX-07: nav-search must not toast the palette notice');
 if (!/<button[^>]*id="nav-search"[^>]*aria-keyshortcuts="Control\+K Meta\+K"/.test(html)) errs.push('UX-07: #nav-search needs aria-keyshortcuts="Control+K Meta+K"');

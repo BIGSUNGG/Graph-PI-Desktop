@@ -154,7 +154,7 @@ window.MOCK = {
     { id: "wt-sec-web", group: "g-manual", repo: "web", name: "sec-web", branch: "chore/security-audit", parent: null, dirty: true, orcaMissing: false },
     { id: "wt-sec-audit", group: "g-manual", repo: "api", name: "sec-audit", branch: "chore/security-audit", parent: "wt-sec-api", dirty: false, orcaMissing: false,
       loop: { prompt: "OWASP 상위 10개 항목을 순서대로 점검하고 재현 테스트를 남겨.", maxRounds: 6, round: 1, status: "paused", lastEvent: "1회차 일시정지 · 자격 증명 확인 필요" } },
-    { id: "wt-sec-secrets", group: "g-manual", repo: "infra", name: "sec-secrets", branch: "chore/security-audit", parent: "wt-sec-api", dirty: false, orcaMissing: false },
+    { id: "wt-sec-secrets", group: "g-manual", repo: "shared", name: "sec-secrets", branch: "chore/security-audit", parent: "wt-sec-api", dirty: false, orcaMissing: false },
 
     { id: "wt-infra-core", group: "g-infra", repo: "infra", name: "infra-core", branch: "feature/infra-migration", parent: null, dirty: true, orcaMissing: false },
     { id: "wt-infra-k8s", group: "g-infra", repo: "infra", name: "infra-k8s", branch: "feature/infra-migration", parent: null, dirty: false, orcaMissing: false },
@@ -501,11 +501,11 @@ window.MOCK.worktrees.forEach(function (w) {
 });
 
 // ---------- 프로젝트·봇 (SPEC-bots) ----------
-// 프로젝트 = 사용자가 만든 git 저장소 묶음. 그룹은 프로젝트에 속하거나(project) 어느 프로젝트에도 없다(null).
+// 프로젝트 = 사용자가 만든 git 저장소 묶음. 모든 그룹은 프로젝트에 속한다(project, ADR-0014).
 // 시드 그룹 6·워크트리 22·세션 35는 그대로 두고 소속만 붙인다.
 (function (M) {
-  var proj = { "g-feature": "p-nimbus", "g-billing": "p-nimbus", "g-loop": "p-nimbus", "g-infra": "p-ops", "g-manual": null, "g-fix": null };
-  M.groups.forEach(function (g) { g.project = proj[g.id] === undefined ? null : proj[g.id]; });
+  var proj = { "g-feature": "p-nimbus", "g-billing": "p-nimbus", "g-loop": "p-nimbus", "g-infra": "p-ops", "g-manual": "p-nimbus", "g-fix": "p-nimbus" };
+  M.groups.forEach(function (g) { g.project = proj[g.id]; });
 
   // 사용자가 저장소 경로로 입력할 수 있는 로컬 git 저장소(목업의 "git 저장소" 판정 근거).
   M.localPaths = {
@@ -521,7 +521,7 @@ window.MOCK.worktrees.forEach(function (w) {
         { repo: "web", branch: "feature/billing" }, { repo: "api", branch: "perf/query" }
       ]
     },
-    // 봇을 시작하지 못한 프로젝트: 사용자가 그룹(인프라 마이그레이션)을 옮겨 넣었다.
+    // 봇을 시작하지 못한 프로젝트: 그룹(인프라 마이그레이션)이 있다.
     { id: "p-ops", name: "인프라 운영", repos: ["infra"], bot: "failed", botError: "pi 실행 파일을 찾을 수 없습니다", unmerged: [] },
     // 삭제가 일부만 되고 멈춘 프로젝트(결정 21 뒤의 재시도 상태): 봇을 시작하지 않고 메시지를 받지 않는다.
     { id: "p-tmp", name: "임시 실험", repos: ["docs"], bot: "idle", unmerged: [],
@@ -532,10 +532,11 @@ window.MOCK.worktrees.forEach(function (w) {
   M.projects.forEach(function (p) { p.kept = p.id === "p-nimbus" ? [p.folder + "\\notes.txt"] : []; });
   // 검토 04c R-01: git 상태를 읽지 못한 워크트리·저장소(unchecked)는 미리보기에 `확인 불가`로 보인다. 삭제는 이것을 강제로 지우지 않는다.
   M.projects.forEach(function (p) { p.unchecked = p.id === "p-nimbus" ? [{ name: "web-결제", reason: "git: 저장소를 읽을 수 없습니다(종료 코드 128)" }] : []; });
-  // 그룹 폴더(결정 9): 봇이 만든 그룹은 <프로젝트 폴더>\<그룹 슬러그>(hubCwd). 위 groups 의 parentRepo 는 프로젝트가 생기기 전 사용자가 만든 그룹의 옛 부모 저장소 값이고
-  // 프로젝트 없음 그룹의 `부모 저장소` 입력만 이 값을 쓴다(결정 24). g-infra 는 옮겨 온 옛 그룹이라 폴더를 옮기지 않아 hubCwd 가 없다.
+  function projectFolder(pid) { return M.projects.filter(function (p) { return p.id === pid; })[0].folder; }
+  // 그룹 폴더(결정 9): 봇이 만든 그룹은 <프로젝트 폴더>\<그룹 슬러그>(hubCwd). 위 groups 의 parentRepo 는 워크트리 폴더 시드의 기준일 뿐이다.
+  // 사용자는 부모 저장소를 바꾸지 않고(결정 24, ADR-0014) 모든 그룹이 hubCwd 를 가진다.
   M.groups.forEach(function (g) {
-    if (g.project === "p-nimbus") g.hubCwd = M.workspacesRoot + "\\" + M.slug("Nimbus 웹") + "\\" + M.slug(g.name);
+    g.hubCwd = projectFolder(g.project) + "\\" + M.slug(g.name);
   });
 
   M.roleLabels = { bot: "봇", hub: "허브", planner: "기획자", implementer: "구현자", reviewer: "리뷰어" };

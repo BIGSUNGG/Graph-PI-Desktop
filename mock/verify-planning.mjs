@@ -44,7 +44,7 @@ await page.waitForTimeout(500);
 
 // 1. 프로젝트 ⊃ 그룹 사이드바 · 사용자 그룹 생성 UI 없음 · Manual 그룹
 if (await page.locator('#group-new').count() || await page.locator('[title="새 그룹"]').count()) errs.push('user group-create entry still present');
-await contains('.sidebar', '프로젝트 없음', 'sidebar 프로젝트 없음 section');
+if ((await page.locator('.sidebar').innerText()).includes('프로젝트 없음')) errs.push('sidebar still shows a 프로젝트 없음 section (ADR-0014)');
 await contains('.sidebar', 'Nimbus 웹', 'sidebar project list');
 await shot('planning-sidebar-projects.png', page.locator('.sidebar'));
 await group('g-manual');
@@ -85,7 +85,7 @@ await page.waitForTimeout(250);
 await shot('planning-bots-failed.png');
 await contains('#bots-banner', '봇을 시작하지 못했습니다', 'bot start failure banner');
 
-// 1c. 프로젝트 대화상자: 생성 · 편집(사용 중 저장소) · 삭제(이름 입력) · 그룹 이동 오류 · 역할별 모델
+// 1c. 프로젝트 대화상자: 생성 · 편집(사용 중 저장소) · 삭제(이름 입력) · 그룹 편집(이름 규칙) · 역할별 모델
 await page.click('#project-new');
 await page.waitForTimeout(220);
 await page.click('#dlg-ok');
@@ -139,10 +139,13 @@ await page.keyboard.press('Escape');
 const manualGid = await page.evaluate(() => window.MOCK.groups.find(g => g.name === '보안 점검').id);
 await page.locator(`[data-grp-edit="${manualGid}"]`).click({ force: true });
 await page.waitForTimeout(220);
-await page.selectOption('#dlg-gproject', { label: 'Nimbus 웹' });
-await contains('#dlg-gproject-err', '이동할 수 없습니다', 'group move repo mismatch error');
-// 결정 24: 프로젝트 그룹은 부모 저장소 입력이 없고, 새 그룹 이름에는 이름 규칙(금지 문자·유일성)을 적용한다.
-if (await page.locator('#dlg-grepo-wrap').isVisible()) errs.push('parent repo input must be hidden for a project group');
+// ADR-0014: 그룹 편집은 이름·메모·그룹 삭제만이다. 프로젝트 선택·부모 저장소·폴더 안내·이동 안내는 없다.
+for (const sel of ['#dlg-gproject', '#dlg-gproject-err', '#dlg-grepo-edit', '#dlg-grepo-wrap', '#dlg-gfolder', '#dlg-gmove-note', '#dialog select']) {
+  if (await page.locator(sel).count()) errs.push('group edit still has ' + sel);
+}
+await contains('#dialog', '그룹 삭제', 'group edit delete button');
+await contains('#dialog', '메모', 'group edit memo field');
+// 결정 24: 새 그룹 이름에는 이름 규칙(금지 문자·유일성)을 적용한다.
 await page.fill('#dlg-gedit', 'a/b');
 await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename forbidden char error');
 if ((await page.locator('#dlg-gname-err').getAttribute('role')) !== 'alert') errs.push('group name error is not role=alert');
@@ -161,7 +164,7 @@ await page.fill('#dlg-gedit', '허브');
 if (await page.locator('#dlg-gname-err').innerText() !== '') errs.push('group name 허브 must be allowed');
 await page.fill('#dlg-gedit', 'Bot');
 await contains('#dlg-gname-err', '쓸 수 없는 이름입니다', 'group rename reserved word error again');
-await shot('planning-group-move.png');
+await shot('planning-group-edit.png');
 await page.keyboard.press('Escape');
 await page.click('#settings-open');
 await page.waitForTimeout(220);
@@ -459,6 +462,45 @@ await contains('.sup-empty', '비활성', 'harness disabled message');
 if (await page.locator('[data-slot]').count()) errs.push('harness missing still shows slots');
 if (await page.locator('.audit-run').count()) errs.push('harness missing still shows audit card');
 if (await page.locator('#slot-legend').isVisible()) errs.push('harness missing still shows legend');
+await reload();
+
+// 6b. 시작 시 자동 삭제 알림(ADR-0014, SPEC-bots `시작 시 자동 삭제`): 상단 배너 한 개, Orca 끊김이 먼저, `닫기`로 닫는다.
+const visibleBanners = () => page.locator('#banner-live .banner:not(.hidden)').count();
+await page.goto(url + '#loose-groups-removed');
+await page.waitForTimeout(500);
+await group('g-feature');
+if (!(await page.locator('#loose-banner').isVisible())) errs.push('loose banner not visible at start');
+await contains('#loose-banner', '프로젝트에 속하지 않은 그룹 2개를 지웠습니다.', 'loose banner text (all removed)');
+if ((await page.locator('#loose-banner').innerText()).includes('워크트리')) errs.push('loose banner (all removed) must not mention worktrees');
+if ((await page.locator('#loose-banner-close').innerText()).trim() !== '닫기') errs.push('loose banner close button label != 닫기');
+if ((await visibleBanners()) !== 1) errs.push('exactly one banner must be visible, got ' + (await visibleBanners()));
+if ((await page.locator('.sidebar').innerText()).includes('프로젝트 없음')) errs.push('sidebar shows 프로젝트 없음 in the loose-banner scene');
+await shot('planning-loose-groups-removed.png');
+// 우선순위: Orca 연결 배너가 먼저다. 연결이 돌아오면 자동 삭제 알림이 다시 보인다.
+await page.click('#orca-toggle');
+await page.waitForTimeout(200);
+if (!(await page.locator('#banner').isVisible()) || (await page.locator('#loose-banner').isVisible())) errs.push('Orca banner must hide the loose banner');
+if ((await visibleBanners()) !== 1) errs.push('Orca off: exactly one banner must be visible');
+await page.click('#orca-toggle');
+await page.waitForTimeout(200);
+if (!(await page.locator('#loose-banner').isVisible()) || (await page.locator('#banner').isVisible())) errs.push('loose banner must return after Orca reconnects');
+// 닫기: 닫으면 사라지고 다른 그룹으로 옮겨도 다시 보이지 않는다.
+await page.click('#loose-banner-close');
+await page.waitForTimeout(200);
+if (await page.locator('#loose-banner').isVisible()) errs.push('loose banner not closed by 닫기');
+await group('g-billing');
+if (await page.locator('#loose-banner').isVisible()) errs.push('closed loose banner came back after a group change');
+// 남은 워크트리가 있는 경우: 데모 버튼으로 바꾸면 알림이 다시 보이고 개수와 사유를 말한다. 한 번 더 누르면 꺼진다.
+await page.click('#loose-demo');
+await page.waitForTimeout(200);
+await contains('#loose-banner', '프로젝트에 속하지 않은 그룹 2개를 지웠습니다. 워크트리 1개는 미커밋 변경이 있어 Orca 에 남겼습니다.', 'loose banner text (kept worktree)');
+await shot('planning-loose-groups-kept.png');
+await page.click('#loose-demo');
+await page.waitForTimeout(200);
+if (await page.locator('#loose-banner').isVisible()) errs.push('loose banner still visible after the demo is turned off');
+await page.goto(url + '#loose-groups-removed-kept');
+await page.waitForTimeout(500);
+await contains('#loose-banner', '워크트리 1개는 미커밋 변경이 있어 Orca 에 남겼습니다.', 'loose banner text from #loose-groups-removed-kept');
 await reload();
 
 // 7. coverage + screenshots

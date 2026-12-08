@@ -424,9 +424,7 @@
   .proj{border-bottom:1px solid var(--line)}
   .proj-head{display:flex;align-items:center;gap:6px;width:100%;padding:8px 10px 4px;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:600;text-align:left;cursor:pointer}
   .proj-head:hover,.proj.is-active .proj-head{color:var(--text)}
-  .proj-head.static{color:var(--dim);cursor:default}
   .proj-head b{font-size:10px;font-weight:500;color:var(--dim)}
-  .proj-head.static b{margin-left:auto}
   .proj-head .grp-more{margin-left:auto}
   .proj-flag{color:var(--red);font-size:10px}
   .proj-retry{display:block;width:100%;text-align:left;background:none;border:0;color:var(--red);font-size:11px;padding:4px 8px;cursor:pointer}
@@ -674,6 +672,7 @@
     <div class="side-foot">
       <label class="field">워크스페이스<select><option>graph-pi-ade</option><option>C:/Projects/orca-main</option></select></label>
       <button class="btn ghost" id="orca-toggle">Orca 연결 끊기</button>
+      <button class="btn ghost" id="loose-demo">자동 삭제 알림 보기</button>
       <p class="hint">더미 데이터 · Orca CLI 미연결<br>실제 파일은 읽지 않습니다.</p>
     </div>
   </aside>
@@ -681,6 +680,7 @@
   <main class="main">
     <div class="banner-live" id="banner-live" role="status">
       <div class="banner hidden" id="banner"><span class="dot"></span><span>Orca 연결 없음 — 지난 세션만 표시합니다</span><button class="btn ghost" id="banner-retry">다시 연결</button><button class="btn ghost" id="banner-close" type="button" aria-label="배너 닫기">×</button></div>
+      <div class="banner hidden" id="loose-banner"><span class="dot"></span><span id="loose-banner-text"></span><button class="btn ghost" id="loose-banner-close" type="button" aria-label="배너 닫기">닫기</button></div>
       <div class="banner hidden" id="harness-banner"><span class="dot"></span><span>Pi 하네스 패키지 없음 — Goal·List·Loop·Audit·TODO·에이전트 기능이 비활성입니다</span><button class="btn ghost" id="harness-banner-close" type="button" aria-label="배너 닫기">×</button></div>
     </div>
     <header class="topbar">
@@ -815,7 +815,7 @@
   var state = {
     view: "board", selected: { type: null, id: null }, chat: (M.sessions[0] || {}).id || null,
     group: (M.groups.filter(function (g) { return "#" + g.id === location.hash; })[0] || M.groups[0] || {}).id || null,
-    closed: {}, histOpen: {}, orca: true, harnessMissing: location.hash === "#harness-missing", dismissed: {},
+    closed: {}, histOpen: {}, orca: true, harnessMissing: location.hash === "#harness-missing", dismissed: {}, loose: looseFromHash(),
     run: M.runs[0].id, worker: M.workers[0].id, query: "", range: "30", results: null, indexed: 0,
     zoom: 1, vx: 0, vy: 0, boardW: 0, boardH: 0, nodePts: [], pan: null, dragMoved: false, _lastGroup: null,
     inspChatH: 280,
@@ -1239,7 +1239,7 @@
         + "<b>" + wts.length + "</b></button>"
         + '<div class="grp-body">' + body + "</div></div>";
     }
-    // 선택한 그룹이 바뀌었을 때만 그 그룹의 프로젝트를 선택한다(프로젝트 없음 그룹은 선택된 프로젝트를 바꾸지 않는다).
+    // 선택한 그룹이 바뀌었을 때만 그 그룹의 프로젝트를 선택한다.
     if (state.syncedGroup !== state.group) {
       state.syncedGroup = state.group;
       var gp = byId(M.groups, state.group);
@@ -1257,8 +1257,6 @@
         + '<div class="proj-body">' + (p.deleting ? '<button type="button" class="proj-retry" data-proj-retry="' + p.id + '" title="' + esc(p.deleting.lastError) + '">삭제 실패 · 다시 시도</button>' : "")
         + (gs.length ? gs.map(groupHTML).join("") : '<div class="wt-sess-empty">그룹 없음</div>') + "</div></div>";
     }).join("");
-    var loose = projectGroups(null);
-    if (loose.length) rows += '<div class="proj proj-none"><div class="proj-head static"><span class="proj-name">프로젝트 없음</span><b>' + loose.length + '</b></div><div class="proj-body">' + loose.map(groupHTML).join("") + "</div></div>";
     if (!rows) rows = '<div class="wt-sess-empty">프로젝트가 없습니다</div>';
     setHTML($("wt-list"), rows);
     state.openAnim = null;
@@ -1376,27 +1374,46 @@
     if (v === "history") renderHistory();
   }
 
-  /* 배너는 한 번에 하나만 보인다. 우선순위는 Orca 끊김 > 하네스(UX-02).
-     닫은 배너는 키(orca-off, harness-missing:<그룹>)로 기억하고 그 배너만 숨긴다. 문제가 풀리면 키를 잊어 같은 문제가 다시 생기면 다시 보인다.
+  /* 배너는 한 번에 하나만 보인다. 우선순위는 Orca 끊김 > 시작 시 자동 삭제 알림 > 하네스(UX-02, SPEC-bots `시작 시 자동 삭제`).
+     닫은 배너는 키(orca-off, loose-removed, harness-missing:<그룹>)로 기억하고 그 배너만 숨긴다. 문제가 풀리면 키를 잊어 같은 문제가 다시 생기면 다시 보인다.
      목업에는 그룹 없음 상태가 없다. 실제 앱은 고른 그룹이 없으면 하네스 배너를 만들지 않는다. */
   function bannerKeys() {
-    return { orca: "orca-off", harness: "harness-missing:" + state.group };
+    return { orca: "orca-off", loose: "loose-removed", harness: "harness-missing:" + state.group };
   }
   function dismissBanner(key) {
     state.dismissed[key] = true;
     banner();
   }
+  // 시작 시 자동 삭제 알림 문구(SPEC-bots `상태·오류 처리`). kept = Orca 가 지우지 못해 남은 워크트리 수.
+  function looseText(l) {
+    return "프로젝트에 속하지 않은 그룹 " + l.groups + "개를 지웠습니다." + (l.kept ? " 워크트리 " + l.kept + "개는 미커밋 변경이 있어 Orca 에 남겼습니다." : "");
+  }
+  // 장면: `#loose-groups-removed` = 모두 지움, `#loose-groups-removed-kept` = 워크트리가 남음. 데모 버튼이 없음 → 모두 지움 → 남음 순으로 바꾼다.
+  function looseFromHash() {
+    if (location.hash === "#loose-groups-removed") return { groups: 2, kept: 0 };
+    if (location.hash === "#loose-groups-removed-kept") return { groups: 2, kept: 1 };
+    return null;
+  }
+  function setLoose(l) {
+    state.loose = l;
+    delete state.dismissed["loose-removed"];
+    banner();
+  }
   function banner() {
     var keys = bannerKeys();
     if (state.orca) delete state.dismissed[keys.orca];
+    if (!state.loose) delete state.dismissed[keys.loose];
     if (!state.harnessMissing) delete state.dismissed[keys.harness];
     var candidates = [];
     if (!state.orca) candidates.push(keys.orca);
+    if (state.loose) candidates.push(keys.loose);
     if (state.harnessMissing) candidates.push(keys.harness);
     var shown = candidates.filter(function (k) { return !state.dismissed[k]; })[0] || null;
     var legend = $("slot-legend");
     if (legend) legend.classList.toggle("hidden", state.harnessMissing);
     $("banner").classList.toggle("hidden", shown !== keys.orca);
+    if (state.loose) $("loose-banner-text").textContent = looseText(state.loose);
+    $("loose-banner").classList.toggle("hidden", shown !== keys.loose);
     $("harness-banner").classList.toggle("hidden", shown !== keys.harness);
     $("tb-status").className = "pill" + (state.orca ? "" : " err");
     $("tb-status-text").textContent = state.orca ? "Orca 연결됨" : "Orca 연결 없음";
@@ -2578,6 +2595,7 @@
   function pickableRepos() { return M.orcaRepos.filter(function (r) { return !r.hidden; }).map(function (r) { return r.name; }); }
   function dopts(list, selected) { return list.map(function (v) { return '<option' + (v === selected ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join(''); }
 
+  // 그룹 편집은 이름·메모·그룹 삭제만이다. 프로젝트 이동과 부모 저장소 입력은 없다(SPEC-bots 결정 24, ADR-0014).
   function groupEditDialog(gid) {
     var g = byId(M.groups, gid);
     if (!g) return;
@@ -2591,44 +2609,24 @@
         b.onclick = function () { closeDialog(); groupDeleteDialog(gid); };
         var actions = $('dlg-ok').parentNode;
         actions.insertBefore(b, $('dlg-ok'));
-        // 프로젝트 이동: 워크트리가 쓰는 저장소가 대상 프로젝트에 없으면 오류를 보이고 저장을 막는다. 프로젝트 없음으로 빼는 것은 언제든 된다.
-        var sel = $('dlg-gproject');
         function check() {
-          var err = groupMoveError(g, sel.value);
-          var nameErr = groupNameError($('dlg-gedit').value.trim(), g, sel.value);
-          // 프로젝트 그룹은 폴더가 <프로젝트 폴더>\<그룹 슬러그>로 정해지므로 부모 저장소 입력이 없다(결정 24). 프로젝트 없음 그룹만 보인다.
-          $('dlg-grepo-wrap').classList.toggle('hidden', !!sel.value);
-          $('dlg-gfolder').classList.toggle('hidden', !sel.value);
-          $('dlg-gmove-note').classList.toggle('hidden', (g.project || '') === sel.value);
-          setHTML($('dlg-gproject-err'), esc(err));
+          var nameErr = groupNameError($('dlg-gedit').value.trim(), g);
           setHTML($('dlg-gname-err'), esc(nameErr));
-          $('dlg-ok').disabled = !!(err || nameErr);
+          $('dlg-ok').disabled = !!nameErr;
         }
-        sel.onchange = check;
         $('dlg-gedit').oninput = check;
         check();
       },
       body: '<label>그룹 이름<input id="dlg-gedit" value="' + esc(g.name) + '"></label><p class="move-err" id="dlg-gname-err" role="alert"></p>'
-        + '<label>프로젝트<select id="dlg-gproject">'
-        + '<option value=""' + (g.project ? '' : ' selected') + '>프로젝트 없음</option>'
-        + M.projects.map(function (p) { return '<option value="' + esc(p.id) + '"' + (g.project === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('')
-        + '</select></label><p class="move-err" id="dlg-gproject-err" role="alert"></p>'
-        + '<label id="dlg-grepo-wrap">부모 저장소<input id="dlg-grepo-edit" value="' + esc(g.parentRepo || '') + '"></label>'
-        + '<p class="muted hidden" id="dlg-gfolder">그룹 폴더: ' + esc(g.hubCwd || g.parentRepo || '') + ' (이름을 바꾸거나 옮겨도 폴더는 그대로입니다)</p>'
-        + '<p class="muted hidden" id="dlg-gmove-note">그룹 폴더 위치는 바뀌지 않습니다</p>'
         + '<label>메모<input id="dlg-gnote" value="' + esc(g.note || '') + '"></label>'
         + (g.hubSessionId ? '<p class="muted">허브 세션: ' + esc((byId(M.sessions, g.hubSessionId) || {}).title || '—') + '</p>' : '<p class="muted">허브 세션이 없습니다.</p>'),
       onOk: function () {
         var v = $('dlg-gedit').value.trim();
-        var target = $('dlg-gproject').value;
-        if (groupNameError(v, g, target) || groupMoveError(g, target)) return false;
-        var moved = (g.project || '') !== target;
+        if (groupNameError(v, g)) return false;
         g.name = v;
-        g.project = target || null;
-        if (!target) g.parentRepo = $('dlg-grepo-edit').value.trim() || g.parentRepo;
         g.note = $('dlg-gnote').value.trim();
         refreshAll();
-        toast(moved ? '그룹 이동 — ' + v + ' → ' + (target ? projectOf(target).name : '프로젝트 없음') : '그룹 저장 — ' + v);
+        toast('그룹 저장 — ' + v);
       }
     });
   }
@@ -3575,33 +3573,18 @@
     });
   }
 
-  // 그룹을 프로젝트로 옮길 때: 그룹 워크트리가 쓰는 저장소가 대상 프로젝트에 모두 있어야 한다. 프로젝트 없음으로 빼는 것은 막지 않는다.
-  function groupMoveError(g, pid) {
-    if ((g.project || "") === (pid || "")) return "";
-    // 결정 42: 이동은 Orca 스냅샷(워크트리 → 저장소)을 근거로 검사하므로 연결이 없으면 소속을 바꾸는 이동을 모두 막는다.
-    if (!state.orca) return "Orca 연결이 없어 옮길 수 없습니다";
-    if (!pid) return "";
-    var p = projectOf(pid);
-    var used = {};
-    M.worktrees.forEach(function (w) { if (w.group === g.id) used[w.repo] = 1; });
-    var missing = Object.keys(used).filter(function (r) { return p.repos.indexOf(r) < 0; });
-    if (missing.length) return "이동할 수 없습니다: 워크트리가 쓰는 저장소(" + missing.join(", ") + ")가 " + p.name + " 프로젝트에 없습니다. 프로젝트 편집에서 저장소를 먼저 추가하세요.";
-    if (M.groups.some(function (x) { return x.id !== g.id && x.project === pid && sameGroupName(x.name, g.name); })) return "이동할 수 없습니다: " + p.name + " 프로젝트에 같은 이름의 그룹이 있습니다.";
-    return "";
-  }
-
   // 이름 규칙(SPEC-bots 이름과 @): 공백은 -, 비교는 -형식과 슬러그 둘 다 대소문자 무시.
   function nameForm(n) { return String(n).trim().replace(/\s+/g, "-"); }
   function sameGroupName(a, b) {
     return nameForm(a).toLowerCase() === nameForm(b).toLowerCase() || (!!M.slug(a) && M.slug(a).toLowerCase() === M.slug(b).toLowerCase());
   }
-  // 그룹 이름 검사(결정 24·27·28·29): 빈 값·금지 문자(/ " 제어 문자)·예약어 Bot·사용자(대소문자 무시, 그룹 `허브`는 허용)·Windows 예약 장치 이름·같은 프로젝트 안 중복. pid 는 저장 뒤 소속 프로젝트(없으면 "").
-  function groupNameError(name, g, pid) {
+  // 그룹 이름 검사(결정 24·27·28·29): 빈 값·금지 문자(/ " 제어 문자)·예약어 Bot·사용자(대소문자 무시, 그룹 `허브`는 허용)·Windows 예약 장치 이름·같은 프로젝트 안 중복.
+  function groupNameError(name, g) {
     if (!name) return "그룹 이름을 입력하세요.";
     if (/[\/"\u0000-\u001f\u007f]/.test(name) || /^(bot|사용자)$/i.test(nameForm(name))) return '쓸 수 없는 이름입니다. Bot·사용자와 / " 줄바꿈은 쓸 수 없습니다.';
     if (!M.slug(name)) return "폴더로 쓸 수 있는 문자를 포함하세요.";
     if (winReserved(name)) return "Windows에서 쓸 수 없는 이름입니다.";
-    if (M.groups.some(function (x) { return x.id !== g.id && (x.project || "") === (pid || "") && sameGroupName(x.name, name); })) return "이미 있는 그룹 이름입니다.";
+    if (M.groups.some(function (x) { return x.id !== g.id && x.project === g.project && sameGroupName(x.name, name); })) return "이미 있는 그룹 이름입니다.";
     return "";
   }
 
@@ -3733,7 +3716,7 @@
     if (t.isContentEditable || t.tagName === "TEXTAREA") return true;
     return t.tagName === "INPUT" && /^(text|search|url|tel|email|password|number)$/.test(t.type);
   }
-  window.addEventListener("hashchange", function () { state.harnessMissing = location.hash === "#harness-missing"; banner(); setView(state.view); });
+  window.addEventListener("hashchange", function () { state.harnessMissing = location.hash === "#harness-missing"; setLoose(looseFromHash()); setView(state.view); });
   [].forEach.call(document.querySelectorAll(".nav-item"), function (b) {
     b.onclick = function () { setView(b.getAttribute("data-view")); };
   });
@@ -3798,6 +3781,11 @@
   $("banner-retry").onclick = function () { setOrca(true); };
   $("banner-close").onclick = function () { dismissBanner(bannerKeys().orca); };
   $("harness-banner-close").onclick = function () { dismissBanner(bannerKeys().harness); };
+  $("loose-banner-close").onclick = function () { dismissBanner(bannerKeys().loose); };
+  $("loose-demo").onclick = function () {
+    setLoose(!state.loose ? { groups: 2, kept: 0 } : !state.loose.kept ? { groups: 2, kept: 1 } : null);
+    toast(state.loose ? "자동 삭제 알림을 보였습니다 (목업)" : "자동 삭제 알림을 껐습니다 (목업)");
+  };
   $("composer").addEventListener("submit", function (e) {
     e.preventDefault();
     var input = $("chat-input");
