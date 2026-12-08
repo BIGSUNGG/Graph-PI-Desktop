@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-06
+updated: 2026-12-08
 tags: []
 ---
 
@@ -26,6 +26,7 @@ tags: []
 | [[20-decisions/ADR-0011-project-and-bot-coordinator]] | active | 프로젝트(저장소 묶음) ⊃ 그룹 구조와 프로젝트당 봇 코디네이터, 그룹은 봇이 만들고 사용자 그룹 생성 경로는 없앤다 |
 | [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]] | active | 봇·허브·역할 세션을 `orca agent launch` 가 아니라 `orca terminal create --command pi …` 로 띄워 도구 제한(`--exclude-tools`·`--no-extensions --no-mcp`)·세션 id·지시문을 인자로 준다 |
 | [[20-decisions/ADR-0013-project-scope-harness-channel]] | active | 하네스에 프로젝트 범위(`--project`)와 `create-group`·`create-session` 명령을 더해 봇↔허브↔세션 메시지와 생성 요청을 같은 채널로 처리한다 |
+| [[20-decisions/ADR-0014-groups-require-project]] | active | 모든 그룹은 프로젝트에 속하고, `프로젝트 없음` 그룹은 시작 시 확인 없이 자동 삭제하며 그룹 이동을 없앤다(ADR-0011 결정 4의 `프로젝트 없음` 문장을 대체) |
 
 ## 작성 규칙
 

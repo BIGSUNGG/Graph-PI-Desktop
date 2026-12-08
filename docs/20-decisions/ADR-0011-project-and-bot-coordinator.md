@@ -1,13 +1,13 @@
 ---
 type: adr
 status: active
-updated: 2026-12-06
+updated: 2026-12-08
 tags: [adr, project, bot, hub, group]
 ---
 
 # ADR-0011 프로젝트 ⊃ 그룹 구조와 프로젝트당 봇 코디네이터를 둔다
 
-- 상태: active
+- 상태: active (결정 4의 `프로젝트 없음` 문장은 [[20-decisions/ADR-0014-groups-require-project]]가 대체)
 - 날짜: 2026-12-06
 
 ## 맥락 (Context)
