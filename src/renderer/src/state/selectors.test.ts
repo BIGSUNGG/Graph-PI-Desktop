@@ -303,12 +303,14 @@ test('groupAggregate: 허브 소유 하위 Goal(parentGoalId)이 허브 Goal 보
 // AX-10 재리뷰: 인스펙터의 그룹 스코프도 하위 Goal 이 아니라 부모 없는 허브 Goal 을 고른다(허브 소유 하위 Goal 이 더 최신이어도).
 test('pickGoal: 허브 스코프는 허브 소유 하위 Goal 이 더 최신이어도 부모 없는 허브 Goal 을 고른다', needsModule, () => {
   const { pickGoal } = selectors()
-  const hubGoal = goal('hubGoal', { sessionId: 'hub', status: 'active', updatedAt: '2026-11-24T12:00:00.000Z' })
-  const subGoal = goal('subGoal', { sessionId: 'hub', parentGoalId: 'hubGoal', status: 'active', updatedAt: '2026-11-24T13:00:00.000Z' })
-  const hubScope = { sessionId: null, hubSessionId: 'hub', isHub: true }
+  // 실제 허브 세션 id 는 uuid 형이다(`hub` 같은 리터럴이 아니다).
+  const hubId = '019c3a52-7e1b-7c04-9a6d-2f58b1c0e4d7'
+  const hubGoal = goal('hubGoal', { sessionId: hubId, status: 'active', updatedAt: '2026-11-24T12:00:00.000Z' })
+  const subGoal = goal('subGoal', { sessionId: hubId, parentGoalId: 'hubGoal', status: 'active', updatedAt: '2026-11-24T13:00:00.000Z' })
+  const hubScope = { sessionId: null, hubSessionId: hubId, isHub: true }
   assert.equal(pickGoal({ goals: [subGoal, hubGoal], ...hubScope })?.id, 'hubGoal')
   // 세션 스코프는 그 세션 소유 Goal 이라 하위 Goal 도 고른다.
-  assert.equal(pickGoal({ goals: [subGoal, hubGoal], sessionId: 'hub', hubSessionId: 'hub', isHub: false })?.id, 'subGoal')
+  assert.equal(pickGoal({ goals: [subGoal, hubGoal], sessionId: hubId, hubSessionId: hubId, isHub: false })?.id, 'subGoal')
 })
 
 test('groupAggregate: 빈 입력은 0 이고 하네스가 없어도 세션 수·토큰은 센다', needsModule, () => {

@@ -284,34 +284,33 @@ test('프로젝트 없음 Loop 지시문은 하위 Goal·Loop 를 허브 소유�
   assert.ok(text.includes('say --to <허브 세션 id>'), '세션이 허브 id 로 보고하는 안내 누락');
 });
 
-test('Loop 세션 규칙은 loop measure 의 --group·--value 와 audit start 로 완료를 주장하게 하고 goal complete 는 시키지 않으며 셸에서 깨질 글자가 없다(AX-10)', () => {
+test('Loop 세션 규칙은 loop measure 의 --group·--value 와 허브 보고를 시키고 goal complete·audit 판정은 직접 하지 않게 하며 셸에서 깨질 글자가 없다(AX-10)', () => {
   for (const projectGroup of [false, true]) {
     const text = presetInstruction('loop', projectGroup).join('\n');
     // 세션 규칙은 허브가 세션에 보내는 --text·--prompt 에 그대로 넣는 한 문장이다(문장 끝은 줄 끝).
     const rule = /세션 규칙: [^\n]*/.exec(text)?.[0] ?? '';
     assert.ok(rule.includes('loop measure --group <그룹 id> --loop <Loop id> --value <측정값>'), `${projectGroup}: loop measure 안내 누락`);
-    assert.ok(rule.includes('audit start --group <그룹 id> --goal <하위 Goal id>'), `${projectGroup}: audit start 안내 누락`);
+    assert.ok(rule.includes('허브에 say 로 보고한다'), `${projectGroup}: 허브 보고 안내 누락`);
+    assert.ok(rule.includes('goal complete 와 audit 판정은 직접 하지 않는다'), `${projectGroup}: goal complete·audit 직접 금지 문장 누락`);
     assert.ok(!rule.includes('goal complete --group'), `${projectGroup}: 세션이 goal complete 를 직접 하게 한다(승인 기록이 없어 거부된다)`);
+    assert.ok(!rule.includes('audit start') && !rule.includes('audit finish'), `${projectGroup}: 세션이 audit 를 직접 하게 한다`);
     assert.ok(!/["`$!]/.test(rule), `${projectGroup}: 세션 규칙에 셸이 해석하는 글자가 있다`);
   }
 });
 
-// 완료 경로(SPEC-hub-orchestration §10.1·§10.4): 세션이 audit start 로 주장 → 허브가 audit finish 로 판정 → 승인이면 허브가 goal complete.
-test('Loop 프리셋 허브 지시는 세션 완료 알림 뒤 audit finish 로 판정하고 그다음 goal complete 로 닫게 한다(AX-10)', () => {
+// 완료 판정은 앱이 띄우는 감사 에이전트만 한다(SPEC-hub-orchestration §10.4). Loop 프리셋은 허브·세션에 판정·완료 절차를 적지 않는다(사용자 결정 2026-12-08).
+test('Loop 프리셋 두 변형에는 audit finish·audit start 판정 절차가 없다(AX-10)', () => {
   for (const projectGroup of [false, true]) {
     const text = presetInstruction('loop', projectGroup).join('\n');
-    const finishAt = text.indexOf('audit finish --group <그룹 id> --goal <하위 Goal id> --verdict approved');
-    const completeAt = text.indexOf('goal complete --group <그룹 id> --id <하위 Goal id>');
-    assert.ok(finishAt >= 0, `${projectGroup}: audit finish 판정 안내 누락`);
-    assert.ok(completeAt >= 0, `${projectGroup}: 허브의 goal complete 안내 누락`);
-    assert.ok(finishAt < completeAt, `${projectGroup}: audit finish 가 goal complete 보다 먼저여야 한다`);
+    assert.ok(!text.includes('audit finish'), `${projectGroup}: Loop 단계에 audit finish 가 있다`);
+    assert.ok(!text.includes('audit start'), `${projectGroup}: Loop 단계에 audit start 가 있다`);
   }
 });
 
-test('허브 명령 목록에 audit start·audit finish 가 있다(AX-10)', () => {
+test('허브 명령 목록에 audit start 줄이 없고 기존 audit --goal --verdict 줄은 그대로다(AX-10)', () => {
   for (const hub of [hubSystemPrompt(makeContext()), hubSystemPrompt(makeProjectHub())]) {
-    assert.ok(hub.includes('audit start --goal <goalId>'), 'audit start 안내 누락');
-    assert.ok(hub.includes('audit finish --goal <goalId> --verdict'), 'audit finish 안내 누락');
+    assert.ok(!hub.includes('audit start'), 'audit start 안내가 있다');
+    assert.ok(hub.includes('audit --goal --verdict'), '기존 audit 생성 명령 줄 누락');
   }
 });
 
