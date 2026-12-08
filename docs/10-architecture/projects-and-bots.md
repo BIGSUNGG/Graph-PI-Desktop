@@ -26,6 +26,8 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 
 ## 모듈별 변경
 
+> **당시 계획(2026-12-06)**: 이 절의 표는 설계 당시 계획이다. 그 뒤 제거된 것(`ProjectService.moveGroup`·그룹의 `parentRepo`·`group:move`·`프로젝트 없음` 그룹)은 행에 남아 있어도 현재 코드에 없다. 현재 구조는 [[10-architecture/projects-and-bots#프로젝트 필수 그룹 (ADR-0014)]], 제거 목록은 [[10-architecture/projects-and-bots#제거된 경로]] 가 기준이다.
+
 ### 공유(순수, `src/shared/`)
 
 | 모듈 | 책임 | 공개 API | 변경 이유 |
@@ -339,6 +341,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 단위 테스트 (`node --test`, 기존 방식)
 
+> **당시 계획(2026-12-06)**: 이 절의 표는 설계 당시 계획이다(`service.test.ts` 행의 이동 검사는 제거됨). 그 뒤 제거된 것(`ProjectService.moveGroup`·그룹의 `parentRepo`·`group:move`·`프로젝트 없음` 그룹)은 행에 남아 있어도 현재 코드에 없다. 현재 구조는 [[10-architecture/projects-and-bots#프로젝트 필수 그룹 (ADR-0014)]], 제거 목록은 [[10-architecture/projects-and-bots#제거된 경로]] 가 기준이다.
+
 삭제·생성·이동은 Orca·파일·git을 주입한 함수로 만들어 단위로 검증한다. e2e는 실제 Orca를 부르는 `execFile`(`src/main/orca/cli.ts:74`)을 바꿀 수 없어 성공 경로를 검증하지 못한다(검토 H8).
 
 | 파일 | 검증 |
@@ -378,11 +382,11 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 원칙:
 
-- 앱 코드를 직접 가져다 쓴다(`scenario-hub.mjs`가 `../src/main/preset.ts`를 가져오는 방식): `runCommands`, `buildPiArgs`, `launchRoleSession`, `BotsService.send`, `buildRoom`, `deleteProject`. 이 모듈들은 `electron`을 가져오지 않는다 [코드]. 시나리오가 만든 레코드가 아니라 이 함수들이 만든 레코드로 판정한다.
+- 앱 코드를 직접 가져다 쓴다(`scenario-bots.mjs`가 `../src/main/…`의 모듈을 가져오는 방식): `runCommands`, `buildPiArgs`, `launchRoleSession`, `BotsService.send`, `buildRoom`, `deleteProject`. 이 모듈들은 `electron`을 가져오지 않는다 [코드]. 시나리오가 만든 레코드가 아니라 이 함수들이 만든 레코드로 판정한다.
 - 판정은 상태 파일 레코드의 **종류와 필드**, `orca worktree list --json`·`git` 출력, 세션 파일로만 한다. 모델이 쓴 문장은 판정에 쓰지 않는다.
 - 이어서 하기는 `-c`가 아니라 **같은 `--session-id` + 새 프롬프트**다(`buildPiArgs`가 `--session-id`를 항상 붙이고 `-c`와 함께 쓸 수 없다, pi 문서 `cli.md:109`). 봇·허브가 `ask`를 고르면(1·3단계 모두 허용) 스크립트가 고정 답을 `answered` 레코드로 append하고 같은 세션을 이어서 한 번 더 실행한다.
 - 단계마다 시간 제한과 최대 시도 횟수를 둔다. 시도를 시작할 때 상태 파일의 마지막 `seq`를 기록해 이전 시도의 레코드를 판정에서 뺀다. 재시도는 모델이 정하는 단계(1·3·5)에만 하고 최대 2회다. 전체 제한은 60분이다.
-- 모든 역할 모델의 기본값은 `opencode-go/deepseek-v4.1-flash`·`max`다(`scenario-hub.mjs`와 같다). 환경 변수 `SCENARIO_MODEL`·`SCENARIO_THINKING`으로 바꾼다. 2026-12-06에는 deepseek 가 월 사용 한도(HTTP 429 `GoUsageLimitError`, 약 12월 10일에 풀림)로 막혀 `anthropic/claude-haiku-5-5` 사고 수준 `xhigh`로 실행했다. 역할 세션이 실제 일을 하는 데 걸린 시간은 [실측] 아래 절에 적었다.
+- 이 절의 `scenario-bots.mjs`에서 모든 역할 모델의 기본값은 `opencode-go/deepseek-v4.1-flash`·`max`다. 허브 시나리오 3개(`scenario-hub.mjs`·`scenario-loop.mjs`·`scenario-manual.mjs`)는 `scripts/scenario-project.mjs`의 기본값 `anthropic/claude-haiku-5-5`·`xhigh`를 쓴다(아래 `시나리오 스크립트`). 환경 변수 `SCENARIO_MODEL`·`SCENARIO_THINKING`으로 바꾼다. 2026-12-06에는 deepseek 가 월 사용 한도(HTTP 429 `GoUsageLimitError`, 약 12월 10일에 풀림)로 막혀 `anthropic/claude-haiku-5-5` 사고 수준 `xhigh`로 실행했다. 역할 세션이 실제 일을 하는 데 걸린 시간은 [실측] 아래 절에 적었다.
 - pi는 `-p`로 한 번만 돌고 결과를 기다리지 못한다. 그래서 1·3단계의 사용자 메시지 끝에 "명령을 기록한 뒤 결과를 기다리지 말고 끝낸다"는 문장을 덧붙인다(시스템 프롬프트는 앱이 만든 그대로다).
 - pi는 세션 폴더를 `PI_SESSIONS_DIR`이 아니라 `PI_CODING_AGENT_SESSION_DIR`로 바꾼다(앱 전용 변수는 앱만 읽는다). 시나리오는 둘 다 임시 폴더로 준다. Orca 터미널은 환경 변수를 물려받지 않으므로 실제 역할 세션 터미널의 명령 앞에 `$env:PI_CODING_AGENT_SESSION_DIR='<임시>'; `를 붙인다.
 - 앱 생성 폴더 저장소(프로젝트 폴더·허브 폴더)는 워크트리 수·차집합 판정에서 뺀다(검토 M8).
@@ -408,6 +412,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 `npm run typecheck && npm run build && npm test && npx playwright test && npm run check:acceptance`, 이어서 `node --check scripts/scenario-bots.mjs && node scripts/scenario-bots.mjs`(`npm run scenario:bots`). 6~11분 걸리므로 백그라운드로 돌리고 로그를 본다. 통과하면 임시 폴더를 지우고 실패하면 경로를 출력하며 남긴다. 전체 관문은 [[40-guides/build-and-verify]]. 단위 20~21의 실행 결과는 아래 [[#단위 20~21 시나리오 실행과 판정 (작업 04f)]].
 
 ## 커밋 단위 구현 분할안
+
+> **당시 계획(2026-12-06)**: 이 절의 분할안과 아래 표는 설계 당시 계획이다. 그 뒤 제거된 것(`ProjectService.moveGroup`·그룹의 `parentRepo`·`group:move`·`프로젝트 없음` 그룹)은 행에 남아 있어도 현재 코드에 없다. 현재 구조는 [[10-architecture/projects-and-bots#프로젝트 필수 그룹 (ADR-0014)]], 제거 목록은 [[10-architecture/projects-and-bots#제거된 경로]] 가 기준이다.
 
 영향 분석의 20개 단위를 결정 14~21과 설계 검토(M5)를 반영해 21개로 갱신한 것이다. 순서: 1 → 2 → (3, 4) → 5 → 6 → 7 → 9 → 10 → 11 → 12 → 13 → … → 21, 8은 7 뒤. `src/main/ipc.ts`를 고치는 7·11·13·14·16·19는 같은 파일이라 반드시 순차로 진행한다. 각 단위의 게이트는 그 단위가 건드린 범위의 단위 테스트와 `npm run typecheck`다. e2e 파일을 바꾸는 단위(8·17·18·19)는 그 파일의 e2e를, 17과 19는 전체 e2e를 게이트에 더한다. 어느 단위도 이전 단위가 만든 검사를 깨뜨린 채 끝나지 않는다(검토 M5: 화면 탭 개수가 바뀌는 17단계가 탭 e2e를 같이 고친다).
 
@@ -596,6 +602,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ## 반영 확인 리뷰 반영
 
+> **당시 기록(제거됨 포함)**: 이 절은 해당 작업 시점의 구현 기록이다. 이후 제거된 것(`ProjectService.moveGroup`·`group:move`·그룹의 `parentRepo`·`프로젝트 없음` 그룹)은 현재 코드에 없다. 제거 목록은 [[10-architecture/projects-and-bots#제거된 경로]] 가 기준이다.
+
 2026-12-06 반영 확인 리뷰(보고서 `C:/tmp/gpd-bots/review-03c.md`)에서 부분 반영으로 남은 7건(B2·H5·H10·M2·M10·L1·L4)과 새 지적 R1~R15를 문서·목업에 반영했다. 사용자 결정 R1·R2·R3은 SPEC-bots 결정 22·23·24로 확정됐다. 기록은 [[50-worklog/2026-12/2026-12-06]].
 
 | ID | 반영 | 위치 |
@@ -730,6 +738,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ## 구현 단계 기록 (작업 04c, 단위 12~15)
 
+> **당시 기록(제거됨 포함)**: 이 절은 해당 작업 시점의 구현 기록이다. 이후 제거된 것(`ProjectService.moveGroup`·`group:move`·그룹의 `parentRepo`·`프로젝트 없음` 그룹)은 현재 코드에 없다. 제거 목록은 [[10-architecture/projects-and-bots#제거된 경로]] 가 기준이다.
+
 ### 단위 12 — 프롬프트
 
 `src/main/preset.ts`에 봇·프로젝트 허브·역할 세션 지시문을 더했다. 지시문은 문자열을 만들 뿐 명령을 실행하지 않는다. 테스트는 전문 스냅샷이 아니라 핵심 계약 문장을 `includes`로 고정한다(`preset.test.ts`).
@@ -737,7 +747,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 함수 | 용도 |
 | --- | --- |
 | `botSystemPrompt(ctx)`·`botFirstPrompt(ctx)` | 봇. `--append-system-prompt`로 시스템 지시, `@first.md`로 첫 입력("요청을 기다려라") |
-| `hubSystemPrompt(ctx)`·`hubFirstPrompt(ctx)`·`hubInitialPrompt(ctx)` | 허브. `HubContext.project`(옵션)가 있으면 프로젝트 그룹 허브, 없으면 이전과 같은 `프로젝트 없음` 허브(결정 11). `hubInitialPrompt` = 시스템 지시 + 첫 입력이라 시나리오 스크립트는 그대로 동작한다 |
+| `hubSystemPrompt(ctx)`·`hubFirstPrompt(ctx)` | 허브. 당시 구현은 `HubContext.project`(옵션)가 있으면 프로젝트 그룹 허브, 없으면 이전과 같은 `프로젝트 없음` 허브(결정 11)였고 시스템 지시 + 첫 입력을 한 번에 주는 `hubInitialPrompt(ctx)`도 있었다. 프로젝트 없는 분기와 `hubInitialPrompt`는 제거되었다(ADR-0014, [[10-architecture/projects-and-bots#제거된 경로]]) |
 | `roleSystemPrompt(ctx)`·`roleFirstPrompt(instruction)` | 기획자·구현자·리뷰어. 첫 입력은 허브가 `create-session --prompt`로 준 지시 그대로 |
 | `presetInstruction(kind, projectGroup)` | 프로젝트 그룹이면 워크트리·세션 단계를 `create-session`으로 안내 |
 
@@ -934,6 +944,8 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 게이트: `node --test src/renderer/src/state/*.test.ts src/renderer/src/views/*.test.ts src/main/bots/*.test.ts src/main/state/*.test.ts`(117 통과), `npm run typecheck`, `npm run build` 뒤 `npx playwright test e2e/bots-room.spec.ts e2e/keyboard-tabs.spec.ts e2e/flows.spec.ts e2e/app.spec.ts`, `npm run check:acceptance`.
 
 ## 구현 단계 기록 (작업 04e, 단위 18~19)
+
+> **당시 기록(제거됨 포함)**: 이 절은 해당 작업 시점의 구현 기록이다. 이후 제거된 것(`ProjectService.moveGroup`·`group:move`·그룹의 `parentRepo`·`프로젝트 없음` 그룹)은 현재 코드에 없다. 제거 목록은 [[10-architecture/projects-and-bots#제거된 경로]] 가 기준이다.
 
 배치 E는 단위 19를 먼저 하고 단위 18을 뒤에 한다. 단위 18이 `새 그룹` 사이드바 머리를 `새 프로젝트` 머리로 바꾸므로, 먼저 사용자 그룹 생성 경로를 걷어 내야 어느 커밋에서도 e2e가 깨진 채 남지 않는다.
 
@@ -1159,7 +1171,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `src/main/state/banner.ts` | 지운 그룹이 있으면 배너 `loose-groups-removed` 를 후보에 넣는다(우선순위 Orca 끊김 > 이 알림 > 하네스) | `looseRemovedBanner(removed): Banner \| null` | `looseCleanup.summary()` 가 `app:status` 의 `looseRemoved` 로 들어온다 |
 
 - 실행은 그룹마다 워크트리를 force 없이 하나씩 지우고(Orca 가 거부하면 남기고 계속) 그룹을 지운다. 이미 없는 그룹·워크트리는 건너뛰므로 다시 실행해도 안전하다.
-- `groups.json`·`projects.json` 을 읽지 못했거나, `projects.json` 이 없는데 프로젝트에 속한 그룹이 있으면 아무것도 지우지 않고 로그만 남긴다(`ProjectStore.missing()`). 모든 그룹이 고아로 보이기 때문이다.
+- `groups.json`·`projects.json` 을 읽지 못했거나, `projects.json` 이 없는데 프로젝트에 속한 그룹이 있으면 아무것도 지우지 않고 로그만 남긴다(`ProjectStore.missing()`). 모든 그룹이 고아로 보이기 때문이다. `projects.json` 없음으로 건너뛸 때는 그 그룹들의 프로젝트 id 를 앱 설정 `keptProjectIds` 에 저장하고, 이후 시작에서 이 id 를 가리키는 그룹은 지우지 않는다(사이드바에는 그리지 않고 로그만 남김, `loose-cleanup.ts` 의 `knownProjectIds`).
 - Orca 가 필요한 그룹(`needsOrca`)은 Orca 가 연결될 때까지 미룬다. 미룬 그룹과 지우다 실패한 그룹은 `pendingIds()` 로 화면·펌프에서 숨긴다.
 
 ### 시작 순서 (`src/main/index.ts`)
@@ -1180,11 +1192,12 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 | 파일 | 책임 | 공개 API |
 | --- | --- | --- |
-| `scripts/scenario-project.mjs` | 임시 데이터·저장소·Orca 등록 → 프로젝트 생성(`projectService.create`) → 그룹 생성(`planCreateGroup`·`executeCreateGroup`) → 허브 실행(앱이 만든 `--session-id`·`--append-system-prompt`·모델 인자를 그대로 쓰고 `@첫프롬프트` 만 뺀 이어 실행) → 허브가 남긴 `command` 를 앱 실행기(`runCommands`)로 처리하는 미니 펌프 → 질문 답변 → 정리 | `runProjectScenario(opts)`, `printEvidence(result)`, `runAndExit(main)`, `MODEL`·`THINKING` |
-| `scripts/scenario-judge.mjs` | 기록으로 PASS/FAIL 을 가르는 순수 함수(Orca·모델 불필요) | `judgeFeature`·`judgeLoop`·`judgeManual`·`summarizeLoop` |
-| `scripts/scenario-hub.mjs`·`scenario-loop.mjs`·`scenario-manual.mjs` | 프리셋별 첫 요청·이어 말하기·판정 출력 | 없음(스크립트) |
+| `scripts/scenario-project.mjs` | 임시 데이터·저장소(`repos` 로 여러 개)·Orca 등록 → 프로젝트 생성(`projectService.create`) → 그룹 생성(`planCreateGroup`·`executeCreateGroup`) → 허브 실행(앱이 만든 `--session-id`·`--append-system-prompt`·모델 인자를 그대로 쓰고 `@첫프롬프트` 만 뺀 이어 실행). 허브가 도는 동안 3초마다 미니 펌프가 돈다: 허브가 남긴 `command` 를 앱 실행기(`runCommands`, 남은 전체 시간을 넘기면 끊고 FAIL)로 처리하고, 대기 질문을 본 지 5초 뒤 첫 선택지(저장소를 고르는 질문이면 시나리오 저장소)로 `appendAnswer` 하며(첫 답을 적기 직전 상태를 `beforeFirstAnswer` 에 남김), 역할 세션이 있으면 세션 사이 메시지를 전달한다. 허브가 끝난 뒤에야 남은 질문에 답하고 이어 실행하는 경로는 대비책이다 | `runProjectScenario(opts)`, `printEvidence(result)`, `runAndExit(main)`, `MODEL`·`THINKING`, `parseArgs`·`withoutFirstPrompt` |
+| `scripts/scenario-roles.mjs` | 허브 시나리오만 켜는 역할 세션 실행기: 앱과 같은 `launchRoleSession`(역할 모델은 앱 설정의 역할 모델 경로)으로 Orca 터미널에 실제 pi 를 띄우고(`SCENARIO_ROLES=fake` 면 가짜 pi 자식 프로세스), 앱 `deliverMessages` 와 같은 `planDelivery`·`deliveryText`·`settled`·`createRoleResumer` 로 세션 사이 `message` 를 전달하며, 끝나면 이 시나리오가 띄운 터미널을 닫는다 | `createRoleRunner(ctx)` → `launch`·`sendPrompt`·`deliverPending`·`tellAnswer`·`closeAll` |
+| `scripts/scenario-judge.mjs` | 기록으로 PASS/FAIL 을 가르는 순수 함수(Orca·모델 불필요). 행 58 은 첫 답 직전 상태, 행 59·60 은 수용기준 문장(워크트리·역할 세션·프론트 목업 질문·역할 세션 사이 `message`), 행 61 은 loop·워크트리·그룹 세션 6개 이상이다 | `judgeFeature`·`judgeLoop`·`judgeManual`·`summarizeLoop`·`roleMessages`·`repoTagOfPath` |
+| `scripts/scenario-hub.mjs`·`scenario-loop.mjs`·`scenario-manual.mjs` | 프리셋별 첫 요청·저장소 구성(허브는 백엔드·프론트엔드 저장소 2개, 전체 90분)·판정 출력. 허브만 역할 세션도 실제 모델이고 loop·manual 은 허브만 실제 모델이다 | 없음(스크립트) |
 | `scripts/scenario-orca.mjs` | 임시 Orca 저장소 등록과 정리(`useOrcaRepo`) | 정리는 시나리오가 만든 워크트리를 `--force` 없이 지우고 못 지운 것은 `scenario cleanup 남김 worktree <경로>` 로 남긴다 |
-| `scripts/fake-pi.mjs`·`scripts/check-scenario-project.mjs` | 모델 없는 기계 검증: 판정 순수 함수 단위 확인, `--live` 면 가짜 pi 로 시나리오 3개를 끝까지 | `npm run check:scenario-project` |
+| `scripts/fake-pi.mjs`·`scripts/check-scenario-project.mjs` | 모델 없는 기계 검증: 판정 순수 함수 단위 확인, `--live` 면 가짜 pi(허브·역할 세션 모두)로 시나리오 3개를 끝까지. 실패하면 임시 폴더를 남긴다 | `npm run check:scenario-project` |
 
 ## 관련 문서
 
