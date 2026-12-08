@@ -47,23 +47,19 @@ export function ownedWorktreeName(
  * 사용자 UI 의 `worktree:remove`(결정 44·50) 가 이 그룹의 워크트리를 지울 수 있는가. 지울 수 없으면 사유, 지울 수 있으면 null.
  * 요청의 그룹이 없거나, 그 그룹의 워크트리가 아니거나, 본 체크아웃이면 거부한다. Orca 스냅샷에 행이 없어 본 체크아웃인지
  * 알 수 없을 때도 거부한다(`WORKTREE_UNKNOWN`).
- * 프로젝트 그룹은 자기 `worktreeIds` 만, `프로젝트 없음` 그룹은 보드에 보이는(어느 프로젝트 그룹도 소유하지 않은) 워크트리를 다룬다.
+ * 그룹은 자기 `worktreeIds` 의 워크트리만 지울 수 있다.
  * 사용자가 대화상자에서 확인하는 경로라 이 규칙을 쓴다. 허브의 `remove-worktree` 명령(확인 없는 강제 삭제)은 `ownedWorktreeName` 으로 모든 그룹에서 더 엄격하다.
  */
 export function worktreeRemoveRefusal(input: {
   groupId: string;
   worktreeId: string;
-  groups: readonly { id: string; projectId: string | null; worktreeIds: readonly string[] }[];
+  groups: readonly { id: string; worktreeIds: readonly string[] }[];
   worktrees: readonly BoardWorktreeRow[];
 }): string | null {
   const refuse = `${WORKTREE_NOT_OWNED}: ${input.worktreeId}`;
   const group = input.groups.find((candidate) => candidate.id === input.groupId);
   if (group === undefined) return refuse;
-  const owned =
-    group.projectId !== null
-      ? group.worktreeIds.includes(input.worktreeId)
-      : !input.groups.some((other) => other.projectId !== null && other.worktreeIds.includes(input.worktreeId));
-  if (!owned) return refuse;
+  if (!group.worktreeIds.includes(input.worktreeId)) return refuse;
   const row = input.worktrees.find((candidate) => candidate.id === input.worktreeId);
   if (row === undefined) return WORKTREE_UNKNOWN;
   return row.isMainWorktree === true ? refuse : null;

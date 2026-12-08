@@ -119,7 +119,7 @@ test('결정 43: 허브 세션 id 가 기록돼 있지 않으면 새 id 를 정�
   assert.deepEqual(f.closed, []);
 });
 
-test('결정 43: 삭제 중인 프로젝트·Orca 연결 없음·프로젝트 없음 그룹은 건너뛴다', async () => {
+test('결정 43: 삭제 중인 프로젝트·Orca 연결 없음·프로젝트 기록이 없는 그룹은 건너뛴다', async () => {
   const deleting = fixture({ project: { deleting: { startedAt: 'x' } as never } });
   await deleting.hub.relaunch('g1');
   assert.equal(deleting.launches.length, 0);

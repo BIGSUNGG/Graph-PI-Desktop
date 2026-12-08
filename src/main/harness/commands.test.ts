@@ -184,7 +184,6 @@ test('worktree:remove 소속 확인(결정 44): 프로젝트 그룹은 자기 �
   const groups = [
     { id: 'gp', projectId: 'p1', worktreeIds: ['wt-a', 'wt-main'] },
     { id: 'gq', projectId: 'p2', worktreeIds: ['wt-b'] },
-    { id: 'g0', projectId: null, worktreeIds: ['wt-legacy'] },
   ];
   const worktrees = [
     { id: 'wt-a', displayName: 'a' },
@@ -202,14 +201,11 @@ test('worktree:remove 소속 확인(결정 44): 프로젝트 그룹은 자기 �
 test('worktree:remove 소속 확인(결정 50): Orca 스냅샷에 행이 없으면 본 체크아웃인지 알 수 없어 거부한다', () => {
   const groups = [
     { id: 'gp', projectId: 'p1', worktreeIds: ['wt-ghost'] },
-    { id: 'g0', projectId: null, worktreeIds: [] as string[] },
   ];
   const worktrees = [{ id: 'wt-other', displayName: 'o' }];
   const ask = (groupId: string, worktreeId: string): string | null => worktreeRemoveRefusal({ groupId, worktreeId, groups, worktrees });
   assert.equal(ask('gp', 'wt-ghost'), WORKTREE_UNKNOWN); // 소유하지만 스냅샷에 없음
-  assert.equal(ask('g0', 'wt-ghost2'), WORKTREE_UNKNOWN); // 프로젝트 없음 그룹, 소유 확인은 통과하지만 스냅샷에 없음
   assert.equal(ask('gp', 'wt-other'), `${WORKTREE_NOT_OWNED}: wt-other`); // 소유 확인이 먼저다
-  assert.equal(ask('g0', 'wt-other'), null);
 });
 
 test('허브 remove-worktree 는 모든 그룹에서 소유한 워크트리만 허용한다(결정 50)', () => {
@@ -218,18 +214,6 @@ test('허브 remove-worktree 는 모든 그룹에서 소유한 워크트리만 �
   assert.equal(name('wt-a'), 'a');
   assert.equal(name('wt-b'), null); // 소유하지 않은 워크트리
   assert.equal(name('wt-ghost'), null); // 스냅샷에 없음
-});
-
-test('worktree:remove 소속 확인(결정 44): 프로젝트 없음 그룹은 프로젝트 그룹이 쓰지 않는 워크트리만 다룬다', () => {
-  const groups = [
-    { id: 'gp', projectId: 'p1', worktreeIds: ['wt-a'] },
-    { id: 'g0', projectId: null, worktreeIds: [] as string[] },
-  ];
-  const worktrees = [{ id: 'wt-a', displayName: 'a' }, { id: 'wt-free', displayName: 'free' }, { id: 'wt-main', displayName: 'm', isMainWorktree: true }];
-  const ask = (worktreeId: string): string | null => worktreeRemoveRefusal({ groupId: 'g0', worktreeId, groups, worktrees });
-  assert.equal(ask('wt-free'), null);
-  assert.equal(ask('wt-a'), `${WORKTREE_NOT_OWNED}: wt-a`);
-  assert.equal(ask('wt-main'), `${WORKTREE_NOT_OWNED}: wt-main`);
 });
 
 test('worktree:changes(UX-12): 소속 규칙을 어기면 거부하고 git 조회(read)를 부르지 않는다', async () => {

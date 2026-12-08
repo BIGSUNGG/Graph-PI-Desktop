@@ -36,21 +36,6 @@ test('허브가 살아 있으면 아무것도 하지 않는다', () => {
   assert.deepEqual(plan, { action: 'none', reason: 'alive' })
 })
 
-test('허브가 사라지고 그룹 폴더 세션이 있으면 그 세션을 채택한다', () => {
-  const plan = planHub({
-    hubCwd: 'C:/groups/alpha',
-    hubSessionId: 'hub-1',
-    hubTerminalId: null,
-    sessions: [
-      session('old', 'C:/groups/alpha', '2026-11-24T10:00:00.000Z'),
-      session('new', 'c:/groups/alpha/', '2026-11-24T11:30:00.000Z'),
-    ],
-    now: NOW,
-    lastAttemptAt: null,
-  })
-  assert.deepEqual(plan, { action: 'adopt', sessionId: 'new' })
-})
-
 test('허브도 그룹 폴더 세션도 없으면 재생성을 요청한다', () => {
   const plan = planHub({
     hubCwd: 'C:/groups/alpha',
@@ -105,7 +90,7 @@ test('경로 비교는 대소문자·구분자·끝 구분자를 무시한다', 
   assert.equal(samePath('', ''), false)
 })
 
-test('adoptByCwd: false 면 같은 폴더의 다른 세션을 채택하지 않고 재생성을 요청한다(결정 35)', () => {
+test('허브가 사라져도 같은 폴더의 다른 세션을 채택하지 않고 재생성을 요청한다(결정 35)', () => {
   const input = {
     hubCwd: 'C:/groups/alpha',
     hubSessionId: 'hub-1',
@@ -114,12 +99,10 @@ test('adoptByCwd: false 면 같은 폴더의 다른 세션을 채택하지 않�
     now: NOW,
     lastAttemptAt: null,
   }
-  assert.deepEqual(planHub({ ...input, adoptByCwd: false }), { action: 'launch' })
-  // 기본값(프로젝트 없음 그룹)은 기존대로 채택한다.
-  assert.deepEqual(planHub(input), { action: 'adopt', sessionId: 'user-direct' })
-  // 기록된 허브가 살아 있으면 어느 쪽이든 그대로 둔다.
+  assert.deepEqual(planHub(input), { action: 'launch' })
+  // 기록된 허브가 살아 있으면 그대로 둔다.
   assert.deepEqual(
-    planHub({ ...input, sessions: [session('hub-1', 'C:/groups/alpha'), session('user-direct', 'C:/groups/alpha')], adoptByCwd: false }),
+    planHub({ ...input, sessions: [session('hub-1', 'C:/groups/alpha'), session('user-direct', 'C:/groups/alpha')] }),
     { action: 'none', reason: 'alive' },
   )
 })

@@ -331,10 +331,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         sessions: [...active],
         now: deps.now(),
         lastAttemptAt: attempts.get(projectId) ?? null,
-        // 결정 35: 봇은 기록된 세션 id 로만 판정한다. 프로젝트 폴더에서 사용자가 직접 띄운 세션을 봇으로 채택하지 않는다.
-        adoptByCwd: false,
       });
-      if (plan.action === 'adopt') return;
       if (plan.action !== 'launch') return;
       if (project.botTerminalId !== null) await deps.closeTerminal(project.botTerminalId).catch(() => undefined);
       // restartBot 과 같다: 세션 파일이 있으면 같은 세션을 이어 시작한다. 새 시작이면 첫 프롬프트가 같은 세션에 다시 들어간다(검토 04e R-02).

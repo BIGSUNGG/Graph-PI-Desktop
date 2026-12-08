@@ -8,7 +8,7 @@ import type { Project } from '../../shared/contract/bots.ts';
 export type PumpGroup = { id: string; projectId: string | null };
 export type PumpProject = Pick<Project, 'id' | 'botSessionId' | 'deleting'>;
 
-/** 그룹이 속한 프로젝트. 프로젝트 없음(옛 그룹)이거나 기록이 없으면 null. */
+/** 그룹이 속한 프로젝트. 프로젝트 기록이 없으면(자동 삭제 전의 옛 그룹 포함) null. */
 function projectOf(group: PumpGroup, projects: readonly PumpProject[]): PumpProject | null {
   if (group.projectId === null) return null;
   return projects.find((project) => project.id === group.projectId) ?? null;
@@ -27,7 +27,7 @@ export function pumpGroupIds(groups: readonly PumpGroup[], projects: readonly Pu
 
 /**
  * 그룹 계보에서 뺄 세션 id. 프로젝트의 봇 세션은 프로젝트 폴더(모든 그룹 폴더의 상위)에서 돌아
- * 모든 그룹의 허브로 잡히므로 뺀다(검토 B2). 프로젝트 없음 그룹은 뺄 것이 없다.
+ * 모든 그룹의 허브로 잡히므로 뺀다(검토 B2). 프로젝트 기록을 모르는 그룹은 뺄 것이 없다.
  */
 export function excludedSessionIds(group: PumpGroup, projects: readonly PumpProject[]): string[] {
   const botSessionId = projectOf(group, projects)?.botSessionId ?? null;

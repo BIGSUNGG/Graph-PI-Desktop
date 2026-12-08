@@ -34,19 +34,18 @@ const group = (id: string, projectId: string | null, over: Partial<GroupSummary>
 
 const worktree = (id: string, repoId: string): OrcaWorktree => ({ id, repoId, displayName: id, branch: 'b', path: `C:/wt/${id}`, parentWorktreeId: null }) as unknown as OrcaWorktree;
 
-test('buildProjectTree: 프로젝트마다 자기 그룹을, 속하지 않은 그룹은 loose 에 입력 순서로 둔다', () => {
-  const tree = buildProjectTree([project('p1'), project('p2')], [group('g1', 'p2'), group('g2', null), group('g3', 'p1'), group('g4', 'p2')]);
+test('buildProjectTree: 프로젝트마다 자기 그룹을 입력 순서로 나눈다', () => {
+  const tree = buildProjectTree([project('p1'), project('p2')], [group('g1', 'p2'), group('g3', 'p1'), group('g4', 'p2')]);
   assert.deepEqual(tree.projects.map((node) => [node.project.id, node.groups.map((g) => g.id)]), [['p1', ['g3']], ['p2', ['g1', 'g4']]]);
-  assert.deepEqual(tree.loose.map((g) => g.id), ['g2']);
 });
 
-test('buildProjectTree: 없는 프로젝트를 가리키는 그룹도 잃지 않고 프로젝트 없음 구역에 둔다', () => {
-  const tree = buildProjectTree([project('p1')], [group('g1', 'gone')]);
-  assert.deepEqual(tree.loose.map((g) => g.id), ['g1']);
-  assert.deepEqual(buildProjectTree([], []), { projects: [], loose: [] });
+test('buildProjectTree: 프로젝트에 속하지 않은 그룹(프로젝트 없음·없는 프로젝트)은 어느 프로젝트에도 그리지 않는다', () => {
+  const tree = buildProjectTree([project('p1')], [group('g1', 'gone'), group('g2', null), group('g3', 'p1')]);
+  assert.deepEqual(tree.projects.map((node) => [node.project.id, node.groups.map((g) => g.id)]), [['p1', ['g3']]]);
+  assert.deepEqual(buildProjectTree([], []), { projects: [] });
 });
 
-test('projectIdOfGroup: 프로젝트 그룹만 프로젝트 id 를 돌려준다', () => {
+test('projectIdOfGroup: 그룹의 프로젝트 id 를 돌려주고, 그룹을 모르면 null 이다', () => {
   const groups = [group('g1', 'p1'), group('g2', null)];
   assert.equal(projectIdOfGroup(groups, 'g1'), 'p1');
   assert.equal(projectIdOfGroup(groups, 'g2'), null);
@@ -55,7 +54,7 @@ test('projectIdOfGroup: 프로젝트 그룹만 프로젝트 id 를 돌려준다'
 });
 
 test('앱이 만든 폴더 저장소(프로젝트 폴더·그룹 폴더)를 모아 저장소 목록·워크트리에서 뺀다', () => {
-  const hidden = appFolderRepoIds([project('p1', { folderRepoId: 'r-folder' }), project('p2')], [group('g1', 'p1', { hubRepoId: 'r-hub' }), group('g2', null)]);
+  const hidden = appFolderRepoIds([project('p1', { folderRepoId: 'r-folder' }), project('p2')], [group('g1', 'p1', { hubRepoId: 'r-hub' }), group('g2', 'p2')]);
   assert.deepEqual([...hidden].sort(), ['r-folder', 'r-hub']);
   assert.equal(isAppFolderProject({ id: 'x', repoIds: ['r-hub'] }, hidden), true);
   assert.equal(isAppFolderProject({ id: 'r-folder' }, hidden), true);
@@ -63,11 +62,11 @@ test('앱이 만든 폴더 저장소(프로젝트 폴더·그룹 폴더)를 모�
   assert.deepEqual(visibleOrcaProjects([{ id: 'a', repoIds: ['r-hub'] }, { id: 'b', repoIds: ['r-b'] }], hidden).map((p) => p.id), ['b']);
 });
 
-test('visibleOrcaWorktrees: 프로젝트 그룹은 자기 워크트리만, 프로젝트 없음 그룹은 폴더 저장소를 뺀 전부를 본다', () => {
+test('visibleOrcaWorktrees: 그룹은 자기 워크트리만(폴더 저장소 제외), 그룹을 모를 때는 폴더 저장소를 뺀 전부를 본다', () => {
   const all = [worktree('w1', 'r-a'), worktree('w2', 'r-a'), worktree('w3', 'r-folder')];
   const hidden = new Set(['r-folder']);
   assert.deepEqual(visibleOrcaWorktrees(all, group('g', 'p1', { worktreeIds: ['w2', 'w3'] }), hidden).map((w) => w.id), ['w2']);
-  assert.deepEqual(visibleOrcaWorktrees(all, group('g', null, { worktreeIds: ['w2'] }), hidden).map((w) => w.id), ['w1', 'w2']);
+  assert.deepEqual(visibleOrcaWorktrees(all, group('g', 'p1', { worktreeIds: [] }), hidden).map((w) => w.id), []);
   assert.deepEqual(visibleOrcaWorktrees(all, null, hidden).map((w) => w.id), ['w1', 'w2']);
 });
 

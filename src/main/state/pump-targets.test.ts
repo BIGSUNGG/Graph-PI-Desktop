@@ -27,7 +27,7 @@ test('펌프는 선택과 무관하게 모든 그룹을 돌보고 삭제 중인 
   assert.deepEqual(pumpGroupIds(GROUPS, PROJECTS), ['g-legacy', 'g-a', 'g-b', 'g-orphan']);
 });
 
-test('삭제 중 판정: 프로젝트 없음·기록 없는 프로젝트 참조는 멈추지 않는다', () => {
+test('삭제 중 판정: 프로젝트 기록이 없거나 없는 프로젝트를 가리키는 그룹은 멈추지 않는다', () => {
   assert.equal(isGroupPaused({ id: 'g', projectId: 'p2' }, PROJECTS), true);
   assert.equal(isGroupPaused({ id: 'g', projectId: 'p1' }, PROJECTS), false);
   assert.equal(isGroupPaused({ id: 'g', projectId: null }, PROJECTS), false);

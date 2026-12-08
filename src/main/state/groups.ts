@@ -22,7 +22,7 @@ export type GroupRecord = Group & {
   worktreeNames: Record<string, string>;
   /** 허브가 요청한 세션 표시 이름(sessionId → 이름). 번호는 만들 때 정해 저장하고 다시 계산하지 않는다(결정 18). */
   sessionNames: Record<string, string>;
-  /** 이 그룹이 속한 프로젝트. null 이면 `프로젝트 없음` 구역이다(기존 데이터는 모두 null). */
+  /** 이 그룹이 속한 프로젝트. null 은 프로젝트가 필수가 되기 전의 옛 기록이며 시작 시 자동 삭제가 지운다(ADR-0014). */
   projectId: string | null;
   /** 허브의 `create-session` 으로 만든 세션의 역할(sessionId → 역할). 앱이 기록한 세션 목록의 한 축이다(결정 22). */
   sessionRoles: Record<string, SessionRole>;
@@ -49,7 +49,7 @@ export type GroupStore = {
     preset?: PresetKind;
     /** 프리셋 지시가 들어간 첫 프롬프트. 없으면 빈 문자열. */
     firstPrompt?: string;
-    /** 속한 프로젝트. 만들 때 한 번에 정한다(만든 뒤 따로 옮기면 그 사이 다른 곳에서 프로젝트 없음으로 보인다). */
+    /** 속한 프로젝트. 만들 때 한 번에 정하고 바꾸지 않는다(ADR-0014). */
     projectId?: string | null;
   }): Promise<GroupRecord>;
   remove(groupId: string): Promise<void>;

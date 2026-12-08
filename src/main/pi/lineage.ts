@@ -3,7 +3,7 @@
  *
  * 근거: `.crew/handoff/mvp-implementation-map.md` §P2·P3, §미해결 모호성
  * - 세션 파일만으로는 그룹을 알 수 없다. 그룹 루트(워크트리 경로) 하위 cwd 세션만 그 그룹으로 본다.
- * - 허브 세션은 워크트리가 아니라 상위 저장소에서 실행된다(목업 `MOCK.sessions` 의 `wt: null`).
+ * - 허브 세션은 그룹이 기록한 세션 id(`primarySessionId`)로만 판정한다(결정 32·35). 그룹 폴더나 상위 폴더의 다른 세션을 허브로 잡지 않는다.
  * - 감사 세션 표식은 하네스 Audit 레코드의 `auditSessionId`(A8)가 1순위, 없으면 파일명 `audit` 토큰.
  * - A4 결정: PTY↔세션은 "cwd 동일 + 실행 시각 이후 90초 창의 가장 이른 미사용 세션"으로 매칭한다.
  */
@@ -28,11 +28,6 @@ export function normalizeComparePath(path: string): string {
 function isUnder(child: string, parent: string): boolean {
   if (parent.length === 0) return false;
   return child === parent || child.startsWith(`${parent}/`);
-}
-
-/** `parent` 가 `child` 의 상위 경로인가(같으면 false). */
-function isStrictAncestor(parent: string, child: string): boolean {
-  return parent !== child && child.startsWith(`${parent}/`);
 }
 
 /**
@@ -63,22 +58,13 @@ export type GroupSessionsOptions = {
   auditSessionIds?: readonly string[];
   /** `PiSession.groupId`. 없으면 매칭된 그룹 루트 경로를 쓴다. */
   groupId?: string;
-  /**
-   * 계보에서 뺄 세션 ID. 봇 세션은 프로젝트 폴더에서 돌아 모든 그룹 허브 폴더의 상위이므로 `ancestorOfRoot` 가
-   * 그것을 모든 그룹의 허브로 잡는다(검토 B2). 봇이 계보에 섞이지 않도록 호출자가 봇 세션 id 를 넘긴다.
-   */
+  /** 계보에서 뺄 세션 ID. 봇 세션은 프로젝트 폴더에서 돌아 그룹 계보에 섞이지 않아야 하므로 호출자가 봇 세션 id 를 넘긴다(검토 B2). */
   excludeSessionIds?: readonly string[];
-  /**
-   * true 면 허브를 `primarySessionId` 로만 판정한다(결정 32). 프로젝트 그룹이 쓴다: 사용자가 프로젝트 폴더(모든 허브 폴더의 상위)에서
-   * 직접 띄운 세션이 `ancestorOfRoot` 로 어느 그룹의 허브로 잡히지 않게 한다. 상위 폴더에만 걸린 세션은 계보에서 뺀다.
-   * `프로젝트 없음` 그룹은 이 값을 주지 않아 기존 계보 규칙을 그대로 쓴다.
-   */
-  hubByIdOnly?: boolean;
 };
 
 /**
  * cwd 가 그룹 루트 하위인 세션만 골라 `PiSession` 으로 만든다.
- * - 허브: 그룹이 지정한 세션(`primarySessionId`) 또는 cwd 가 워크트리 루트의 상위 저장소인 세션.
+ * - 허브: 그룹이 지정한 세션(`primarySessionId`)만.
  * - 감사: `auditSessionIds` 에 있거나 파일명에 `audit` 토큰이 있는 세션. 근거가 없으면 `false`.
  */
 export function groupSessions(files: SessionFileInfo[], opts: GroupSessionsOptions): PiSession[] {
@@ -88,16 +74,14 @@ export function groupSessions(files: SessionFileInfo[], opts: GroupSessionsOptio
   const auditIds = new Set<string>(opts.auditSessionIds ?? []);
   const primary = opts.primarySessionId ?? null;
   const excluded = new Set<string>(opts.excludeSessionIds ?? []);
-  const hubByIdOnly = opts.hubByIdOnly === true;
   const sessions: PiSession[] = [];
 
   for (const file of files) {
     if (excluded.has(file.sessionId)) continue;
     const cwd = file.cwd === null ? null : normalizeComparePath(file.cwd);
     const matchedRoot = cwd === null ? null : (roots.find((root) => isUnder(cwd, root)) ?? null);
-    const ancestorOfRoot = !hubByIdOnly && cwd !== null && roots.some((root) => isStrictAncestor(cwd, root));
     const isPrimary = primary !== null && primary === file.sessionId;
-    if (matchedRoot === null && !ancestorOfRoot && !isPrimary) continue;
+    if (matchedRoot === null && !isPrimary) continue;
 
     const lastActivityAt = new Date(file.mtimeMs).toISOString();
     const usage: TokenUsage = { ...EMPTY_USAGE };
@@ -115,7 +99,7 @@ export function groupSessions(files: SessionFileInfo[], opts: GroupSessionsOptio
       usage,
       parentSessionId: file.parentSessionId,
       isAudit: auditIds.has(file.sessionId) || hasAuditMarker(file),
-      isHub: isPrimary || (matchedRoot === null && ancestorOfRoot),
+      isHub: isPrimary,
       filePath: file.filePath,
       pendingLaunch: false,
     });

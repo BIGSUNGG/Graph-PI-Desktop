@@ -48,7 +48,7 @@ test('질문이 없으면 항목을 싣지 않는다', () => {
   assert.deepEqual(counts.snapshot(GROUPS, PROJECTS), { byGroup: {}, byProject: {} });
 });
 
-test('그룹을 다른 프로젝트로 옮기면 합이 따라가고, 프로젝트 없음으로 옮기면 어느 프로젝트 합에도 들지 않는다', () => {
+test('그룹의 projectId 를 따라 합이 따라가고, 프로젝트가 없는 기록(자동 삭제 전)은 어느 프로젝트 합에도 들지 않는다', () => {
   const counts = createQuestionCounts();
   counts.setGroup('g-a', [q('pending')]);
   counts.setProject('p2', [q('pending')]);

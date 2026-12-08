@@ -1,5 +1,5 @@
 /**
- * 사이드바: 프로젝트 → 그룹 → 워크트리 → 세션 계보와 `프로젝트 없음` 구역(결정 9). 목업 `renderSidebar` 구조를 따른다.
+ * 사이드바: 프로젝트 → 그룹 → 워크트리 → 세션 계보(결정 9). 모든 그룹은 프로젝트 아래에 그린다. 목업 `renderSidebar` 구조를 따른다.
  * 그룹 목록은 파생값이다(state/hooks.ts 주석 참조). 프로젝트·그룹의 만들기·편집·삭제는 대화상자(DialogHost)가 한다.
  *
  * 수용기준 13: 세션 행·그룹 행에 Goal·List·Loop·Audit 4슬롯 배지를 항상 그리고,
@@ -64,8 +64,8 @@ function QuestionBadge({ count }: { count: number }): ReactElement | null {
   );
 }
 
-/** 사이드바에 그리는 그룹 한 줄. 편집(⋯)은 그룹 정의가 있는 그룹만 한다. */
-type SidebarGroup = { id: string; name: string; note: string; editable: boolean };
+/** 사이드바에 그리는 그룹 한 줄. */
+type SidebarGroup = { id: string; name: string; note: string };
 
 export function Sidebar(): ReactElement {
   const { harness, orca, selection } = useApp();
@@ -210,12 +210,7 @@ export function Sidebar(): ReactElement {
   const summaries = status?.groups ?? [];
   const selectedProject = selectedProjectId(projects, settings.lastProjectId);
   const tree = buildProjectTree(projects, summaries);
-  // 그룹 정의에 아직 없는(세션·하네스에서만 알게 된) 그룹은 `프로젝트 없음` 에 이름만 그린다. 편집은 정의가 있는 그룹만 한다.
-  const derivedOnly = groups.filter((group) => !summaries.some((summary) => summary.id === group.id));
-  const looseRows: SidebarGroup[] = [
-    ...tree.loose.map((summary) => ({ id: summary.id, name: summary.name, note: summary.note, editable: true })),
-    ...derivedOnly.map((group) => ({ id: group.id, name: group.name, note: group.note, editable: false })),
-  ];
+  // 그룹 정의(`groups.json`)가 없이 세션·하네스 기록으로만 아는 그룹은 그리지 않는다(SPEC-bots `시작 시 자동 삭제`).
 
   const renderGroup = (group: SidebarGroup): ReactElement => {
     const isActive = activeGroup !== null && activeGroup.id === group.id;
@@ -227,7 +222,7 @@ export function Sidebar(): ReactElement {
     return (
       <div
         key={group.id}
-        className={`grp${isClosed ? ' is-closed' : ''}${isActive ? ' is-active' : ''}${group.editable ? ' has-edit' : ''}`}
+        className={`grp${isClosed ? ' is-closed' : ''}${isActive ? ' is-active' : ''} has-edit`}
         data-group={group.id}
         data-attention={groupAttention ? 'true' : 'false'}
       >
@@ -269,20 +264,18 @@ export function Sidebar(): ReactElement {
               이면 활성 그룹도 읽지 못한다. 모르는 수(0)는 그리지 않는다. */}
           {isActive && orca.reachable ? <b>{groupWorktrees.length}</b> : null}
         </button>
-        {group.editable ? (
-          // 머리 버튼 안에 버튼을 넣을 수 없어 형제로 둔다(위치는 CSS 가 머리 오른쪽 끝에 얹는다).
-          <button
-            className="grp-more grp-edit"
-            type="button"
-            title="그룹 편집"
-            aria-label={`${group.name} 그룹 편집`}
-            onClick={() => {
-              openGroupDialog('group-edit', group.id);
-            }}
-          >
-            ⋯
-          </button>
-        ) : null}
+        {/* 머리 버튼 안에 버튼을 넣을 수 없어 형제로 둔다(위치는 CSS 가 머리 오른쪽 끝에 얹는다). */}
+        <button
+          className="grp-more grp-edit"
+          type="button"
+          title="그룹 편집"
+          aria-label={`${group.name} 그룹 편집`}
+          onClick={() => {
+            openGroupDialog('group-edit', group.id);
+          }}
+        >
+          ⋯
+        </button>
         <div className="grp-body">
           {groupWorktrees.length === 0 ? (
             <div className="wt-sess-empty">
@@ -362,9 +355,7 @@ export function Sidebar(): ReactElement {
           {node.groups.length === 0 ? (
             <div className="wt-sess-empty">그룹 없음</div>
           ) : (
-            node.groups.map((summary) =>
-              renderGroup({ id: summary.id, name: summary.name, note: summary.note, editable: true }),
-            )
+            node.groups.map((summary) => renderGroup({ id: summary.id, name: summary.name, note: summary.note }))
           )}
         </div>
       </div>
@@ -454,18 +445,7 @@ export function Sidebar(): ReactElement {
         </div>
         <div>
           {tree.projects.map(renderProject)}
-          {looseRows.length === 0 ? null : (
-            <div className="proj proj-none">
-              <div className="proj-head static">
-                <span className="proj-name">프로젝트 없음</span>
-                <b>{looseRows.length}</b>
-              </div>
-              <div className="proj-body">{looseRows.map(renderGroup)}</div>
-            </div>
-          )}
-          {projects.length === 0 && looseRows.length === 0 ? (
-            <div className="wt-sess-empty">프로젝트가 없습니다</div>
-          ) : null}
+          {projects.length === 0 ? <div className="wt-sess-empty">프로젝트가 없습니다</div> : null}
         </div>
       </div>
 

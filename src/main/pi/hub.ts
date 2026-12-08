@@ -20,16 +20,9 @@ export type HubPlanInput = {
   now: number;
   /** 마지막 재생성 시도 시각(ISO). 없으면 null. */
   lastAttemptAt: string | null;
-  /**
-   * false 면 같은 폴더의 다른 세션을 허브로 채택하지 않는다(결정 35). 프로젝트 봇·프로젝트 그룹 허브가 쓴다:
-   * 기록된 세션 id 로만 판정하고, 기록된 세션 파일이 없으면 같은 id 로 새로 시작한다. 기본값 true(`프로젝트 없음` 그룹은 기존 채택 유지).
-   */
-  adoptByCwd?: boolean;
 };
 
 export type HubPlan =
-  /** 살아 있는 세션을 허브로 채택한다(재생성 불필요). */
-  | { action: 'adopt'; sessionId: string }
   /** 허브가 없으니 새로 띄운다. */
   | { action: 'launch' }
   /** 아무것도 하지 않는다(이미 있음·재시도 대기·대상 아님). */
@@ -49,9 +42,9 @@ export function samePath(left: string, right: string): boolean {
  * 허브 상태 판정.
  *
  * - `hubSessionId` 가 살아 있으면 그대로 둔다(그룹 파일이 단일 기준).
- * - 허브 세션이 없고 `hubCwd` 를 cwd 로 하는 세션이 있으면 그 세션을 허브로 채택한다.
- *   (사용자가 그룹 폴더에서 직접 시작한 세션도 관리 세션 자격이 있다.)
- * - 둘 다 없고 마지막 시도가 `HUB_RETRY_MS` 보다 오래됐으면 재생성을 요청한다.
+ * - 기록된 세션 id 로만 판정한다(결정 35): 같은 폴더의 다른 세션(사용자가 직접 띄운 세션)을 허브로 채택하지 않는다.
+ * - 살아 있는 허브가 없고 마지막 시도가 `HUB_RETRY_MS` 보다 오래됐으면 재생성을 요청한다.
+ *   기록된 세션 파일이 없으면 호출한 쪽이 같은 id 로 새로 시작한다.
  */
 export function planHub(input: HubPlanInput): HubPlan {
   const { hubCwd, hubSessionId, sessions, now, lastAttemptAt } = input;
@@ -59,14 +52,6 @@ export function planHub(input: HubPlanInput): HubPlan {
 
   const alive = hubSessionId === null ? undefined : sessions.find((session) => session.id === hubSessionId);
   if (alive !== undefined) return { action: 'none', reason: 'alive' };
-
-  const candidate =
-    input.adoptByCwd === false
-      ? undefined
-      : sessions
-          .filter((session) => session.worktreeId !== null && samePath(session.worktreeId, hubCwd))
-          .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))[0];
-  if (candidate !== undefined) return { action: 'adopt', sessionId: candidate.id };
 
   if (lastAttemptAt !== null && Number.isFinite(Date.parse(lastAttemptAt))) {
     if (now - Date.parse(lastAttemptAt) < HUB_RETRY_MS) return { action: 'none', reason: 'retry-wait' };

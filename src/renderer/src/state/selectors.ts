@@ -149,8 +149,8 @@ export function topAttention(slots: readonly SlotState[]): SlotState | null {
 
 /**
  * 부모 Goal·부모 List 항목이 모두 없는 최상위 Goal. 그룹 Goal 은 이 중에서만 고른다.
- * 하위 Goal(`parentGoalId`)은 소유자가 허브 세션이어도 그룹 Goal 이 아니다 — 프로젝트 없음 그룹의 Loop 프리셋은
- * 세션 id 를 몰라 하위 Goal 을 허브 소유로 만든다(AX-10, 사용자 결정 2026-12-08).
+ * 하위 Goal(`parentGoalId`)은 소유자가 허브 세션이어도 그룹 Goal 이 아니다 — 허브가 만든 하위 Goal 은
+ * 허브 소유일 수 있다(AX-10, 사용자 결정 2026-12-08).
  */
 function isTopLevelGoal(goal: GoalRecord): boolean {
   return goal.parentListItemId === null && goal.parentGoalId === null;

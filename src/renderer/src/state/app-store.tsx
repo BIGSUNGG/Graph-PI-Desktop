@@ -303,7 +303,7 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
           dispatch({ type: 'patchSettings', patch: { lastGroupId: selection.groupId } });
           persistSettings({ lastGroupId: selection.groupId });
         }
-        // 프로젝트의 그룹·워크트리·세션을 고르면 그 프로젝트도 고른 것이다. `프로젝트 없음` 그룹은 고른 프로젝트를 그대로 둔다(결정 9).
+        // 프로젝트의 그룹·워크트리·세션을 고르면 그 프로젝트도 고른 것이다. 그룹을 모르면(owner null) 고른 프로젝트를 그대로 둔다(결정 9).
         const groupId = selection.kind === 'group' ? selection.groupId : latest.current.settings.lastGroupId;
         const owner = projectIdOfGroup(latest.current.status?.groups ?? [], groupId);
         if (owner !== null && owner !== latest.current.settings.lastProjectId) {

@@ -34,11 +34,11 @@ export type RoomSnapshot = Pick<HarnessSnapshot, 'messages' | 'questions' | 'com
 
 export type RoomInput = {
   project: Pick<Project, 'id' | 'botSessionId'>;
-  /** 이 프로젝트의 그룹만. 다른 프로젝트·`프로젝트 없음` 그룹은 넣지 않는다. */
+  /** 이 프로젝트의 그룹만. 다른 프로젝트의 그룹은 넣지 않는다. */
   groups: readonly RoomGroup[];
   /**
-   * 이 프로젝트에 속하지 않는 그 밖의 앱이 기록한 그룹(다른 프로젝트·`프로젝트 없음`). 참가자·줄은 만들지 않고,
-   * 그룹이 옮겨진 뒤에도 보낸 쪽 세션 id 를 이름으로 풀 때만 쓴다(결정 51).
+   * 이 프로젝트에 속하지 않는 그 밖의 앱이 기록한 그룹(다른 프로젝트). 참가자·줄은 만들지 않고,
+   * 옛 데이터에서 그룹이 옮겨졌더라도 보낸 쪽 세션 id 를 이름으로 풀 때만 쓴다(결정 51).
    */
   otherGroups?: readonly RoomGroup[];
   projectSnapshot: RoomSnapshot;

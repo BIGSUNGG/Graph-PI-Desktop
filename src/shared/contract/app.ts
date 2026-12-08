@@ -60,7 +60,7 @@ export type GroupSummary = {
   id: string;
   name: string;
   note: string;
-  /** 이 그룹이 속한 프로젝트. null 이면 `프로젝트 없음` 구역이다. */
+  /** 이 그룹이 속한 프로젝트. null 은 자동 삭제를 기다리는 옛 기록이다(상태 요약에는 싣지 않는다). */
   projectId: string | null;
   /** 허브가 바꾼 워크트리 표시 이름(수용기준 18). 비어 있으면 Orca 이름을 그대로 쓴다. */
   worktreeNames: Record<string, string>;

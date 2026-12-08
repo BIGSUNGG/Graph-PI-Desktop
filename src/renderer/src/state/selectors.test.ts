@@ -286,7 +286,7 @@ test('groupAggregate: 세션 수·토큰 합계·문제 세션 수를 실제 레
   ])
 })
 
-// AX-10: 프로젝트 없음 그룹의 Loop 프리셋은 세션 id 를 몰라 하위 Goal 을 허브 소유로 만든다. 부모가 있는 Goal 은 그룹 Goal 이 아니다.
+// AX-10: 허브가 만든 하위 Goal 은 허브 소유일 수 있다. 부모가 있는 Goal 은 그룹 Goal 이 아니다.
 test('groupAggregate: 허브 소유 하위 Goal(parentGoalId)이 허브 Goal 보다 앞에 있어도 그룹 Goal 은 부모 없는 허브 Goal 이다', needsModule, () => {
   const { groupAggregate } = selectors()
   const hubGoal = goal('hubGoal', { sessionId: 'hub', status: 'complete' })

@@ -27,9 +27,8 @@ export type PiService = {
     /**
      * `reuseScan: true` 면 방금 한 폴더 스캔을 다시 쓴다. 주기 동기화가 그룹마다 스캔(세션 파일 1,600여 개 stat, 실측 약 150ms)을
      * 되풀이하지 않고 한 주기에 한 번만 스캔하게 한다(검토 04b M1). 스캔한 적이 없으면 스캔한다.
-     * `hubByIdOnly: true` 는 프로젝트 그룹용이다: 허브를 기록된 세션 id 로만 판정한다(결정 32).
      */
-    options?: { reuseScan?: boolean; hubByIdOnly?: boolean },
+    options?: { reuseScan?: boolean },
   ): Promise<{ sessions: PiSession[]; warnings: PiWarning[] }>;
   messages(sessionId: string): Promise<{ messages: PiMessage[]; warnings: PiWarning[] }>;
   files(): SessionFileInfo[];
@@ -81,7 +80,6 @@ export function createPiService(opts: { root?: string } = {}): PiService {
         groupRoots: roots,
         primarySessionId: hubSessionId,
         excludeSessionIds,
-        hubByIdOnly: options.hubByIdOnly === true,
       });
       const warnings: PiWarning[] = [];
 

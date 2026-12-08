@@ -536,8 +536,8 @@ test('봇 세션 id 는 시작 전에 저장되어 계보에서 제외된다(검
     const groupFolder = `${project.folder}/feature`;
     const files = [file('bot-session-1', project.folder), file('hub-1', groupFolder)];
     const base = { groupId: 'g1', groupRoots: [groupFolder], primarySessionId: 'hub-1' };
-    // 제외하지 않으면 봇(프로젝트 폴더는 그룹 폴더의 상위)이 허브로 잡힌다 — 그래서 봇 세션 id 를 넘긴다.
-    assert.ok(groupSessions(files, base).some((item) => item.id === 'bot-session-1'));
+    // 그룹의 허브는 기록된 세션 id 로만 정한다(결정 32): 프로젝트 폴더의 봇은 제외하지 않아도 계보에 들어오지 않는다.
+    assert.deepEqual(groupSessions(files, base).map((item) => item.id), ['hub-1']);
     assert.deepEqual(groupSessions(files, { ...base, excludeSessionIds: excludedSessionIds(group, h.projects.list()) }).map((item) => item.id), ['hub-1']);
   } finally {
     h.cleanup();

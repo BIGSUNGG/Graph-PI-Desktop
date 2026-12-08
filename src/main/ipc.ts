@@ -15,7 +15,6 @@ import type {
   HistorySearchResult,
   IndexProgress,
   MutationResult,
-  PresetKind,
   PushEvent,
   RefCandidate,
   RemoveWorktreeRequest,
@@ -33,15 +32,12 @@ import type { OrcaLaunchReceipt, OrcaSnapshot } from '../shared/contract/orca.ts
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
 import { orcaJson } from './orca/cli.ts';
 import { runPendingAudits } from './harness/audit-run.ts';
-import { hubInitialPrompt } from './preset.ts';
 
-/** 허브를 새로 띄울 때 쓰는 모델. 프롬프트는 그룹의 프리셋·첫 요청으로 만든다(preset.ts). */
+/** 감사 세션을 띄울 때 쓰는 모델. */
 const HUB_MODEL = 'opencode-go/deepseek-v4.1-flash';
-/** group.preset 이 비어 있는 구버전 레코드의 기본 프리셋. */
-const HUB_FALLBACK_PRESET: PresetKind = 'manual';
 import { groupStateFile, projectStateFile } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
-import { planHub, samePath } from './pi/hub.ts';
+import { planHub } from './pi/hub.ts';
 import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor } from './harness/commands.ts';
 import type { LooseGroupCleanup } from './projects/loose-cleanup.ts';
 import { removeGroupWorktree } from './projects/worktree-remove.ts';
@@ -53,7 +49,7 @@ import type { RoleResumer } from './bots/resume.ts';
 import { createBotsService } from './bots/service.ts';
 import { botsServiceDeps } from './bots/wire.ts';
 import type { CreateCommandDeps } from './harness/create-commands.ts';
-import { resumePrompt, resumeSession } from './harness/resume.ts';
+import { resumePrompt } from './harness/resume.ts';
 import { deliveryInputFor, deliveryText, planDelivery } from './pi/messages.ts';
 import { listPiModels } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
@@ -165,9 +161,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return group === null ? [] : excludedSessionIds(group, projects.list());
   };
 
-  /** 프로젝트 그룹은 허브를 기록된 세션 id 로만 판정한다. 프로젝트 폴더에서 사용자가 직접 띄운 세션을 허브로 잡지 않는다(결정 32). */
-  const hubByIdOnlyFor = (groupId: string): boolean => groups.get(groupId)?.projectId != null;
-
   const rootsOf = (groupId: string): string[] => {
     const group = groups.get(groupId);
     if (group === null) return [];
@@ -184,22 +177,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return group === null ? null : sessionTerminalOf(group, session);
   };
 
-  /**
-   * 재개로 뜬 PTY 를 그룹 파일에 기억한다. 기억하지 않으면 다음 메시지가 같은 세션을 또 재개해
-   * 세션이 중복되므로 성공한 재개는 반드시 여기로 남긴다.
-   */
-  const rememberTerminal = async (groupId: string, cwd: string, terminalId: string): Promise<void> => {
-    const group = groups.get(groupId);
-    if (group === null) return;
-    if (samePath(cwd, group.hubCwd)) {
-      await groups.setHubTerminal(groupId, terminalId);
-      return;
-    }
-    const worktreeId = group.worktreeIds.find((id) => samePath(group.worktreePaths[id] ?? '', cwd));
-    if (worktreeId === undefined) return;
-    await groups.setWorktreeTerminal(groupId, worktreeId, terminalId);
-  };
-
   /** Bots 방(프로젝트 단위 대화)의 합성·전송·전달. 프로젝트 범위 메시지의 유일한 전달자다. */
   const botsService = createBotsService(
     botsServiceDeps({
@@ -211,7 +188,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       groupSessions: async (groupId, fresh) =>
         (
           await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId), {
-            hubByIdOnly: hubByIdOnlyFor(groupId),
             reuseScan: !fresh,
           })
         ).sessions,
@@ -234,21 +210,21 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    */
   const deliverMessages = async (groupId: string): Promise<void> => {
     if (isPaused(groupId) || delivering.has(groupId)) return;
+    // 모든 그룹은 프로젝트에 속한다(ADR-0014). 프로젝트가 없는 기록(자동 삭제 전의 옛 그룹)에는 보내지 않는다.
+    const projectId = groups.get(groupId)?.projectId ?? null;
+    if (projectId === null) return;
     delivering.add(groupId);
     try {
       const snapshot = await harness.readSnapshot(groupId);
       const pending = snapshot.messages.filter((message) => message.status === 'pending');
       if (pending.length === 0) return;
 
-      const live = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId), {
-        hubByIdOnly: hubByIdOnlyFor(groupId),
-      });
+      const live = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
       // 같은 배치에서 같은 세션을 두 번 재개하면 Pi 프로세스가 중복된다 — 재개한 세션은 실행 중으로 본다.
       let known = live.sessions;
       let seq = nextSeq(snapshot);
       // 전달문(AX-09)의 답장 명령에 쓸 CLI 경로·허브 id 는 배치 안에서 같다.
       const hubSessionId = groups.get(groupId)?.hubSessionId ?? null;
-      const projectId = groups.get(groupId)?.projectId ?? null;
       const cliPath = harnessCliPath();
 
       for (const message of pending) {
@@ -260,8 +236,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
           continue;
         }
 
-        // 프로젝트 그룹에서 사용자에게 가는 말은 방에 보이는 것이 곧 전달이다(결정 14). 보낼 터미널이 없다.
-        if (projectId !== null && message.toSessionId === ROOM_USER) {
+        // 사용자에게 가는 말은 방에 보이는 것이 곧 전달이다(결정 14). 보낼 터미널이 없다.
+        if (message.toSessionId === ROOM_USER) {
           await harness.append(groupId, settled(message, seq++, null, false, at));
           continue;
         }
@@ -293,31 +269,15 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
           continue;
         }
 
-        // 프로젝트 그룹의 세션은 앱이 기록한 id 로만 재개한다(결정 35). 기록에 없으면 `받는 세션이 없습니다` 로 실패한다.
-        if (projectId !== null) {
-          const resumed = await resumer.resume({ projectId, sessionId: message.toSessionId, cwd: plan.cwd, prompt: text });
-          if (resumed.ok) known = known.map((entry) => (entry.id === message.toSessionId ? { ...entry, state: 'running' } : entry));
-          await harness.append(groupId, settled(message, seq++, resumed.ok ? null : resumed.error, true, at));
-          continue;
-        }
-
-        const launched = await orca.launchPi({ cwd: plan.cwd, prompt: text, model: plan.model });
-        if (!launched.ok) {
-          await harness.append(groupId, settled(message, seq++, launched.error, true, at));
-          continue;
-        }
-        if (launched.result.terminalId !== null) {
-          await rememberTerminal(groupId, plan.cwd, launched.result.terminalId);
-          known = known.map((entry) =>
-            entry.id === message.toSessionId ? { ...entry, state: 'running' } : entry,
-          );
-        }
-        await harness.append(groupId, settled(message, seq++, null, true, at));
+        // 세션은 앱이 기록한 id 로만 재개한다(결정 35). 기록에 없으면 `받는 세션이 없습니다` 로 실패한다.
+        const resumed = await resumer.resume({ projectId, sessionId: message.toSessionId, cwd: plan.cwd, prompt: text });
+        if (resumed.ok) known = known.map((entry) => (entry.id === message.toSessionId ? { ...entry, state: 'running' } : entry));
+        await harness.append(groupId, settled(message, seq++, resumed.ok ? null : resumed.error, true, at));
       }
 
       // 전달·실패가 두 채팅에 바로 보여야 하므로 전이가 끝난 스냅샷을 민다.
       await pushHarness(groupId);
-      if (projectId !== null) push({ type: 'bots', projectId });
+      push({ type: 'bots', projectId });
     } finally {
       delivering.delete(groupId);
     }
@@ -486,21 +446,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   /** 그룹별 허브 재생성 시도 시각. planHub 의 재시도 간격에 쓴다. */
   const hubAttempts = new Map<string, string>();
 
-  /**
-   * 허브 세션에 넘길 초기 프롬프트(SPEC H3). 프리셋 지시 + 첫 요청을 시스템 지시로 합친다.
-   * 하네스 CLI 는 앱과 같은 체크아웃에 있으므로 app.getAppPath() 기준 상대 경로를 쓴다.
-   */
-  const hubPromptFor = (group: GroupRecord): string =>
-    hubInitialPrompt({
-      groupId: group.id,
-      groupName: group.name,
-      groupCwd: group.hubCwd,
-      cliPath: harnessCliPath(),
-      preset: group.preset ?? HUB_FALLBACK_PRESET,
-      firstPrompt: group.firstPrompt ?? '',
-    });
-
-  /** 수용기준 15: 허브 세션이 사라지면 그룹 폴더에서 새 허브를 띄우거나 기존 세션을 채택한다. */
+  /** 수용기준 15: 허브 세션이 사라지면 기록된 세션 id 로 허브를 다시 시작한다(결정 35·43). */
   const ensureHub = async (groupId: string, active: PiSession[]): Promise<void> => {
     const group = groups.get(groupId);
     if (group === null) return;
@@ -511,25 +457,11 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       sessions: active,
       now: Date.now(),
       lastAttemptAt: hubAttempts.get(groupId) ?? null,
-      // 결정 35: 프로젝트 그룹의 허브는 기록된 세션 id 로만 판정한다(그룹 폴더의 다른 세션을 채택하지 않는다).
-      adoptByCwd: group.projectId === null,
     });
-    if (plan.action === 'adopt') {
-      await groups.setHubSession(groupId, plan.sessionId);
-      push({ type: 'status', status: await statusOf() });
-      return;
-    }
     if (plan.action !== 'launch') return;
     hubAttempts.set(groupId, new Date().toISOString());
-    // 결정 43: 프로젝트 그룹의 허브는 기록된 세션 id 로 다시 시작한다(세션 파일이 있으면 이어서, 없으면 같은 id 로 새로). 옛 방식 허브는 띄우지 않는다.
-    if (group.projectId !== null) {
-      await projectHub.relaunch(groupId);
-      return;
-    }
-    const receipt = await orca.launchPi({ cwd: group.hubCwd, prompt: hubPromptFor(group), model: HUB_MODEL });
-    if (!receipt.ok || receipt.result.terminalId === null) return;
-    await groups.setHubTerminal(groupId, receipt.result.terminalId);
-    await groups.setHubSession(groupId, null);
+    // 결정 43: 허브는 기록된 세션 id 로 다시 시작한다(세션 파일이 있으면 이어서, 없으면 같은 id 로 새로).
+    await projectHub.relaunch(groupId);
   };
 
   // 같은 세션 목록을 3초마다 다시 보내지 않는다. 렌더러는 그룹을 고를 때 `pi:sessions` 로 직접 읽으므로 변경분만 보내도 된다(검토 04b M1).
@@ -540,7 +472,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       rootsOf(groupId),
       groups.get(groupId)?.hubSessionId ?? null,
       excludedFor(groupId),
-      { reuseScan, hubByIdOnly: hubByIdOnlyFor(groupId) },
+      { reuseScan },
     );
     for (const session of result.sessions) {
       sessions.set(session.id, { groupId, worktreeId: session.worktreeId });
@@ -729,9 +661,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // ── Pi 세션 ───────────────────────────────────────────────────
   handle('pi:sessions', async ({ groupId }) => {
     await rememberSessions(groupId);
-    return pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId), {
-      hubByIdOnly: hubByIdOnlyFor(groupId),
-    });
+    return pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
   });
 
   handle('pi:messages', async ({ sessionId, limit }) => {
@@ -870,7 +800,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       {
         hasGroup: (id) => groups.get(id) !== null,
         readSessions: async (id) =>
-          (await pi.sessions(id, rootsOf(id), groups.get(id)?.hubSessionId ?? null, excludedFor(id), { hubByIdOnly: hubByIdOnlyFor(id) })).sessions,
+          (await pi.sessions(id, rootsOf(id), groups.get(id)?.hubSessionId ?? null, excludedFor(id))).sessions,
       },
       groupId,
     ),
@@ -970,34 +900,17 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   }
 
   /**
-   * 답이 기록되면 질문한 세션을 다시 움직인다(SPEC-hub §26). 살아 있는 터미널이 있으면 그리로
-   * 이어서 진행하라는 한 줄을 보내고, 아니면 같은 cwd 로 세션을 재개한다.
+   * 답이 기록되면 질문한 세션을 다시 움직인다(SPEC-hub §26). 프로젝트의 세션 재개 경로(`botsService.tell`)가
+   * 살아 있는 터미널로 보내거나 기록된 세션 id 로 재개한다.
    */
   async function resumeAfterAnswer(groupId: string, question: QuestionRecord): Promise<string | null> {
     if (question.sessionId === null) return null;
     // 세션이 `show` 로 질문을 다시 찾지 않아도 되게, 기록된 답을 그대로 문장에 담는다(AX-08).
     const prompt = resumePrompt(question);
-    // 프로젝트 그룹의 세션은 앱이 기록한 id 로만 움직인다(결정 35). 사용자가 직접 띄운 세션을 같은 폴더 기준으로 집지 않는다.
+    // 세션은 앱이 기록한 id 로만 움직인다(결정 35). 사용자가 직접 띄운 세션을 같은 폴더 기준으로 집지 않는다.
     const projectId = groups.get(groupId)?.projectId ?? null;
-    if (projectId !== null) {
-      return botsService.tell(projectId, question.sessionId, prompt);
-    }
-    const live = await pi.sessions(groupId, rootsOf(groupId), null, excludedFor(groupId), { hubByIdOnly: hubByIdOnlyFor(groupId) });
-    const session = live.sessions.find((entry) => entry.id === question.sessionId) ?? null;
-    const terminalId = session === null ? null : terminalIdFor(groupId, session);
-    if (session !== null && terminalId !== null) {
-      // 앱과 실측 스크립트가 같은 문구·경로를 쓰도록 헬퍼로 모았다(수용기준 26).
-      await resumeSession(orca, { session, terminalId, prompt });
-      return null;
-    }
-
-    const cwd = session?.worktreeId ?? '';
-    if (cwd === '') return null;
-    const launched = await orca.launchPi({ cwd, prompt, model: session?.model ?? null });
-    if (launched.ok && launched.result.terminalId !== null) {
-      await rememberTerminal(groupId, cwd, launched.result.terminalId);
-    }
-    return null;
+    if (projectId === null) return null;
+    return botsService.tell(projectId, question.sessionId, prompt);
   }
 
   return {
