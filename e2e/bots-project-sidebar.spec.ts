@@ -39,8 +39,8 @@ test('사이드바는 프로젝트 ⊃ 그룹을 보이고(`프로젝트 없음`
     await expect(page.locator('.proj-head[data-proj="p1"] b')).toHaveText('1')
     await expect(page.locator('.proj[data-proj="p1"] .grp[data-group="g1"]')).toBeVisible()
     await expect(page.locator('.proj[data-proj="p2"] .grp[data-group="g2"]')).toBeVisible()
-    await expect(page.locator('.proj.proj-none')).toHaveCount(0)
-    await expect(page.locator('.sidebar')).not.toContainText('프로젝트 없음')
+    // 이름 있는 프로젝트가 보인 뒤에 확인한다(사이드바가 아직 비어 있어서 통과하는 일을 막는다).
+    await expect(page.locator('aside.sidebar')).not.toContainText('프로젝트 없음')
 
     // 프로젝트 줄은 `aria-pressed` 로 선택을 알리고, 사이드바의 `aria-current` 는 선택한 그룹·워크트리·세션 하나뿐이다.
     await expect(page.locator('.proj-head[data-proj="p1"]')).toHaveAttribute('aria-pressed', 'true')

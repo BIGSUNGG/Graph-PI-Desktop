@@ -102,8 +102,12 @@ test('저장소: 파일이 없으면 빈 목록으로 시작하고 쓸 수 있�
     const store = createProjectStore(file);
     assert.deepEqual(store.list(), []);
     assert.equal(store.loadError(), null);
+    assert.equal(store.missing(), true);
     await store.create({ name: 'A', slug: 'a', folder: 'C:/w/a', repos: [] });
-    assert.equal(createProjectStore(file).list().length, 1);
+    assert.equal(store.missing(), false, '한 번 쓰면 파일이 생긴다');
+    const reread = createProjectStore(file);
+    assert.equal(reread.list().length, 1);
+    assert.equal(reread.missing(), false);
   } finally {
     cleanup();
   }

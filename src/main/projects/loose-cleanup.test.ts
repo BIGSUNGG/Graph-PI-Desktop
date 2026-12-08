@@ -28,14 +28,18 @@ const group = (seed: Seed): GroupRecord =>
 /** 가짜 저장소·Orca. 지운 그룹은 목록에서 빠지므로 두 번째 run 이 그것을 다시 만지지 않음을 볼 수 있다. */
 function setup(
   seeds: Seed[],
-  options: { groupError?: string | null; projectError?: string | null; outcome?: (worktreeId: string) => WorktreeOutcome | Error; removeGroupFails?: string[] } = {},
+  options: { groupError?: string | null; projectError?: string | null; projectMissing?: boolean; outcome?: (worktreeId: string) => WorktreeOutcome | Error; removeGroupFails?: string[] } = {},
 ) {
   let records = seeds.map(group);
   const calls: string[] = [];
   const logs: string[] = [];
   const cleanup = createLooseGroupCleanup({
     groups: { list: () => records.slice(), loadError: () => options.groupError ?? null },
-    projects: { list: () => [{ id: 'p1' }] as never, loadError: () => options.projectError ?? null },
+    projects: {
+      list: () => (options.projectMissing === true ? [] : ([{ id: 'p1' }] as never)),
+      loadError: () => options.projectError ?? null,
+      missing: () => options.projectMissing ?? false,
+    },
     removeWorktree: async (groupId, worktreeId) => {
       calls.push(`wt:${groupId}:${worktreeId}`);
       const outcome = options.outcome?.(worktreeId) ?? { status: 'removed' as const };
@@ -110,11 +114,13 @@ test('Orca 가 워크트리 삭제를 거부하면 kept 에 적고 다음 워크
   assert.ok(logs.some((line) => line.includes('C:/wt/wt1') && line.includes('미커밋 변경')), '남긴 워크트리의 경로와 사유를 로그에 남긴다');
 });
 
-test('이미 없는 워크트리는 건너뛰고 지운 것으로 센다', async () => {
-  const { cleanup } = setup([{ id: 'g1', projectId: null, worktreeIds: ['wt1'] }], { outcome: () => ({ status: 'gone' }) });
+test('이미 없는 워크트리는 건너뛰고 지운 것으로 세되, 그룹과 워크트리 id 를 로그에 남긴다', async () => {
+  const { cleanup, logs } = setup([{ id: 'g1', projectId: null, worktreeIds: ['wt1'] }], { outcome: () => ({ status: 'gone' }) });
   const result = await cleanup.run({ orcaReady: true });
   assert.deepEqual(result.removed, ['g1']);
   assert.deepEqual(result.kept, []);
+  assert.equal(logs.length, 1);
+  assert.ok((logs[0] ?? '').includes('g1') && (logs[0] ?? '').includes('wt1'), '그룹 id 와 워크트리 id 를 남긴다');
 });
 
 test('워크트리 삭제가 던지거나 그룹 삭제가 실패하면 그 그룹은 남기고(다음 시작에 다시) 다른 그룹은 계속 지운다', async () => {
@@ -154,6 +160,35 @@ test('그룹 저장소나 프로젝트 저장소를 읽지 못했으면 각각 �
     assert.match(logs[0] ?? '', /손상/);
     assert.equal(cleanup.hasDeferred(), false);
   }
+});
+
+test('projects.json 이 없는데 프로젝트에 속한 그룹이 있으면 아무것도 지우지 않고 로그 한 줄만 남긴다(옛 그룹 포함)', async () => {
+  const { cleanup, calls, logs, ids } = setup(
+    [{ id: 'g-null', projectId: null }, { id: 'g-wt', projectId: null, worktreeIds: ['wt1'] }, { id: 'g1', projectId: 'p1' }],
+    { projectMissing: true },
+  );
+  for (const orcaReady of [false, true]) {
+    const result = await cleanup.run({ orcaReady });
+    assert.deepEqual(result, { removed: [], kept: [], deferred: [] });
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(ids(), ['g-null', 'g-wt', 'g1']);
+  assert.equal(logs.length, 2, '실행마다 한 줄');
+  assert.match(logs[0] ?? '', /projects\.json/);
+  assert.equal(cleanup.hasDeferred(), false);
+  assert.deepEqual(cleanup.pendingIds(), []);
+  assert.deepEqual(cleanup.summary(), { groups: 0, kept: 0 });
+});
+
+test('projects.json 이 없어도 projectId 없는 옛 그룹만 있으면 지운다', async () => {
+  const { cleanup, calls, logs, ids } = setup([{ id: 'g-a', projectId: null }, { id: 'g-b', projectId: null }], { projectMissing: true });
+  assert.deepEqual(cleanup.pendingIds(), ['g-a', 'g-b']);
+  const result = await cleanup.run({ orcaReady: true });
+  assert.deepEqual(result.removed, ['g-a', 'g-b']);
+  assert.deepEqual(calls, ['group:g-a', 'group:g-b']);
+  assert.deepEqual(ids(), []);
+  assert.deepEqual(logs, []);
+  assert.deepEqual(cleanup.summary(), { groups: 2, kept: 0 });
 });
 
 test('pendingIds: 지우지 못한 대상 그룹만 돌려주고, 저장 파일을 읽지 못하는 동안은 비운다', async () => {

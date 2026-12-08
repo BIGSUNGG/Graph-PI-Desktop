@@ -140,7 +140,7 @@ test('자동 삭제 알림: 지운 그룹이 없으면 없고, 있으면 개수�
   assert.equal(banner?.message, '프로젝트에 속하지 않은 그룹 2개를 지웠습니다.');
   assert.equal(banner?.actionLabel, null);
   const kept = tracker.pick(input({ harness: 'ok', looseRemoved: { groups: 2, kept: 1 } }));
-  assert.equal(kept?.message, '프로젝트에 속하지 않은 그룹 2개를 지웠습니다. 워크트리 1개는 미커밋 변경이 있어 Orca 에 남겼습니다.');
+  assert.equal(kept?.message, '프로젝트에 속하지 않은 그룹 2개를 지웠습니다. 워크트리 1개는 지우지 못해 Orca 에 남겼습니다.');
 });
 
 test('자동 삭제 알림 우선순위: Orca 끊김이 먼저, 그 다음이 자동 삭제 알림, 하네스가 마지막이다', () => {

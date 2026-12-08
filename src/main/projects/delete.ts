@@ -31,7 +31,7 @@ export type DeleteFacts = {
   project: Project;
   /** 이 프로젝트에 속한 그룹. */
   groups: readonly DeleteGroup[];
-  /** 이 프로젝트에 속하지 않은 그룹(다른 프로젝트). 옛 데이터에서 이동한 그룹의 폴더가 이 프로젝트 폴더 안에 남아 있으면 지우지 않는다(결정 41). */
+  /** 이 프로젝트에 속하지 않은 그룹(다른 프로젝트). 그 그룹의 폴더가 이 프로젝트 폴더 안에 있으면(옛 그룹 이동이 남긴 기록) 지우지 않는다(결정 41). */
   otherGroups: readonly { name: string; hubCwd: string }[];
   /** `orca worktree list` 전체. */
   worktrees: readonly OrcaWorktree[];

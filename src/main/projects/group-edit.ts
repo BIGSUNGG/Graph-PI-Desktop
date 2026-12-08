@@ -77,7 +77,7 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
       await groups.remove(groupId);
       if (group.hubRepoId !== null) await deps.hideRepo(group.hubRepoId).catch(() => undefined);
       // 앱이 만든 그룹 폴더만 걷는다(결정 47): 위치는 묻지 않고 작업 폴더 루트 아래인지만 본다.
-      // 앱이 만든 그룹 = 프로젝트 그룹이거나 폴더 저장소 등록(`hubRepoId`)이 있는 그룹. 옛 `프로젝트 없음` 그룹의 폴더나 사용자 폴더는 건드리지 않는다.
+      // 앱이 만든 그룹 = 프로젝트 그룹이거나 폴더 저장소 등록(`hubRepoId`)이 있는 그룹. 프로젝트도 폴더 저장소 등록도 없는 그룹(시작 시 자동 삭제가 지우는 옛 기록)의 폴더나 사용자 폴더는 건드리지 않는다.
       const appCreated = group.projectId !== null || group.hubRepoId !== null;
       if (appCreated && group.hubCwd !== '' && isStrictlyInside(deps.workspacesRoot(), group.hubCwd)) {
         await deps.removeFolderIfEmpty(group.hubCwd).catch(() => undefined);

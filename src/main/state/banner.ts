@@ -65,7 +65,7 @@ const keyOf = (kind: BannerKind, groupId: string | null): string => (isGlobalKin
 function looseRemovedBanner(removed: BannerInput['looseRemoved']): Banner | null {
   if (removed.groups === 0) return null;
   const first = `프로젝트에 속하지 않은 그룹 ${removed.groups}개를 지웠습니다.`;
-  const message = removed.kept === 0 ? first : `${first} 워크트리 ${removed.kept}개는 미커밋 변경이 있어 Orca 에 남겼습니다.`;
+  const message = removed.kept === 0 ? first : `${first} 워크트리 ${removed.kept}개는 지우지 못해 Orca 에 남겼습니다.`;
   return { kind: 'loose-groups-removed', message, actionLabel: null };
 }
 

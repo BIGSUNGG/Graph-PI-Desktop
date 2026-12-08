@@ -29,6 +29,11 @@ export type ProjectPatch = Partial<Pick<ProjectRecord, 'name' | 'repos' | 'folde
 export type ProjectStore = {
   /** 파일을 읽을 수 없어 쓰기를 막은 상태면 그 사유, 아니면 null. 손상 파일은 덮어쓰지 않는다(검토 04b H1). */
   loadError(): string | null;
+  /**
+   * 시작할 때 `projects.json` 이 없었고 그 뒤 한 번도 쓰지 않았으면 true. 목록이 비어 보이는 까닭이 '프로젝트가 없다'가 아니라 '파일이 없다'일 수 있음을 알린다.
+   * `loadError` 와 다르다: 파일이 없는 것은 처음 실행일 때 정상이라 쓰기를 막지 않는다.
+   */
+  missing(): boolean;
   list(): ProjectRecord[];
   get(projectId: string): ProjectRecord | null;
   create(input: ProjectCreateInput): Promise<ProjectRecord>;
@@ -46,6 +51,7 @@ export type ProjectStore = {
 export function createProjectStore(filePath: string = projectsFile()): ProjectStore {
   const loaded = loadStoreFile(filePath);
   const broken = loaded.kind === 'broken' ? loaded : null;
+  let fileMissing = loaded.kind === 'missing';
   const committer = createCommitter<StoreFile>(
     loaded.kind === 'ok' ? normalize(loaded.value) : EMPTY,
     createSerialWriter(filePath),
@@ -53,13 +59,17 @@ export function createProjectStore(filePath: string = projectsFile()): ProjectSt
       if (broken !== null) throw new Error(brokenWriteMessage('projects.json', broken));
     },
   );
-  const persist = (next: StoreFile): Promise<void> => committer.commit(next);
+  const persist = async (next: StoreFile): Promise<void> => {
+    await committer.commit(next);
+    fileMissing = false;
+  };
 
   const mapOne = (projectId: string, change: (project: ProjectRecord) => ProjectRecord): Promise<void> =>
     persist({ version: 1, projects: committer.get().projects.map((p) => (p.id === projectId ? change(p) : p)) });
 
   return {
     loadError: () => (broken === null ? null : brokenWriteMessage('projects.json', broken)),
+    missing: () => fileMissing,
     list: () => committer.get().projects.slice(),
     get: (projectId) => committer.get().projects.find((p) => p.id === projectId) ?? null,
     async create(input) {

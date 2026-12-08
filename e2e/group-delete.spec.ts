@@ -275,6 +275,32 @@ test('낡은 그룹 id 가 저장된 채 그룹 0개로 시작해도 나중에 �
   }, { fakeOrca: true })
 })
 
+test('삭제 중이라 정지된 프로젝트의 그룹은 삭제 확인을 열어도 그 그룹의 허브를 띄우지 않는다(사용자 상태를 바꾸지 않는 조회)', async () => {
+  // 프로젝트 그룹의 허브는 정지(삭제 중인 프로젝트)가 아니면 펌프가 선택과 무관하게 띄운다(결정 43). 그래서 정지된 프로젝트의 그룹으로 확인한다:
+  // 이 그룹은 펌프도 띄우지 않으므로, 삭제 확인(`pi:sessions` → `rememberSessions`)이 허브를 띄우면 그 호출만 남는다.
+  const seed: SeedOptions = {
+    ...TWO_GROUPS,
+    projects: (fx) => [
+      { id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] },
+      { id: 'p2', name: 'Gone', slug: 'gone', repos: [fx.repoB], deleting: { startedAt: '2026-12-06T10:00:00.000Z', lastError: '삭제하지 못했습니다' } },
+    ],
+    groups: () => [
+      { id: 'g1', name: '정산', projectId: 'p1' },
+      { id: 'g2', name: '결제', projectId: 'p2' },
+    ],
+  }
+  await withProjectApp(seed, async (page, fx) => {
+    await page.getByRole('button', { name: '결제 그룹 편집' }).click()
+    await page.locator('#dlg-gedit-delete').click()
+    await expect(page.locator('#dlg-gdel-stats')).toContainText('실행 중 세션 0개')
+    await expect(page.locator('#dlg-ok')).toBeEnabled()
+    // 가짜 Orca 는 실행 즉시 로그를 남기므로, 위 문구가 보인 시점의 로그는 확인이 낳은 호출을 이미 담는다. 정산(선택된 그룹)의 허브는 앱이 따로 띄우므로 결제 것만 본다.
+    // 한계: 이 읽기는 답 직후 한 번뿐이라, 답을 보낸 뒤 비동기로 띄운 허브 기동은 잡지 못한다.
+    expect(readFakeOrcaCalls(fx).filter((call) => call.some((arg) => arg.includes('결제')))).toEqual([])
+    await page.getByRole('button', { name: '취소' }).click()
+  }, { fakeOrca: true })
+})
+
 test('3초 동기화가 세션 목록을 밀어 준 비선택 그룹도 지우면 사이드바에서 사라지고, 선택은 그대로다', async () => {
   await withProjectApp(TWO_GROUPS, async (page, fx) => {
     await expect(page.locator('.grp[data-group="g2"] .grp-name')).toHaveText('결제')
