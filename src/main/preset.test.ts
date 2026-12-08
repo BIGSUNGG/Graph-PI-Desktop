@@ -230,6 +230,27 @@ test('hubFirstPrompt 는 프리셋 지시 + 첫 요청이고 hubInitialPrompt = 
   }
 });
 
+// AX-10 시나리오 5회차: 허브가 Loop 6개·워크트리 생성을 ask 로 되묻다 추천안(보고서만)으로 범위를 줄이고 멈췄다(사용자 결정 2026-12-08).
+test('Feature·Loop 허브 첫 입력에는 프리셋 흐름이 승인 범위라는 문장이 있고 Manual 에는 없다(AX-10)', () => {
+  const scope = /이 프리셋 흐름은[^\n]*/;
+  const variants = [(preset: PresetKind) => makeContext({ preset }), (preset: PresetKind) => makeProjectHub({ preset })];
+  for (const make of variants) {
+    for (const kind of ['feature', 'loop'] as const) {
+      const ctx = make(kind);
+      // 프로젝트 그룹 허브는 hubFirstPrompt 만 첫 입력으로 받고, 프로젝트 없음 허브는 hubInitialPrompt 한 덩어리를 받는다.
+      for (const input of [hubFirstPrompt(ctx), hubInitialPrompt(ctx)]) {
+        const line = scope.exec(input)?.[0] ?? '';
+        assert.ok(line.includes('승인 범위다'), `${kind}: 승인 범위 문장 누락`);
+        assert.ok(line.includes('Loop 6개·워크트리·세션 생성') && line.includes('ask 로 묻지 않고 그대로 진행한다'), `${kind}: 생성 단계를 묻지 않는다는 뜻 누락`);
+        assert.ok(line.includes('흐름이 정하지 않은 것만 ask 로 묻는다'), `${kind}: 정해지지 않은 것만 묻는다는 뜻 누락`);
+        assert.ok(!/["`$!]/.test(line), `${kind}: 문장에 셸이 해석하는 글자가 있다`);
+      }
+    }
+    const manual = make('manual');
+    assert.ok(!scope.test(hubFirstPrompt(manual)) && !scope.test(hubInitialPrompt(manual)), 'Manual 에 승인 범위 문장이 있다');
+  }
+});
+
 test('프로젝트 그룹 허브의 프리셋 지시는 create-session 으로 세션을 만든다', () => {
   for (const kind of ['feature', 'loop'] as const) {
     const lines = presetInstruction(kind, true).join('\n');
