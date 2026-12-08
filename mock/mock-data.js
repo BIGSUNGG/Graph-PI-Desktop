@@ -121,14 +121,14 @@ window.MOCK = {
   ],
 
   groups: [
-    { id: "g-feature", name: "고객 온보딩", note: "web · api · shared · worker", hubSessionId: "s-onb-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\gogaek-onboding" },
+    { id: "g-feature", name: "고객 온보딩", note: "web · api · shared · worker", hubSessionId: "s-onb-hub" },
     // deleteFail: 워크트리는 모두 지웠는데 그룹을 지우지 못한 사유(UX-10). 목업은 첫 시도에만 실패하고 다시 누르면 그룹만 지운다.
-    { id: "g-billing", name: "구독 결제", note: "web · api · worker", hubSessionId: "s-bill-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\gudok-gyeolje", deleteFail: "그룹 폴더를 다른 프로그램이 쓰고 있습니다" },
+    { id: "g-billing", name: "구독 결제", note: "web · api · worker", hubSessionId: "s-bill-hub", deleteFail: "그룹 폴더를 다른 프로그램이 쓰고 있습니다" },
     // sessionsFail: 그룹 삭제 확인을 열 때 실행 중 세션 수(`group:delete-preview`)를 읽지 못한 사유(UX-10). 이때도 삭제는 막지 않는다.
-    { id: "g-loop", name: "API 성능 루프", note: "query · cache · index", hubSessionId: "s-perf-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\api-seongneung-rupeu", sessionsFail: "요청을 보내지 못했습니다. 앱 연결을 확인하세요." },
-    { id: "g-manual", name: "보안 점검", note: "api · web · audit", hubSessionId: "s-sec-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\boan-jeomgeom" },
-    { id: "g-infra", name: "인프라 마이그레이션", note: "core · k8s · db · obs", hubSessionId: "s-infra-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\inpeura-maigeureisyeon" },
-    { id: "g-fix", name: "릴리스 안정화", note: "develop · security · performance", hubSessionId: "s-fix-hub", parentRepo: "C:\\Users\\DAESUNG\\orca\\workspaces\\rilliseu-anjeonghwa" }
+    { id: "g-loop", name: "API 성능 루프", note: "query · cache · index", hubSessionId: "s-perf-hub", sessionsFail: "요청을 보내지 못했습니다. 앱 연결을 확인하세요." },
+    { id: "g-manual", name: "보안 점검", note: "api · web · audit", hubSessionId: "s-sec-hub" },
+    { id: "g-infra", name: "인프라 마이그레이션", note: "core · k8s · db · obs", hubSessionId: "s-infra-hub" },
+    { id: "g-fix", name: "릴리스 안정화", note: "develop · security · performance", hubSessionId: "s-fix-hub" }
   ],
 
   worktrees: [
@@ -494,12 +494,6 @@ window.MOCK.slug = (function () {
   };
 })();
 
-// 시드 워크트리 폴더 = 그룹 부모 저장소 아래
-window.MOCK.worktrees.forEach(function (w) {
-  var g = window.MOCK.groups.filter(function (x) { return x.id === w.group; })[0];
-  if (g && !w.path) w.path = g.parentRepo + "\\" + w.name;
-});
-
 // ---------- 프로젝트·봇 (SPEC-bots) ----------
 // 프로젝트 = 사용자가 만든 git 저장소 묶음. 모든 그룹은 프로젝트에 속한다(project, ADR-0014).
 // 시드 그룹 6·워크트리 22·세션 35는 그대로 두고 소속만 붙인다.
@@ -533,10 +527,14 @@ window.MOCK.worktrees.forEach(function (w) {
   // 검토 04c R-01: git 상태를 읽지 못한 워크트리·저장소(unchecked)는 미리보기에 `확인 불가`로 보인다. 삭제는 이것을 강제로 지우지 않는다.
   M.projects.forEach(function (p) { p.unchecked = p.id === "p-nimbus" ? [{ name: "web-결제", reason: "git: 저장소를 읽을 수 없습니다(종료 코드 128)" }] : []; });
   function projectFolder(pid) { return M.projects.filter(function (p) { return p.id === pid; })[0].folder; }
-  // 그룹 폴더(결정 9): 봇이 만든 그룹은 <프로젝트 폴더>\<그룹 슬러그>(hubCwd). 위 groups 의 parentRepo 는 워크트리 폴더 시드의 기준일 뿐이다.
-  // 사용자는 부모 저장소를 바꾸지 않고(결정 24, ADR-0014) 모든 그룹이 hubCwd 를 가진다.
+  // 그룹 폴더(결정 9): 모든 그룹은 프로젝트에 속하고 폴더는 <프로젝트 폴더>\<그룹 슬러그>(hubCwd)다. 사용자는 부모 저장소를 바꾸지 않는다(결정 24, ADR-0014).
   M.groups.forEach(function (g) {
     g.hubCwd = projectFolder(g.project) + "\\" + M.slug(g.name);
+  });
+  // 시드 워크트리 폴더 = 그룹 폴더 아래
+  M.worktrees.forEach(function (w) {
+    var g = M.groups.filter(function (x) { return x.id === w.group; })[0];
+    if (g && !w.path) w.path = g.hubCwd + "\\" + w.name;
   });
 
   M.roleLabels = { bot: "봇", hub: "허브", planner: "기획자", implementer: "구현자", reviewer: "리뷰어" };

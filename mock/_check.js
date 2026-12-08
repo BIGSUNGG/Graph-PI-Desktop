@@ -134,16 +134,17 @@ for (const [name, want] of [
   const got = typeof M.slug === 'function' ? M.slug(name) : '';
   if (got !== want) errs.push('slug(' + name + '): ' + got);
 }
-for (const g of M.groups) if (g.parentRepo !== M.workspacesRoot + '\\' + M.slug(g.name)) errs.push('group parentRepo: ' + g.id + ' = ' + g.parentRepo);
-// R14(결정 9, ADR-0014): 모든 그룹의 폴더(hubCwd)는 <프로젝트 폴더>\<그룹 슬러그>이고 parentRepo 는 워크트리 폴더 시드의 기준일 뿐이다.
+// R14(결정 9, ADR-0014): 모든 그룹은 프로젝트에 속하고 폴더(hubCwd)는 <프로젝트 폴더>\<그룹 슬러그>이다. 부모 저장소 필드는 없다.
 for (const g of M.groups) {
+  if ('parentRepo' in g) errs.push('group still has parentRepo: ' + g.id);
   const p = M.projects.filter((x) => x.id === g.project)[0];
-  if (p && g.hubCwd !== p.folder + '\\' + M.slug(g.name)) errs.push('project group hubCwd: ' + g.id + ' = ' + g.hubCwd);
+  if (!p) errs.push('group without project: ' + g.id);
+  else if (g.hubCwd !== p.folder + '\\' + M.slug(g.name)) errs.push('project group hubCwd: ' + g.id + ' = ' + g.hubCwd);
 }
 for (const w of M.worktrees) {
   const g = M.groups.filter((x) => x.id === w.group)[0];
   if (!g) continue;
-  const want = w.hub ? g.parentRepo : M.workspacesRoot + '\\' + M.slug(g.name) + '\\' + M.slug(w.name);
+  const want = w.hub ? g.hubCwd : g.hubCwd + '\\' + M.slug(w.name);
   if (!w.path) errs.push('worktree path missing: ' + w.id);
   else if (w.path !== want) errs.push('worktree path mismatch: ' + w.id + ' = ' + w.path);
 }
@@ -319,7 +320,7 @@ for (const f of ['id="loose-banner-close"', '>닫기</button>', 'id="loose-demo"
 {
   // 문구는 목업이 그대로 만든다(SPEC-bots `상태·오류 처리`). 실행하지 않고 소스의 조각으로 확인한다.
   const lt = (js.match(/  function looseText[\s\S]*?\n  }\n/) || [''])[0];
-  for (const f of ['"프로젝트에 속하지 않은 그룹 " + l.groups + "개를 지웠습니다."', '" 워크트리 " + l.kept + "개는 미커밋 변경이 있어 Orca 에 남겼습니다."']) if (!lt.includes(f)) errs.push('loose banner text lacks ' + f);
+  for (const f of ['"프로젝트에 속하지 않은 그룹 " + l.groups + "개를 지웠습니다."', '" 워크트리 " + l.kept + "개는 지우지 못해 Orca 에 남겼습니다."']) if (!lt.includes(f)) errs.push('loose banner text lacks ' + f);
   // 사이드바에 `프로젝트 없음` 구역이 없고, 그룹 편집 대화상자에는 프로젝트 선택·부모 저장소가 없다.
   for (const f of ['proj-none', 'projectGroups(null)', 'class="proj-head static"']) if ((html + js).includes(f)) errs.push('no-project sidebar section still present: ' + f);
   const edit = (js.match(/  function groupEditDialog[\s\S]*?\n  }\n/) || [''])[0];

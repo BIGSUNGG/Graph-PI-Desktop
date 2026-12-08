@@ -493,14 +493,14 @@ if (await page.locator('#loose-banner').isVisible()) errs.push('closed loose ban
 // 남은 워크트리가 있는 경우: 데모 버튼으로 바꾸면 알림이 다시 보이고 개수와 사유를 말한다. 한 번 더 누르면 꺼진다.
 await page.click('#loose-demo');
 await page.waitForTimeout(200);
-await contains('#loose-banner', '프로젝트에 속하지 않은 그룹 2개를 지웠습니다. 워크트리 1개는 미커밋 변경이 있어 Orca 에 남겼습니다.', 'loose banner text (kept worktree)');
+await contains('#loose-banner', '프로젝트에 속하지 않은 그룹 2개를 지웠습니다. 워크트리 1개는 지우지 못해 Orca 에 남겼습니다.', 'loose banner text (kept worktree)');
 await shot('planning-loose-groups-kept.png');
 await page.click('#loose-demo');
 await page.waitForTimeout(200);
 if (await page.locator('#loose-banner').isVisible()) errs.push('loose banner still visible after the demo is turned off');
 await page.goto(url + '#loose-groups-removed-kept');
 await page.waitForTimeout(500);
-await contains('#loose-banner', '워크트리 1개는 미커밋 변경이 있어 Orca 에 남겼습니다.', 'loose banner text from #loose-groups-removed-kept');
+await contains('#loose-banner', '워크트리 1개는 지우지 못해 Orca 에 남겼습니다.', 'loose banner text from #loose-groups-removed-kept');
 await reload();
 
 // 7. coverage + screenshots

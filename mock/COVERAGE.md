@@ -66,7 +66,7 @@
 | 60 | `docs/30-specs/SPEC-bots.md` §화면 요소·상태·오류 처리 | 삭제가 일부만 되고 멈춘 프로젝트는 사이드바에 `삭제 실패 · 다시 시도`로 남고 다시 시도하면 남은 항목만 지운다(실제 삭제 단계 오류에만 쓴다. 앱이 만들지 않은 항목이 남는 것은 실패가 아니다, 결정 33) | `임시 실험` 프로젝트의 `[data-proj-retry]` 줄과 `#dlg-pdel-last` 사유 | `planning-project-delete-retry.png` |
 
 | 61 | `docs/30-specs/SPEC-bots.md` §시작 시 자동 삭제·§상태·오류 처리 | 앱을 시작하면 프로젝트에 속하지 않은 그룹을 확인 없이 지우고 상단 배너로 알린다. 배너는 한 번에 하나이고 Orca 연결 배너가 먼저다. `닫기`로 닫는다 | `#loose-groups-removed`: `프로젝트에 속하지 않은 그룹 2개를 지웠습니다.`와 `닫기`, Orca 끊김 때 Orca 배너가 대신 보임, 닫은 뒤 다른 그룹으로 옮겨도 안 나옴 | `planning-loose-groups-removed.png` |
-| 62 | `docs/30-specs/SPEC-bots.md` §시작 시 자동 삭제·§상태·오류 처리 | Orca가 지우지 못한 워크트리가 있으면 알림이 그 개수와 이유를 함께 말한다 | `#loose-groups-removed-kept`(또는 `자동 삭제 알림 보기` 버튼): `… 워크트리 1개는 미커밋 변경이 있어 Orca 에 남겼습니다.` | `planning-loose-groups-kept.png` |
+| 62 | `docs/30-specs/SPEC-bots.md` §시작 시 자동 삭제·§상태·오류 처리 | Orca가 지우지 못한 워크트리가 있으면 알림이 그 개수를 말한다(사유는 앱 로그에만 남긴다) | `#loose-groups-removed-kept`(또는 `자동 삭제 알림 보기` 버튼): `… 워크트리 1개는 지우지 못해 Orca 에 남겼습니다.` | `planning-loose-groups-kept.png` |
 
 ## 검증
 

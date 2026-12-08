@@ -1386,7 +1386,7 @@
   }
   // 시작 시 자동 삭제 알림 문구(SPEC-bots `상태·오류 처리`). kept = Orca 가 지우지 못해 남은 워크트리 수.
   function looseText(l) {
-    return "프로젝트에 속하지 않은 그룹 " + l.groups + "개를 지웠습니다." + (l.kept ? " 워크트리 " + l.kept + "개는 미커밋 변경이 있어 Orca 에 남겼습니다." : "");
+    return "프로젝트에 속하지 않은 그룹 " + l.groups + "개를 지웠습니다." + (l.kept ? " 워크트리 " + l.kept + "개는 지우지 못해 Orca 에 남겼습니다." : "");
   }
   // 장면: `#loose-groups-removed` = 모두 지움, `#loose-groups-removed-kept` = 워크트리가 남음. 데모 버튼이 없음 → 모두 지움 → 남음 순으로 바꾼다.
   function looseFromHash() {
@@ -2864,7 +2864,7 @@
         var repo = $('dlg-wtrepo').value || state.repo;
         state.repo = repo;
         var grp = byId(M.groups, state.group);
-        var wtPath = ((grp && grp.parentRepo) || M.workspacesRoot) + '\\' + M.slug(name);
+        var wtPath = ((grp && grp.hubCwd) || M.workspacesRoot) + '\\' + M.slug(name);
         M.worktrees.push({ id: id, group: state.group, repo: repo, name: name, branch: branch, parent: parent, dirty: false, path: wtPath });
         var prompt = $('dlg-wtprompt').value.trim();
         if (prompt) {
