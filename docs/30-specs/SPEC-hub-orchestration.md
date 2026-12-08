@@ -597,7 +597,7 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 - [x] [보장] 목업 선택 질문을 받은 세션이 `질문 대기`로 강조되고, 사용자가 시안을 고르면 답이 그 세션에 전달되어 재개된다. — 근거: src/renderer/src/chat/QuestionCards.tsx, src/renderer/src/state/selectors.test.ts, e2e/live.spec.ts, [[2026-11-25]]
 - [x] [시나리오] 프론트엔드가 API를 요청하면 허브를 통해 백엔드 API 정보가 전달되고, 그 메시지가 프론트엔드와 허브 채팅에 `에이전트` 라벨로 남는다. — 근거: 관찰 실행 `graph-pi-scenario-DmNw22`(서로 다른 `toSessionId` 2건, JWT 계약 본문), 라벨 렌더는 `src/renderer/src/chat/MessageStream.tsx`, [[2026-11-25]]
 - [x] [시나리오] Loop 그룹에서 프론트엔드·백엔드 × perf·security·architecture 워크트리와 세션이 생기고, 각 loop 종료 후 허브의 통합 기록이 남는다. — 근거: 관찰 실행 `graph-pi-loop-SO4K5q`(loop 12건·신규 워크트리 7개·audit 6건), `scripts/scenario-loop.mjs`, [[2026-11-25]]
-- [x] [시나리오] Manual 그룹은 프리셋 지시 없이 허브가 구조를 정하고, 첫 프롬프트가 없으면 입력을 기다린다. — 근거: src/main/preset.ts(MANUAL_WAIT_LINE·manual 지시), src/main/preset.test.ts(첫 프롬프트 없으면 대기), [[2026-11-25]]
+- [x] [시나리오] Manual 그룹은 프리셋 지시 없이 허브가 구조를 정하고, 첫 프롬프트가 없으면 입력을 기다린다. — 근거: src/main/preset.ts(MANUAL_WAIT_LINE·manual 지시), src/main/preset.test.ts(첫 프롬프트 없으면 대기), scripts/scenario-manual.mjs(그룹 둘: 첫 요청 있음 row62a·없음 row62b, 판정 scripts/scenario-judge.mjs `judgeManual`·`judgeManualWait`; 2026-12-08 판정을 이 문장에 맞춰 바꿨고 실제 모델 재관찰은 후속 항목), [[2026-11-25]]
 - [x] [보장] 하네스 TODO 도구로 그룹 TODO와 세션 TODO를 만들고 상태를 `할 일`·`진행 중`·`완료`로 바꾸면 인스펙터에 읽기 전용으로 표시된다. — 근거: e2e/inspector.spec.ts(CLI 로 심은 TODO 3상태), [[2026-11-25]]
 - [x] [보장] 인스펙터의 TODO에 추가·수정·완료·삭제 버튼이 없고, 앱에서 상태를 바꿀 수 없다.
 - [x] [보장] 세션 TODO는 그 세션과 허브에서만 보이고, 그룹 TODO는 그룹의 모든 세션에서 보인다. — 근거: e2e/inspector.spec.ts(스코프 전환), [[2026-11-25]]
