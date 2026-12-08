@@ -10,7 +10,7 @@ import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
 import { createLooseGroupCleanup } from './projects/loose-cleanup.ts';
 import { removeWorktreeForCleanup } from './projects/worktree-remove.ts';
-import { projectServiceDeps, removeFolderIfEmptyOnDisk, worktreeRepoPathOf } from './projects/wire.ts';
+import { projectServiceDeps, removeFolderIfEmptyOnDisk } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
 import { listPiModels } from './pi/models.ts';
@@ -118,8 +118,6 @@ void app.whenReady().then(async () => {
   const groupEditor = createGroupEditor({
     groups,
     projects,
-    repoPathOfWorktree: worktreeRepoPathOf(orca),
-    orcaReachable: () => orca.get().reachable,
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
     hideRepo: (repoId) => orca.hideRepo(repoId),
     workspacesRoot: workspacesDir,

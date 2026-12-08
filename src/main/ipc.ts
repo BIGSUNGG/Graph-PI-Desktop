@@ -434,7 +434,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         worktreeNames: group.worktreeNames,
         sessionNames: group.sessionNames,
         worktreeIds: group.worktreeIds,
-        parentRepo: group.parentRepo,
         hubCwd: group.hubCwd,
         hubRepoId: group.hubRepoId,
       })),
@@ -834,11 +833,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     await pushStatus();
     return result;
   });
-  handle('group:move', async (request) => {
-    const result = await groupEditor.move(request);
-    await pushStatus();
-    return result;
-  });
   handle('group:update', async (request) => {
     const result = await groupEditor.update(request);
     await pushStatus();
@@ -854,7 +848,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   handle('refs:resolve', async ({ groupId, tokens }) => resolveTokens(tokens, await candidates(groupId)));
   handle('refs:create', async ({ groupId, kind, handle: refHandle }) => {
     const group = groups.get(groupId);
-    const target = refTarget(orca.get(), group?.worktreeIds ?? [], group?.parentRepo ?? '');
+    const target = refTarget(orca.get(), group?.worktreeIds ?? []);
     const created = await createRef(orca, { kind, handle: refHandle, repo: target.repo, base: target.base });
     // 만든 워크트리를 그룹에 붙여야 후보·해석에 잡혀 실제로 전송할 수 있다(SPEC 587).
     if (created.candidate !== null && created.worktreeId !== null && group !== null) {
@@ -1057,6 +1051,5 @@ const ipcChannels = [
   'project:repo-usage',
   'project:delete-preview',
   'project:delete',
-  'group:move',
   'group:update',
 ] as const;

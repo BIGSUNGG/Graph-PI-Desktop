@@ -12,7 +12,6 @@ import type {
   BotsRoomRequest,
   BotsRoomResult,
   BotsSendRequest,
-  GroupMoveRequest,
   GroupUpdateRequest,
   PiModelsResult,
   ProjectCreateRequest,
@@ -156,7 +155,6 @@ export type IpcRequests = {
   'project:repo-usage': { req: ProjectRepoUsageRequest; res: ProjectRepoUsageResult };
   'project:delete-preview': { req: ProjectDeletePreviewRequest; res: ProjectDeletePreviewResult };
   'project:delete': { req: ProjectDeleteRequest; res: ProjectDeleteResult };
-  'group:move': { req: GroupMoveRequest; res: MutationResult };
   'group:update': { req: GroupUpdateRequest; res: MutationResult };
   'bots:room': { req: BotsRoomRequest; res: BotsRoomResult };
   'bots:send': { req: BotsSendRequest; res: MutationResult };

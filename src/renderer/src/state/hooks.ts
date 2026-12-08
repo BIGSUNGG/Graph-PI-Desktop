@@ -121,11 +121,11 @@ export function useVisibleWorktrees(): WorktreeView[] {
 function toGroupView(id: string, sessions: PiSession[]): GroupView {
   const hub = sessions.find((session) => session.isHub) ?? null;
   if (hub === null) {
-    return { id, name: id, note: '', hubSessionId: null, parentRepo: '' };
+    return { id, name: id, note: '', hubSessionId: null };
   }
   const suffix = ' 관리';
   const name = hub.title.endsWith(suffix) ? hub.title.slice(0, -suffix.length) : hub.title;
-  return { id, name, note: '', hubSessionId: hub.id, parentRepo: '' };
+  return { id, name, note: '', hubSessionId: hub.id };
 }
 
 /**

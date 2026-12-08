@@ -21,14 +21,10 @@ export type CreateRefResult = {
 };
 
 /** 그룹 스냅샷에서 워크트리를 만들 때 쓸 repo·base 를 고른다. */
-export function refTarget(
-  snapshot: OrcaSnapshot,
-  worktreeIds: readonly string[],
-  parentRepo: string,
-): { repo: string | null; base: string } {
+export function refTarget(snapshot: OrcaSnapshot, worktreeIds: readonly string[]): { repo: string | null; base: string } {
   const own = snapshot.worktrees.filter((tree) => worktreeIds.includes(tree.id))
   const first = own[0]
-  const repo = first === undefined ? (parentRepo === '' ? null : parentRepo) : (first.projectId ?? first.repoId)
+  const repo = first === undefined ? null : (first.projectId ?? first.repoId)
   const base = first === undefined || first.branch === '' ? 'main' : first.branch
   return { repo, base }
 }

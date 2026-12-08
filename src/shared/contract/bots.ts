@@ -135,14 +135,6 @@ export type ProjectDeleteResult =
   | { ok: false; error: string }
   | { ok: false; changed: true; preview: ProjectDeletePreview; error: string };
 
-/** `group:move`. `projectId` 가 `null` 이면 `프로젝트 없음` 으로 뺀다(결정 17). */
-export type GroupMoveRequest = {
-  groupId: string;
-  projectId: string | null;
-  /** true 면 검사만 하고 옮기지 않는다. 그룹 편집 대화상자가 고르는 즉시 오류를 보이려고 쓴다. */
-  dryRun?: boolean;
-};
-
 /**
  * `project:check-repo`. 저장소를 하나 추가할 때 대화상자가 즉시 보이는 오류(경로 비었음·git 아님·중복·폴더 이름 충돌)를 낸다.
  * `repos` 는 이미 추가한 경로 목록이다. 성공하면 앱이 저장할 정규화된 경로를 돌려준다.
@@ -154,11 +146,8 @@ export type ProjectCheckRepoResult = { ok: true; path: string } | { ok: false; e
 export type ProjectRepoUsageRequest = { projectId: string };
 export type ProjectRepoUsageResult = { ok: true; used: { path: string; count: number }[] } | { ok: false; error: string };
 
-/**
- * `group:update`(결정 24·45). `parentRepo` 는 `프로젝트 없음`에 속하게 되는 그룹에서만 받는다.
- * `projectId` 가 있으면 이동도 함께 저장한다: 이동·이름·메모를 저장 전에 모두 검사하고 한 요청으로 저장한다(`null` = `프로젝트 없음`).
- */
-export type GroupUpdateRequest = { groupId: string; name: string; note: string; parentRepo?: string; projectId?: string | null };
+/** `group:update`(결정 24). 그룹 편집은 이름과 메모만 바꾼다. 프로젝트 이동은 없다(ADR-0014). */
+export type GroupUpdateRequest = { groupId: string; name: string; note: string };
 
 /**
  * Bots 방 줄 하나. 방은 저장하지 않고 하네스 상태에서 계산한다(결정 14, `src/main/bots/room.ts`).

@@ -273,7 +273,6 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
     const group = await deps.groups.create({
       name: plan.name,
       note: '',
-      parentRepo: '',
       hubCwd: plan.folder,
       preset: plan.preset,
       firstPrompt: plan.firstPrompt,

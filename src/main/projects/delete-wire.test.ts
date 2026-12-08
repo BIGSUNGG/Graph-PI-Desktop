@@ -60,7 +60,7 @@ test('실제 git: 미커밋 변경 워크트리·병합되지 않은 브랜치�
       folder: join(env.root, 'ws', 'p'),
       repos: [{ path: env.repo, orcaRepoId: 'r1' }],
     });
-    const group = await groups.create({ name: '기능', note: '', parentRepo: env.repo, hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
+    const group = await groups.create({ name: '기능', note: '', hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
     await groups.linkWorktree(group.id, 'wt-a', env.wtA);
     await groups.linkWorktree(group.id, 'wt-b', env.wtB);
     const snapshot: OrcaSnapshot = {
@@ -132,7 +132,7 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
     const groups = createGroupStore(join(env.root, 'groups.json'));
     const projects = createProjectStore(join(env.root, 'projects.json'));
     const project = await projects.create({ name: 'P', slug: 'p', folder: join(env.root, 'ws', 'p'), repos: [{ path: env.repo, orcaRepoId: 'r1' }] });
-    const group = await groups.create({ name: '기능', note: '', parentRepo: env.repo, hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
+    const group = await groups.create({ name: '기능', note: '', hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
     // .git 이 있지만 git 이 읽지 못하는 워크트리(깨진 gitdir 포인터): git status 가 128 로 실패한다.
     const broken = join(env.root, 'not-a-worktree');
     mkdirSync(broken);
@@ -194,7 +194,7 @@ test('실제 git(UX-12 N5·N6): .git 이 없거나 비어 있는 워크트리는
     const groups = createGroupStore(join(env.root, 'groups.json'));
     const projects = createProjectStore(join(env.root, 'projects.json'));
     const project = await projects.create({ name: 'P', slug: 'p', folder: join(env.root, 'ws', 'p'), repos: [{ path: env.repo, orcaRepoId: 'r1' }] });
-    const group = await groups.create({ name: '기능', note: '', parentRepo: env.repo, hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
+    const group = await groups.create({ name: '기능', note: '', hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
     // 저장소 안의 무시된 폴더. 위쪽 저장소만 보면 "변경 없음" 이라 깨끗하다고 잘못 읽는다.
     const noGit = join(env.repo, 'no-dotgit');
     const emptyGit = join(env.repo, 'empty-dotgit');

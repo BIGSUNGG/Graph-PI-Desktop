@@ -1,5 +1,5 @@
 /**
- * 사이드바 프로젝트 트리·그룹 편집(옮기기)·그룹 삭제(결정 9·17·24, 단위 18). 프로젝트에 속하지 않은 그룹은 시작할 때 지워지므로 시드하지 않는다(e2e/loose-groups.spec.ts).
+ * 사이드바 프로젝트 트리·그룹 편집(이름·메모만, 프로젝트 이동 없음)·그룹 삭제(결정 9·24, ADR-0014, 단위 18). 프로젝트에 속하지 않은 그룹은 시작할 때 지워지므로 시드하지 않는다(e2e/loose-groups.spec.ts).
  * 격리 데이터와 진짜 git 저장소를 쓴다(공용 시드: e2e/project-fixture.ts). Orca CLI 는 없는 파일이라 호출이 결정적으로 실패한다.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -70,6 +70,34 @@ test('프로젝트 그룹은 자기 워크트리만 보이고, 앱이 만든 폴
     // 프로젝트 `Nimbus` 의 작업 폴더 저장소(rF)와 그 메인 워크트리는 어느 목록에도 없다.
     await expect(page.locator('.sidebar')).not.toContainText('nimbus · main')
     await expect(page.locator('.sidebar')).not.toContainText('nimbus-folder')
+  })
+})
+
+test('그룹 편집에는 이름·메모만 있다: 프로젝트 선택과 부모 저장소 입력이 없고, 저장하면 소속 프로젝트는 그대로다', async () => {
+  await withProjectApp(SEED, async (page, fx) => {
+    const before = readGroups(fx).find((group) => group.id === 'g1')
+    await page.getByRole('button', { name: '로그인 그룹 편집' }).click()
+    const edit = page.locator(dialog)
+    await expect(edit.locator('#dlg-gedit')).toHaveValue('로그인')
+    await expect(edit.locator('#dlg-gnote')).toBeVisible()
+    await expect(edit.locator('select')).toHaveCount(0)
+    await expect(edit.getByRole('combobox')).toHaveCount(0)
+    await expect(edit.locator('#dlg-gproject')).toHaveCount(0)
+    await expect(edit.locator('#dlg-grepo')).toHaveCount(0)
+    await expect(edit).not.toContainText('부모 저장소')
+    await expect(edit).not.toContainText('프로젝트 없음')
+    await expect(edit.locator('#dlg-gmove-note')).toHaveCount(0)
+
+    await edit.locator('#dlg-gedit').fill('인증')
+    await edit.locator('#dlg-gnote').fill('새 메모')
+    await page.locator('#dlg-ok').click()
+    await expect(page.locator('#dialog')).toBeHidden()
+    await expect(page.locator('.proj[data-proj="p1"] .grp[data-group="g1"] .grp-name')).toHaveText('인증')
+    await expect.poll(() => readGroups(fx).find((group) => group.id === 'g1')?.name).toBe('인증')
+    const after = readGroups(fx).find((group) => group.id === 'g1')
+    expect(after?.note).toBe('새 메모')
+    expect(after?.projectId).toBe('p1')
+    expect(after?.hubCwd).toBe(before?.hubCwd)
   })
 })
 

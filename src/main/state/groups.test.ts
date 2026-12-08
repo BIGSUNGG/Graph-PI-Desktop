@@ -10,7 +10,7 @@ function tempFile(): { file: string; cleanup: () => void } {
   return { file: join(dir, 'groups.json'), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-const BASE = { name: '로그인', note: '', parentRepo: 'C:/repo', hubCwd: 'C:/work/p/login' };
+const BASE = { name: '로그인', note: '', hubCwd: 'C:/work/p/login' };
 
 test('새 그룹: projectId·sessionRoles·sessionTerminals·hubRepoId 기본값', async () => {
   const { file, cleanup } = tempFile();
@@ -28,7 +28,7 @@ test('새 그룹: projectId·sessionRoles·sessionTerminals·hubRepoId 기본값
   }
 });
 
-test('구버전 레코드(새 필드 없음)는 프로젝트 없음·빈 기록으로 읽는다', () => {
+test('구버전 레코드(새 필드 없음, 지워진 옛 필드 parentRepo 포함)는 프로젝트 없음·빈 기록으로 읽는다', () => {
   const { file, cleanup } = tempFile();
   try {
     writeFileSync(file, JSON.stringify({ version: 1, groups: [{ id: 'g_old', name: '옛 그룹', note: '', parentRepo: 'C:/r', hubSessionId: null }] }), 'utf8');
@@ -92,16 +92,15 @@ test('setSessionName: 그 세션이 속한 그룹에만 쓴다(다른 그룹의 
   }
 });
 
-test('setSessionRole·setSessionTerminal·setHubRepo·setProject 는 해당 그룹에만 쓰고 다시 읽힌다', async () => {
+test('setSessionRole·setSessionTerminal·setHubRepo 는 해당 그룹에만 쓰고 다시 읽힌다', async () => {
   const { file, cleanup } = tempFile();
   try {
     const store = createGroupStore(file);
-    const a = await store.create(BASE);
+    const a = await store.create({ ...BASE, projectId: 'p_1' });
     const b = await store.create({ ...BASE, name: '결제' });
     await store.setSessionRole(a.id, 'sess-1', 'implementer');
     await store.setSessionTerminal(a.id, 'sess-1', 'term-1');
     await store.setHubRepo(a.id, 'repo-hub');
-    await store.setProject(a.id, 'p_1');
     const reopened = createGroupStore(file);
     const loaded = reopened.get(a.id);
     assert.deepEqual(loaded?.sessionRoles, { 'sess-1': 'implementer' });
@@ -110,8 +109,6 @@ test('setSessionRole·setSessionTerminal·setHubRepo·setProject 는 해당 그�
     assert.equal(loaded?.projectId, 'p_1');
     assert.deepEqual(reopened.get(b.id)?.sessionRoles, {});
     assert.equal(reopened.get(b.id)?.projectId, null);
-    await reopened.setProject(a.id, null);
-    assert.equal(reopened.get(a.id)?.projectId, null);
   } finally {
     cleanup();
   }
@@ -161,7 +158,7 @@ test('깨진 파일은 덮어쓰지 않는다 — 복사본을 남기고 쓰기�
       assert.deepEqual(store.list(), []);
       assert.ok(store.loadError()?.includes('groups.json'));
       await assert.rejects(store.create(BASE), /groups\.json 을 읽을 수 없어 저장하지 않습니다/);
-      await store.setProject('g_x', 'p_1'); // 없는 그룹은 아무것도 쓰지 않는다
+      await store.update('g_x', { name: '없는 그룹', note: '' }); // 없는 그룹은 아무것도 쓰지 않는다
       assert.equal(readFileSync(file, 'utf8'), content);
       assert.equal(readdirSync(dirname(file)).filter((name) => name.includes('.broken-')).length, 1);
     } finally {
@@ -188,32 +185,28 @@ test('쓰기가 한 번 실패해도 다음 쓰기는 성공하고 실패한 변
     const store = createGroupStore(file);
     const a = await store.create(BASE);
     mkdirSync(`${file}.tmp`);
-    await assert.rejects(store.setProject(a.id, 'p_1'));
-    assert.equal(store.get(a.id)?.projectId, null);
+    await assert.rejects(store.update(a.id, { name: '새 이름', note: '' }));
+    assert.equal(store.get(a.id)?.name, '로그인');
     rmSync(`${file}.tmp`, { recursive: true });
-    await store.setProject(a.id, 'p_2');
-    assert.equal(createGroupStore(file).get(a.id)?.projectId, 'p_2');
+    await store.update(a.id, { name: '새 이름', note: '' });
+    assert.equal(createGroupStore(file).get(a.id)?.name, '새 이름');
   } finally {
     cleanup();
   }
 });
 
-test('update: 이름·메모를 바꾸고 parentRepo 는 넘길 때만 바꾼다. 폴더·허브 세션은 그대로다', async () => {
+test('update: 이름·메모만 바꾼다. 폴더·허브 세션은 그대로다', async () => {
   const { file, cleanup } = tempFile();
   try {
     const store = createGroupStore(file);
     const group = await store.create(BASE);
     await store.setHubSession(group.id, 'hub-1');
     await store.update(group.id, { name: '로그인 개선', note: '메모' });
-    let edited = store.get(group.id);
+    const edited = store.get(group.id);
     assert.equal(edited?.name, '로그인 개선');
     assert.equal(edited?.note, '메모');
-    assert.equal(edited?.parentRepo, 'C:/repo');
     assert.equal(edited?.hubCwd, BASE.hubCwd);
     assert.equal(edited?.hubSessionId, 'hub-1');
-    await store.update(group.id, { name: '로그인 개선', note: '', parentRepo: 'C:/new' });
-    edited = store.get(group.id);
-    assert.equal(edited?.parentRepo, 'C:/new');
     assert.equal(createGroupStore(file).get(group.id)?.name, '로그인 개선');
   } finally {
     cleanup();

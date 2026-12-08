@@ -70,7 +70,6 @@ const GROUP: GroupView = {
   name: '알파',
   note: '',
   hubSessionId: 'hub',
-  parentRepo: 'repo',
 }
 
 function hubNodeOf(layout: BoardLayout): BoardHubNode {

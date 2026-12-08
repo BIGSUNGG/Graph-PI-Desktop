@@ -27,7 +27,6 @@ const group = (id: string, projectId: string | null, over: Partial<GroupSummary>
   worktreeNames: {},
   sessionNames: {},
   worktreeIds: [],
-  parentRepo: '',
   hubCwd: '',
   hubRepoId: null,
   ...over,

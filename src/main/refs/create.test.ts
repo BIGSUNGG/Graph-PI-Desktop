@@ -25,15 +25,11 @@ function snapshot(worktrees: OrcaWorktree[]): OrcaSnapshot {
 
 test('refTarget 는 그룹 워크트리의 projectId 와 branch 를 고른다', () => {
   const snap = snapshot([tree({ id: 'a', projectId: 'proj-9', branch: 'refs/heads/feature/web' })])
-  assert.deepEqual(refTarget(snap, ['a'], 'proj-fallback'), { repo: 'proj-9', base: 'refs/heads/feature/web' })
+  assert.deepEqual(refTarget(snap, ['a']), { repo: 'proj-9', base: 'refs/heads/feature/web' })
 })
 
-test('refTarget 는 워크트리가 없으면 parentRepo + main 을 쓴다', () => {
-  assert.deepEqual(refTarget(snapshot([]), [], 'proj-3'), { repo: 'proj-3', base: 'main' })
-})
-
-test('refTarget 는 저장소를 모르면 repo 를 null 로 둔다', () => {
-  assert.deepEqual(refTarget(snapshot([]), [], ''), { repo: null, base: 'main' })
+test('refTarget 는 그룹에 워크트리가 없으면 저장소를 모르므로 repo 를 null 로 두고 main 을 쓴다', () => {
+  assert.deepEqual(refTarget(snapshot([]), []), { repo: null, base: 'main' })
 })
 
 test('createRef 는 워크트리 외 종류를 거부한다(없는 파일·폴더를 만들지 않는다)', async () => {

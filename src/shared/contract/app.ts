@@ -15,8 +15,6 @@ export type Group = {
   note: string;
   /** 그룹을 관리하는 허브 세션. null 이면 아직 시작 전. */
   hubSessionId: string | null;
-  /** 그룹 생성 시 고른 상위 저장소. */
-  parentRepo: string;
   /** 그룹 생성 다이얼로그에서 고른 프리셋. 구버전 레코드는 'manual' 로 읽는다. */
   preset: PresetKind;
   /** 프리셋 지시가 들어간 첫 프롬프트. 비어 있으면 Manual 로 보고 사용자 입력을 기다린다. */
@@ -70,8 +68,6 @@ export type GroupSummary = {
   sessionNames: Record<string, string>;
   /** 이 그룹이 쓰는 워크트리 id(프로젝트 그룹은 이것만 사이드바에 보인다). */
   worktreeIds: string[];
-  /** `프로젝트 없음` 그룹의 부모 저장소(그룹 편집에서 고친다). 프로젝트 그룹은 비어 있다. */
-  parentRepo: string;
   /** 그룹 폴더(허브 세션의 cwd). 그룹 편집이 안내 문구로 보여 준다. */
   hubCwd: string;
   /** 앱이 Orca 에 등록한 그룹 폴더 저장소. 사이드바·워크트리 목록에서 숨긴다. */

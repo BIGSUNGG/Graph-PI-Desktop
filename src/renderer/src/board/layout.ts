@@ -21,7 +21,6 @@ export type GroupView = {
   name: string;
   note: string;
   hubSessionId: string | null;
-  parentRepo: string;
 };
 
 export type SlotKind = 'good' | 'active' | 'wait' | 'bad' | 'none';

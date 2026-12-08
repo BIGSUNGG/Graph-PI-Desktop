@@ -44,7 +44,6 @@ export type GroupStore = {
   create(input: {
     name: string;
     note: string;
-    parentRepo: string;
     hubCwd: string;
     /** 그룹 생성 다이얼로그의 프리셋. 없으면 'manual'(구버전 호출자). */
     preset?: PresetKind;
@@ -61,16 +60,14 @@ export type GroupStore = {
   setWorktreeTerminal(groupId: string, worktreeId: string, terminalId: string): Promise<void>;
   findGroupByWorktree(worktreeId: string): GroupRecord | null;
   setAlias(kind: 'worktree' | 'session', id: string, name: string): Promise<void>;
-  /** 그룹 이동(결정 17). null 이면 `프로젝트 없음`. */
-  setProject(groupId: string, projectId: string | null): Promise<void>;
   /** 허브가 만든 역할 세션을 기록한다. 이 기록이 방 참가자·삭제 대상이 된다(결정 22). */
   setSessionRole(groupId: string, sessionId: string, role: SessionRole): Promise<void>;
   setSessionTerminal(groupId: string, sessionId: string, terminalId: string): Promise<void>;
   /** 한 그룹의 세션 표시 이름만 쓴다. `setAlias('session', …)` 는 모든 그룹에 쓰므로 번호 이름에는 쓰지 않는다(결정 18). */
   setSessionName(groupId: string, sessionId: string, name: string): Promise<void>;
   setHubRepo(groupId: string, repoId: string | null): Promise<void>;
-  /** 그룹 편집(결정 24). 이름·메모는 항상, `parentRepo` 는 넘길 때만 바꾼다. 그룹 폴더(`hubCwd`)·허브 세션은 그대로다. */
-  update(groupId: string, patch: { name: string; note: string; parentRepo?: string }): Promise<void>;
+  /** 그룹 편집(결정 24). 이름·메모만 바꾼다. 그룹 폴더(`hubCwd`)·허브 세션은 그대로다. */
+  update(groupId: string, patch: { name: string; note: string }): Promise<void>;
 };
 
 export function createGroupStore(filePath: string = join(dataDir(), 'groups.json')): GroupStore {
@@ -113,7 +110,6 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         name: input.name,
         note: input.note,
         hubSessionId: null,
-        parentRepo: input.parentRepo,
         preset: input.preset ?? 'manual',
         firstPrompt: input.firstPrompt ?? '',
         createdAt: new Date().toISOString(),
@@ -190,9 +186,6 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         }),
       });
     },
-    async setProject(groupId, projectId) {
-      await mapGroup(groupId, (g) => ({ ...g, projectId }));
-    },
     async setSessionRole(groupId, sessionId, role) {
       await mapGroup(groupId, (g) => ({ ...g, sessionRoles: { ...g.sessionRoles, [sessionId]: role } }));
     },
@@ -206,12 +199,7 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
       await mapGroup(groupId, (g) => ({ ...g, hubRepoId: repoId }));
     },
     async update(groupId, patch) {
-      await mapGroup(groupId, (g) => ({
-        ...g,
-        name: patch.name,
-        note: patch.note,
-        parentRepo: patch.parentRepo ?? g.parentRepo,
-      }));
+      await mapGroup(groupId, (g) => ({ ...g, name: patch.name, note: patch.note }));
     },
     findGroupByWorktree(worktreeId) {
       return read().groups.find((g) => g.worktreeIds.includes(worktreeId)) ?? null;

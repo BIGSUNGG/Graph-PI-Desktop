@@ -395,7 +395,7 @@ tags: [bots, project, hub, room, role-models]
 - [x] [단위] 삭제를 누르면 봇·허브·세션을 먼저 멈추고 목록을 다시 계산하며, 처음 목록과 다르면 아무것도 지우지 않고 새 목록을 돌려준다(결정 21). 이미 지워진 항목은 성공으로 보아 다시 시도가 끝까지 간다.
 - [x] [e2e] 삭제 대화상자는 같은 대화상자가 `삭제 대상이 바뀌었습니다. …`와 새 목록으로 다시 그려지는 경우도 보인다(대화상자 재그리기 확인, 삭제 성공 경로는 단위·시나리오가 맡는다).
 - [ ] [e2e] 사이드바가 프로젝트 ⊃ 그룹 ⊃ 워크트리 구조로 보이고 `프로젝트 없음` 구역이 없다.
-- [ ] [단위·e2e] 그룹 편집은 이름·메모·그룹 삭제만 하고 프로젝트 이동·부모 저장소 입력이 없다.
+- [x] [단위·e2e] 그룹 편집은 이름·메모·그룹 삭제만 하고 프로젝트 이동·부모 저장소 입력이 없다.
 - [x] [e2e] 사용자가 그룹을 만드는 버튼·대화상자·IPC 경로가 없다(`e2e/flows.spec.ts`가 `새 그룹` 버튼이 없고 `group:create` 채널 등록 자체가 없어 호출하면 거부됨을 검사한다).
 - [x] [단위] 같은 그룹에서 겹치는 세션 이름에 번호가 붙고(`구현자`, `구현자2`), 앞 세션이 지워져도 번호가 바뀌지 않는다.
 - [x] [단위] 봇·허브 실행 인자에는 `--exclude-tools read,edit,write --no-extensions --no-mcp`가 있고(결정 20), 기획자·구현자·리뷰어에는 없다. 역할 모델이 `--model`·`--thinking`으로 들어가고, 빈칸이면 인자가 없다.
@@ -431,7 +431,7 @@ tags: [bots, project, hub, room, role-models]
 | 16 | 충족 | `src/main/projects/delete.test.ts`(결정 21 목록 변경, 이미 없는 항목은 성공) |
 | 17 | 충족 | `e2e/bots-project-dialogs.spec.ts` `삭제 대상이 바뀌면 …` |
 | 18 | 구현 전(ADR-0014) | 기존 근거 `e2e/bots-project-sidebar.spec.ts` 첫·둘째 테스트는 `프로젝트 없음` 구역을 전제로 해서 고쳐야 한다 |
-| 19 | 구현 전(ADR-0014) | 기존 근거 `src/main/projects/group-edit.test.ts` 이동 테스트와 `e2e/bots-project-sidebar.spec.ts` 그룹 편집은 이동을 전제로 해서 고쳐야 한다 |
+| 19 | 충족 | `src/main/projects/group-edit.test.ts`(이름·메모 편집, 삭제만 남음), `e2e/bots-project-sidebar.spec.ts` `그룹 편집에는 이름·메모만 있다 …`(프로젝트 선택·부모 저장소 입력 없음, 저장해도 소속 프로젝트 그대로) |
 | 20 | 충족 | `e2e/flows.spec.ts` `사용자가 직접 그룹을 만드는 UI·IPC 가 없다(결정 7)` |
 | 21 | 충족 | `src/shared/bots/names.test.ts` 번호 테스트, `src/main/harness/create-commands.test.ts` `planCreateSession` 번호 |
 | 22 | 충족 | `src/main/pi/launch.test.ts` 제한·모델 인자 테스트, 시나리오 7단계(봇·허브 실행 인자에 `--exclude-tools read,edit,write --no-extensions --no-mcp`) |

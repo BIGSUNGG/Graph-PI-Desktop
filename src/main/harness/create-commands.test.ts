@@ -446,7 +446,7 @@ test('executeCreateGroup: 예외도 던지지 않고 결과로 돌려주며 되�
 });
 
 async function groupWithHub(h: Harness): Promise<GroupView> {
-  const group = await h.store.create({ name: 'Login', note: '', parentRepo: '', hubCwd: GROUP_PLAN.folder, projectId: 'p1' });
+  const group = await h.store.create({ name: 'Login', note: '', hubCwd: GROUP_PLAN.folder, projectId: 'p1' });
   await h.store.setHubSession(group.id, 'hub-1');
   const found = h.store.get(group.id);
   assert.ok(found);

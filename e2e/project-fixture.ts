@@ -306,7 +306,7 @@ export function readProjects(fx: ProjectFixture): StoredProject[] {
   return parsed.projects
 }
 
-export function readGroups(fx: ProjectFixture): { id: string; name: string; projectId: string | null; hubCwd: string; worktreeIds: string[] }[] {
+export function readGroups(fx: ProjectFixture): { id: string; name: string; note: string; projectId: string | null; hubCwd: string; worktreeIds: string[] }[] {
   const parsed = JSON.parse(readFileSync(join(fx.data, 'groups.json'), 'utf8')) as { groups: never[] }
   return parsed.groups
 }
