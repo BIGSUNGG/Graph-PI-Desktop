@@ -128,6 +128,10 @@ void app.whenReady().then(async () => {
   const looseCleanup = createLooseGroupCleanup({
     groups,
     projects,
+    keptProjectIds: {
+      list: () => settings.get().keptProjectIds,
+      add: (ids) => { settings.set({ keptProjectIds: [...new Set([...settings.get().keptProjectIds, ...ids])] }); },
+    },
     removeWorktree: (groupId, worktreeId) => removeWorktreeForCleanup({ groups, orca }, groupId, worktreeId),
     removeGroup: (groupId) => groupEditor.remove(groupId),
     log: (message) => console.warn(message),

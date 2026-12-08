@@ -28,17 +28,36 @@ const group = (seed: Seed): GroupRecord =>
 /** 가짜 저장소·Orca. 지운 그룹은 목록에서 빠지므로 두 번째 run 이 그것을 다시 만지지 않음을 볼 수 있다. */
 function setup(
   seeds: Seed[],
-  options: { groupError?: string | null; projectError?: string | null; projectMissing?: boolean; outcome?: (worktreeId: string) => WorktreeOutcome | Error; removeGroupFails?: string[] } = {},
+  options: {
+    groupError?: string | null;
+    projectError?: string | null;
+    projectMissing?: boolean;
+    outcome?: (worktreeId: string) => WorktreeOutcome | Error;
+    removeGroupFails?: string[];
+    /** 처음부터 저장돼 있는 지킬 프로젝트 id. */
+    kept?: string[];
+    /** 지킬 id 저장이 던지게 한다(쓰기 실패). */
+    keptWriteFails?: boolean;
+  } = {},
 ) {
   let records = seeds.map(group);
+  let kept = options.kept?.slice() ?? [];
+  let projectMissing = options.projectMissing ?? false;
   const calls: string[] = [];
   const logs: string[] = [];
   const cleanup = createLooseGroupCleanup({
     groups: { list: () => records.slice(), loadError: () => options.groupError ?? null },
     projects: {
-      list: () => (options.projectMissing === true ? [] : ([{ id: 'p1' }] as never)),
+      list: () => (projectMissing ? [] : ([{ id: 'p1' }] as never)),
       loadError: () => options.projectError ?? null,
-      missing: () => options.projectMissing ?? false,
+      missing: () => projectMissing,
+    },
+    keptProjectIds: {
+      list: () => kept.slice(),
+      add: (ids) => {
+        if (options.keptWriteFails === true) throw new Error('쓸 수 없음');
+        kept = [...new Set([...kept, ...ids])];
+      },
     },
     removeWorktree: async (groupId, worktreeId) => {
       calls.push(`wt:${groupId}:${worktreeId}`);
@@ -54,7 +73,17 @@ function setup(
     },
     log: (message) => logs.push(message),
   });
-  return { cleanup, calls, logs, ids: () => records.map((record) => record.id) };
+  return {
+    cleanup,
+    calls,
+    logs,
+    ids: () => records.map((record) => record.id),
+    savedKept: () => kept.slice(),
+    /** projects.json 이 생긴 것처럼 바꾼다(프로젝트 `p1` 이 목록에 나온다). */
+    fileAppears: () => {
+      projectMissing = false;
+    },
+  };
 }
 
 test('프로젝트가 없는 그룹과 고아 projectId 그룹만 지우고 프로젝트 그룹은 건드리지 않는다', async () => {
@@ -204,4 +233,75 @@ test('pendingIds: 지우지 못한 대상 그룹만 돌려주고, 저장 파일�
   for (const options of [{ groupError: 'x' }, { projectError: 'x' }]) {
     assert.deepEqual(setup([{ id: 'g1', projectId: null }], options).cleanup.pendingIds(), []);
   }
+});
+
+test('projects.json 이 없어 건너뛸 때 그 그룹들이 가리키던 프로젝트 id 를 저장한다(projectId 없는 그룹은 저장하지 않는다)', async () => {
+  const { cleanup, calls, logs, savedKept } = setup(
+    [{ id: 'g-null', projectId: null }, { id: 'g1', projectId: 'p-old-1' }, { id: 'g2', projectId: 'p-old-2' }, { id: 'g3', projectId: 'p-old-1' }],
+    { projectMissing: true },
+  );
+  await cleanup.run({ orcaReady: true });
+  assert.deepEqual(savedKept(), ['p-old-1', 'p-old-2']);
+  assert.deepEqual(calls, []);
+  assert.equal(logs.length, 1, '건너뜀 로그 한 줄에 저장 문구가 붙는다');
+  assert.match(logs[0] ?? '', /projects\.json.*2개/);
+  // 같은 시작을 다시 해도 같은 id 가 한 번만 있다.
+  await cleanup.run({ orcaReady: true });
+  assert.deepEqual(savedKept(), ['p-old-1', 'p-old-2']);
+});
+
+test('저장 파일을 읽지 못했거나 건너뛰지 않는 시작에서는 id 를 저장하지 않는다', async () => {
+  for (const options of [{ groupError: '손상' }, { projectError: '손상' }, { projectMissing: true }]) {
+    const seeds = options.projectMissing === true ? [{ id: 'g1', projectId: null }] : [{ id: 'g1', projectId: 'p-old' }];
+    const { cleanup, savedKept } = setup(seeds, options);
+    await cleanup.run({ orcaReady: true });
+    assert.deepEqual(savedKept(), []);
+  }
+  const normal = setup([{ id: 'g-orphan', projectId: 'p9' }]);
+  await normal.cleanup.run({ orcaReady: true });
+  assert.deepEqual(normal.savedKept(), []);
+});
+
+test('id 저장이 실패해도 건너뛰기는 그대로고 로그만 남긴다', async () => {
+  const { cleanup, calls, logs, ids } = setup([{ id: 'g1', projectId: 'p-old' }], { projectMissing: true, keptWriteFails: true });
+  assert.deepEqual(await cleanup.run({ orcaReady: true }), { removed: [], kept: [], deferred: [] });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(ids(), ['g1']);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0] ?? '', /projects\.json.*저장하지 못했습니다/);
+});
+
+test('파일이 생긴 뒤에도 저장된 id 를 가리키는 그룹은 지우지 않고 로그를 남긴다. 저장되지 않은 고아 id 와 projectId 없는 그룹은 지운다', async () => {
+  const { cleanup, calls, logs, ids, fileAppears } = setup(
+    [
+      { id: 'g-kept', projectId: 'p-old' },
+      { id: 'g-ok', projectId: 'p1' },
+      { id: 'g-orphan', projectId: 'p-other' },
+      { id: 'g-null', projectId: null },
+    ],
+    { projectMissing: true },
+  );
+  // 첫 시작: 파일이 없어 전부 건너뛰고, 건너뛸 때 그룹들이 가리키던 id 가 저장된다.
+  await cleanup.run({ orcaReady: true });
+  assert.deepEqual(ids(), ['g-kept', 'g-ok', 'g-orphan', 'g-null']);
+  fileAppears();
+  // 사용자가 다른 프로젝트를 만들어 파일이 생겼다. 저장된 id(p-old·p1·p-other) 는 모두 지킨다.
+  logs.length = 0;
+  const second = await cleanup.run({ orcaReady: true });
+  assert.deepEqual(second.removed, ['g-null']);
+  assert.deepEqual(calls, ['group:g-null']);
+  assert.deepEqual(ids(), ['g-kept', 'g-ok', 'g-orphan']);
+  assert.equal(logs.filter((line) => line.includes('저장된 프로젝트 id')).length, 2, 'p-old 와 p-other 그룹마다 한 줄(p1 은 실제 프로젝트)');
+  assert.deepEqual(cleanup.pendingIds(), []);
+});
+
+test('저장된 id 에 없는 고아 id 그룹은 파일이 생긴 뒤 지운다', async () => {
+  const { cleanup, ids } = setup(
+    [{ id: 'g-kept', projectId: 'p-old' }, { id: 'g-orphan', projectId: 'p-never-saved' }, { id: 'g-ok', projectId: 'p1' }],
+    { kept: ['p-old'] },
+  );
+  assert.deepEqual(cleanup.pendingIds(), ['g-orphan']);
+  const result = await cleanup.run({ orcaReady: true });
+  assert.deepEqual(result.removed, ['g-orphan']);
+  assert.deepEqual(ids(), ['g-kept', 'g-ok']);
 });

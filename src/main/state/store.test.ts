@@ -183,3 +183,19 @@ test('view: bots 같은 아직 모르는 화면은 기본 화면으로, 알려�
     assert.equal(createSettingsStore(file).get().view, DEFAULT_SETTINGS.view);
   });
 });
+
+test('keptProjectIds: 문자열 id 만 남기고 빈 값·중복·다른 타입은 버리며 저장하면 그대로 읽힌다', () => {
+  withTempFile((file) => {
+    writeFileSync(file, JSON.stringify({ keptProjectIds: ['p1', '', 7, null, 'p1', 'p2'] }), 'utf8');
+    const store = createSettingsStore(file);
+    assert.deepEqual(store.get().keptProjectIds, ['p1', 'p2']);
+    store.set({ keptProjectIds: ['p3'] });
+    assert.deepEqual(createSettingsStore(file).get().keptProjectIds, ['p3']);
+    writeFileSync(file, JSON.stringify({ keptProjectIds: 'p1' }), 'utf8');
+    assert.deepEqual(createSettingsStore(file).get().keptProjectIds, []);
+    // 반환값을 바꿔도 저장소 값은 그대로다.
+    const copy = store.get();
+    copy.keptProjectIds.push('x');
+    assert.deepEqual(store.get().keptProjectIds, ['p3']);
+  });
+});

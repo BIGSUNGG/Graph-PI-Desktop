@@ -7,6 +7,7 @@
  *
  * - 그룹·프로젝트 저장소를 읽지 못했으면(`loadError`) 아무것도 지우지 않고 로그만 남긴다. 모든 그룹이 고아로 보일 수 있다.
  *   `projects.json` 이 없는데 프로젝트에 속한 그룹이 있을 때도 같다(`missing`): 목록이 비어 그 그룹이 모두 고아로 보인다. 옛 그룹(`projectId` 없음)만 있으면 지운다.
+ *   이때 그 그룹들이 가리키던 프로젝트 id 를 `keptProjectIds` 에 저장한다. 이후 시작에서는 파일이 생겨 프로젝트 목록이 있어도, 저장된 id 를 가리키는 그룹은 지우지 않는다(사이드바에는 그리지 않고 로그만 남긴다).
  * - Orca 가 없으면(`orcaReady: false`) Orca 가 필요한 그룹(`needsOrca`)은 미룬다. 연결된 뒤 `run({ orcaReady: true })` 로 다시 부른다.
  * - 지운 그룹 수와 Orca 에 남은 워크트리 수는 실행을 거듭해 합산한다(`summary`) — 배너가 즉시 삭제와 미룬 삭제를 하나로 보인다.
  */
@@ -32,6 +33,8 @@ export type LooseCleanupResult = {
 export type LooseCleanupDeps = {
   groups: Pick<GroupStore, 'list' | 'loadError'>;
   projects: Pick<ProjectStore, 'list' | 'loadError' | 'missing'>;
+  /** 자동 삭제에서 지키는 프로젝트 id 의 저장소(앱 설정). `add` 는 쓰기가 실패하면 던질 수 있다. */
+  keptProjectIds: { list(): readonly string[]; add(ids: readonly string[]): void };
   /** 그룹이 소유한 워크트리 하나를 force 없이 지운다. 거부는 `kept` 로 돌려주고, 예기치 못한 오류만 던진다. */
   removeWorktree(groupId: string, worktreeId: string): Promise<WorktreeOutcome>;
   removeGroup(groupId: string): Promise<MutationResult>;
@@ -63,6 +66,24 @@ export function createLooseGroupCleanup(deps: LooseCleanupDeps): LooseGroupClean
       return '자동 삭제를 건너뜁니다(projects.json 이 없는데 프로젝트에 속한 그룹이 있음)';
     }
     return null;
+  };
+
+  /** 프로젝트 목록과 지키기로 한 id 를 합친, '있는 프로젝트' id. */
+  const knownProjectIds = (): string[] => [...deps.projects.list().map((project) => project.id), ...deps.keptProjectIds.list()];
+
+  /**
+   * 건너뛰는 이유가 `projects.json` 없음이면 그 그룹들이 가리키던 프로젝트 id 를 저장하고, 건너뜀 로그에 덧붙일 문구를 돌려준다.
+   * 저장 실패는 문구로만 남긴다(건너뛰기는 그대로). 그 밖의 이유로 건너뛰면 빈 문자열이다.
+   */
+  const rememberOrphanProjects = (): string => {
+    if (deps.projects.loadError() !== null || deps.groups.loadError() !== null || !deps.projects.missing()) return '';
+    const ids = [...new Set(deps.groups.list().flatMap((group) => (group.projectId === null ? [] : [group.projectId])))];
+    try {
+      deps.keptProjectIds.add(ids);
+      return ` — 그 그룹의 프로젝트 id ${ids.length}개를 저장했습니다(이후 시작에서 이 id 를 가리키는 그룹은 지우지 않음)`;
+    } catch (error) {
+      return ` — 프로젝트 id 를 저장하지 못했습니다: ${String(error)}`;
+    }
   };
 
   /** 그룹 하나를 지운다. 지웠으면 남은 워크트리 목록을, 못 지웠으면(다음 시작에 다시 처리) null 을 돌려준다. */
@@ -101,12 +122,19 @@ export function createLooseGroupCleanup(deps: LooseCleanupDeps): LooseGroupClean
       const result: LooseCleanupResult = { removed: [], kept: [], deferred: [] };
       const skip = skipMessage();
       if (skip !== null) {
-        deps.log(skip);
+        deps.log(`${skip}${rememberOrphanProjects()}`);
         deferredCount = 0;
         return result;
       }
       const groups = deps.groups.list();
-      const ids = new Set(looseGroupIds(groups, deps.projects.list().map((project) => project.id)));
+      const projectIds = knownProjectIds();
+      const ids = new Set(looseGroupIds(groups, projectIds));
+      const listed = new Set(deps.projects.list().map((project) => project.id));
+      for (const group of groups) {
+        if (group.projectId !== null && !listed.has(group.projectId) && !ids.has(group.id)) {
+          deps.log(`자동 삭제: 그룹 ${group.id} 는 저장된 프로젝트 id ${group.projectId} 를 가리켜 지우지 않습니다(사이드바에는 그리지 않습니다).`);
+        }
+      }
       for (const group of groups) {
         if (!ids.has(group.id)) continue;
         if (!orcaReady && needsOrca(group)) {
@@ -127,7 +155,7 @@ export function createLooseGroupCleanup(deps: LooseCleanupDeps): LooseGroupClean
     hasDeferred: () => deferredCount > 0,
     pendingIds() {
       if (skipMessage() !== null) return [];
-      return looseGroupIds(deps.groups.list(), deps.projects.list().map((project) => project.id));
+      return looseGroupIds(deps.groups.list(), knownProjectIds());
     },
     summary: () => ({ ...total }),
   };

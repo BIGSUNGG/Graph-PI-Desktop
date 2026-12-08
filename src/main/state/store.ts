@@ -45,7 +45,7 @@ export function createSettingsStore(filePath: string): SettingsStore {
 
 /** roleModels 는 중첩 객체라 얕은 복사로는 호출자와 저장소가 같은 객체를 공유한다. 기본값 객체도 공유하지 않는다. */
 function cloneSettings(settings: Settings): Settings {
-  return { ...settings, roleModels: sanitizeRoleModels(settings.roleModels) };
+  return { ...settings, roleModels: sanitizeRoleModels(settings.roleModels), keptProjectIds: settings.keptProjectIds.slice() };
 }
 
 /** patch 의 정의된 키만 덮고 다시 검증한다. roleModels 는 통째로 바꾼다(슬롯 단위 병합 없음). `undefined` 를 넣어도 기본값을 지우지 않는다. */
@@ -99,7 +99,14 @@ function sanitizeSettings(input: unknown): Settings {
     background:
       typeof record['background'] === 'boolean' ? record['background'] : DEFAULT_SETTINGS.background,
     roleModels: sanitizeRoleModels(record['roleModels']),
+    keptProjectIds: sanitizeIds(record['keptProjectIds']),
   };
+}
+
+/** 문자열 id 목록. 빈 문자열·문자열이 아닌 값·중복은 버린다. */
+function sanitizeIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  return [...new Set(input.filter((id): id is string => typeof id === 'string' && id.length > 0))];
 }
 
 /** 실행 인자로 못 쓰는 값(`"`·제어 문자). 저장해 두면 그 역할의 실행이 계속 실패하므로 경계에서 pi 기본값(null)으로 좁힌다(검토 04a L7). */

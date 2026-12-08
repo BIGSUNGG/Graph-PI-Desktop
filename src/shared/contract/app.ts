@@ -115,6 +115,11 @@ export type Settings = {
   background: boolean;
   /** 봇·허브·기획자·구현자·리뷰어 슬롯별 모델·사고 수준(결정 12). 비어 있으면(null) pi 기본값이다. 새로 시작하는 세션부터 적용된다. */
   roleModels: RoleModels;
+  /**
+   * `projects.json` 이 없어 시작 시 자동 삭제를 건너뛴 그룹들이 가리키던 프로젝트 id([[30-specs/SPEC-bots]] `시작 시 자동 삭제`).
+   * 이 id 를 가리키는 그룹은 프로젝트 목록에 없어도 이후 시작에서 지우지 않는다. 앱이 쓰고 화면은 건드리지 않는다.
+   */
+  keptProjectIds: string[];
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -126,6 +131,7 @@ export const DEFAULT_SETTINGS: Settings = {
   inspectorHeight: 260,
   background: true,
   roleModels: emptyRoleModels(),
+  keptProjectIds: [],
 };
 
 /** 목업 `MOCK.presets`(:15-19). 그룹 생성 다이얼로그의 3분기. */
