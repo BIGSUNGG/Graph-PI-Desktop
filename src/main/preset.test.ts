@@ -244,6 +244,19 @@ test('프로젝트 그룹 허브의 프리셋 지시는 create-session 으로 �
   assert.ok(!presetInstruction('manual', true).join('\n').includes('orca worktree create'));
 });
 
+// AX-10: `loop` 는 생성할 때 `--goal` 이 필수다. 하위 Goal 을 먼저 만들게 하지 않으면 허브가 붙일 Goal id 가 없다. 문구 전체가 아니라 순서 계약만 고정한다.
+test('Loop 프리셋 지시문은 하위 Goal(--parent-goal)을 먼저 만들고 그 id 로 loop --goal 을 만들게 한다(AX-10)', () => {
+  for (const projectGroup of [false, true]) {
+    const text = presetInstruction('loop', projectGroup).join('\n');
+    const label = projectGroup ? '프로젝트 그룹' : '프로젝트 없음';
+    const parentAt = text.indexOf('--parent-goal');
+    const loopAt = text.indexOf('loop --goal');
+    assert.ok(parentAt >= 0, `${label}: --parent-goal 안내 누락`);
+    assert.ok(loopAt >= 0, `${label}: loop --goal 안내 누락`);
+    assert.ok(parentAt < loopAt, `${label}: 하위 Goal(--parent-goal)이 loop --goal 보다 먼저여야 한다`);
+  }
+});
+
 test('봇 지시문: 도구 제한, create-group 사용법, say --to 사용자 의무, 기존 그룹 허브 이름, 병합 규칙', () => {
   const ctx = makeBot();
   const text = botSystemPrompt(ctx);

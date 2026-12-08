@@ -67,6 +67,19 @@ export const MANUAL_WAIT_LINE =
   '첫 요청이 없으므로 Manual 로 취급한다. 사용자가 요청을 보낼 때까지 기다려라.';
 
 /**
+ * Loop 프리셋 2단계의 공통 부분(AX-10). `loop` 는 생성할 때 `--goal` 이 필수라서 허브가 그룹 Goal → 하위 Goal → Loop 순서로
+ * 직접 만든다. 세션은 허브 Goal id 를 모르므로 하위 Goal id 와 Loop id 는 허브가 세션 지시에 적어 넘긴다.
+ */
+const LOOP_GOAL_STEPS = [
+  '먼저 첫 요청을 목표로 하는 그룹 Goal 을 하나 만든다(`goal --objective "<첫 요청 요약>" --check "<완료 조건>"`).',
+  '그다음 프론트엔드·백엔드 × 성능·보안·아키텍처 조합 6개마다 차례로 한다:',
+  '(a) 하위 Goal 을 만든다(`goal --parent-goal <그룹 Goal id> --objective "<조합 목표>" --check "<완료 조건>"`).',
+  '(b) 출력 `ok goal <id> …` 의 id 로 Loop 를 만든다(`loop --goal <하위 Goal id> --target "<목표>" --measure "<측정 명령>"`).',
+].join(' ');
+const LOOP_SESSION_RULE =
+  '세션은 새 Goal·Loop 를 만들지 않고 받은 Goal 로 일한다: 회차는 `loop measure --loop <id>`, 완료 주장은 `goal complete --id <id>` 로 한다.';
+
+/**
  * 프리셋별 실행 지시. flow 문구만으로는 무엇을 언제 만드는지 알 수 없어서, 허브가 그대로 따를 수 있는 단계로 적는다.
  * 실패한 시나리오(58~59)에서 프리셋 지시를 보강한 결과다(SPEC 판정 규칙 2).
  */
@@ -79,7 +92,7 @@ const PRESET_STEPS: Record<PresetKind, string[]> = {
   ],
   loop: [
     '1) 검토 축 분해: 첫 요청을 보안·속도·확장성·유지보수성 관점으로 나눈다.',
-    '2) Loop 6개: 프론트엔드·백엔드 × 성능·보안·아키텍처 조합으로 `loop` 레코드를 6개 만들고, 각 loop 마다 워크트리·세션을 붙인다.',
+    `2) Loop 6개: ${LOOP_GOAL_STEPS} (c) 워크트리·세션을 붙이고, \`orca worktree create … --prompt\` 의 역할 지시에 그 조합의 하위 Goal id 와 Loop id 를 적는다. ${LOOP_SESSION_RULE}`,
     '3) 종료 시 통합: loop 가 끝나면 허브가 결과를 통합해 `loop` 상태와 요약을 남긴다.',
     '4) 다음 주기: 통합 결과에서 남은 항목을 골라 다음 loop 또는 하위 Goal 로 배정한다.',
   ],
@@ -103,7 +116,7 @@ const PROJECT_PRESET_STEPS: Record<PresetKind, string[]> = {
   ],
   loop: [
     PRESET_STEPS.loop[0] ?? '',
-    '2) Loop 6개: 프론트엔드·백엔드 × 성능·보안·아키텍처 조합으로 `loop` 레코드를 6개 만들고, 각 loop 마다 `create-session` 으로 세션을 붙인다.',
+    `2) Loop 6개: ${LOOP_GOAL_STEPS} (c) \`create-session\` 으로 세션을 붙이고, \`--prompt\` 의 역할 지시에 그 조합의 하위 Goal id 와 Loop id 를 적는다. ${LOOP_SESSION_RULE}`,
     PRESET_STEPS.loop[2] ?? '',
     PRESET_STEPS.loop[3] ?? '',
   ],
