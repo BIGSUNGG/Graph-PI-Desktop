@@ -11,7 +11,8 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { useOrcaRepo } from './scenario-orca.mjs'
+import { newOrcaWorktrees } from './scenario-judge.mjs'
+import { listWorktreeRows, useOrcaRepo } from './scenario-orca.mjs'
 import { createRoleRunner, parseArgs, withoutFirstPrompt } from './scenario-roles.mjs'
 
 export { parseArgs, withoutFirstPrompt }
@@ -27,6 +28,16 @@ const PUMP_MS = 3000
 /** 대기 질문을 처음 본 뒤 답하기까지 두는 시간(앱에서 사용자가 읽고 고르는 시간을 흉내 낸다). */
 const ANSWER_DELAY_MS = 5000
 const STUCK = Symbol('stuck')
+/** `finally` 정리의 한 단계(Orca 새로고침·저장소 등록 해제·역할 터미널 닫기)가 기다리는 최대 시간. 넘기면 정리 실패로 세고 다음 단계로 넘어간다. */
+const CLEANUP_STEP_MS = 2 * 60_000
+/** 허브를 새로 실행하려면 전체 마감까지 남아 있어야 하는 최소 시간. */
+const MIN_HUB_RUN_MS = 30_000
+
+/**
+ * 허브 한 번 실행의 제한(ms). 남은 시간이 `MIN_HUB_RUN_MS` 보다 적으면 실행하지 않는다(null).
+ * 실행하면 실행 상한과 남은 시간 중 작은 값이라 전체 마감을 넘기지 않는다.
+ */
+export const hubTimeoutMs = (runLimitMs, remainingMs) => (remainingMs < MIN_HUB_RUN_MS ? null : Math.min(runLimitMs, remainingMs))
 
 const oneLine = (text) => String(text).split(NL).join(' ').slice(0, 300)
 const norm = (path) => resolve(String(path)).replaceAll('\\', '/').replace(/\/+$/u, '').toLowerCase()
@@ -124,17 +135,19 @@ const runPi = ({ args, dir, text, timeoutMs }) =>
  *   repoFiles     임시 저장소(하나)에 둘 파일 { 경로: 내용 }
  *   repos         저장소를 여럿 둘 때 [{ tag, files }]. tag 는 폴더 이름 접미사(`-backend`)이며 판정이 저장소를 가르는 데 쓴다. 있으면 `repoFiles` 는 무시한다
  *   roleSessions  'real' 이면 역할 세션도 실제로 띄운다(Orca 터미널 + pi, `SCENARIO_ROLES=fake` 면 가짜 pi). 허브·봇은 늘 `pi -p`/기록만이다
- *   totalLimitMs  전체 시간 상한(기본 60분). 허브 실행·펌프·답변·전달·afterHub 의 모든 기다림이 이 마감 안에서만 기다린다(`guarded`)
+ *   totalLimitMs  전체 시간 상한(기본 60분). 준비(Orca 새로고침·프로젝트·그룹 만들기)·허브 실행·펌프·답변·전달·afterHub 의 모든 기다림이 이 마감 안에서만 기다린다(`guarded`·`step`)
  *   runLimitMs    허브 실행 한 번의 상한(기본 25분). 전체 상한보다 길 수 없다
  *   afterHub(ctx) 허브 실행 루프가 끝난 뒤 한 번 부르는 훅(역할 세션 사이 메시지를 일으킬 때 쓴다). ctx 는 `afterHubContext` 참고.
  *                 마지막 허브 실행이 시간초과이거나 종료 코드가 0 이 아니면 부르지 않는다(끝나지 않은 허브 뒤에 메시지를 기다려 봐야 시간만 쓴다)
  *
  * 돌려주는 값: { label, root, dataDir, repoDir, repos, firstPrompt, project, group, records, commands, processed, launches, roleMode, roleLaunches,
- *               beforeFirstAnswer, answers, hub, turns, timedOut, failure, cleanup, tail }
+ *               beforeFirstAnswer, answers, hub, turns, timedOut, failure, cleanup, orcaWorktrees, tail }
  *   turns[]  허브 실행마다 { n, kind, exit, timedOut, tail, questions, pendingQuestions, createSessionCommands, worktrees, answered } — 그 실행이 끝난 시점의 값(answered 는 그 실행 중·직후에 답한 수)
  *   beforeFirstAnswer  첫 답을 기록하기 직전 { questions, pendingQuestions, createSessionCommands, worktrees }. 답한 적이 없으면 null
  *   failure  펌프가 전체 시간 안에 못 끝났거나 가짜 역할 세션이 실패했을 때의 사유. 없으면 null — 시나리오는 이것이 null 이어야 PASS 다
- *   cleanup  역할 세션 터미널 정리 결과 { closed, failed }(finally 에서 채운다). failed 가 0 이 아니면 시나리오는 FAIL 이다
+ *   cleanup  역할 세션 터미널 정리 결과 { closed, gone, failed }(finally 에서 채운다). failed 가 0 이 아니면 시나리오는 FAIL 이다.
+ *            정리의 각 단계는 `CLEANUP_STEP_MS` 안에서만 기다리고, 넘기면 failed 에 센다
+ *   orcaWorktrees  시작 전·끝 `orca worktree list` 차이로 그룹 저장소에 새로 생긴 워크트리 id(허브가 앱을 거치지 않고 만든 것 포함). 목록을 못 읽었으면 null
  *
  * afterHubContext: { groupId, cliPath, log(line), group(), records(), roleSessions() → [{ sessionId, tag, cwd }], sendToSession(sessionId, text), waitFor(predicate(records), ms) → boolean }
  */
@@ -170,6 +183,7 @@ export async function runProjectScenario(opts) {
   log(`${label} model=${MODEL}/${THINKING} data=${root}`)
 
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+  const repoIds = []
   for (const spec of repoSpecs) {
     writeFileSync(join(spec.dir, 'README.md'), `# ${label} 시나리오 저장소${spec.tag === '' ? '' : ` (${spec.tag})`}`)
     for (const [path, content] of Object.entries(spec.files)) {
@@ -180,7 +194,7 @@ export async function runProjectScenario(opts) {
     git('-C', spec.dir, 'add', '-A')
     git('-C', spec.dir, '-c', 'user.email=s@e', '-c', 'user.name=s', 'commit', '-q', '-m', 'init')
     // 실제 앱의 프로젝트 저장소는 Orca 에 등록돼 있다. 종료 때 이 저장소의 워크트리·등록만 치운다(임시 폴더는 남기고 경로를 출력한다).
-    useOrcaRepo({ repoPath: spec.dir, tempRoots: [] })
+    repoIds.push(useOrcaRepo({ repoPath: spec.dir, tempRoots: [] }))
   }
 
   const cliPath = join(process.cwd(), 'packages/harness/src/cli.ts').replaceAll('\\', '/')
@@ -247,20 +261,41 @@ export async function runProjectScenario(opts) {
 
   const processed = []
   /** 역할 세션 터미널 정리 결과. `finally` 에서 채우고, 돌려주는 결과가 같은 객체를 가리킨다. */
-  const cleanup = { closed: 0, failed: 0 }
+  const cleanup = { closed: 0, gone: 0, failed: 0 }
+  let failure = null
+  /**
+   * 전체 마감(`remaining()`) 안에서만 기다린다. 마감을 넘기면 `failure` 를 남기고 STUCK 을 돌려준다 — 멈춘 일은 버려지고 `finally` 정리는 그대로 실행된다.
+   * 일이 던지는 오류는 그대로 던진다.
+   */
+  const guarded = async (what, work) => {
+    const outcome = await withDeadline(work, Math.max(1000, remaining()))
+    if (outcome === STUCK && failure === null) {
+      failure = `${what} 이(가) 전체 시간 제한 안에 끝나지 않았습니다`
+      log(`${label} ${failure}`)
+    }
+    return outcome
+  }
+  /** 준비 단계용: 마감 안에 못 끝나면 시나리오를 오류로 끝낸다(결과를 만들 수 없다). 정리는 `finally` 가 한다. */
+  const step = async (what, work) => {
+    const outcome = await withDeadline(work, Math.max(1000, remaining()))
+    need(outcome !== STUCK, `${what} 이(가) 전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분) 안에 끝나지 않았습니다`)
+    return outcome
+  }
   try {
-    const snapshot = await orca.refresh()
+    const snapshot = await step('Orca 연결 확인(orca.refresh)', orca.refresh())
     need(snapshot.reachable, 'Orca 에 연결되지 않았습니다. Orca 를 켜고 다시 실행하세요.')
+    // 행 62(b): 허브가 앱을 거치지 않고 `orca worktree create` 로 만든 워크트리를 끝에서 가려내려고 시작 전 목록을 잡는다.
+    const worktreesBefore = listWorktreeRows()
 
     // ── 프로젝트와 그룹: 앱이 쓰는 함수로 만든다.
-    const created = await projectService.create({ name: `gpd-scn-${Date.now().toString(36)}`, repos: repoSpecs.map((spec) => spec.dir) })
+    const created = await step('프로젝트 만들기(projectService.create)', projectService.create({ name: `gpd-scn-${Date.now().toString(36)}`, repos: repoSpecs.map((spec) => spec.dir) }))
     need(created.ok, `프로젝트를 만들지 못했습니다: ${created.error}`)
     const project = projects.get(created.projectId)
     need(project !== null, '프로젝트 레코드를 찾지 못했습니다')
-    await orca.refresh()
+    await step('Orca 새로고침(orca.refresh)', orca.refresh())
     const plan = planCreateGroup({ value: groupName, preset, prompt: firstPrompt }, project, groups.list())
     need(plan.ok, `그룹 계획이 거부됐습니다: ${plan.ok ? '' : plan.error}`)
-    const outcome = await executeCreateGroup(exec, project, plan)
+    const outcome = await step('그룹 만들기(executeCreateGroup)', executeCreateGroup(exec, project, plan))
     need(outcome.ok, `그룹을 만들지 못했습니다: ${outcome.ok ? '' : outcome.error}`)
     const match = /^group=(\S+) hub=(\S+) name=/u.exec(outcome.result)
     need(match !== null, `create-group 결과 모양이 다릅니다: ${outcome.result}`)
@@ -288,19 +323,6 @@ export async function runProjectScenario(opts) {
     log(`${label} project=${project.id} group=${groupId} hub=${hub.sessionId} cwd=${hub.cwd} roles=${roleMode} repos=${repoSpecs.map((spec) => spec.name).join(',')}`)
 
     // ── 미니 펌프(결정 I-6): 허브가 남긴 pending 명령을 앱 실행기가 처리하고, 허브가 도는 동안에도 대기 질문에 답하고, 역할 세션이 있으면 메시지를 전달한다.
-    let failure = null
-    /**
-     * 전체 마감(`remaining()`) 안에서만 기다린다. 마감을 넘기면 `failure` 를 남기고 STUCK 을 돌려준다 — 멈춘 일은 버려지고 `finally` 정리는 그대로 실행된다.
-     * 일이 던지는 오류는 그대로 던진다.
-     */
-    const guarded = async (what, work) => {
-      const outcome = await withDeadline(work, Math.max(1000, remaining()))
-      if (outcome === STUCK && failure === null) {
-        failure = `${what} 이(가) 전체 시간 제한 안에 끝나지 않았습니다`
-        log(`${label} ${failure}`)
-      }
-      return outcome
-    }
     const commandPump = async () => {
       const pending = (await readSnapshot(groupId)).commands.filter((record) => record.status === 'pending')
       if (pending.length === 0) return 0
@@ -383,9 +405,9 @@ export async function runProjectScenario(opts) {
     }
 
     /** 허브 한 번 실행: 도는 동안 3초마다 펌프를 돌리고, 끝난 뒤 남은 명령을 비운다. */
-    const runHub = async ({ args, text }) => {
+    const runHub = async ({ args, text, timeoutMs }) => {
       let finished = false
-      const run = runPi({ args, dir: hub.cwd, text, timeoutMs: Math.max(10_000, Math.min(runLimitMs, remaining())) }).then((result) => {
+      const run = runPi({ args, dir: hub.cwd, text, timeoutMs }).then((result) => {
         finished = true
         return result
       })
@@ -427,13 +449,16 @@ export async function runProjectScenario(opts) {
     let continuations = 0
     let timedOut = false
     for (;;) {
-      if (remaining() < 30_000) {
+      // 허브 실행은 전체 마감을 넘기지 않는다. 남은 시간이 모자라면 실행하지 않는다 — 한 번도 못 돌렸으면 실패다.
+      const hubMs = hubTimeoutMs(runLimitMs, remaining())
+      if (hubMs === null) {
         timedOut = true
+        if (turns.length === 0) failure ??= `남은 시간이 모자라 허브를 실행하지 못했습니다(전체 ${Math.round(totalLimitMs / 60_000)}분)`
         log(`${label} 전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분)에 도달했습니다`)
         break
       }
       const answersBefore = answers.length
-      const run = await runHub({ args: kind === 'first' ? argsFirst : argsResume, text })
+      const run = await runHub({ args: kind === 'first' ? argsFirst : argsResume, text, timeoutMs: hubMs })
       const turn = await turnOf(turns.length + 1, kind, run, answers.length - answersBefore)
       turns.push(turn)
       log(
@@ -511,6 +536,7 @@ export async function runProjectScenario(opts) {
 
     const finalSnapshot = await readSnapshot(groupId)
     const last = turns[turns.length - 1]
+    const orcaWorktrees = newOrcaWorktrees(worktreesBefore, listWorktreeRows(), repoIds)
     return {
       label,
       root,
@@ -533,26 +559,41 @@ export async function runProjectScenario(opts) {
       timedOut,
       failure,
       cleanup,
+      orcaWorktrees,
       tail: last?.tail ?? '',
     }
   } finally {
+    // 정리의 각 단계는 `CLEANUP_STEP_MS` 안에서만 기다린다. 넘기면 정리 실패로 세고 다음 단계를 계속한다(멈춘 일은 버려지고 프로세스가 끝나며 정리된다).
+    const cleanupStep = async (what, work, countErrors = false) => {
+      try {
+        const outcome = await withDeadline(work, CLEANUP_STEP_MS)
+        if (outcome === STUCK) {
+          cleanup.failed += 1
+          log(`${label} 정리 단계 '${what}' 이(가) ${Math.round(CLEANUP_STEP_MS / 60_000)}분 안에 끝나지 않아 건너뜁니다`)
+        }
+        return outcome
+      } catch (error) {
+        if (countErrors) cleanup.failed += 1
+        log(`${label} ${what} 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`)
+        return STUCK
+      }
+    }
     // 프로젝트·그룹 폴더 작업공간 등록만 해제한다. 임시 저장소의 워크트리·등록 해제는 `useOrcaRepo` 의 종료 훅이 한다.
-    try {
+    await cleanupStep('폴더 작업공간 등록 해제', (async () => {
       await orca.refresh()
       for (const entry of orca.get().projects) {
         if (inside(root, entry.path) && !repoSpecs.some((spec) => norm(entry.path) === norm(spec.dir))) for (const repoId of entry.repoIds ?? []) await orca.hideRepo(repoId)
       }
-    } catch (error) {
-      log(`${label} 폴더 작업공간 등록 해제 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`)
-    }
+    })())
     if (roles !== null) {
-      try {
-        Object.assign(cleanup, await roles.closeAll())
-      } catch (error) {
-        cleanup.failed += 1
-        log(`${label} 역할 세션 터미널 정리 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`)
+      const closed = await cleanupStep('역할 세션 터미널 정리', roles.closeAll(), true)
+      if (closed !== STUCK) {
+        // 앞 단계의 실패(failed)를 덮어쓰지 않게 더한다.
+        cleanup.closed += closed.closed
+        cleanup.gone += closed.gone
+        cleanup.failed += closed.failed
       }
-      log(`${label} 역할 세션 터미널 ${cleanup.closed}개를 닫았습니다(닫지 못함 ${cleanup.failed}개)`)
+      log(`${label} 역할 세션 터미널 ${cleanup.closed}개를 닫았습니다(이미 닫힘 ${cleanup.gone}개, 닫지 못함 ${cleanup.failed}개)`)
     }
     orca.stop()
     pi.stop()
@@ -574,7 +615,7 @@ export function printEvidence(result) {
   console.log(`scenario answers ${result.answers.map((answer) => `${answer.id}(${answer.source})`).join(',') || '없음'}`)
   console.log(`scenario roles mode=${result.roleMode} launches=${result.roleLaunches.map((entry) => `${entry.role}:${entry.repo ?? '-'}:${entry.sessionId}`).join(',') || '없음'}`)
   if (result.failure !== null) console.log(`scenario failure=${result.failure}`)
-  console.log(`scenario cleanup closed=${result.cleanup.closed} failed=${result.cleanup.failed}`)
+  console.log(`scenario cleanup closed=${result.cleanup.closed} gone=${result.cleanup.gone} failed=${result.cleanup.failed}`)
   console.log(`scenario commands ${result.processed.map((item) => `${item.action}:${item.status}`).join(',') || '없음'}`)
   console.log(`scenario note=${result.tail}`)
 }

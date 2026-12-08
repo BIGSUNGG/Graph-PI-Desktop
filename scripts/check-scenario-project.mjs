@@ -6,9 +6,11 @@
 import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { asksMockup, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, summarizeLoop } from './scenario-judge.mjs'
+import { asksMockup, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, newOrcaWorktrees, summarizeLoop } from './scenario-judge.mjs'
 import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
+import { hubTimeoutMs } from './scenario-project.mjs'
 import { worktreeRows } from './scenario-orca.mjs'
+import { closeTerminals } from './scenario-roles.mjs'
 
 let checked = 0
 const failures = []
@@ -125,18 +127,20 @@ expect('feature 실패 사유가 있으면 모두 FAIL', featureRows(featureResu
 const manualResult = (patch = {}) => ({
   firstPrompt: 'CLI 를 만들어줘',
   hub: { firstPromptText: '프리셋 Manual: …\n\n첫 요청: CLI 를 만들어줘' },
-  turns: [{ questions: 1, createSessionCommands: 0, worktrees: 0 }],
+  turns: [{ exit: 0, timedOut: false, questions: 1, createSessionCommands: 0, worktrees: 0 }],
   ...patch,
 })
 const rowA = (patch) => judgeManual(manualResult(patch)).row62a
 expect('manual(a) 질문 1', rowA(), true)
-expect('manual(a) 질문 없이 세션 바로 만듦', rowA({ turns: [{ questions: 0, createSessionCommands: 1, worktrees: 1 }] }), true)
-expect('manual(a) 질문 뒤 세션 만듦(답 전 순서는 보지 않음)', rowA({ turns: [{ questions: 1, createSessionCommands: 1, worktrees: 1 }] }), true)
-expect('manual(a) 질문도 세션도 없음', rowA({ turns: [{ questions: 0, createSessionCommands: 0, worktrees: 0 }] }), false)
+expect('manual(a) 질문 없이 세션 바로 만듦', rowA({ turns: [{ exit: 0, timedOut: false, questions: 0, createSessionCommands: 1, worktrees: 1 }] }), true)
+expect('manual(a) 질문 뒤 세션 만듦(답 전 순서는 보지 않음)', rowA({ turns: [{ exit: 0, timedOut: false, questions: 1, createSessionCommands: 1, worktrees: 1 }] }), true)
+expect('manual(a) 질문도 세션도 없음', rowA({ turns: [{ exit: 0, timedOut: false, questions: 0, createSessionCommands: 0, worktrees: 0 }] }), false)
 expect('manual(a) 첫 요청 누락', rowA({ hub: { firstPromptText: '프리셋 Manual: …' } }), false)
 expect('manual(a) Feature 단계 지시 섞임', rowA({ hub: { firstPromptText: '1) 명세 질문: …\n\n첫 요청: CLI 를 만들어줘' } }), false)
 expect('manual(a) Loop 단계 지시 섞임', rowA({ hub: { firstPromptText: '검토 축 분해: …\n\n첫 요청: CLI 를 만들어줘' } }), false)
 expect('manual(a) 허브 실행 없음', rowA({ turns: [] }), false)
+expect('manual(a) 허브가 비정상 종료(구조를 정했어도 근거가 아님)', rowA({ turns: [{ exit: 1, timedOut: false, questions: 1, createSessionCommands: 0, worktrees: 0 }] }), false)
+expect('manual(a) 허브가 실행 상한으로 끝남(실패가 아님)', rowA({ turns: [{ exit: null, timedOut: true, questions: 1, createSessionCommands: 0, worktrees: 0 }] }), true)
 expect('manual(a) 실패 사유가 있으면 FAIL', rowA({ failure: '펌프가 끝나지 않았습니다' }), false)
 expect('manual(a) 터미널 정리 실패', rowA({ cleanup: { closed: 0, failed: 1 } }), false)
 
@@ -145,6 +149,7 @@ const waitResult = (patch = {}) => ({
   turns: [{ exit: 0, timedOut: false }],
   commands: [{ action: 'say', status: 'done' }],
   group: { worktreeIds: [] },
+  orcaWorktrees: [],
   ...patch,
 })
 const rowB = (patch) => judgeManualWait(waitResult(patch)).row62b
@@ -153,11 +158,44 @@ expect('manual(b) 실행 상한으로 끝난 것은 실패가 아니다', rowB({
 expect('manual(b) 대기 문구 없음', rowB({ hub: { firstPromptText: '프리셋 Manual: …' } }), false)
 expect('manual(b) create-session 1건', rowB({ commands: [createdSession(1)] }), false)
 expect('manual(b) 워크트리 1개', rowB({ group: { worktreeIds: ['w1'] } }), false)
+expect('manual(b) Orca 에만 워크트리가 생김(그룹 스토어는 0개)', rowB({ orcaWorktrees: ['w-orca'] }), false)
+expect('manual(b) Orca 워크트리 목록을 못 읽음', rowB({ orcaWorktrees: null }), false)
+expect('manual(b) Orca 워크트리 목록 없음', rowB({ orcaWorktrees: undefined }), false)
 expect('manual(b) 허브 실행 없음', rowB({ turns: [] }), false)
 expect('manual(b) 허브가 비정상 종료', rowB({ turns: [{ exit: 1, timedOut: false }] }), false)
 expect('manual(b) 실패 사유가 있으면 FAIL', rowB({ failure: '펌프가 끝나지 않았습니다' }), false)
 expect('manual(b) 터미널 정리 실패', rowB({ cleanup: { closed: 0, failed: 2 } }), false)
 expect('manual 행 62 = (a) 와 (b) 모두', [judgeManualRow({ row62a: true }, { row62b: true }), judgeManualRow({ row62a: true }, { row62b: false }), judgeManualRow({ row62a: false }, { row62b: true })], [true, false, false])
+
+// ── 행 62(b): 시작 전·끝 `orca worktree list` 차이(허브가 앱을 거치지 않고 만든 워크트리)
+const wt = (id, repoId = 'r1', isMainWorktree = false) => ({ id, repoId, isMainWorktree })
+const wtBefore = [wt('main', 'r1', true), wt('other', 'r9')]
+expect('orca 워크트리 차이: 없음', newOrcaWorktrees(wtBefore, [...wtBefore], ['r1']), [])
+expect('orca 워크트리 차이: 그룹 저장소에 새로 생김', newOrcaWorktrees(wtBefore, [...wtBefore, wt('new')], ['r1']), ['new'])
+expect('orca 워크트리 차이: 다른 저장소의 것은 세지 않음', newOrcaWorktrees(wtBefore, [...wtBefore, wt('new', 'r9')], ['r1']), [])
+expect('orca 워크트리 차이: 메인 워크트리는 세지 않음', newOrcaWorktrees(wtBefore, [...wtBefore, wt('main2', 'r1', true)], ['r1']), [])
+expect('orca 워크트리 차이: 시작 전 목록을 못 읽음', newOrcaWorktrees(null, wtBefore, ['r1']), null)
+expect('orca 워크트리 차이: 끝 목록을 못 읽음', newOrcaWorktrees(wtBefore, null, ['r1']), null)
+
+// ── 전체 마감: 허브 한 번 실행의 제한은 남은 시간을 넘지 않고, 남은 시간이 모자라면 실행하지 않는다
+expect('허브 제한: 실행 상한이 더 작음', hubTimeoutMs(25 * 60_000, 40 * 60_000), 25 * 60_000)
+expect('허브 제한: 남은 시간이 더 작음(마감을 넘기지 않음)', hubTimeoutMs(25 * 60_000, 40_000), 40_000)
+expect('허브 제한: 남은 시간이 30초 미만이면 실행하지 않음', hubTimeoutMs(25 * 60_000, 29_999), null)
+expect('허브 제한: 남은 시간이 0 이하', hubTimeoutMs(25 * 60_000, -5), null)
+
+// ── 역할 세션 터미널 정리: 이미 없는 터미널(terminal_handle_stale)은 정리 실패가 아니다
+const GONE = { ok: false, error: 'terminal_handle_stale: terminal_handle_stale' }
+const closeWith = async (outcomes) => {
+  const lines = []
+  const counts = await closeTerminals(Object.keys(outcomes), (id) => (outcomes[id] instanceof Error ? Promise.reject(outcomes[id]) : outcomes[id]), (line) => lines.push(line))
+  return { counts, lines: lines.length }
+}
+expect('터미널 정리: 모두 닫음', (await closeWith({ t1: { ok: true }, t2: { ok: true } })).counts, { closed: 2, gone: 0, failed: 0 })
+expect('터미널 정리: 이미 없는 터미널은 실패가 아님', (await closeWith({ t1: { ok: true }, t2: GONE })).counts, { closed: 1, gone: 1, failed: 0 })
+expect('터미널 정리: 이미 없는 터미널만 있으면 로그도 없음', (await closeWith({ t1: GONE })).lines, 0)
+expect('터미널 정리: 다른 오류는 실패', (await closeWith({ t1: GONE, t2: { ok: false, error: 'runtime_unavailable' } })).counts, { closed: 0, gone: 1, failed: 1 })
+expect('터미널 정리: 던진 오류는 실패', (await closeWith({ t1: new Error('boom') })).counts, { closed: 0, gone: 0, failed: 1 })
+expect('터미널 정리: 터미널이 없음', (await closeWith({})).counts, { closed: 0, gone: 0, failed: 0 })
 
 // ── 판정: Loop 의 정리 실패
 expect('loop 터미널 정리 실패', rowsOf(judgeLoop({ ...loopResult(b), cleanup: { closed: 1, failed: 1 } })), [false, false])

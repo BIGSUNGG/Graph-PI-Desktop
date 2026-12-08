@@ -975,6 +975,7 @@
         "scripts/scenario-roles.mjs",
         "src/renderer/src/chat/MessageStream.tsx",
         "src/renderer/src/chat/live.test.ts",
+        "e2e/agent-message-label.spec.ts",
         "src/main/ipc.ts"
       ],
       "status": "done",

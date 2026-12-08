@@ -14,6 +14,34 @@ export const parseArgs = (command) =>
 /** 이어 실행: 첫 프롬프트 파일(`@…`)만 빼고 나머지(--session-id·--append-system-prompt·모델)는 그대로 둔다. */
 export const withoutFirstPrompt = (args) => args.filter((arg) => !arg.startsWith('@'))
 
+/**
+ * Orca 가 '이미 없는 터미널 핸들'에 돌려주는 오류 코드(`orca terminal close` 실측: 종료 코드 1, `error.code === 'terminal_handle_stale'`,
+ * 앱 쪽 문자열은 `terminal_handle_stale: terminal_handle_stale`). 닫으려던 터미널이 이미 없는 것이라 정리 실패가 아니다.
+ */
+const TERMINAL_GONE = /terminal_handle_stale/u
+
+/**
+ * 터미널을 하나씩 닫는다. 닫았으면 closed, 이미 없다는 오류(`terminal_handle_stale`)면 gone, 그 밖의 실패만 failed 로 센다.
+ * `close(id)` 는 `{ ok, error? }` 를 돌려주는 함수(앱의 `orca.closeTerminal`), 던지는 오류는 실패로 센다.
+ */
+export async function closeTerminals(ids, close, log) {
+  let closed = 0
+  let gone = 0
+  let failed = 0
+  for (const terminalId of ids) {
+    const result = await Promise.resolve()
+      .then(() => close(terminalId))
+      .catch((error) => ({ ok: false, error: String(error) }))
+    if (result.ok) closed += 1
+    else if (TERMINAL_GONE.test(String(result.error ?? ''))) gone += 1
+    else {
+      failed += 1
+      log(`터미널을 못 닫았습니다 ${terminalId}: ${result.error}`)
+    }
+  }
+  return { closed, gone, failed }
+}
+
 const FAKE_PI = join(process.cwd(), 'scripts/fake-pi.mjs')
 const oneLine = (text) => String(text).split('\n').join(' ').slice(0, 300)
 const rootsOf = (group) => {
@@ -172,27 +200,23 @@ export async function createRoleRunner(ctx) {
     if (!sent.ok) log(`답변을 세션 ${record.sessionId} 에 못 보냈습니다: ${sent.error}`)
   }
 
-  /** 이 실행기가 띄운 터미널(프로세스)을 모두 닫는다. 닫은 수와 닫지 못한 수를 돌려준다 — 닫지 못한 터미널이 있으면 시나리오는 FAIL 이다. */
+  /**
+   * 이 실행기가 띄운 터미널(프로세스)을 모두 닫는다. 닫은 수(closed)·이미 없던 수(gone)·닫지 못한 수(failed)를 돌려준다.
+   * 닫지 못한 터미널(failed)이 있으면 시나리오는 FAIL 이다. 이미 없는 터미널(gone)은 정리할 것이 없는 것이라 FAIL 이 아니다.
+   */
   const closeAll = async () => {
-    let closed = 0
-    let failed = 0
-    if (mode === 'real') {
-      for (const terminalId of terminals) {
-        const result = await orca.closeTerminal(terminalId).catch((error) => ({ ok: false, error: String(error) }))
-        if (result.ok) closed += 1
-        else {
-          failed += 1
-          log(`터미널을 못 닫았습니다 ${terminalId}: ${result.error}`)
-        }
-      }
-    } else {
+    let counts
+    if (mode === 'real') counts = await closeTerminals(terminals, (terminalId) => orca.closeTerminal(terminalId), log)
+    else {
+      let closed = 0
       for (const child of children) {
         await killTree(child.pid)
         closed += 1
       }
+      counts = { closed, gone: 0, failed: 0 }
     }
     terminals.clear()
-    return { closed, failed }
+    return counts
   }
 
   /** 세션의 터미널: 앱이 그룹에 기록한 것을 먼저, 없으면 이 실행기가 마지막으로 띄운 것(재개 포함). */

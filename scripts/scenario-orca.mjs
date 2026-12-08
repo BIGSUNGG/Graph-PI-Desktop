@@ -18,7 +18,10 @@ const orcaJson = (args) => {
   }
 }
 
-export const worktreeRows = () => orcaJson(['worktree', 'list', '--limit', String(WORKTREE_LIST_LIMIT)])?.worktrees ?? []
+/** Orca 의 워크트리 행 전부(`worktree list --limit`). 목록을 못 읽으면 null — 빈 목록과 구분해야 하는 판정용이다. */
+export const listWorktreeRows = () => orcaJson(['worktree', 'list', '--limit', String(WORKTREE_LIST_LIMIT)])?.worktrees ?? null
+
+export const worktreeRows = () => listWorktreeRows() ?? []
 
 /** 임시 git 저장소를 Orca 에 등록하고 저장소 id 를 돌려준다(못 하면 null). */
 function registerRepo(repoPath) {

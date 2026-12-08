@@ -14,6 +14,9 @@
 //   result.failure   펌프·가짜 역할 세션이 실패한 사유. 없으면 null(없어도 된다) — 있으면 모든 행이 FAIL 이다
 //   result.cleanup   역할 세션 터미널 정리 결과 { closed, failed }. 없어도 된다 — failed 가 0 이 아니면 모든 행이 FAIL 이다
 //   result.hub       { firstPromptText, … } 허브 첫 프롬프트 파일 내용
+//   result.orcaWorktrees  시작 전·끝 `orca worktree list` 차이로 그룹 저장소에 새로 생긴 워크트리 id 배열(`newOrcaWorktrees`). 목록을 못 읽었으면 null — 행 62(b) 가 FAIL 이다
+
+import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
 
 /** 같은 id 의 마지막 레코드만 남긴다(상태 전이는 새 레코드 append 라서 마지막이 이긴다). */
 export function latestById(records, type) {
@@ -51,6 +54,21 @@ export function summarizeLoop(records) {
 }
 
 const clean = (result) => (result.failure ?? null) === null && (result.cleanup?.failed ?? 0) === 0
+
+/** 허브 실행이 근거가 되는가: 첫 실행이 있고, 정상 종료(exit 0)했거나 실행 상한(시간초과)으로 끝났다. 실행 안 됨·비정상 종료는 근거가 없다. */
+const hubRan = (turn) => turn !== undefined && (turn.timedOut === true || turn.exit === 0)
+
+/**
+ * 시작 전·끝 `orca worktree list` 행에서 그룹 저장소(`repoIds`)에 새로 생긴 워크트리(메인 제외) id.
+ * 앱 그룹 스토어(`group.worktreeIds`)를 거치지 않고 허브가 `orca worktree create` 로 직접 만든 것도 잡는다. 한쪽이라도 목록을 못 읽었으면(null) null.
+ */
+export function newOrcaWorktrees(before, after, repoIds) {
+  if (!Array.isArray(before) || !Array.isArray(after)) return null
+  const known = new Set(before.map((row) => String(row.id ?? '')))
+  return after
+    .filter((row) => repoIds.includes(row.repoId) && row.isMainWorktree !== true && !known.has(String(row.id ?? '')))
+    .map((row) => String(row.id ?? ''))
+}
 
 /**
  * 행 61: 그룹 스토어의 워크트리가 6개 이상이고, create-session 으로 생긴 그룹 세션이 6개 이상이고, 고유 loop 가 6개 이상.
@@ -139,8 +157,6 @@ export function judgeFeature(result) {
   }
 }
 
-import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
-
 // Feature·Loop 단계 지시의 첫머리(`src/main/preset.ts` 의 PRESET_STEPS). Manual 프롬프트에는 없어야 한다.
 const OTHER_PRESET_STEP_MARKERS = ['명세 질문:', '검토 축 분해:']
 
@@ -148,6 +164,7 @@ const OTHER_PRESET_STEP_MARKERS = ['명세 질문:', '검토 축 분해:']
  * 행 62 (a) — 첫 요청이 있는 Manual 그룹. 수용기준 문장 'Manual 그룹은 프리셋 지시 없이 허브가 구조를 정하고 …' 의 앞부분.
  * 허브 프롬프트에 첫 요청이 실리고 Feature·Loop 단계 지시가 없으며, 첫 허브 실행이 끝난 시점에 허브가 구조를 정했다:
  * question 레코드 또는 create-session 명령이 1 이상이다(질문 없이 바로 만들거나, 먼저 묻거나 둘 다 구조를 정한 것이다).
+ * 허브 실행은 (b) 와 같은 기준(`hubRan`)으로 근거가 된다 — 비정상 종료(exit≠0)한 허브의 기록은 구조를 정했다고 볼 수 없다.
  * 시나리오는 Manual 에서 답하지 않고 끝낸다. 답 전에 세션을 만들었는지는 이 행의 문장이 말하지 않아 보지 않는다.
  */
 export function judgeManual(result) {
@@ -158,30 +175,35 @@ export function judgeManual(result) {
   const questions = first?.questions ?? 0
   const createSessionCommands = first?.createSessionCommands ?? 0
   const structured = questions + createSessionCommands >= 1
+  const ran = hubRan(first)
   return {
     failure: result.failure ?? null,
     carriesFirstRequest,
     noPresetSteps,
+    ran,
     questions,
     createSessionCommands,
     worktrees: first?.worktrees ?? 0,
     structured,
-    row62a: clean(result) && carriesFirstRequest && noPresetSteps && first !== undefined && structured,
+    row62a: clean(result) && carriesFirstRequest && noPresetSteps && ran && structured,
   }
 }
 
 /**
  * 행 62 (b) — 첫 요청이 없는 Manual 그룹. 수용기준 문장의 뒷부분 '첫 프롬프트가 없으면 입력을 기다린다'.
- * 허브 첫 프롬프트에 `MANUAL_WAIT_LINE` 이 있고, 허브를 실행해 끝나거나 실행 상한이 될 때까지 create-session 명령 0건·그룹 워크트리 0개다.
+ * 허브 첫 프롬프트에 `MANUAL_WAIT_LINE` 이 있고, 허브를 실행해 끝나거나 실행 상한이 될 때까지 create-session 명령 0건이고 워크트리가 0개다.
+ * 워크트리는 두 곳에서 센다: 그룹 스토어(`group.worktreeIds`)와 Orca 의 시작 전·끝 `worktree list` 차이(`result.orcaWorktrees`) — 후자는 허브가 앱을 거치지 않고
+ * `orca worktree create` 로 직접 만든 것까지 잡는다. 둘 다 0 이어야 하고, Orca 목록을 못 읽었으면(null) 근거가 없어 FAIL 이다.
  * 상한(시간초과)으로 끝난 것은 실패가 아니다 — 기다리는 허브는 끝나지 않을 수도 있다. 허브가 실행조차 안 됐거나 비정상 종료(exit≠0)했으면 근거가 없어 FAIL 이다.
- * 최종 상태로 본다: 실행 중 어느 시점에 만들었어도 `result.commands`·`result.group` 에 남는다.
+ * 최종 상태로 본다: 실행 중 어느 시점에 만들었어도 `result.commands`·`result.group`·Orca 목록에 남는다.
  */
 export function judgeManualWait(result) {
   const first = result.turns[0]
   const hasWaitLine = result.hub.firstPromptText.includes(MANUAL_WAIT_LINE)
-  const ran = first !== undefined && (first.timedOut === true || first.exit === 0)
+  const ran = hubRan(first)
   const createSessionCommands = (result.commands ?? []).filter((record) => record.action === 'create-session').length
   const worktrees = result.group.worktreeIds.length
+  const orcaWorktrees = Array.isArray(result.orcaWorktrees) ? result.orcaWorktrees.length : null
   return {
     failure: result.failure ?? null,
     hasWaitLine,
@@ -189,7 +211,8 @@ export function judgeManualWait(result) {
     hubTimedOut: first?.timedOut === true,
     createSessionCommands,
     worktrees,
-    row62b: clean(result) && hasWaitLine && ran && createSessionCommands === 0 && worktrees === 0,
+    orcaWorktrees,
+    row62b: clean(result) && hasWaitLine && ran && createSessionCommands === 0 && worktrees === 0 && orcaWorktrees === 0,
   }
 }
 
