@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-refs-fixture'
 
@@ -28,27 +29,21 @@ test('참조 후보를 고르면 토큰이 바뀌고 해석 못한 참조는 전
 
   writeSession(sessions, new Date(Date.now() - 120_000).toISOString(), 'refs-hub', inside, 'Refs 관리')
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'refs',
-          name: 'Refs',
-          note: '',
-          hubSessionId: 'refs-hub',
-          parentRepo: inside,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': inside },
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: inside,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'refs',
+      name: 'Refs',
+      note: '',
+      hubSessionId: 'refs-hub',
+      parentRepo: inside,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': inside },
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: inside,
+    },
+  ])
   writeFileSync(
     join(data, 'orca.json'),
     JSON.stringify({
@@ -119,27 +114,21 @@ test('참조 메뉴를 키보드로 고를 수 있고 Enter 는 전송하지 않
   worktreeNames.forEach((name, index) => {
     worktreePaths[`wt-${index + 1}`] = join(base, name)
   })
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'keys',
-          name: 'Keys',
-          note: '',
-          hubSessionId: 'keys-hub',
-          parentRepo: hub,
-          createdAt: new Date().toISOString(),
-          worktreeIds: worktreeNames.map((_, index) => `wt-${index + 1}`),
-          worktreePaths,
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: hub,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'keys',
+      name: 'Keys',
+      note: '',
+      hubSessionId: 'keys-hub',
+      parentRepo: hub,
+      createdAt: new Date().toISOString(),
+      worktreeIds: worktreeNames.map((_, index) => `wt-${index + 1}`),
+      worktreePaths,
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: hub,
+    },
+  ])
   writeFileSync(
     join(data, 'orca.json'),
     JSON.stringify({

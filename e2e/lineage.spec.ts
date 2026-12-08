@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-lineage-fixture'
 
@@ -46,27 +47,21 @@ test('부모·자식 세션이 계보 트리로 보이고 감사 세션에 배�
   writeSession(sessions, child, 'lin-child', inside, '자식 세션', 'lin-root')
   writeSession(sessions, audit, 'lin-audit', inside, '감사 세션', 'lin-root')
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'lin',
-          name: 'Lin',
-          note: '',
-          hubSessionId: null,
-          parentRepo: inside,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': inside },
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: '',
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'lin',
+      name: 'Lin',
+      note: '',
+      hubSessionId: null,
+      parentRepo: inside,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': inside },
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: '',
+    },
+  ])
   writeFileSync(
     join(data, 'orca.json'),
     JSON.stringify({

@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-group-fixture'
 
@@ -46,10 +47,7 @@ test('마지막 그룹이 복원되고 그룹을 바꾸면 저장된다', async 
     hubCwd: cwd,
     hubSessionId: hub,
   })
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({ version: 1, groups: [group('alpha', 'Alpha', alpha, 'alpha-hub'), group('beta', 'Beta', beta, 'beta-hub')] }),
-  )
+  writeProjectGroups(data, [group('alpha', 'Alpha', alpha, 'alpha-hub'), group('beta', 'Beta', beta, 'beta-hub')])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'beta', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),

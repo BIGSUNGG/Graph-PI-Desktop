@@ -12,6 +12,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openBoardAfterFirstRun } from './project-fixture.ts'
+import { writeProjectGroups } from './project-fixture.ts'
 
 type Launched = { app: ElectronApplication; window: Page; base: string }
 
@@ -51,31 +52,25 @@ function seedGroup(base: string): void {
   const cwd = join(base, 'repo')
   mkdirSync(cwd, { recursive: true })
   mkdirSync(join(data, 'groups', 'kb'), { recursive: true })
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'kb',
-          name: 'Kb',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: null,
-          parentRepo: cwd,
-          createdAt: new Date().toISOString(),
-          worktreeIds: [],
-          worktreePaths: {},
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'kb',
+      name: 'Kb',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: null,
+      parentRepo: cwd,
+      createdAt: new Date().toISOString(),
+      worktreeIds: [],
+      worktreePaths: {},
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'kb', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),

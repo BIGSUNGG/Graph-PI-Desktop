@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 async function launch(env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({ args: ['.'], env: { ...process.env, ...env, NODE_ENV: 'production' } })
@@ -41,31 +42,25 @@ function seedGroup(git: 'init' | 'none', second?: 'init' | 'none'): Seed {
   }
   const at = new Date().toISOString()
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'del',
-          name: 'Del',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: null,
-          parentRepo: cwd,
-          createdAt: at,
-          worktreeIds: second === undefined ? ['wt-1'] : ['wt-1', 'wt-2'],
-          worktreePaths: second === undefined ? { 'wt-1': cwd } : { 'wt-1': cwd, 'wt-2': cwd2 },
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'del',
+      name: 'Del',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: null,
+      parentRepo: cwd,
+      createdAt: at,
+      worktreeIds: second === undefined ? ['wt-1'] : ['wt-1', 'wt-2'],
+      worktreePaths: second === undefined ? { 'wt-1': cwd } : { 'wt-1': cwd, 'wt-2': cwd2 },
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'del', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),

@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-external-fixture'
 
@@ -38,27 +39,21 @@ test('워크트리 밖 세션은 외부 라벨이 붙고 전송이 막힌다', a
   writeSession(sessions, new Date(Date.now() - 300_000).toISOString(), 'inside-1', inside, '내부 세션')
   writeSession(sessions, new Date(Date.now() - 120_000).toISOString(), 'outside-1', outside, '외부 세션')
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'ext',
-          name: 'Ext',
-          note: '',
-          hubSessionId: 'hub',
-          parentRepo: inside,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': inside },
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: groupDir,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'ext',
+      name: 'Ext',
+      note: '',
+      hubSessionId: 'hub',
+      parentRepo: inside,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': inside },
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: groupDir,
+    },
+  ])
   writeFileSync(
     join(data, 'orca.json'),
     JSON.stringify({

@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SESSION_COUNT = 20
 const RENDER_BUDGET_MS = 3000
@@ -51,27 +52,21 @@ test('20세션 보드가 예산 안에 그려지고 화면 전환도 끊기지 �
   mkdirSync(cwd, { recursive: true })
   mkdirSync(data, { recursive: true })
   seedSessions({ dir: sessions, id: 'perf-hub', cwd, title: 'Perf 관리' })
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'perf',
-          name: 'Perf',
-          note: '',
-          hubSessionId: 'perf-hub',
-          parentRepo: cwd,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'perf',
+      name: 'Perf',
+      note: '',
+      hubSessionId: 'perf-hub',
+      parentRepo: cwd,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': cwd },
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   // Orca GUI 없이 레인을 그리기 위한 스냅샷 고정(GP_ORCA_FIXTURE).
   writeFileSync(
     join(data, 'orca.json'),

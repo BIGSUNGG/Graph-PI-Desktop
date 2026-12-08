@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-warn-fixture'
 
@@ -45,31 +46,25 @@ test('모르는 레코드가 두 종류 섞여도 경고는 1건이고 본문은
   ]
   writeFileSync(join(sessions, SLUG, `${at.replace(/[:.]/g, '-')}_warn-hub.jsonl`), `${lines.join('\n')}\n`)
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'warn',
-          name: 'Warn',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: 'warn-hub',
-          parentRepo: cwd,
-          createdAt: at,
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'warn',
+      name: 'Warn',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: 'warn-hub',
+      parentRepo: cwd,
+      createdAt: at,
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': cwd },
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'warn', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),

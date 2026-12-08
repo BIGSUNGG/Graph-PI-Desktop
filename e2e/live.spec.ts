@@ -9,6 +9,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-live-fixture'
 
@@ -80,31 +81,25 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
 
   const now = Date.now()
   writeSession(sessions, new Date(now - 600_000).toISOString(), 'live-hub', cwd, 'Live 관리')
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'live',
-          name: 'Live',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: 'live-hub',
-          parentRepo: cwd,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'live',
+      name: 'Live',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: 'live-hub',
+      parentRepo: cwd,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': cwd },
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'live', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),

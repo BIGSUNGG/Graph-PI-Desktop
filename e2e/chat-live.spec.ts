@@ -22,6 +22,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, unlinkSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-chat-live-fixture'
 const SESSION_ID = 'chat-live-hub'
@@ -101,31 +102,25 @@ function seedFixture(turns: number): { file: string; data: string; sessions: str
   const file = join(sessions, SLUG, `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}_${SESSION_ID}.jsonl`)
   writeFileSync(file, `${sessionLines(cwd, startedAt, turns).join('\n')}\n`)
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'chat-live',
-          name: 'ChatLive',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: SESSION_ID,
-          parentRepo: cwd,
-          createdAt: new Date(startedAt).toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'chat-live',
+      name: 'ChatLive',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: SESSION_ID,
+      parentRepo: cwd,
+      createdAt: new Date(startedAt).toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': cwd },
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   // 대화 화면으로 바로 열어 선택 없이도 첫 세션이 골라지게 한다(ChatView 의 기본 선택).
   writeFileSync(
     join(data, 'app-settings.json'),

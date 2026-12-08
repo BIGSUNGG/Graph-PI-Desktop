@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 async function launch(env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({ args: ['.'], env: { ...process.env, ...env, NODE_ENV: 'production' } })
@@ -23,31 +24,25 @@ test('Run 의 goal 은 목적으로 보이고 화면은 조회 전용이다', as
   mkdirSync(join(data, 'groups', 'orch'), { recursive: true })
   const at = new Date().toISOString()
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'orch',
-          name: 'Orch',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: null,
-          parentRepo: cwd,
-          createdAt: at,
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'orch',
+      name: 'Orch',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: null,
+      parentRepo: cwd,
+      createdAt: at,
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': cwd },
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({

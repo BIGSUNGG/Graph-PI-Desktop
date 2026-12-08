@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-command-fixture'
 
@@ -32,27 +33,21 @@ test('허브의 이름 변경 요청이 확인 없이 실행되어 보드 제목
   writeSession(sessions, new Date(Date.now() - 600_000).toISOString(), 'hub', repo, 'Cmd 관리')
   writeSession(sessions, new Date(Date.now() - 300_000).toISOString(), 'sess-a', repo, '원래 제목')
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'cmd',
-          name: 'Cmd',
-          note: '',
-          hubSessionId: 'hub',
-          parentRepo: repo,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': repo },
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: repo,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'cmd',
+      name: 'Cmd',
+      note: '',
+      hubSessionId: 'hub',
+      parentRepo: repo,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': repo },
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: repo,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'cmd', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),

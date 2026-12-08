@@ -13,5 +13,8 @@ import { writeFakePiCli } from './project-fixture.ts'
 export default function globalSetup(): () => void {
   const dir = mkdtempSync(join(tmpdir(), 'graph-pi-e2e-pi-'))
   process.env['GP_PI_BIN'] = writeFakePiCli(join(dir, 'cli.js'))
+  // 프로젝트를 시드한 앱은 프로젝트 봇을 띄우려 Orca CLI 를 부른다. 사용자의 Orca 에 닿지 않게 없는 파일로 둔다.
+  // 실제 Orca 를 쓰는 `GP_LIVE=1` 실행과 `GP_ORCA_BIN` 을 스스로 정하는 spec(가짜 Orca 등)은 건드리지 않는다.
+  if (process.env['GP_LIVE'] !== '1') process.env['GP_ORCA_BIN'] = join(dir, 'no-such-orca.exe')
   return () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 }

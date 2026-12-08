@@ -12,6 +12,7 @@ import { addProject } from '../src/main/orca/projects.ts'
 import { createWorktree, removeWorktree } from '../src/main/orca/worktrees.ts'
 import { startPiAgent } from '../src/main/orca/agents.ts'
 import { orcaJson } from '../src/main/orca/cli.ts'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const live = process.env['GP_LIVE'] === '1'
 const norm = (value: string): string => value.split(sep).join('/').toLowerCase()
@@ -45,29 +46,23 @@ test('실제 PTY 세션이 보드 노드로 나타난다', async () => {
   expect(launched.ok).toBe(true)
 
   mkdirSync(data, { recursive: true })
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'live',
-          name: '실측',
-          note: '',
-          parentRepo: repo,
-          createdAt: new Date().toISOString(),
-          worktreeIds: worktree === null ? [] : [worktree.id],
-          worktreePaths: worktree === null ? {} : { [worktree.id]: worktree.path },
-          worktreeTerminals: {},
-          worktreeNames: {},
-          sessionNames: {},
-          hubTerminalId: null,
-          hubCwd: repo,
-          hubSessionId: null,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'live',
+      name: '실측',
+      note: '',
+      parentRepo: repo,
+      createdAt: new Date().toISOString(),
+      worktreeIds: worktree === null ? [] : [worktree.id],
+      worktreePaths: worktree === null ? {} : { [worktree.id]: worktree.path },
+      worktreeTerminals: {},
+      worktreeNames: {},
+      sessionNames: {},
+      hubTerminalId: null,
+      hubCwd: repo,
+      hubSessionId: null,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'live', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),

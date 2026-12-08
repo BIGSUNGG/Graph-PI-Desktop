@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-insp-fixture'
 const CLI = join(process.cwd(), 'packages', 'harness', 'src', 'cli.ts')
@@ -49,31 +50,25 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
   const stamp = new Date(Date.now() - 900_000).toISOString()
   writeSession(sessions, stamp, 'insp-hub', cwd, 'Insp 관리')
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'insp',
-          name: 'Insp',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: 'insp-hub',
-          parentRepo: cwd,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'insp',
+      name: 'Insp',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: 'insp-hub',
+      parentRepo: cwd,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': cwd },
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'insp', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),

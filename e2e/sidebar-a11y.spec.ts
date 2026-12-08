@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-a11y-fixture'
 
@@ -103,19 +104,13 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
   // 알파 세션에 미답 질문을 심는다(허브 상태 파일이 유일한 출처).
   writeFileSync(join(alphaGroupDir, 'state.jsonl'), questionRecord('alpha', 'alpha-1'))
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        group('alpha', 'Alpha', 'alpha-hub', alphaGroupDir, {
-          'wt-alpha-1': alphaRepo,
-          'wt-alpha-2': alphaRepo2,
-        }),
-        group('beta', 'Beta', 'beta-hub', betaGroupDir, {}),
-      ],
+  writeProjectGroups(data, [
+    group('alpha', 'Alpha', 'alpha-hub', alphaGroupDir, {
+      'wt-alpha-1': alphaRepo,
+      'wt-alpha-2': alphaRepo2,
     }),
-  )
+    group('beta', 'Beta', 'beta-hub', betaGroupDir, {}),
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'alpha', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),
@@ -280,10 +275,7 @@ test('Orca 에 연결되지 않았으면 활성 그룹 머리에 워크트리 �
   for (const dir of [repo, offGroupDir]) mkdirSync(dir, { recursive: true })
 
   writeSession(sessions, new Date(Date.now() - 600_000).toISOString(), 'off-hub', offGroupDir, 'Off 관리')
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({ version: 1, groups: [group('off', 'Off', 'off-hub', offGroupDir, { 'wt-off-1': repo })] }),
-  )
+  writeProjectGroups(data, [group('off', 'Off', 'off-hub', offGroupDir, { 'wt-off-1': repo })])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'off', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),

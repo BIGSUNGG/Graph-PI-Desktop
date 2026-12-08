@@ -25,6 +25,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 // DialogHost 의 Tab 순환과 같은 상수를 쓴다(`focus.ts` 는 type-only import 만 있어 로드 시점에 React·DOM 을 만지지 않는다).
 import { FOCUSABLE_SELECTOR as FOCUSABLE } from '../src/renderer/src/dialogs/focus.ts'
 import { openBoardAfterFirstRun } from './project-fixture.ts'
+import { writeProjectGroups } from './project-fixture.ts'
 
 type Launched = { app: ElectronApplication; page: Page; base: string }
 
@@ -65,31 +66,25 @@ function seedGroupWithWorktree(base: string): Record<string, string> {
   const cwd = join(base, 'repo')
   mkdirSync(cwd, { recursive: true })
   mkdirSync(join(data, 'groups', 'del'), { recursive: true })
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'del',
-          name: 'Del',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: null,
-          parentRepo: cwd,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'del',
+      name: 'Del',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: null,
+      parentRepo: cwd,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': cwd },
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'del', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),

@@ -11,7 +11,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 
 export type ProjectFixture = {
@@ -162,6 +162,37 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
   const orca = (options.orca ?? defaultOrca)(fx)
   writeFileSync(fx.orcaFixture, JSON.stringify({ reachable: true, projects: orca.projects, worktrees: orca.worktrees, orchestration: null }))
   return fx
+}
+
+/** `writeProjectGroups` 가 만드는 프로젝트의 id. */
+export const E2E_PROJECT_ID = 'p_e2e'
+
+/**
+ * 프로젝트 하나(`projects.json`)와 그 프로젝트에 속한 그룹들(`groups.json`)을 `data` 에 쓴다.
+ * 앱은 시작할 때 `projectId` 가 없는 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 그래서 그룹 레코드를 직접 쓰는 스펙은
+ * 이 도우미로 시드한다. `groups` 는 스펙이 쓰던 레코드 그대로 두고, `projectId` 가 없는 것에만 이 프로젝트의 id 를 더한다.
+ * 프로젝트 폴더(`data` 옆 `project-ws/e2e`)는 만든다. 프로젝트 봇 시작이 사용자의 Orca 에 닿지 않게
+ * playwright 전역 준비(`e2e/global-setup.ts`)가 `GP_ORCA_BIN` 을 없는 파일로 둔다.
+ */
+export function writeProjectGroups(data: string, groups: readonly object[]): void {
+  const folder = join(dirname(data), 'project-ws', 'e2e')
+  mkdirSync(folder, { recursive: true })
+  mkdirSync(data, { recursive: true })
+  const project = {
+    id: E2E_PROJECT_ID,
+    name: 'E2E',
+    slug: 'e2e',
+    folder,
+    folderRepoId: null,
+    repos: [],
+    botSessionId: null,
+    botTerminalId: null,
+    deleting: null,
+    createdAt: AT,
+  }
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ version: 1, projects: [project] }))
+  const owned = groups.map((group) => ({ projectId: E2E_PROJECT_ID, ...group }))
+  writeFileSync(join(data, 'groups.json'), JSON.stringify({ version: 1, groups: owned }))
 }
 
 /** 가짜 pi 가 내는 `pi --list-models` 표(머리글 + 모델 1줄). */

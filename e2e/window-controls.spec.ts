@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-wco-fixture'
 
@@ -65,29 +66,23 @@ function writeSession(dir: string, stamp: string, id: string, cwd: string, title
 }
 
 function seedGroup(data: string, cwd: string, hubId: string): void {
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'wco',
-          name: 'WCO',
-          note: '',
-          parentRepo: cwd,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': cwd },
-          worktreeTerminals: {},
-          worktreeNames: {},
-          sessionNames: {},
-          hubTerminalId: null,
-          hubCwd: cwd,
-          hubSessionId: hubId,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'wco',
+      name: 'WCO',
+      note: '',
+      parentRepo: cwd,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': cwd },
+      worktreeTerminals: {},
+      worktreeNames: {},
+      sessionNames: {},
+      hubTerminalId: null,
+      hubCwd: cwd,
+      hubSessionId: hubId,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'wco', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),

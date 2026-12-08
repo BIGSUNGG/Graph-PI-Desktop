@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 async function launch(env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({ args: ['.'], env: { ...process.env, ...env, NODE_ENV: 'production' } })
@@ -39,31 +40,25 @@ test('허브는 전폭으로 위에, 워크트리 컬럼은 그 아래에 놓인
   writeSession(repoA, 'child-a', 'A 세션')
   writeSession(repoB, 'child-b', 'B 세션')
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'order',
-          name: 'Order',
-          note: '',
-          preset: 'manual',
-          firstPrompt: '',
-          hubSessionId: 'hub',
-          parentRepo: repoA,
-          createdAt: at,
-          worktreeIds: ['wt-a', 'wt-b'],
-          worktreePaths: { 'wt-a': repoA, 'wt-b': repoB },
-          worktreeNames: {},
-          sessionNames: {},
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: repoA,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'order',
+      name: 'Order',
+      note: '',
+      preset: 'manual',
+      firstPrompt: '',
+      hubSessionId: 'hub',
+      parentRepo: repoA,
+      createdAt: at,
+      worktreeIds: ['wt-a', 'wt-b'],
+      worktreePaths: { 'wt-a': repoA, 'wt-b': repoB },
+      worktreeNames: {},
+      sessionNames: {},
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: repoA,
+    },
+  ])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'order', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),

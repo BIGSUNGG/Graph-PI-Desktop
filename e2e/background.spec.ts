@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-bg-fixture'
 
@@ -34,27 +35,21 @@ test('배경 토글이 보드 캔버스에만 적용되고 노드 카드는 불�
   writeSession(sessions, new Date(Date.now() - 300_000).toISOString(), 'bg-hub', groupDir, 'Bg 관리')
   writeSession(sessions, new Date(Date.now() - 120_000).toISOString(), 'bg-sess', repo, 'Bg 작업')
 
-  writeFileSync(
-    join(data, 'groups.json'),
-    JSON.stringify({
-      version: 1,
-      groups: [
-        {
-          id: 'bg',
-          name: 'Bg',
-          note: '',
-          hubSessionId: 'bg-hub',
-          parentRepo: repo,
-          createdAt: new Date().toISOString(),
-          worktreeIds: ['wt-1'],
-          worktreePaths: { 'wt-1': repo },
-          worktreeTerminals: {},
-          hubTerminalId: null,
-          hubCwd: groupDir,
-        },
-      ],
-    }),
-  )
+  writeProjectGroups(data, [
+    {
+      id: 'bg',
+      name: 'Bg',
+      note: '',
+      hubSessionId: 'bg-hub',
+      parentRepo: repo,
+      createdAt: new Date().toISOString(),
+      worktreeIds: ['wt-1'],
+      worktreePaths: { 'wt-1': repo },
+      worktreeTerminals: {},
+      hubTerminalId: null,
+      hubCwd: groupDir,
+    },
+  ])
   writeFileSync(
     join(data, 'orca.json'),
     JSON.stringify({
