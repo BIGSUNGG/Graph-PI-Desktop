@@ -37,6 +37,7 @@ const sessionDirOf = (cwd) => `--${String(cwd).replace(/\\/gu, '/').replace(/^\/
  */
 function cleanup({ before, repoId, repoPath, tempRoots, keepTemp }) {
   const removed = []
+  const attempted = []
   const sessionsRoot = process.env['PI_CODING_AGENT_SESSION_DIR'] ?? join(homedir(), '.pi', 'agent', 'sessions')
   const cwds = [repoPath]
   const mine = (row) =>
@@ -47,11 +48,17 @@ function cleanup({ before, repoId, repoPath, tempRoots, keepTemp }) {
     if (!mine(row)) continue
     cwds.push(row.path)
     orcaJson(['terminal', 'close', '--worktree', `id:${id}`, '--all'])
-    orcaJson(['worktree', 'rm', '--worktree', `id:${id}`, '--force', '--delete-branch'])
-    removed.push(`worktree ${row.path}`)
+    // 강제 삭제(--force)는 쓰지 않는다: 시나리오가 만든 워크트리가 아니면 못 지우고, 지우지 못한 것은 아래에서 로그로 남긴다.
+    orcaJson(['worktree', 'rm', '--worktree', `id:${id}`, '--delete-branch'])
+    attempted.push({ id, path: row.path })
     // Orca 는 워크트리를 `<작업공간>/<저장소 폴더 이름>/<이름>` 에 만든다. 비어 버린 그 상위 폴더도 치운다.
     const parent = dirname(row.path)
     if (basename(parent) === basename(repoPath) && existsSync(parent) && readdirSync(parent).length === 0) rmdirSync(parent)
+  }
+  const remainingIds = new Set(worktreeRows().map((row) => String(row.id ?? '')))
+  for (const { id, path } of attempted) {
+    if (remainingIds.has(id)) console.log(`scenario cleanup 남김 worktree ${path}`)
+    else removed.push(`worktree ${path}`)
   }
   orcaJson(['repo', 'hide', '--repo', `id:${repoId}`])
   removed.push(`repo ${repoId}`)
