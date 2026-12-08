@@ -312,26 +312,3 @@ test('3초 동기화가 세션 목록을 밀어 준 비선택 그룹도 지우�
     expect(readLastGroupId(fx)).toBe('g1') // 선택하지 않은 그룹을 지웠으므로 선택은 옮기지 않는다.
   }, { fakeOrca: true })
 })
-
-test('삭제 확인을 여는 것만으로 그 그룹의 허브를 띄우지 않는다(사용자 상태를 바꾸지 않는 조회)', async () => {
-  // `프로젝트 없음` 그룹은 세션이 없으면 허브를 띄운다(`ensureHub`). 선택하지 않은 그룹이라 3초 동기화도 띄우지 않는다.
-  const seed: SeedOptions = {
-    ...TWO_GROUPS,
-    groups: () => [
-      { id: 'g1', name: '정산', projectId: 'p1' },
-      { id: 'g2', name: '결제', projectId: null },
-    ],
-  }
-  await withProjectApp(seed, async (page, fx) => {
-    await page.getByRole('button', { name: '결제 그룹 편집' }).click()
-    await page.locator('#dlg-gedit-delete').click()
-    await expect(page.locator('#dlg-gdel-stats')).toContainText('실행 중 세션 0개')
-    await expect(page.locator('#dlg-ok')).toBeEnabled()
-    // 조회가 허브를 띄웠다면(`ensureHub`) 답이 오기 전에 이미 Orca 호출이 남는다(그룹 폴더 `결제` 를 cwd 로). 옛 `pi:sessions` 는 `rememberSessions` 안에서 `ensureHub` 를 await 한 뒤
-    // 답했고(`src/main/ipc.ts`), 가짜 Orca 는 실행 즉시 로그를 남기므로 위 `실행 중 세션 0개` 가 보인 시점의 로그는 그 호출을 이미 담는다 — 되돌린 변이에서 이 단언이 실패함을 확인했다.
-    // 한계(UX-10 재리뷰 2 L4): 이 읽기는 답 직후 한 번뿐이라, 답을 보낸 뒤 비동기로 띄운 허브 기동은 잡지 못한다. 그 경우는 이 e2e 로 막지 못한다.
-    // 정산(선택된 프로젝트 그룹)의 허브는 앱이 따로 띄우므로 결제 것만 본다.
-    expect(readFakeOrcaCalls(fx).filter((call) => call.some((arg) => arg.includes('결제')))).toEqual([])
-    await page.getByRole('button', { name: '취소' }).click()
-  }, { fakeOrca: true })
-})

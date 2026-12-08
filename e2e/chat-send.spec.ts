@@ -56,14 +56,6 @@ const PROJECT_SEED: SeedOptions = {
   view: 'board',
 }
 
-const LOOSE_SEED: SeedOptions = {
-  projects: () => [],
-  groups: () => [{ id: 'g1', name: 'loose', projectId: null, worktreeIds: ['wt1'] }],
-  orca: withWorktree,
-  lastGroupId: 'g1',
-  view: 'board',
-}
-
 /** 대화 화면에서 그 제목(cwd 폴더 이름)의 세션을 골라 보내고, 화면 상태와 가짜 Orca 가 받은 `terminal send` 를 돌려준다. */
 async function sendFromChat(page: Page, fx: ProjectFixture, title: string): Promise<string[] | undefined> {
   await page.getByRole('tab', { name: '대화' }).click()
@@ -100,9 +92,9 @@ async function withApp(seed: SeedOptions, prepare: (fx: ProjectFixture) => void,
 
 test('터미널을 기록한 워크트리 세션에 대화 화면에서 보낸다', async () => {
   await withApp(
-    LOOSE_SEED,
+    PROJECT_SEED,
     (fx) => {
-      const hubCwd = join(fx.base, 'loose', 'loose')
+      const hubCwd = join(fx.workspaces, 'nimbus', 'login')
       writeSession(fx, 'hub-1', hubCwd, 20)
       writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', worktreeTerminals: { wt1: 'term-worktree' } })
@@ -135,14 +127,14 @@ test('터미널을 기록한 역할 세션에 대화 화면에서 보낸다', as
 
 test('터미널을 기록한 허브 세션에 대화 화면에서 보낸다', async () => {
   await withApp(
-    LOOSE_SEED,
+    PROJECT_SEED,
     (fx) => {
-      const hubCwd = join(fx.base, 'loose', 'loose')
+      const hubCwd = join(fx.workspaces, 'nimbus', 'login')
       writeSession(fx, 'hub-1', hubCwd, 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, fx) => {
-      expectSentTo(await sendFromChat(page, fx, 'loose'), 'term-hub')
+      expectSentTo(await sendFromChat(page, fx, 'login'), 'term-hub')
     },
   )
 })

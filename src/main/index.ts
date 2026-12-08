@@ -8,6 +8,8 @@ import { createProjectHub } from './projects/hub.ts';
 import { createProjectService } from './projects/service.ts';
 import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
+import { createLooseGroupCleanup } from './projects/loose-cleanup.ts';
+import { removeWorktreeForCleanup } from './projects/worktree-remove.ts';
 import { projectServiceDeps, removeFolderIfEmptyOnDisk, worktreeRepoPathOf } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
@@ -82,7 +84,7 @@ function applyTitleBarOverlayZoom(contents: WebContents, factor: unknown): void 
   win.setTitleBarOverlay({ ...TITLEBAR, height });
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   // preload 가 알려 준 페이지 확대율로 오버레이 높이를 다시 맞춘다. `.titlebar` 는 확대를 따라 커지는데
   // 오버레이 높이는 DIP 고정이라, 확대 100% 가 아니면 OS 버튼이 타이틀바 아래 본문을 덮었다(UX-01).
   // 창이 다시 만들어져도 리스너는 하나만 두도록 여기서 한 번만 등록하고 sender 로 창을 찾는다.
@@ -123,7 +125,18 @@ void app.whenReady().then(() => {
     workspacesRoot: workspacesDir,
     removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
   });
+  // 프로젝트에 속하지 않은 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 창을 열기 전에 Orca 가 필요 없는 그룹을 끝내야 첫 실행 판단이 '삭제 후' 기준이 된다.
+  // Orca 가 필요한 그룹은 미루고, ipc 의 동기화 루프가 Orca 가 처음 연결될 때 한 번 더 돌린다.
+  const looseCleanup = createLooseGroupCleanup({
+    groups,
+    projects,
+    removeWorktree: (groupId, worktreeId) => removeWorktreeForCleanup({ groups, orca }, groupId, worktreeId),
+    removeGroup: (groupId) => groupEditor.remove(groupId),
+    log: (message) => console.warn(message),
+  });
   const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath });
+  // 창을 열고 펌프를 돌리기 전에 끝낸다. 실패는 앱 시작을 막지 않고 로그만 남긴다(남은 그룹은 숨고 다음 시작에 다시 시도한다).
+  await looseCleanup.run({ orcaReady: false }).catch((error: unknown) => { console.error('[looseCleanup]', error); });
   const resumer = createRoleResumer({
     projects,
     groups,
@@ -131,7 +144,7 @@ void app.whenReady().then(() => {
       launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
     sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
   });
-  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness });
+  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, index, harness });
 
   orca.start();
   pi.start();

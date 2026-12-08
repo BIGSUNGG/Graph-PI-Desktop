@@ -35,12 +35,11 @@ export function excludedSessionIds(group: PumpGroup, projects: readonly PumpProj
 }
 
 /**
- * 허브 재생성(`ensureHub`) 대상인가. 프로젝트 소속 그룹은 앱이 허브를 관리하므로 항상 대상이고,
- * 프로젝트 없음 그룹은 이전처럼 사용자가 고른 그룹만 대상이다 — 오래된 그룹의 허브를 앱을 켜자마자 한꺼번에 되살리지 않는다.
+ * 허브 재생성(`ensureHub`) 대상인가. 앱은 모든 그룹의 허브를 관리하므로 삭제 중인 프로젝트의 그룹만 아니면 대상이다.
+ * 프로젝트에 속하지 않은 그룹은 시작 시 자동 삭제가 지우므로(SPEC-bots `시작 시 자동 삭제`) 선택 여부로 가르지 않는다.
  */
-export function shouldEnsureHub(group: PumpGroup, selectedGroupId: string | null, projects: readonly PumpProject[]): boolean {
-  if (isGroupPaused(group, projects)) return false;
-  return group.projectId !== null || group.id === selectedGroupId;
+export function shouldEnsureHub(group: PumpGroup, projects: readonly PumpProject[]): boolean {
+  return !isGroupPaused(group, projects);
 }
 
 /**

@@ -42,7 +42,9 @@ const HUB_FALLBACK_PRESET: PresetKind = 'manual';
 import { groupStateFile, projectStateFile } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub, samePath } from './pi/hub.ts';
-import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor, worktreeRemoveRefusal } from './harness/commands.ts';
+import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor } from './harness/commands.ts';
+import type { LooseGroupCleanup } from './projects/loose-cleanup.ts';
+import { removeGroupWorktree } from './projects/worktree-remove.ts';
 import { worktreeChanges } from './git/worktree-changes.ts';
 import { nextSeq, settled } from './harness/message-records.ts';
 import { ROOM_USER } from '../shared/bots/names.ts';
@@ -98,6 +100,8 @@ export type IpcDeps = {
   projectDelete: DeleteProjectDeps;
   /** 그룹 이동·편집(단위 14). */
   groupEditor: GroupEditor;
+  /** 시작 시 자동 삭제(프로젝트에 속하지 않은 그룹). 창을 열기 전에 즉시 삭제를 끝낸 것을 받고, 미룬 삭제는 Orca 가 처음 연결되면 여기서 돌린다. */
+  looseCleanup: LooseGroupCleanup;
   /** 앱이 기록한 봇·허브·역할 세션을 같은 세션 id 로 다시 띄운다(단위 16, Q-A6). */
   resumer: RoleResumer;
   settings: SettingsStore;
@@ -119,7 +123,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, resumer, createCommands, settings, orca, pi, index, harness } = deps;
+  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   /** 배너 판정과 닫은 배너 기억(UX-02). 앱을 다시 켜면 비워진다. */
   const banners = createBannerTracker();
@@ -141,6 +145,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send(EVT_CHANNEL, event);
     }
+  };
+
+  /** 자동 삭제 대상으로 남은 그룹(미룬 그룹 포함)은 숨긴다: 사이드바·첫 실행 판단·질문 수·펌프가 보는 그룹은 이 목록이다. */
+  const liveGroups = (): GroupRecord[] => {
+    const pending = new Set(looseCleanup.pendingIds());
+    return pending.size === 0 ? groups.list() : groups.list().filter((group) => !pending.has(group.id));
   };
 
   /** 삭제 중인 프로젝트의 그룹은 전달·실행·허브 재생성이 건너뛴다(검토 H6). */
@@ -416,7 +426,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const snapshot = orca.get();
     return {
       orca: orcaState(snapshot),
-      groups: groups.list().map((group) => ({
+      groups: liveGroups().map((group) => ({
         id: group.id,
         name: group.name,
         note: group.note,
@@ -430,13 +440,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       })),
       projects: projects.list(),
       harness: harnessState,
-      pendingQuestions: questionCounts.snapshot(groups.list(), projects.list()),
+      pendingQuestions: questionCounts.snapshot(liveGroups(), projects.list()),
       orcaBin: orcaBin(),
       banner: banners.pick({
         orcaReachable: snapshot.reachable,
         selectedGroupId,
-        groupIds: groups.list().map((group) => group.id),
+        groupIds: liveGroups().map((group) => group.id),
         harness: harnessState,
+        looseRemoved: looseCleanup.summary(),
       }),
     };
   };
@@ -609,7 +620,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // 선택된 그룹 하나가 아니라 모든 그룹을 돌본다 — 봇이 만든 그룹은 선택되지 않아도 전달·실행되어야 한다(검토 C5).
   // 삭제 중인 프로젝트의 그룹은 pumpGroupIds 가 거른다.
   const pump = setInterval((): void => {
-    for (const groupId of pumpGroupIds(groups.list(), projects.list())) {
+    for (const groupId of pumpGroupIds(liveGroups(), projects.list())) {
       void deliverCommands(groupId).catch((error: unknown) => { console.error('[deliverCommands]', error); });
       void deliverMessages(groupId).catch(() => undefined);
       void deliverAudits(groupId).catch((error: unknown) => { console.error('[deliverAudits]', error); });
@@ -663,18 +674,26 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   };
   // 그룹이 여럿이면 한 주기가 3초를 넘을 수 있어 겹치지 않게 한다. 그룹 하나의 실패가 나머지를 막지 않는다.
   let syncing = false;
+  let looseDeferredRan = false;
   const sync = setInterval((): void => {
     if (syncing) return;
     syncing = true;
     void (async (): Promise<void> => {
-      const selected = settings.get().lastGroupId;
-      const targets = new Set(pumpGroupIds(groups.list(), projects.list()));
+      // Orca 가 처음 연결되면 미룬 자동 삭제를 한 번 돌린다. 지운 그룹은 아래 목록에서 빠진다.
+      if (!looseDeferredRan && orca.get().reachable) {
+        looseDeferredRan = true;
+        if (looseCleanup.hasDeferred()) {
+          await looseCleanup.run({ orcaReady: true }).catch((error: unknown) => { console.error('[looseCleanup]', error); });
+          push({ type: 'status', status: await statusOf() });
+        }
+      }
+      const live = liveGroups();
+      const targets = new Set(pumpGroupIds(live, projects.list()));
       // 세션 폴더 스캔은 한 주기에 한 번만 한다 — 첫 그룹이 스캔하고 나머지는 그 결과를 쓴다(검토 04b M1).
       let scanned = false;
-      for (const group of groups.list()) {
+      for (const group of live) {
         if (!targets.has(group.id)) continue;
-        // 프로젝트 없음 그룹의 허브 재생성은 이전처럼 선택된 그룹만(shouldEnsureHub).
-        await syncGroup(group.id, shouldEnsureHub(group, selected, projects.list()), scanned).catch(() => undefined);
+        await syncGroup(group.id, shouldEnsureHub(group, projects.list()), scanned).catch(() => undefined);
         scanned = true;
       }
       // 프로젝트 봇은 그룹과 별개로 돌본다(앱이 꺼졌다 켜져도 봇이 있어야 한다). 삭제 중인 프로젝트는 ensureBot 이 건너뛴다.
@@ -884,19 +903,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
 
   handle('worktree:remove', async (request: RemoveWorktreeRequest): Promise<MutationResult> => {
-    // 결정 44: 요청한 그룹의 워크트리가 아니거나 본 체크아웃이면 Orca 를 부르기 전에 거부한다.
-    const refusal = worktreeRemoveRefusal({
-      groupId: request.groupId,
-      worktreeId: request.worktreeId,
-      groups: groups.list(),
-      worktrees: orca.get().worktrees,
-    });
-    if (refusal !== null) return fail(refusal);
-    const removed = await orca.removeWorktree(request.worktreeId);
-    if (!removed.ok) return fail(removed.error);
-    await groups.unlinkWorktree(request.worktreeId);
-    push({ type: 'orca', snapshot: orca.get() });
-    return { ok: true, error: null };
+    const result = await removeGroupWorktree({ groups, orca }, request);
+    if (result.ok) push({ type: 'orca', snapshot: orca.get() });
+    return result;
   });
 
   handle('worktree:changes', (request: WorktreeChangesRequest): Promise<WorktreeChangesResult> =>

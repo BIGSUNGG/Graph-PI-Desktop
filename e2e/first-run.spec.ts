@@ -107,19 +107,6 @@ test('프로젝트가 있으면 저장된 화면(보드)으로 시작하고 설�
   )
 })
 
-test('프로젝트 없음 그룹만 있어도 저장된 화면(보드)으로 시작하고 설정을 바꾸지 않는다', async () => {
-  await withApp(
-    { projects: () => [], groups: () => [{ id: 'g1', name: '임시', projectId: null }], lastGroupId: 'g1', view: 'board' },
-    async (page) => {
-      await expect(page.locator('.sidebar')).toContainText('임시')
-      await expect(page.locator('.nav-item[data-view="board"]')).toHaveClass(/is-active/)
-      await expect(page.locator('#view-board')).toBeVisible()
-      await expect(page.locator('#view-bots')).toHaveCount(0)
-      expect(await savedView(page)).toBe('board')
-    },
-  )
-})
-
 /**
  * 적재가 끝나기 전에 사용자가 탭을 누르면 적재 결과가 그 선택을 덮지 않는다.
  * 메인의 `app:settings:get` 처리기를 열어 줄 때까지 붙잡는 것으로 바꾸고 화면을 다시 불러온다. 붙잡은 동안 렌더러는 상태·설정을 적용하지 않으므로(Orca 알약이 `확인 중`)

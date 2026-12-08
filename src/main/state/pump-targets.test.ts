@@ -41,12 +41,10 @@ test('봇 세션 id 만 계보에서 뺀다(그룹 A·B 모두 같은 봇 세션
   assert.deepEqual(excludedSessionIds({ id: 'g-deleting', projectId: 'p2' }, PROJECTS), []);
 });
 
-test('허브 재생성: 프로젝트 그룹은 선택과 무관하게, 프로젝트 없음 그룹은 선택됐을 때만, 삭제 중이면 안 한다', () => {
-  assert.equal(shouldEnsureHub({ id: 'g-a', projectId: 'p1' }, null, PROJECTS), true);
-  assert.equal(shouldEnsureHub({ id: 'g-legacy', projectId: null }, null, PROJECTS), false);
-  assert.equal(shouldEnsureHub({ id: 'g-legacy', projectId: null }, 'g-other', PROJECTS), false);
-  assert.equal(shouldEnsureHub({ id: 'g-legacy', projectId: null }, 'g-legacy', PROJECTS), true);
-  assert.equal(shouldEnsureHub({ id: 'g-deleting', projectId: 'p2' }, 'g-deleting', PROJECTS), false);
+test('허브 재생성: 선택과 무관하게 모든 그룹이 대상이고 삭제 중인 프로젝트의 그룹만 아니다', () => {
+  assert.equal(shouldEnsureHub({ id: 'g-a', projectId: 'p1' }, PROJECTS), true);
+  assert.equal(shouldEnsureHub({ id: 'g-legacy', projectId: null }, PROJECTS), true);
+  assert.equal(shouldEnsureHub({ id: 'g-deleting', projectId: 'p2' }, PROJECTS), false);
 });
 
 test('createExclusiveRunner: 같은 키가 실행 중이면 다시 시작하지 않고, 끝나면 다시 실행할 수 있다(검토 04b M2)', async () => {
