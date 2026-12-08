@@ -48,6 +48,7 @@ import { createBotsService } from './bots/service.ts';
 import { botsServiceDeps } from './bots/wire.ts';
 import type { CreateCommandDeps } from './harness/create-commands.ts';
 import { resumePrompt } from './harness/resume.ts';
+import { answeredQuestion } from './harness/question-records.ts';
 import { deliverBatch } from './pi/deliver.ts';
 import { listPiModels } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
@@ -825,13 +826,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       const snapshot = await harness.readProjectSnapshot(request.projectId);
       const question = snapshot.questions.find((item) => item.id === request.questionId);
       if (question === undefined) return null;
-      const answered: QuestionRecord = {
-        ...question,
-        seq: Math.max(...snapshot.questions.map((item) => item.seq), 0) + 1,
-        status: 'answered',
-        answer: request.answer,
-        answeredAt: new Date().toISOString(),
-      };
+      const answered = answeredQuestion(question, snapshot.questions, request.answer, new Date().toISOString());
       await harness.appendProject(request.projectId, answered);
       return { scope: { kind: 'project', projectId: request.projectId }, question: answered };
     }
@@ -839,13 +834,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       const snapshot = await harness.readSnapshot(group.id);
       const question = snapshot.questions.find((item) => item.id === request.questionId);
       if (question === undefined) continue;
-      const answered: QuestionRecord = {
-        ...question,
-        seq: Math.max(...snapshot.questions.map((item) => item.seq), 0) + 1,
-        status: 'answered',
-        answer: request.answer,
-        answeredAt: new Date().toISOString(),
-      };
+      const answered = answeredQuestion(question, snapshot.questions, request.answer, new Date().toISOString());
       await harness.append(group.id, answered);
       return { scope: { kind: 'group', groupId: group.id }, question: answered };
     }
