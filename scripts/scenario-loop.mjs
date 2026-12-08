@@ -86,6 +86,27 @@ const readRecords = () =>
         .filter((line) => line.trim() !== '')
         .map((line) => JSON.parse(line))
     : []
+// 하네스 저장소는 덧붙이기 기록이라 갱신마다 같은 id 로 새 줄이 생긴다. 줄 수가 아니라 id 별 마지막 레코드로 센다.
+const latestById = (records, type) => {
+  const byId = new Map()
+  for (const record of records) if (record.type === type) byId.set(record.id, record)
+  return [...byId.values()]
+}
+// 하위 Goal = 부모(parentGoalId)가 있는 goal, 연결된 Loop = goalId 가 하위 Goal 중 하나인 loop(허브 Goal 에 붙은 Loop 는 세지 않는다).
+const summarize = (records) => {
+  const loops = latestById(records, 'loop')
+  const goals = latestById(records, 'goal')
+  const subGoalIds = new Set(
+    goals.filter((goal) => typeof goal.parentGoalId === 'string' && goal.parentGoalId.trim() !== '').map((goal) => goal.id),
+  )
+  return {
+    loops: loops.length,
+    goals: goals.length,
+    subGoals: subGoalIds.size,
+    linkedLoops: loops.filter((loop) => subGoalIds.has(loop.goalId)).length,
+    raw: { loop: records.filter((record) => record.type === 'loop').length, goal: records.filter((record) => record.type === 'goal').length },
+  }
+}
 const worktreeIds = () => {
   try {
     const raw = execFileSync(ORCA, ['worktree', 'list', '--json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -133,7 +154,7 @@ const answerPending = () => {
   }
   return pending.length
 }
-const loopsDone = () => readRecords().filter((record) => record.type === 'loop').length >= 6
+const loopsDone = () => summarize(readRecords()).loops >= 6
 for (let round = 1; round <= 6 && phase1Error === '' && !loopsDone(); round += 1) {
   const answered = answerPending()
   if (answered === 0) break
@@ -153,14 +174,14 @@ for (let round = 1; round <= 6 && phase1Error === '' && !loopsDone(); round += 1
     phase1Error = String(error.stderr ?? error.message).slice(-800)
   }
 }
-const records = readRecords()
-const loops = records.filter((record) => record.type === 'loop')
-const goals = records.filter((record) => record.type === 'goal')
+const summary = summarize(readRecords())
 const created = [...worktreeIds()].filter((id) => id !== '' && !before.has(id))
 console.log(`loop-scenario data=${data}`)
-console.log(`loop-scenario phase1=${phase1Error === '' ? 'ok' : 'fail'} loops=${loops.length} goals=${goals.length} worktrees=${created.length}`)
+console.log(
+  `loop-scenario phase1=${phase1Error === '' ? 'ok' : 'fail'} loops=${summary.loops} goals=${summary.goals} subGoals=${summary.subGoals} linkedLoops=${summary.linkedLoops} worktrees=${created.length} records=loop:${summary.raw.loop},goal:${summary.raw.goal}`,
+)
 console.log(`loop-scenario note=${phase1.trim().slice(-300).split(NEWLINE).join(' ')}`)
-const ok61 = created.length >= 6 && loops.length >= 6
-const ok64 = goals.length >= 6
+const ok61 = created.length >= 6 && summary.loops >= 6
+const ok64 = summary.subGoals >= 6 && summary.linkedLoops >= 6
 console.log(`row61(loop 6개·워크트리 6개)=${ok61 ? 'PASS' : 'FAIL'} row64(하위 Goal 6개)=${ok64 ? 'PASS' : 'FAIL'}`)
 process.exit(ok61 && ok64 ? 0 : 1)
