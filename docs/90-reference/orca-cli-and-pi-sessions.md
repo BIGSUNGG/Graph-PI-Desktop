@@ -1,7 +1,7 @@
 ---
 type: reference
 status: active
-updated: 2026-12-07
+updated: 2026-12-08
 tags: [orca, pi, cli]
 ---
 
@@ -36,7 +36,7 @@ tags: [orca, pi, cli]
 | 저장소 목록 | `orca repo list --json` | `repos[]` (`id`, `path`, `displayName`, `kind`, `addedAt`, 숨긴 저장소에만 `hiddenAt`(epoch ms 숫자); 2026-12-07 Orca 1.4.291 실측) |
 | 저장소 등록 | `orca repo add --path <path> [--kind git\|folder]` | 등록 성공 |
 | 저장소 숨김 | `orca repo hide` / `orca repo unhide` | 사용 가능 |
-| 워크트리 목록 | `orca worktree list --json` | `worktrees[]` (`id`, `branch`, `baseRef`, `repoId`, `path`) |
+| 워크트리 목록 | `orca worktree list [--repo <sel>] [--limit <n>] --json` | `worktrees[]` (`id`, `branch`, `baseRef`, `repoId`, `path`), `totalCount`, `truncated`. **`--limit` 없이는 200행에서 잘린다**(실측 2026-12-08: 217개 중 200행, `truncated=true`; `--limit 5000` 은 217행 `truncated=false`). 앱은 `--limit 5000` 으로 부른다. |
 | 워크트리 생성 | `orca worktree create --name <n> --repo <sel> [--agent <id>] [--prompt] [--model] [--base-branch] [--parent-worktree]` | 사용 가능 (실행은 미검증) |
 | 워크트리 삭제 | `orca worktree rm --worktree <sel> [--force] [--delete-branch]` | 사용 가능 (실행은 미검증) |
 | 워크트리 메타 | `orca worktree set`, `worktree show`, `worktree activate` | 사용 가능 |

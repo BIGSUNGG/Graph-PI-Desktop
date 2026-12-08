@@ -90,5 +90,5 @@ grep scenario scenario-bots.log     # 단계마다 `scenario phaseN=ok|fail …`
 - 오래 걸리는 실행을 한 번의 셸 호출 안에서 `sleep` 으로 기다리면 호출이 중단된다. 백그라운드로 띄우고 파일을 읽는다.
 - `taskkill /F /IM node.exe` 는 Pi·Electron 까지 죽인다. PID 로 죽인다.
 - python heredoc 으로 JS 를 쓰면 `\n`·`\\s` 가 조용히 깨진다. 스크립트는 `write` 도구로 쓰고 `node --check` 로 확인한다.
-- `orca worktree list` 는 `--limit` 없이 부르면 200행에서 잘린다(실측 2026-12-08: `totalCount=217 truncated=true`). 앱(`src/main/orca/projects.ts`·`worktrees.ts`)이 이 목록으로 저장소 경로를 채워서, Orca 에 워크트리가 200개를 넘으면 새 저장소를 못 찾고 시나리오 `create-session` 이 `저장소를 Orca에서 찾을 수 없습니다` 로 실패한다. Orca 에 `repo rm` 이 없어 시나리오 임시 저장소 등록이 쌓이면 이 상태가 된다. 앱 수정은 아직 하지 않았다.
+- `orca worktree list` 는 `--limit` 없이 부르면 200행에서 잘린다(실측 2026-12-08: `totalCount=217 truncated=true`). 앱(`src/main/orca/projects.ts`·`worktrees.ts`)이 이 목록으로 저장소 경로를 채워서, Orca 에 워크트리가 200개를 넘으면 새 저장소를 못 찾고 시나리오 `create-session` 이 `저장소를 Orca에서 찾을 수 없습니다` 로 실패한다. Orca 에 `repo rm` 이 없어 시나리오 임시 저장소 등록이 쌓이면 이 상태가 된다. 앱은 `--limit 5000` 으로 읽도록 고쳤다(`src/main/orca/worktree-list.ts`, 근거는 `docs/90-reference/orca-cli-and-pi-sessions.md`).
 - 관찰 1회로 특정 행이 통과했다고 해서 다음 실행도 통과한다는 보장은 없다. 판정은 **관찰한 실행**을 근거로 남기고, 실패하면 지시를 보강한다.
