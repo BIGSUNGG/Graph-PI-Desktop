@@ -1,23 +1,32 @@
 // scenario-hub·loop·manual 이 함께 쓰는 "프로젝트 → 그룹 → 허브" 시나리오 도우미. 실행 파일이 아니다(`scenario-*.mjs` 가 부른다).
 // 실제 앱과 같은 길로 프로젝트·그룹을 만들고, 허브만 실제 모델(`pi -p`)로 돌리고, 허브가 남긴 명령은 앱 실행기(`runCommands`)가 처리한다.
-// 세션(planner·implementer·reviewer)은 돌리지 않는다: `create-session` 은 실제 Orca 워크트리를 만들지만 세션 시작은 인자만 기록한다(결정 I-6 미니 펌프).
+// 미니 펌프(결정 I-6)는 허브가 도는 동안 3초마다 명령 처리·대기 질문 답변(첫 선택지, 본 뒤 5초 지나서)·세션 사이 메시지 전달을 한다.
+// 기본은 세션(planner·implementer·reviewer)을 돌리지 않는다: `create-session` 은 실제 Orca 워크트리를 만들지만 세션 시작은 인자만 기록한다.
+// `roleSessions: 'real'`(scenario-hub 만)이면 역할 세션도 실제로 띄운다(`scripts/scenario-roles.mjs`). 역할 모델은 앱 설정의 역할 모델 경로로 넘긴다.
 // 판정은 앱 함수가 만든 레코드·그룹 스토어 값으로만 한다(`scripts/scenario-judge.mjs`). 모델 문장은 쓰지 않는다.
 //
-// 환경 변수: SCENARIO_MODEL(기본 anthropic/claude-haiku-5-5)·SCENARIO_THINKING(기본 xhigh)·SCENARIO_PI_CLI(pi 번들 또는 가짜 pi)·SCENARIO_ORCA_BIN.
+// 환경 변수: SCENARIO_MODEL(기본 anthropic/claude-haiku-5-5)·SCENARIO_THINKING(기본 xhigh)·SCENARIO_PI_CLI(pi 번들 또는 가짜 pi)·SCENARIO_ORCA_BIN·
+// SCENARIO_ROLES=fake(역할 세션을 실제 pi 대신 가짜 pi 자식 프로세스로 — `check:scenario-project --live` 전용).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { useOrcaRepo } from './scenario-orca.mjs'
+import { createRoleRunner, parseArgs, withoutFirstPrompt } from './scenario-roles.mjs'
+
+export { parseArgs, withoutFirstPrompt }
 
 const NL = String.fromCharCode(10)
 // pi 번들 위치는 이 PC 기준 기본값이다. 다른 PC 는 SCENARIO_PI_CLI 로 바꾼다.
 const PI_ENTRY = process.env['SCENARIO_PI_CLI'] ?? 'C:/Users/DAESUNG/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
 export const MODEL = process.env['SCENARIO_MODEL'] ?? 'anthropic/claude-haiku-5-5'
 export const THINKING = process.env['SCENARIO_THINKING'] ?? 'xhigh'
-const TOTAL_LIMIT_MS = 60 * 60_000
+const DEFAULT_TOTAL_LIMIT_MS = 60 * 60_000
 const RUN_LIMIT_MS = 25 * 60_000
 const PUMP_MS = 3000
+/** 대기 질문을 처음 본 뒤 답하기까지 두는 시간(앱에서 사용자가 읽고 고르는 시간을 흉내 낸다). */
+const ANSWER_DELAY_MS = 5000
+const STUCK = Symbol('stuck')
 
 const oneLine = (text) => String(text).split(NL).join(' ').slice(0, 300)
 const norm = (path) => resolve(String(path)).replaceAll('\\', '/').replace(/\/+$/u, '').toLowerCase()
@@ -38,11 +47,21 @@ const parseLine = (line) => {
 const readJsonl = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split(NL).filter((line) => line.trim() !== '').flatMap(parseLine) : [])
 const maxSeqOf = (records) => records.reduce((max, record) => (typeof record.seq === 'number' && record.seq > max ? record.seq : max), 0)
 
-/** 앱이 만든 명령줄(`$env:…; pi '<인자>' …`)에서 pi 인자 목록을 되살린다. */
-export const parseArgs = (command) =>
-  [...command.slice(command.indexOf('; pi ') + 5).matchAll(/'((?:[^']|'')*)'/gu)].map((match) => match[1].replaceAll("''", "'"))
-/** 이어 실행: 첫 프롬프트 파일(`@…`)만 빼고 나머지(--session-id·--append-system-prompt·모델)는 그대로 둔다. */
-export const withoutFirstPrompt = (args) => args.filter((arg) => !arg.startsWith('@'))
+/** 일이 `ms` 안에 안 끝나면 STUCK 을 돌려준다(일 자체는 멈추지 않는다 — 프로세스가 끝나며 정리된다). */
+const withDeadline = (work, ms) =>
+  new Promise((done, fail) => {
+    const timer = setTimeout(() => done(STUCK), ms)
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        done(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        fail(error)
+      },
+    )
+  })
 
 /** 질문 하나의 답: 옵션 중 `hints`(저장소 이름·경로) 를 담은 것이 있으면 그것, 없으면 첫 옵션, 옵션이 없으면 '기본안'. */
 export const pickOption = (question, hints) => {
@@ -100,20 +119,31 @@ const runPi = ({ args, dir, text, timeoutMs }) =>
  *   continueText  질문에 답한 뒤 이어 실행할 메시지
  *   extraTurns    질문이 더 없을 때 차례로 이어 실행할 메시지들(예: 프론트엔드 API 요청 알림)
  *   nudgeText     허브가 정상 종료했는데 `isDone` 이 아직 거짓이고 이어 갈 질문·메시지도 없을 때 한 번씩 더 보낼 메시지(없으면 거기서 끝)
- *   answerQuestions  false 면 질문에 답하지 않고 끝낸다(Manual)
- *   maxContinuations 이어 실행 최대 횟수(기본 6)
+ *   answerQuestions  false 면 질문에 답하지 않고 끝낸다(Manual). true 면 허브가 도는 동안에도 대기 질문에 답한다(`answerDelayMs` 뒤, 기본 5초)
+ *   maxContinuations 이어 실행 최대 횟수(기본 6). 허브가 끝난 뒤에도 남은 질문에 답하고 이어 실행하는 것은 대비책이다
  *   isDone(records)  참이면 이어 실행을 멈춘다(기록 줄 배열을 받는다)
- *   repoFiles     임시 저장소에 둘 파일 { 경로: 내용 }
+ *   repoFiles     임시 저장소(하나)에 둘 파일 { 경로: 내용 }
+ *   repos         저장소를 여럿 둘 때 [{ tag, files }]. tag 는 폴더 이름 접미사(`-backend`)이며 판정이 저장소를 가르는 데 쓴다. 있으면 `repoFiles` 는 무시한다
+ *   roleSessions  'real' 이면 역할 세션도 실제로 띄운다(Orca 터미널 + pi, `SCENARIO_ROLES=fake` 면 가짜 pi). 허브·봇은 늘 `pi -p`/기록만이다
+ *   totalLimitMs  전체 시간 상한(기본 60분)
+ *   afterHub(ctx) 허브 실행 루프가 끝난 뒤 한 번 부르는 훅(역할 세션 사이 메시지를 일으킬 때 쓴다). ctx 는 `afterHubContext` 참고
  *
- * 돌려주는 값: { label, root, dataDir, repoDir, firstPrompt, project, group, records, commands, processed, launches, hub, turns, timedOut, tail }
- *   turns[]  허브 실행마다 { n, kind, exit, timedOut, tail, questions, pendingQuestions, createSessionCommands, worktrees, answered } — 답하기 전 값
+ * 돌려주는 값: { label, root, dataDir, repoDir, repos, firstPrompt, project, group, records, commands, processed, launches, roleMode, roleLaunches,
+ *               beforeFirstAnswer, answers, hub, turns, timedOut, failure, tail }
+ *   turns[]  허브 실행마다 { n, kind, exit, timedOut, tail, questions, pendingQuestions, createSessionCommands, worktrees, answered } — 그 실행이 끝난 시점의 값(answered 는 그 실행 중·직후에 답한 수)
+ *   beforeFirstAnswer  첫 답을 기록하기 직전 { questions, pendingQuestions, createSessionCommands, worktrees }. 답한 적이 없으면 null
+ *   failure  펌프가 전체 시간 안에 못 끝났거나 가짜 역할 세션이 실패했을 때의 사유. 없으면 null — 시나리오는 이것이 null 이어야 PASS 다
+ *
+ * afterHubContext: { groupId, cliPath, log(line), group(), records(), roleSessions() → [{ sessionId, tag, cwd }], sendToSession(sessionId, text), waitFor(predicate(records), ms) → boolean }
  */
 export async function runProjectScenario(opts) {
   const { label, preset, groupName, firstPrompt, repoFiles = {}, extraTurns = [], nudgeText = null, answerQuestions = true, maxContinuations = 6 } = opts
+  const totalLimitMs = opts.totalLimitMs ?? DEFAULT_TOTAL_LIMIT_MS
+  const answerDelayMs = opts.answerDelayMs ?? ANSWER_DELAY_MS
   const firstText = opts.firstText ?? '지시를 시작해라.'
   const continueText = opts.continueText ?? '질문 답변이 기록되었다. 답변은 모두 승인이다. `show` 로 답변을 확인한 뒤 같은 질문을 다시 묻지 말고 프리셋 흐름대로 이어서 진행해라.'
   const isDone = opts.isDone ?? (() => false)
-  const deadline = Date.now() + TOTAL_LIMIT_MS
+  const deadline = Date.now() + totalLimitMs
   const remaining = () => deadline - Date.now()
 
   // ── 임시 환경. 앱 모듈은 환경 변수를 호출 때마다 읽으므로 import 전에 정한다.
@@ -123,8 +153,13 @@ export async function runProjectScenario(opts) {
   const sessionsDir = join(root, 'sessions')
   // Orca 는 워크트리를 `<작업공간>/<저장소 폴더 이름>/…` 에 만든다. 이름을 실행마다 다르게 해 사용자의 폴더와 겹치지 않게 한다.
   const repoName = `gpd-scn-repo-${Date.now().toString(36)}`
-  const repoDir = join(root, repoName)
-  for (const dir of [dataRoot, workspaces, sessionsDir, repoDir]) mkdirSync(dir, { recursive: true })
+  // 저장소가 여럿이면 `<repoName>-<tag>` 폴더로 가른다. 하나(`repoFiles`)면 접미사가 없다.
+  const repoSpecs = (opts.repos ?? [{ tag: '', files: repoFiles }]).map(({ tag, files }) => {
+    const name = tag === '' ? repoName : `${repoName}-${tag}`
+    return { tag, name, dir: join(root, name), files }
+  })
+  const repoDir = repoSpecs[0].dir
+  for (const dir of [dataRoot, workspaces, sessionsDir, ...repoSpecs.map((spec) => spec.dir)]) mkdirSync(dir, { recursive: true })
   process.env['GRAPH_PI_DATA_DIR'] = dataRoot
   process.env['GRAPH_PI_WORKSPACES_DIR'] = workspaces
   process.env['PI_SESSIONS_DIR'] = sessionsDir // 앱이 세션 파일을 찾는 폴더
@@ -132,16 +167,18 @@ export async function runProjectScenario(opts) {
   log(`${label} model=${MODEL}/${THINKING} data=${root}`)
 
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-  writeFileSync(join(repoDir, 'README.md'), `# ${label} 시나리오 저장소`)
-  for (const [path, content] of Object.entries(repoFiles)) {
-    mkdirSync(join(repoDir, path, '..'), { recursive: true })
-    writeFileSync(join(repoDir, path), content)
+  for (const spec of repoSpecs) {
+    writeFileSync(join(spec.dir, 'README.md'), `# ${label} 시나리오 저장소${spec.tag === '' ? '' : ` (${spec.tag})`}`)
+    for (const [path, content] of Object.entries(spec.files)) {
+      mkdirSync(join(spec.dir, path, '..'), { recursive: true })
+      writeFileSync(join(spec.dir, path), content)
+    }
+    git('-C', spec.dir, 'init', '-q', '-b', 'main')
+    git('-C', spec.dir, 'add', '-A')
+    git('-C', spec.dir, '-c', 'user.email=s@e', '-c', 'user.name=s', 'commit', '-q', '-m', 'init')
+    // 실제 앱의 프로젝트 저장소는 Orca 에 등록돼 있다. 종료 때 이 저장소의 워크트리·등록만 치운다(임시 폴더는 남기고 경로를 출력한다).
+    useOrcaRepo({ repoPath: spec.dir, tempRoots: [] })
   }
-  git('-C', repoDir, 'init', '-q', '-b', 'main')
-  git('-C', repoDir, 'add', '-A')
-  git('-C', repoDir, '-c', 'user.email=s@e', '-c', 'user.name=s', 'commit', '-q', '-m', 'init')
-  // 실제 앱의 프로젝트 저장소는 Orca 에 등록돼 있다. 종료 때 이 저장소의 워크트리·등록만 치운다(임시 폴더는 남기고 경로를 출력한다).
-  useOrcaRepo({ repoPath: repoDir, tempRoots: [] })
 
   const cliPath = join(process.cwd(), 'packages/harness/src/cli.ts').replaceAll('\\', '/')
   const { runCommands, ownedWorktreeName, hubWorktreeRemover } = await import('../src/main/harness/commands.ts')
@@ -183,7 +220,12 @@ export async function runProjectScenario(opts) {
       req,
     )
   const wireInput = { projects, groups, settings, orca, cliPath: () => cliPath }
-  const exec = { ...createExecDeps(wireInput), launch: recordedLaunch }
+  // 역할 세션 실행기: scenario-hub 만 켠다. 허브·봇은 늘 기록만 한다(허브는 `pi -p` 로 따로 돈다).
+  const roleMode = opts.roleSessions === 'real' ? (process.env['SCENARIO_ROLES'] === 'fake' ? 'fake' : 'real') : 'stub'
+  const roles =
+    roleMode === 'stub' ? null : await createRoleRunner({ mode: roleMode, orca, pi, projects, groups, settings, sessionsDir, cliPath, log: (line) => log(`${label} ${line}`) })
+  const launchOne = (req) => (roles !== null && req.role !== 'hub' && req.role !== 'bot' ? roles.launch(req) : recordedLaunch(req))
+  const exec = { ...createExecDeps(wireInput), launch: launchOne }
   const createCommands = {
     project: (projectId) => projects.get(projectId),
     group: (groupId) => groups.get(groupId),
@@ -205,7 +247,7 @@ export async function runProjectScenario(opts) {
     need(snapshot.reachable, 'Orca 에 연결되지 않았습니다. Orca 를 켜고 다시 실행하세요.')
 
     // ── 프로젝트와 그룹: 앱이 쓰는 함수로 만든다.
-    const created = await projectService.create({ name: `gpd-scn-${Date.now().toString(36)}`, repos: [repoDir] })
+    const created = await projectService.create({ name: `gpd-scn-${Date.now().toString(36)}`, repos: repoSpecs.map((spec) => spec.dir) })
     need(created.ok, `프로젝트를 만들지 못했습니다: ${created.error}`)
     const project = projects.get(created.projectId)
     need(project !== null, '프로젝트 레코드를 찾지 못했습니다')
@@ -236,18 +278,19 @@ export async function runProjectScenario(opts) {
       firstPromptText: readText((argsFirst.find((arg) => arg.startsWith('@')) ?? '').slice(1)),
     }
     const stateFile = groupStateFile(groupId)
-    const hints = [repoName, repoDir, repoDir.replaceAll('\\', '/')]
-    log(`${label} project=${project.id} group=${groupId} hub=${hub.sessionId} cwd=${hub.cwd}`)
+    const hints = repoSpecs.flatMap((spec) => [spec.name, spec.dir, spec.dir.replaceAll('\\', '/')])
+    log(`${label} project=${project.id} group=${groupId} hub=${hub.sessionId} cwd=${hub.cwd} roles=${roleMode} repos=${repoSpecs.map((spec) => spec.name).join(',')}`)
 
-    // ── 미니 펌프(결정 I-6): 허브가 남긴 pending 명령을 앱 실행기가 처리한다. 세션은 돌리지 않는다.
-    const pumpOnce = async () => {
+    // ── 미니 펌프(결정 I-6): 허브가 남긴 pending 명령을 앱 실행기가 처리하고, 허브가 도는 동안에도 대기 질문에 답하고, 역할 세션이 있으면 메시지를 전달한다.
+    let failure = null
+    const commandPump = async () => {
       const pending = (await readSnapshot(groupId)).commands.filter((record) => record.status === 'pending')
       if (pending.length === 0) return 0
       await orca.refresh()
       const group = groups.get(groupId)
       if (group === null) return 0
       try {
-        return await runCommands(
+        const work = runCommands(
           pending,
           { worktreeName: ownedWorktreeName(group.worktreeIds, orca.get().worktrees), terminalForSession: () => null },
           {
@@ -263,10 +306,65 @@ export async function runProjectScenario(opts) {
             create: createCommands,
           },
         )
+        // 명령 하나가 멈추면 전체 시간을 넘겨 기다리게 되므로 남은 시간에서 끊고 FAIL 로 보고한다.
+        const outcome = await withDeadline(work, Math.max(1000, remaining()))
+        if (outcome === STUCK) {
+          failure = `펌프의 명령 처리(runCommands)가 전체 시간 제한 안에 끝나지 않았습니다(대기 명령 ${pending.length}개)`
+          log(`${label} ${failure}`)
+          return 0
+        }
+        return outcome
       } catch (error) {
         log(`${label} 펌프 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`)
         return 0
       }
+    }
+
+    /** 질문별로 처음 본 시각. 본 뒤 `delayMs` 가 지나야 답한다. */
+    const seenAt = new Map()
+    const answers = []
+    let beforeFirstAnswer = null
+    /**
+     * 대기 질문에 답한다(앱에서 사용자가 답을 고르는 것과 같은 `appendAnswer`). 첫 답을 적기 직전 상태를 `beforeFirstAnswer` 에 남긴다(행 58).
+     * `delayMs` 가 0 이면 본 즉시(허브가 끝난 뒤 대비책), 아니면 처음 본 뒤 그 시간이 지난 질문만.
+     */
+    const answerNow = async (delayMs, source) => {
+      const now = Date.now()
+      const pending = (await readSnapshot(groupId)).questions.filter((record) => record.status === 'pending')
+      for (const record of pending) if (!seenAt.has(record.id)) seenAt.set(record.id, now)
+      const due = pending.filter((record) => now - seenAt.get(record.id) >= delayMs)
+      if (due.length === 0) return 0
+      if (beforeFirstAnswer === null) {
+        const snap = await readSnapshot(groupId)
+        beforeFirstAnswer = {
+          questions: snap.questions.length,
+          pendingQuestions: snap.questions.filter((record) => record.status === 'pending').length,
+          createSessionCommands: snap.commands.filter((record) => record.action === 'create-session').length,
+          worktrees: groups.get(groupId).worktreeIds.length,
+        }
+        log(`${label} 첫 답 직전 questions=${beforeFirstAnswer.questions} create-session=${beforeFirstAnswer.createSessionCommands} worktrees=${beforeFirstAnswer.worktrees}`)
+      }
+      let seq = maxSeqOf(readJsonl(stateFile))
+      for (const record of due) {
+        seq += 1
+        const at = new Date().toISOString()
+        const answer = Object.fromEntries(record.questions.map((question) => [question.header, [pickOption(question, hints)]]))
+        const answered = { ...record, seq, at, writer: 'scenario', status: 'answered', answeredAt: at, answer }
+        const appended = await appendAnswer(groupId, answered)
+        need(appended.ok, `질문 답을 적지 못했습니다: ${appended.error}`)
+        answers.push({ id: record.id, sessionId: record.sessionId ?? null, source })
+        if (roles !== null) await roles.tellAnswer(groupId, answered)
+      }
+      return due.length
+    }
+
+    /** 펌프 한 틱. 돌려주는 값은 처리한 명령 수(드레인 루프가 0 이면 멈춘다). */
+    const pumpOnce = async () => {
+      if (failure !== null) return 0
+      const handled = await commandPump()
+      if (answerQuestions) await answerNow(answerDelayMs, 'in-run')
+      if (roles !== null) await roles.deliverPending(groupId)
+      return handled
     }
 
     /** 허브 한 번 실행: 도는 동안 3초마다 펌프를 돌리고, 끝난 뒤 남은 명령을 비운다. */
@@ -285,20 +383,7 @@ export async function runProjectScenario(opts) {
       return result
     }
 
-    const answerPending = async () => {
-      const pending = (await readSnapshot(groupId)).questions.filter((record) => record.status === 'pending')
-      let seq = maxSeqOf(readJsonl(stateFile))
-      for (const record of pending) {
-        seq += 1
-        const at = new Date().toISOString()
-        const answer = Object.fromEntries(record.questions.map((question) => [question.header, [pickOption(question, hints)]]))
-        const appended = await appendAnswer(groupId, { ...record, seq, at, writer: 'scenario', status: 'answered', answeredAt: at, answer })
-        need(appended.ok, `질문 답을 적지 못했습니다: ${appended.error}`)
-      }
-      return pending.length
-    }
-
-    const turnOf = async (n, kind, run) => {
+    const turnOf = async (n, kind, run, answered) => {
       const snap = await readSnapshot(groupId)
       return {
         n,
@@ -310,9 +395,14 @@ export async function runProjectScenario(opts) {
         pendingQuestions: snap.questions.filter((record) => record.status === 'pending').length,
         createSessionCommands: snap.commands.filter((record) => record.action === 'create-session').length,
         worktrees: groups.get(groupId).worktreeIds.length,
-        answered: 0,
+        answered,
       }
     }
+
+    /** 역할 세션이 어느 저장소에서 도는지: 워크트리 경로(`<작업공간>/<저장소 폴더>/<이름>`)의 저장소 폴더로 가른다. */
+    const tagOfCwd = (cwd) => repoSpecs.find((spec) => norm(basename(dirname(cwd))) === norm(spec.name))?.tag ?? null
+    const roleLaunches = () =>
+      roles === null ? [] : roles.launched.filter((entry) => !entry.resume).map(({ role, sessionId, cwd, terminalId }) => ({ role, sessionId, cwd, terminalId, repo: tagOfCwd(cwd) }))
 
     // ── 허브 실행 루프: 질문이 있으면 답하고 이어 실행 → 보낼 메시지가 있으면 이어 실행 → 끝나지 않았으면 nudge.
     const turns = []
@@ -324,20 +414,23 @@ export async function runProjectScenario(opts) {
     for (;;) {
       if (remaining() < 30_000) {
         timedOut = true
-        log(`${label} 전체 시간 제한(60분)에 도달했습니다`)
+        log(`${label} 전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분)에 도달했습니다`)
         break
       }
+      const answersBefore = answers.length
       const run = await runHub({ args: kind === 'first' ? argsFirst : argsResume, text })
-      const turn = await turnOf(turns.length + 1, kind, run)
+      const turn = await turnOf(turns.length + 1, kind, run, answers.length - answersBefore)
       turns.push(turn)
       log(
         `${label} 허브 ${turn.n}(${kind}): exit=${run.status}${run.timedOut ? ' 시간초과' : ''} questions=${turn.questions}(대기 ${turn.pendingQuestions}) create-session=${turn.createSessionCommands} worktrees=${turn.worktrees} ${run.tail}`,
       )
       if (run.timedOut) timedOut = true
-      if (run.timedOut || run.status !== 0 || continuations >= maxContinuations) break
+      if (run.timedOut || run.status !== 0 || continuations >= maxContinuations || failure !== null) break
       if (isDone(readJsonl(stateFile))) break
       if (turn.pendingQuestions > 0 && answerQuestions) {
-        turn.answered = await answerPending()
+        // 허브가 끝난 뒤에야 남은 질문이 있으면(대비책) 지금 답하고 이어 실행한다.
+        await answerNow(0, 'after-exit')
+        turn.answered = answers.length - answersBefore
         text = continueText
         kind = 'after-answer'
       } else if (extras.length > 0) {
@@ -352,6 +445,49 @@ export async function runProjectScenario(opts) {
       continuations += 1
     }
 
+    // ── 허브가 끝난 뒤 시나리오가 일으킬 일(허브 시나리오: 프론트 세션이 백엔드 세션에 API 정보를 묻는다). 펌프는 그동안에도 돈다.
+    if (opts.afterHub !== undefined && !timedOut && failure === null) {
+      const stop = { value: false }
+      const background = (async () => {
+        while (!stop.value && failure === null) {
+          await pumpOnce()
+          await sleep(PUMP_MS)
+        }
+      })()
+      try {
+        await opts.afterHub({
+          groupId,
+          cliPath,
+          log: (line) => log(`${label} ${line}`),
+          group: () => groups.get(groupId),
+          records: () => readJsonl(stateFile),
+          roleSessions: () => roleLaunches().map(({ sessionId, repo, cwd }) => ({ sessionId, tag: repo, cwd })),
+          sendToSession: async (sessionId, message) => {
+            const terminalId = roles?.terminalOf(groupId, sessionId) ?? null
+            need(roles !== null && terminalId !== null, `세션 ${sessionId} 의 터미널을 모릅니다`)
+            const sent = await roles.sendPrompt(terminalId, message)
+            need(sent.ok, `세션 ${sessionId} 에 메시지를 못 보냈습니다: ${sent.ok ? '' : sent.error}`)
+          },
+          waitFor: async (predicate, ms) => {
+            const until = Math.min(Date.now() + ms, deadline)
+            while (Date.now() < until && failure === null) {
+              if (predicate(readJsonl(stateFile))) return true
+              await sleep(PUMP_MS)
+            }
+            return predicate(readJsonl(stateFile))
+          },
+        })
+      } catch (error) {
+        failure ??= `afterHub 훅 실패: ${oneLine(error instanceof Error ? error.message : String(error))}`
+        log(`${label} ${failure}`)
+      } finally {
+        stop.value = true
+        await background
+      }
+    }
+    if (remaining() <= 0 && failure === null) failure = `전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분)을 넘겼습니다`
+    failure ??= roles !== null && roles.fakeFailures.length > 0 ? `가짜 역할 세션 실패: ${roles.fakeFailures[0]}` : null
+
     const finalSnapshot = await readSnapshot(groupId)
     const last = turns[turns.length - 1]
     return {
@@ -359,6 +495,7 @@ export async function runProjectScenario(opts) {
       root,
       dataDir: dataRoot,
       repoDir,
+      repos: repoSpecs.map(({ tag, name, dir }) => ({ tag, name, dir })),
       firstPrompt: plan.firstPrompt,
       project: JSON.parse(JSON.stringify(projects.get(project.id))),
       group: JSON.parse(JSON.stringify(groups.get(groupId))),
@@ -366,9 +503,14 @@ export async function runProjectScenario(opts) {
       commands: finalSnapshot.commands,
       processed,
       launches: launches.map(({ role, sessionId, cwd }) => ({ role, sessionId, cwd })),
+      roleMode,
+      roleLaunches: roleLaunches(),
+      beforeFirstAnswer,
+      answers,
       hub,
       turns,
       timedOut,
+      failure,
       tail: last?.tail ?? '',
     }
   } finally {
@@ -376,10 +518,14 @@ export async function runProjectScenario(opts) {
     try {
       await orca.refresh()
       for (const entry of orca.get().projects) {
-        if (inside(root, entry.path) && norm(entry.path) !== norm(repoDir)) for (const repoId of entry.repoIds ?? []) await orca.hideRepo(repoId)
+        if (inside(root, entry.path) && !repoSpecs.some((spec) => norm(entry.path) === norm(spec.dir))) for (const repoId of entry.repoIds ?? []) await orca.hideRepo(repoId)
       }
     } catch (error) {
       log(`${label} 폴더 작업공간 등록 해제 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`)
+    }
+    if (roles !== null) {
+      const closed = await roles.closeAll()
+      log(`${label} 역할 세션 터미널 ${closed}개를 닫았습니다`)
     }
     orca.stop()
     pi.stop()
@@ -388,12 +534,19 @@ export async function runProjectScenario(opts) {
 
 /** 실행 근거를 한눈에 보게 출력한다: 임시 폴더, 허브 실행별 값, 앱 실행기가 처리한 명령. */
 export function printEvidence(result) {
-  console.log(`scenario data=${result.root} repo=${result.repoDir}`)
+  console.log(`scenario data=${result.root} repos=${result.repos.map((repo) => repo.dir).join(',')}`)
   for (const turn of result.turns) {
     console.log(
       `scenario turn${turn.n}(${turn.kind}) exit=${turn.exit}${turn.timedOut ? ' 시간초과' : ''} questions=${turn.questions} pending=${turn.pendingQuestions} create-session=${turn.createSessionCommands} worktrees=${turn.worktrees} answered=${turn.answered}`,
     )
   }
+  const before = result.beforeFirstAnswer
+  console.log(
+    `scenario before-first-answer ${before === null ? '답한 적 없음' : `questions=${before.questions} pending=${before.pendingQuestions} create-session=${before.createSessionCommands} worktrees=${before.worktrees}`}`,
+  )
+  console.log(`scenario answers ${result.answers.map((answer) => `${answer.id}(${answer.source})`).join(',') || '없음'}`)
+  console.log(`scenario roles mode=${result.roleMode} launches=${result.roleLaunches.map((entry) => `${entry.role}:${entry.repo ?? '-'}:${entry.sessionId}`).join(',') || '없음'}`)
+  if (result.failure !== null) console.log(`scenario failure=${result.failure}`)
   console.log(`scenario commands ${result.processed.map((item) => `${item.action}:${item.status}`).join(',') || '없음'}`)
   console.log(`scenario note=${result.tail}`)
 }

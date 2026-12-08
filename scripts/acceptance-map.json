@@ -954,6 +954,7 @@
         "scripts/scenario-hub.mjs",
         "scripts/scenario-project.mjs",
         "scripts/scenario-judge.mjs",
+        "scripts/scenario-roles.mjs",
         "src/main/preset.ts"
       ],
       "status": "done",
@@ -971,6 +972,7 @@
         "scripts/scenario-hub.mjs",
         "scripts/scenario-project.mjs",
         "scripts/scenario-judge.mjs",
+        "scripts/scenario-roles.mjs",
         "src/renderer/src/chat/MessageStream.tsx",
         "src/main/ipc.ts"
       ],

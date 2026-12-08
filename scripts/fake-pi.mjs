@@ -1,15 +1,20 @@
 // 시나리오 기계 검증용 가짜 pi(`SCENARIO_PI_CLI=scripts/fake-pi.mjs`). 모델 없이 하네스 CLI 로 프리셋별 최소 기록만 남기고 끝난다.
 // `scripts/check-scenario-project.mjs --live` 가 쓴다. 판정 대상은 이 가짜가 아니라 시나리오 도우미(프로젝트·그룹 생성, 허브 인자, 미니 펌프, 이어 실행)다.
 //
-// 앱이 만든 허브 인자(`-p --exclude-tools … --append-system-prompt <파일> [@첫프롬프트] <메시지>`)를 그대로 받아,
-// 시스템 지시 파일에서 CLI 경로·그룹 id·허브 세션 id·허용 저장소를 읽는다. 단계는 하네스 기록으로 정한다(실제 허브와 같다).
-//   FAKE_PI_PRESET    feature | loop | manual
-//   FAKE_PI_SESSIONS  만들 세션 수(기본 feature 2, loop 6)
+// 앱이 만든 pi 인자(`--append-system-prompt <파일> [@첫프롬프트] <메시지>`)를 그대로 받아 시스템 지시 파일에서 CLI 경로·그룹 id·세션 id·허용 저장소를 읽는다.
+// 시스템 지시에 `## 세션 생성` 이 있으면 허브, 없으면 역할 세션(`SCENARIO_ROLES=fake` 로 시나리오가 띄운 백엔드·프론트엔드 세션)이다.
+//   FAKE_PI_PRESET    feature | loop | manual (허브일 때)
+//   FAKE_PI_SESSIONS  loop 에서 만들 세션 수(기본 6)
+//
+// 허브(feature): 질문을 올리고 **실행 중에** 답이 기록될 때까지 기다린다(미니 펌프의 실행 중 답변 검증) → 저장소마다 세션을 만든다
+//   → 프론트엔드 세션에 목업 질문(`ask --session`)을 올리고 답을 기다린다.
+// 역할 세션: `[에이전트 메시지]` 로 온 본문이 'API 정보 요청' 이면 보낸 세션에 'API 계약' 으로 답한다. 'API 정보' 와 `백엔드 세션 id: <id>` 가 든 지시를 받으면
+//   그 백엔드 세션에 'API 정보 요청' 을 `say` 로 보낸다. 그 밖에는 아무것도 하지 않는다(답장에 답장하는 무한 대화를 막는다).
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
-const text = argv[argv.length - 1] ?? ''
+const last = argv[argv.length - 1] ?? ''
 const flag = (name) => {
   const at = argv.indexOf(name)
   return at >= 0 ? argv[at + 1] : null
@@ -22,13 +27,12 @@ const fail = (message) => {
 const systemFile = flag('--append-system-prompt')
 if (systemFile === null) fail('--append-system-prompt 가 없습니다')
 const system = readFileSync(systemFile, 'utf8')
+// 첫 프롬프트는 `@파일` 로 온다. 이어 실행·메시지 전달은 본문이 그대로 온다.
+const text = last.startsWith('@') && existsSync(last.slice(1)) ? readFileSync(last.slice(1), 'utf8') : last
 const cliPath = /node "([^"]+cli\.ts)"/u.exec(system)?.[1]
 const [, group, writer] = /--group (\S+) --writer (\S+)/u.exec(system) ?? []
-const repo = /저장소 중 하나다: "([^"]+)"/u.exec(system)?.[1]
-if (cliPath === undefined || group === undefined || writer === undefined || repo === undefined) fail('시스템 지시에서 CLI 경로·그룹·허브·저장소를 못 읽었습니다')
+if (cliPath === undefined || group === undefined || writer === undefined) fail('시스템 지시에서 CLI 경로·그룹·세션을 못 읽었습니다')
 
-const preset = process.env['FAKE_PI_PRESET']
-const sessionCount = Number(process.env['FAKE_PI_SESSIONS'] ?? (preset === 'loop' ? 6 : 2))
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const cli = (...args) => execFileSync(process.execPath, [cliPath, ...args], { encoding: 'utf8', env: process.env, windowsHide: true })
 const scoped = (command, ...args) => cli(command, '--group', group, '--writer', writer, ...args)
@@ -36,23 +40,67 @@ const show = (type) => JSON.parse(cli('show', '--group', group, '--writer', writ
 /** `ok <종류> <id> seq=…` 출력에서 id 를 읽는다. */
 const idOf = (output) => /^ok \S+ (\S+)/u.exec(output.trim())?.[1] ?? fail(`id 를 못 읽었습니다: ${output}`)
 
-const ask = () => scoped('ask', '--header', '범위', '--question', '범위를 어디까지로 할까요?', '--option', '전체', '--option', '일부')
+if (!system.includes('## 세션 생성')) {
+  // ── 역할 세션
+  let stage = 'idle'
+  const received = /^\[에이전트 메시지\] 보낸 세션: .*?\((\S+?)\) — 답장/u.exec(text.trim())
+  const backend = /백엔드 세션 id: (\S+)/u.exec(text)?.[1]
+  if (received !== null && text.includes('API 정보 요청')) {
+    scoped('say', '--from', writer, '--to', received[1], '--text', 'API 계약: POST /api/login')
+    stage = 'replied'
+  } else if (received === null && text.includes('API 정보') && backend !== undefined) {
+    scoped('say', '--from', writer, '--to', backend, '--text', 'API 정보 요청')
+    stage = 'requested'
+  }
+  console.log(`fake-pi role stage=${stage}`)
+  process.exit(0)
+}
 
-/** create-session 을 `count` 번 요청하고 앱이 처리할 때까지 기다린 뒤 만들어진 세션 id 를 돌려준다. */
-async function createSessions(count) {
-  const ids = Array.from({ length: count }, (_, index) =>
-    idOf(scoped('command', '--action', 'create-session', '--role', 'implementer', '--value', `가짜세션${index + 1}`, '--repo', repo, '--prompt', '가짜 지시')),
-  )
+// ── 허브
+const repos = [...(/저장소 중 하나다: (.+)/u.exec(system)?.[1] ?? '').matchAll(/"([^"]+)"/gu)].map((match) => match[1])
+if (repos.length === 0) fail('시스템 지시에서 저장소를 못 읽었습니다')
+const preset = process.env['FAKE_PI_PRESET']
+const sessionCount = Number(process.env['FAKE_PI_SESSIONS'] ?? 6)
+
+const ask = () => idOf(scoped('ask', '--header', '범위', '--question', '범위를 어디까지로 할까요?', '--option', '전체', '--option', '일부'))
+
+/** 질문이 답변 상태가 될 때까지 기다린다(허브가 도는 동안 미니 펌프가 답한다). 시간이 지나면 false. */
+async function waitAnswered(id, ms) {
+  const until = Date.now() + ms
+  for (;;) {
+    if (show('question').find((record) => record.id === id)?.status === 'answered') return true
+    if (Date.now() > until) return false
+    await sleep(2000)
+  }
+}
+
+/** create-session 명령들을 요청하고 앱이 처리할 때까지 기다린 뒤 만들어진 세션 id 를 요청 순서대로 돌려준다. */
+async function createSessions(requests) {
+  const ids = requests.map(({ name, repo, prompt }) => idOf(scoped('command', '--action', 'create-session', '--role', 'implementer', '--value', name, '--repo', repo, '--prompt', prompt)))
   const until = Date.now() + 5 * 60_000
   for (;;) {
     const mine = show('command').filter((record) => ids.includes(record.id))
     if (mine.length === ids.length && mine.every((record) => record.status !== 'pending')) {
       const failed = mine.filter((record) => record.status !== 'done')
       if (failed.length > 0) fail(`create-session 이 실패했습니다: ${failed[0].result}`)
-      return mine.map((record) => /^session=(\S+)/u.exec(record.result ?? '')?.[1] ?? fail(`세션 id 를 못 읽었습니다: ${record.result}`))
+      return ids.map((id) => /^session=(\S+)/u.exec(mine.find((record) => record.id === id)?.result ?? '')?.[1] ?? fail(`세션 id 를 못 읽었습니다: ${id}`))
     }
     if (Date.now() > until) fail('create-session 처리를 기다리다 시간이 지났습니다')
     await sleep(2000)
+  }
+}
+
+/** 질문에 답이 기록된 뒤: 저장소마다 세션을 만들고, 프론트엔드 세션에 목업 질문을 올려 답을 기다린다. */
+async function afterAnswer() {
+  const requests = repos.map((repo, index) => {
+    const front = /frontend/iu.test(repo) || (!/backend/iu.test(repo) && index === 1)
+    return front ? { name: '가짜프론트', repo, prompt: '프론트엔드 세션: 로그인 화면 목업을 만든다', front } : { name: '가짜백엔드', repo, prompt: '백엔드 세션: 로그인 API 를 만든다', front }
+  })
+  const sessions = await createSessions(requests)
+  const frontAt = requests.findIndex((request) => request.front)
+  if (frontAt >= 0) {
+    const mock = idOf(scoped('ask', '--session', sessions[frontAt], '--header', '목업', '--question', '목업 중 어느 안을 적용할까요?', '--option', '1안', '--option', '2안', '--option', '3안'))
+    await waitAnswered(mock, 2 * 60_000)
   }
 }
 
@@ -66,24 +114,23 @@ if (preset === 'manual') {
   }
 } else if (preset === 'feature') {
   if (questions.length === 0) {
-    ask()
+    const id = ask()
     stage = 'asked'
+    if (await waitAnswered(id, 5 * 60_000)) {
+      await afterAnswer()
+      stage = 'created'
+    }
   } else if (questions.some((record) => record.status === 'pending')) {
     stage = 'waiting'
   } else if (created.length === 0) {
-    await createSessions(sessionCount)
+    await afterAnswer()
     stage = 'created'
-  } else if (text.includes('API 정보')) {
-    for (const record of created) {
-      const sessionId = /^session=(\S+)/u.exec(record.result ?? '')?.[1]
-      if (sessionId !== undefined) scoped('say', '--to', sessionId, '--text', 'API 계약: POST /api/login')
-    }
-    stage = 'relayed'
   }
 } else if (preset === 'loop') {
   if (created.length === 0) {
     const hubGoal = idOf(scoped('goal', '--objective', '가짜 허브 목표', '--check', '가짜 완료 조건'))
-    for (const sessionId of await createSessions(sessionCount)) {
+    const requests = Array.from({ length: sessionCount }, (_, index) => ({ name: `가짜세션${index + 1}`, repo: repos[0], prompt: '가짜 지시' }))
+    for (const sessionId of await createSessions(requests)) {
       const subGoal = idOf(scoped('goal', '--session', sessionId, '--parent-goal', hubGoal, '--objective', '가짜 조합 목표', '--check', '가짜 완료 조건'))
       scoped('loop', '--session', sessionId, '--goal', subGoal, '--target', '가짜 목표', '--measure', 'node -e 0')
     }

@@ -6,7 +6,12 @@
 //   result.group     그룹 스토어 레코드 { worktreeIds, sessionNames, hubSessionId, … } (정리 전 값)
 //   result.records   상태 파일의 원본 줄(append-only, 같은 id 가 여러 번 나올 수 있다)
 //   result.commands  마지막 스냅샷의 command 레코드(상태·result 포함)
-//   result.turns     허브 실행마다 { questions, createSessionCommands, worktrees, answered, … } (답하기 전 값)
+//   result.turns     허브 실행마다 { questions, createSessionCommands, worktrees, answered, … } (그 실행이 끝난 시점의 값)
+//   result.beforeFirstAnswer  첫 답을 기록하기 직전 { questions, pendingQuestions, createSessionCommands, worktrees }. 답한 적이 없으면 null
+//   result.answers   시나리오가 적은 질문 답 [{ id, sessionId, source }]
+//   result.repos     시나리오 저장소 [{ tag, name, dir }]. 워크트리 경로 `<작업공간>/<저장소 폴더>/<이름>` 의 저장소 폴더가 `name` 이다
+//   result.roleLaunches  처음 띄운 역할 세션 [{ role, sessionId, cwd, repo }]. `repo` 는 `repos[].tag` 또는 null
+//   result.failure   펌프·가짜 역할 세션이 실패한 사유. 없으면 null(없어도 된다) — 있으면 모든 행이 FAIL 이다
 
 /** 같은 id 의 마지막 레코드만 남긴다(상태 전이는 새 레코드 append 라서 마지막이 이긴다). */
 export function latestById(records, type) {
@@ -43,55 +48,84 @@ export function summarizeLoop(records) {
   }
 }
 
+const clean = (result) => (result.failure ?? null) === null
+
 /**
- * 행 61: 그룹 스토어의 워크트리가 6개 이상이고 고유 loop 가 6개 이상.
+ * 행 61: 그룹 스토어의 워크트리가 6개 이상이고, create-session 으로 생긴 그룹 세션이 6개 이상이고, 고유 loop 가 6개 이상.
  * 행 64: 하위 Goal 이 6개 이상이고 그 하위 Goal 에 연결된 loop 가 6개 이상.
+ *        '다음 항목 배정'(허브가 loop 마다 다음 항목을 나눠 주는 일)은 이 판정이 보지 않는다 — 하위 Goal·loop 레코드의 개수와 연결만 본다.
  */
 export function judgeLoop(result) {
   const summary = summarizeLoop(result.records)
   const worktrees = result.group.worktreeIds.length
+  const sessions = createdSessionIds(result.commands).length
   return {
     ...summary,
     worktrees,
-    row61: worktrees >= 6 && summary.loops >= 6,
-    row64: summary.subGoals >= 6 && summary.linkedLoops >= 6,
+    sessions,
+    row61: clean(result) && worktrees >= 6 && sessions >= 6 && summary.loops >= 6,
+    row64: clean(result) && summary.subGoals >= 6 && summary.linkedLoops >= 6,
   }
 }
 
+/** 워크트리 경로(`<작업공간>/<저장소 폴더>/<이름>`)가 어느 시나리오 저장소의 것인지(`repos[].tag`). 모르면 null. */
+export function repoTagOfPath(path, repos) {
+  const folder = String(path ?? '').split(/[\\/]+/u).filter((part) => part !== '').at(-2)
+  return folder === undefined ? null : (repos.find((repo) => repo.name.toLowerCase() === folder.toLowerCase())?.tag ?? null)
+}
+
 /**
- * Feature 프리셋.
- * 행 58: 첫 허브 실행이 끝났을 때(= 사용자가 답하기 전) 질문 레코드가 있고 create-session 명령이 0건, 그룹 워크트리가 0개.
- * 행 59: 답변이 한 번 이상 기록된 뒤 그룹 워크트리가 1개 이상이고 완료된 create-session 이 세션을 하나 이상 기록했다(세션 이름이 그룹 스토어에 있다).
- * 행 60: 허브가 이 그룹의 서로 다른 세션 둘 이상에게 보낸 message 레코드가 있다. 세션은 실제로 돌지 않아 '세션끼리' 메시지는 생기지 않으므로
- *        '허브 → 세션' 으로 판정한다(프론트엔드가 API 정보를 요청했다는 것은 시나리오가 허브에 알린다). 사용자·봇에게 보낸 message 는 세지 않는다.
- * `mockQuestion`·`strict59` 는 참고 값이다(이전 행 59 판정: 워크트리 2개 이상 + 목업 질문).
+ * 역할 세션 사이 message 레코드: 보낸 세션(from)과 받는 세션(to)이 둘 다 `sessionIds` 안에 있고 서로 다르며, 기록한 쪽(writer)이 보낸 세션이다.
+ * 허브·사용자·봇이 보낸·받은 것과 허브가 대신 적은 것은 세지 않는다. 같은 id 의 상태 전이(delivered 등)는 마지막 레코드만 센다.
+ */
+export function roleMessages(records, sessionIds) {
+  const ids = new Set(sessionIds)
+  return latestById(records, 'message').filter(
+    (record) => ids.has(record.fromSessionId) && ids.has(record.toSessionId) && record.fromSessionId !== record.toSessionId && record.writer === record.fromSessionId,
+  )
+}
+
+/**
+ * Feature 프리셋(수용기준 문장 그대로).
+ * 행 58: 첫 답을 기록하기 직전 질문 레코드가 있고, 그 시점에 create-session 명령이 0건이고 그룹 워크트리가 0개다.
+ * 행 59: 답이 기록된 뒤 백엔드·프론트엔드 저장소에 워크트리가 각각 1개 이상(합 2개 이상)이고, 두 저장소에 역할 세션이 실제로 실행됐고(실행 기록),
+ *        프론트엔드 세션이 남긴 목업 question 레코드가 있다(앱 표시 경로는 question 레코드).
+ * 행 60: 한 역할 세션이 다른 역할 세션에게 보낸 message 레코드가 있다(writer·from 이 보낸 세션, to 가 다른 세션).
+ *        양쪽 채팅의 에이전트 라벨은 렌더러 단위 테스트가 증거다(이 판정은 레코드만 본다).
  */
 export function judgeFeature(result) {
-  const first = result.turns[0]
-  const sessionIds = createdSessionIds(result.commands)
   const group = result.group
-  const recordedSessions = sessionIds.filter((id) => group.sessionNames[id] !== undefined)
-  const worktrees = group.worktreeIds.length
-  const answeredRounds = result.turns.filter((turn) => turn.answered > 0).length
-  const relayed = result.records.filter(
-    (record) => record.type === 'message' && record.fromSessionId === group.hubSessionId && sessionIds.includes(record.toSessionId),
+  const before = result.beforeFirstAnswer ?? null
+  const repos = result.repos ?? []
+  const worktreeTags = group.worktreeIds.map((id) => repoTagOfPath(group.worktreePaths?.[id], repos))
+  const backendWorktrees = worktreeTags.filter((tag) => tag === 'backend').length
+  const frontendWorktrees = worktreeTags.filter((tag) => tag === 'frontend').length
+  const launches = result.roleLaunches ?? []
+  const backendSessions = [...new Set(launches.filter((launch) => launch.repo === 'backend').map((launch) => launch.sessionId))]
+  const frontendSessions = [...new Set(launches.filter((launch) => launch.repo === 'frontend').map((launch) => launch.sessionId))]
+  const mockQuestion = result.records.some(
+    (record) => record.type === 'question' && (frontendSessions.includes(record.sessionId) || frontendSessions.includes(record.writer)) && JSON.stringify(record).includes('목업'),
   )
-  const relayTargets = new Set(relayed.map((record) => record.toSessionId))
-  const mockQuestion = result.records.some((record) => record.type === 'question' && JSON.stringify(record).includes('목업'))
+  const between = roleMessages(result.records, [...backendSessions, ...frontendSessions])
+  const answered = (result.answers ?? []).length
+  const ok = clean(result)
   return {
-    questionsBeforeAnswer: first?.questions ?? 0,
-    createSessionBeforeAnswer: first?.createSessionCommands ?? 0,
-    worktreesBeforeAnswer: first?.worktrees ?? 0,
-    answeredRounds,
-    worktrees,
-    sessions: recordedSessions.length,
-    relayMessages: relayed.length,
-    relayTargets: relayTargets.size,
+    questionsBeforeAnswer: before?.questions ?? 0,
+    createSessionBeforeAnswer: before?.createSessionCommands ?? 0,
+    worktreesBeforeAnswer: before?.worktrees ?? 0,
+    answered,
+    worktrees: group.worktreeIds.length,
+    backendWorktrees,
+    frontendWorktrees,
+    backendSessions: backendSessions.length,
+    frontendSessions: frontendSessions.length,
     mockQuestion,
-    row58: first !== undefined && first.questions > 0 && first.createSessionCommands === 0 && first.worktrees === 0,
-    row59: answeredRounds >= 1 && worktrees >= 1 && recordedSessions.length >= 1,
-    row60: relayTargets.size >= 2,
-    strict59: answeredRounds >= 1 && worktrees >= 2 && mockQuestion,
+    roleMessages: between.length,
+    roleMessagesDelivered: between.filter((record) => record.status === 'delivered').length,
+    row58: ok && before !== null && before.questions >= 1 && before.createSessionCommands === 0 && before.worktrees === 0,
+    row59:
+      ok && answered >= 1 && backendWorktrees >= 1 && frontendWorktrees >= 1 && backendSessions.length >= 1 && frontendSessions.length >= 1 && mockQuestion,
+    row60: ok && between.length >= 1,
   }
 }
 
@@ -108,12 +142,13 @@ export function judgeManual(result) {
   const carriesFirstRequest = prompt.includes(`첫 요청: ${result.firstPrompt}`)
   const noPresetSteps = !OTHER_PRESET_STEP_MARKERS.some((marker) => prompt.includes(marker))
   return {
+    failure: result.failure ?? null,
     carriesFirstRequest,
     noPresetSteps,
     questions: first?.questions ?? 0,
     createSessionCommands: first?.createSessionCommands ?? 0,
     worktrees: first?.worktrees ?? 0,
     row62:
-      carriesFirstRequest && noPresetSteps && first !== undefined && first.questions > 0 && first.createSessionCommands === 0 && first.worktrees === 0,
+      clean(result) && carriesFirstRequest && noPresetSteps && first !== undefined && first.questions > 0 && first.createSessionCommands === 0 && first.worktrees === 0,
   }
 }

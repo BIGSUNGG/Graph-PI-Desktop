@@ -1,5 +1,6 @@
 // Loop 프리셋 그룹에서 허브가 6개 loop·워크트리·하위 Goal 을 만들고 통합 기록을 남기는지 실제 모델로 관찰한다(수용기준 61·64).
-// 프로젝트·그룹은 앱 함수로 만들고 허브만 실제 모델이다. 세션은 돌리지 않는다(`scripts/scenario-project.mjs` 미니 펌프). 판정은 `scripts/scenario-judge.mjs`.
+// 프로젝트·그룹은 앱 함수로 만들고 허브만 실제 모델이다. 세션은 돌리지 않는다(`scripts/scenario-project.mjs` 미니 펌프가 허브가 도는 동안 명령·질문을 처리한다).
+// 판정은 `scripts/scenario-judge.mjs`: 행 61 은 loop·워크트리·그룹 세션(create-session) 각 6개 이상, 행 64 는 하위 Goal·연결된 loop 6개 이상(허브의 '다음 항목 배정'은 보지 않는다).
 // 실행: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-loop.mjs (저장소 루트에서, Orca 실행 중)
 import { judgeLoop, summarizeLoop } from './scenario-judge.mjs'
 import { printEvidence, runAndExit, runProjectScenario } from './scenario-project.mjs'
@@ -30,9 +31,9 @@ await runAndExit(async () => {
   printEvidence(result)
   const verdict = judgeLoop(result)
   console.log(
-    `loop-scenario loops=${verdict.loops} goals=${verdict.goals} subGoals=${verdict.subGoals} linkedLoops=${verdict.linkedLoops} worktrees=${verdict.worktrees} records=loop:${verdict.raw.loop},goal:${verdict.raw.goal}`,
+    `loop-scenario loops=${verdict.loops} goals=${verdict.goals} subGoals=${verdict.subGoals} linkedLoops=${verdict.linkedLoops} worktrees=${verdict.worktrees} sessions=${verdict.sessions} records=loop:${verdict.raw.loop},goal:${verdict.raw.goal}`,
   )
   const mark = (ok) => (ok ? 'PASS' : 'FAIL')
-  console.log(`row61(loop 6개·워크트리 6개)=${mark(verdict.row61)} row64(하위 Goal 6개)=${mark(verdict.row64)}`)
+  console.log(`row61(loop·워크트리·세션 6개)=${mark(verdict.row61)} row64(하위 Goal 6개)=${mark(verdict.row64)}`)
   return verdict.row61 && verdict.row64
 })
