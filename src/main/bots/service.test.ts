@@ -7,6 +7,7 @@ import {
   createBotsService,
   planSend,
   projectDeliveryText,
+  senderNoticeText,
   type BotsServiceDeps,
   type TargetState,
 } from './service.ts';
@@ -209,6 +210,25 @@ function agentSay(id: string, from: string, to: string, body = '본문'): AgentM
   };
 }
 
+/** 보낸 세션이 받을 실패 알림의 기대 줄. `names` 는 보낸 세션을 뺀 참가자 이름이다. */
+const noticeFor = (senderId: string, toName: string, reason: string, names: string[], body = '본문'): string =>
+  senderNoticeText({ projectId: 'p1', cliPath: 'C:/App/cli.ts', senderId, toName, reason, names, body });
+
+/** console.error 를 모아 두고 돌려준다. 알림 실패 로그가 테스트 출력을 어지럽히지 않게 한다. */
+async function captureErrors(run: () => Promise<void>): Promise<unknown[][]> {
+  const original = console.error;
+  const calls: unknown[][] = [];
+  console.error = (...args: unknown[]) => {
+    calls.push(args);
+  };
+  try {
+    await run();
+  } finally {
+    console.error = original;
+  }
+  return calls;
+}
+
 test('deliver: 사용자에게 가는 말은 바로 전달됨으로 정리한다(터미널 없음)', async () => {
   const h = harness([agentSay('a1', 'bot-1', '사용자')]);
   await createBotsService(h.deps).deliver('p1');
@@ -218,7 +238,11 @@ test('deliver: 사용자에게 가는 말은 바로 전달됨으로 정리한다
 test('deliver: 참가자에 없는 이름은 `받는 이름을 찾을 수 없습니다: <이름>` 으로 실패한다', async () => {
   const h = harness([agentSay('a1', 'bot-1', '없는그룹/허브')]);
   await createBotsService(h.deps).deliver('p1');
-  assert.deepEqual(h.log, ['append a1 failed (받는 이름을 찾을 수 없습니다: 없는그룹/허브)']);
+  assert.deepEqual(h.log, [
+    'append a1 failed (받는 이름을 찾을 수 없습니다: 없는그룹/허브)',
+    // 에이전트(Bot)가 보낸 메시지라 보낸 세션에 알린다(AX-12). 알림 형식은 `senderNoticeText` 테스트가 고정한다.
+    `send t-bot: ${noticeFor('bot-1', '없는그룹/허브', '받는 이름을 찾을 수 없습니다: 없는그룹/허브', ['로그인/허브', '로그인/구현자', '사용자'])}`,
+  ]);
 });
 
 test('deliver: 에이전트 say 는 보낸 이름과 답장 명령을 붙여 보낸다', async () => {
@@ -261,7 +285,10 @@ test('deliver: 받는 쪽이 이름인 옛 기록·하네스 CLI 기록도 전�
 test('deliver: 받는 세션이 사라져 못 찾으면 실패 사유에 id 대신 저장된 이름을 쓴다(결정 48)', async () => {
   const h = harness([{ ...agentSay('a1', 'bot-1', 'gone-uuid'), toName: '없어진/허브' }]);
   await createBotsService(h.deps).deliver('p1');
-  assert.deepEqual(h.log, ['append a1 failed (받는 이름을 찾을 수 없습니다: 없어진/허브)']);
+  assert.deepEqual(h.log, [
+    'append a1 failed (받는 이름을 찾을 수 없습니다: 없어진/허브)',
+    `send t-bot: ${noticeFor('bot-1', '없어진/허브', '받는 이름을 찾을 수 없습니다: 없어진/허브', ['로그인/허브', '로그인/구현자', '사용자'])}`,
+  ]);
   assert.equal(h.records.get('a1')?.toSessionId, 'gone-uuid');
   assert.equal(h.records.get('a1')?.toName, '없어진/허브');
 });
@@ -270,7 +297,12 @@ test('deliver: 본문이 문자열이 아닌 손상 레코드만 실패로 정�
   const bad = { ...agentSay('a1', 'bot-1', '사용자'), body: 7 as unknown as string };
   const h = harness([bad, agentSay('a2', 'bot-1', '사용자')]);
   await createBotsService(h.deps).deliver('p1');
-  assert.deepEqual(h.log, ['append a1 failed (메시지 본문(body)이 문자열이 아닙니다)', 'append a2 delivered']);
+  assert.deepEqual(h.log, [
+    'append a1 failed (메시지 본문(body)이 문자열이 아닙니다)',
+    // 문자열이 아닌 본문은 `String(body)` 로 알림에 담는다.
+    `send t-bot: ${noticeFor('bot-1', '사용자', '메시지 본문(body)이 문자열이 아닙니다', ['로그인/허브', '로그인/구현자', '사용자'], '7')}`,
+    'append a2 delivered',
+  ]);
 });
 
 test('deliver: 한 메시지에서 던져도 그 메시지만 실패로 정리한다', async () => {
@@ -278,7 +310,8 @@ test('deliver: 한 메시지에서 던져도 그 메시지만 실패로 정리�
   h.deps.sendPrompt = async () => {
     throw new Error('pty 가 죽었습니다');
   };
-  await createBotsService(h.deps).deliver('p1');
+  // 보낸 세션(허브)에 알리려는 전송도 같은 pty 예외로 실패한다 — 로그만 남기고 다음 메시지로 간다(AX-12).
+  await captureErrors(() => createBotsService(h.deps).deliver('p1'));
   assert.deepEqual(h.log, ['append a1 failed (pty 가 죽었습니다)', 'append a2 delivered']);
 });
 
@@ -293,13 +326,7 @@ test('deliver: 결과 기록이 한 건 실패해도 나머지 메시지는 계�
     }
     await append(id, record);
   };
-  const originalError = console.error;
-  console.error = () => undefined;
-  try {
-    await createBotsService(h.deps).deliver('p1');
-  } finally {
-    console.error = originalError;
-  }
+  await captureErrors(() => createBotsService(h.deps).deliver('p1'));
   assert.deepEqual(h.log, ['append a2 delivered']);
   assert.equal(h.records.get('a1')?.status, 'pending');
 });
@@ -324,6 +351,135 @@ test('deliver: 같은 프로젝트의 동시 호출은 차례로 돌아 같은 �
   const service = createBotsService(h.deps);
   await Promise.all([service.deliver('p1'), service.deliver('p1'), service.deliver('p1')]);
   assert.equal(h.log.filter((line) => line.startsWith('send ')).length, 1);
+});
+
+test('senderNoticeText: 받는 이름·사유·보낼 수 있는 이름·다시 보내기 명령·보낸 본문을 한 줄로 담고 줄바꿈을 접는다(AX-12)', () => {
+  const text = senderNoticeText({
+    projectId: 'p1',
+    cliPath: 'C:/App/cli.ts',
+    senderId: 'hub-1',
+    toName: '없는\n이름',
+    reason: '받는 이름을 찾을 수 없습니다: 없는\n이름',
+    names: ['Bot', '로그인/구현자', '사용자'],
+    body: '첫째\n둘째',
+  });
+  assert.equal(
+    text,
+    '[전달 실패] 받는 이름: 없는 이름 — 사유: 받는 이름을 찾을 수 없습니다: 없는 이름 — 보낼 수 있는 이름: Bot, 로그인/구현자, 사용자 — ' +
+      '다시 보내기: node "C:/App/cli.ts" say --project "p1" --session "hub-1" --to "<이름>" --text "<내용>" — 보낸 본문: 「첫째 둘째」',
+  );
+  assert.ok(!/[\r\n]/.test(text));
+});
+
+test('deliver: 에이전트가 없는 이름으로 보낸 메시지는 실패를 기록한 뒤 보낸 세션에 사유와 참가자 이름 목록을 알린다(AX-12)', async () => {
+  const h = harness([agentSay('a1', 'hub-1', '없는이름', '진행 상황')]);
+  await createBotsService(h.deps).deliver('p1');
+  assert.deepEqual(h.log, [
+    'append a1 failed (받는 이름을 찾을 수 없습니다: 없는이름)',
+    'send t-hub: [전달 실패] 받는 이름: 없는이름 — 사유: 받는 이름을 찾을 수 없습니다: 없는이름 — 보낼 수 있는 이름: Bot, 로그인/구현자, 사용자 — ' +
+      '다시 보내기: node "C:/App/cli.ts" say --project "p1" --session "hub-1" --to "<이름>" --text "<내용>" — 보낸 본문: 「진행 상황」',
+  ]);
+  assert.equal(h.records.size, 1, '알림은 메시지 기록으로 남기지 않는다');
+});
+
+test('deliver: 보낸 세션이 꺼져 있으면 같은 세션으로 재개해 실패를 알린다(AX-12, 기존 전달 규칙)', async () => {
+  const h = harness([agentSay('a1', 'impl-1', '없는이름')]);
+  await createBotsService(h.deps).deliver('p1');
+  assert.deepEqual(h.log, [
+    'append a1 failed (받는 이름을 찾을 수 없습니다: 없는이름)',
+    `resume impl-1 C:/wt/login: ${noticeFor('impl-1', '없는이름', '받는 이름을 찾을 수 없습니다: 없는이름', ['Bot', '로그인/허브', '사용자'])}`,
+  ]);
+});
+
+test('deliver: 사용자가 보낸 글의 실패에는 알림이 없다(입력창·방에만 보인다)', async () => {
+  const h = harness([agentSay('a1', '사용자', '없는이름')]);
+  await createBotsService(h.deps).deliver('p1');
+  assert.deepEqual(h.log, ['append a1 failed (받는 이름을 찾을 수 없습니다: 없는이름)']);
+
+  const sent = harness();
+  sent.sendResult.value = { ok: false, error: '터미널이 닫혔습니다' };
+  const result = await createBotsService(sent.deps).send({ projectId: 'p1', text: '안녕' });
+  assert.deepEqual(result, { ok: false, error: '전달하지 못했습니다: 터미널이 닫혔습니다' });
+  assert.deepEqual(sent.log, ['append m1 pending', 'send t-bot: 안녕', 'append m1 failed (터미널이 닫혔습니다)']);
+});
+
+test('deliver: 방에서 풀리지 않는 보낸 쪽(없어진 세션)에는 알릴 곳이 없어 알리지 않는다', async () => {
+  const h = harness([agentSay('a1', 'gone-session', '없는이름')]);
+  await createBotsService(h.deps).deliver('p1');
+  assert.deepEqual(h.log, ['append a1 failed (받는 이름을 찾을 수 없습니다: 없는이름)']);
+});
+
+test('deliver: 받는 쪽 터미널 전송 실패도 보낸 세션에 알리고 받는 이름은 참가자의 현재 이름이다(AX-12)', async () => {
+  const h = harness([agentSay('a1', 'hub-1', 'bot-1', '진행 상황')]);
+  h.deps.sendPrompt = async (terminalId, text) => {
+    h.log.push(`send ${terminalId}: ${text}`);
+    return terminalId === 't-bot' ? { ok: false, error: '터미널이 닫혔습니다' } : ok<void>(undefined);
+  };
+  await createBotsService(h.deps).deliver('p1');
+  assert.equal(h.log.length, 3);
+  assert.ok(h.log[0]?.startsWith('send t-bot: [에이전트 메시지]'));
+  assert.equal(h.log[1], 'append a1 failed (터미널이 닫혔습니다)');
+  assert.equal(h.log[2], `send t-hub: ${noticeFor('hub-1', 'Bot', '터미널이 닫혔습니다', ['Bot', '로그인/구현자', '사용자'], '진행 상황')}`);
+});
+
+test('deliver: 같은 배치에서 꺼진 참가자는 한 번만 재개하고 이어서 오는 전송은 재개한 터미널로 보낸다(AX-12)', async () => {
+  // 꺼진 봇이 받는 메시지(a1)와 봇이 보낸 실패 메시지의 알림(a2): 메시지로 재개한 봇에게 알림은 재개 터미널로 간다.
+  const first = harness([agentSay('a1', 'hub-1', 'Bot', '시작'), agentSay('a2', 'bot-1', '없는이름', '보고')]);
+  first.states.set('bot-1', { terminalId: null, session: { state: 'idle' }, cwd: 'C:/ws/p' });
+  await createBotsService(first.deps).deliver('p1');
+  assert.equal(first.log.filter((line) => line.startsWith('resume ')).length, 1);
+  assert.deepEqual(
+    first.log.map((line) => line.split(': ')[0]),
+    ['resume bot-1 C:/ws/p', 'append a1 delivered', 'append a2 failed (받는 이름을 찾을 수 없습니다', 'send t-new'],
+  );
+  assert.ok(first.log[3]?.startsWith('send t-new: [전달 실패] 받는 이름: 없는이름'));
+
+  // 반대 순서: 알림으로 재개한 봇이 같은 배치에서 받는 메시지는 재개 터미널로 간다.
+  const second = harness([agentSay('a1', 'bot-1', '없는이름', '보고'), agentSay('a2', 'hub-1', 'Bot', '시작')]);
+  second.states.set('bot-1', { terminalId: null, session: { state: 'idle' }, cwd: 'C:/ws/p' });
+  await createBotsService(second.deps).deliver('p1');
+  assert.equal(second.log.filter((line) => line.startsWith('resume ')).length, 1);
+  assert.deepEqual(
+    second.log.map((line) => line.split(': ')[0]),
+    ['append a1 failed (받는 이름을 찾을 수 없습니다', 'resume bot-1 C:/ws/p', 'send t-new', 'append a2 delivered'],
+  );
+  assert.equal(second.records.get('a2')?.status, 'delivered');
+});
+
+test('deliver: 알림 전송이 실패하거나 던져도 로그만 남기고 나머지 메시지는 계속 처리한다(재시도 없음)', async () => {
+  for (const mode of ['fail', 'throw'] as const) {
+    const h = harness([agentSay('a1', 'hub-1', '없는이름'), agentSay('a2', 'bot-1', '사용자')]);
+    let attempts = 0;
+    h.deps.sendPrompt = async () => {
+      attempts += 1;
+      if (mode === 'throw') throw new Error('pty 가 죽었습니다');
+      return { ok: false, error: '터미널이 닫혔습니다' };
+    };
+    const errors = await captureErrors(() => createBotsService(h.deps).deliver('p1'));
+    assert.deepEqual(h.log, ['append a1 failed (받는 이름을 찾을 수 없습니다: 없는이름)', 'append a2 delivered'], mode);
+    assert.equal(attempts, 1, `${mode}: 알림은 한 번만 시도한다`);
+    assert.equal(errors.length, 1, mode);
+    assert.equal(errors[0]?.[0], '[bots:deliver] 보낸 세션에 실패를 알리지 못했습니다', mode);
+  }
+});
+
+test('deliver: 결과 기록이 실패하면 알리지 않고, 다음 주기에 기록이 성공하면 한 번만 알린다(AX-12)', async () => {
+  const h = harness([agentSay('a1', 'hub-1', '없는이름')]);
+  const append = h.deps.append;
+  let broken = true;
+  h.deps.append = async (id, record) => {
+    if (broken) throw new Error('디스크가 가득 찼습니다');
+    await append(id, record);
+  };
+  const service = createBotsService(h.deps);
+  await captureErrors(() => service.deliver('p1'));
+  assert.equal(h.log.length, 0, '기록 실패 뒤에는 알림도 없다');
+  assert.equal(h.records.get('a1')?.status, 'pending');
+
+  broken = false;
+  await service.deliver('p1');
+  assert.equal(h.log.filter((line) => line.startsWith('send ')).length, 1);
+  assert.equal(h.records.get('a1')?.status, 'failed');
 });
 
 test('room: 프로젝트가 없으면 오류, 있으면 방을 돌려준다', async () => {

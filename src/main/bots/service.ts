@@ -80,6 +80,28 @@ export function projectDeliveryText(input: { projectId: string; cliPath: string;
   );
 }
 
+/**
+ * 에이전트가 보낸 프로젝트 메시지가 전달에 실패했을 때 보낸 세션에 돌려주는 한 줄(AX-12).
+ * 사유·보낼 수 있는 이름·다시 보내는 명령·보낸 본문을 한 번에 담아 보낸 쪽이 원인을 찾으러 다니지 않게 한다.
+ * `names` 는 보낸 세션 자신을 뺀 참가자 이름이다. `<이름>`·`<내용>` 은 보낸 쪽이 채우는 자리표시다.
+ */
+export function senderNoticeText(input: {
+  projectId: string;
+  cliPath: string;
+  senderId: string;
+  toName: string;
+  reason: string;
+  names: readonly string[];
+  body: string;
+}): string {
+  return (
+    `[전달 실패] 받는 이름: ${oneLine(input.toName)} — 사유: ${oneLine(input.reason)} — ` +
+    `보낼 수 있는 이름: ${input.names.map(oneLine).join(', ')} — ` +
+    `다시 보내기: node "${oneLine(input.cliPath)}" say --project "${oneLine(input.projectId)}" --session "${oneLine(input.senderId)}" ` +
+    `--to "<이름>" --text "<내용>" — 보낸 본문: 「${oneLine(input.body)}」`
+  );
+}
+
 export type BotsServiceDeps = {
   project(projectId: string): { id: string; name: string; deleting: unknown } | null;
   orcaReachable(): boolean;
@@ -155,12 +177,22 @@ function senderName(participants: readonly RoomParticipant[], raw: string): stri
 export function createBotsService(deps: BotsServiceDeps): BotsService {
   const serial = createSerial();
 
-  /** 받는 쪽 상태를 읽어 터미널로 보내거나 같은 세션으로 재개해 전달한다. */
+  /**
+   * 받는 쪽 상태를 읽어 터미널로 보내거나 같은 세션으로 재개해 전달한다.
+   * `resumedTerminals`(참가자 id → 재개로 받은 터미널)는 한 배치 안에서 이미 재개한 참가자를 다시 재개하지 않으려는 맵이다 —
+   * 같은 배치에서 꺼진 세션이 메시지와 실패 알림을 함께 받아도 Pi 프로세스는 하나다.
+   */
   const transmit = async (
     projectId: string,
     target: RoomParticipant,
     text: string,
+    resumedTerminals: Map<string, string>,
   ): Promise<{ failure: string | null; resumed: boolean }> => {
+    const known = resumedTerminals.get(target.id);
+    if (known !== undefined) {
+      const sent = await deps.sendPrompt(known, text);
+      return { failure: sent.ok ? null : sent.error, resumed: false };
+    }
     const plan = planSend(await deps.targetState(projectId, target));
     if (plan.action === 'fail') return { failure: plan.reason, resumed: false };
     if (plan.action === 'deliver') {
@@ -168,6 +200,7 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
       return { failure: sent.ok ? null : sent.error, resumed: false };
     }
     const resumed = await deps.resume(projectId, target, plan.cwd, text);
+    if (resumed.ok) resumedTerminals.set(target.id, resumed.result.terminalId);
     return { failure: resumed.ok ? null : resumed.error, resumed: true };
   };
 
@@ -176,6 +209,7 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
     projectId: string,
     room: BotsRoomView,
     message: AgentMessageRecord,
+    resumedTerminals: Map<string, string>,
   ): Promise<{ failure: string | null; resumed: boolean }> => {
     if (typeof message.body !== 'string') return { failure: '메시지 본문(body)이 문자열이 아닙니다', resumed: false };
     const target = participantFor(room.participants, String(message.toSessionId));
@@ -194,7 +228,39 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
           body: message.body,
         });
 
-    return transmit(projectId, target, text);
+    return transmit(projectId, target, text, resumedTerminals);
+  };
+
+  /**
+   * 에이전트가 보낸 메시지가 실패했을 때 보낸 세션에 알린다(AX-12). 사용자 글(`ROOM_USER`)과 방에서 못 푸는 보낸 쪽은 알리지 않는다.
+   * 알림은 메시지 기록으로 남기지 않고 한 번만 시도한다 — 실패·예외는 로그만 남기고 배치를 계속한다.
+   */
+  const notifySender = async (
+    projectId: string,
+    room: BotsRoomView,
+    message: AgentMessageRecord,
+    failure: string,
+    resumedTerminals: Map<string, string>,
+  ): Promise<void> => {
+    if (message.fromSessionId === ROOM_USER) return;
+    const from = String(message.fromSessionId);
+    const sender = participantFor(room.participants, from);
+    if (sender === null || sender.kind === 'user') return;
+    try {
+      const text = senderNoticeText({
+        projectId,
+        cliPath: deps.cliPath(),
+        senderId: sender.id,
+        toName: participantFor(room.participants, String(message.toSessionId))?.name ?? message.toName ?? String(message.toSessionId),
+        reason: failure,
+        names: room.participants.filter((p) => p.id !== sender.id).map((p) => p.name),
+        body: String(message.body),
+      });
+      const { failure: noticeFailure } = await transmit(projectId, sender, text, resumedTerminals);
+      if (noticeFailure !== null) console.error('[bots:deliver] 보낸 세션에 실패를 알리지 못했습니다', noticeFailure);
+    } catch (error) {
+      console.error('[bots:deliver] 보낸 세션에 실패를 알리지 못했습니다', error);
+    }
   };
 
   const deliverNow = async (projectId: string): Promise<void> => {
@@ -207,11 +273,12 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
     if (room === null) return;
 
     let seq = nextSeq(snapshot);
+    const resumedTerminals = new Map<string, string>(); // 이 배치에서 이미 재개한 참가자: 메시지와 알림이 둘 다 가도 한 번만 재개한다
     for (const message of pending) {
       const at = deps.now();
       let outcome: { failure: string | null; resumed: boolean };
       try {
-        outcome = await deliverOne(projectId, room, message);
+        outcome = await deliverOne(projectId, room, message, resumedTerminals);
       } catch (error) {
         // 한 메시지의 예외가 배치를 멈추지 않게 그 메시지만 실패로 정리하고 다음으로 간다.
         outcome = { failure: error instanceof Error ? error.message : String(error), resumed: false };
@@ -222,8 +289,11 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
         await deps.append(projectId, { ...record, ...storedRecipient(room.participants, String(message.toSessionId), message.toName) });
       } catch (error) {
         // 기록 한 건이 실패해도 나머지 메시지는 계속 전달한다. 이 메시지는 pending 으로 남아 다음 주기에 다시 시도된다(검토 L-6).
+        // 알림도 하지 않는다: 다음 주기의 처리가 알린다(둘 다 알리면 두 번 간다).
         console.error('[bots:deliver] 전달 결과를 기록하지 못했습니다', error);
+        continue;
       }
+      if (outcome.failure !== null) await notifySender(projectId, room, message, outcome.failure, resumedTerminals);
     }
   };
 
@@ -284,7 +354,7 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
       if (target === null) return NO_SESSION_MESSAGE;
       if (!deps.orcaReachable()) return ORCA_REQUIRED_SEND_MESSAGE;
       try {
-        return (await transmit(projectId, target, text)).failure;
+        return (await transmit(projectId, target, text, new Map())).failure;
       } catch (error) {
         return error instanceof Error ? error.message : String(error);
       }
