@@ -235,10 +235,9 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
   - 받는 쪽이 `사용자`이면 전달할 터미널이 없다. 프로젝트 그룹·봇의 메시지는 앱이 바로 `delivered`로 정리한다(방에서 보인다). 지금 `deliverMessages`(`ipc.ts:143`)는 받는 세션이 없으면 `failed`로 정리하므로 이 분기를 먼저 넣는다. `프로젝트 없음` 그룹은 방이 없어 이 분기를 타지 않는다. 받는 세션이 없으므로 지금처럼 `failed`로 정리하고, `프로젝트 없음` 그룹의 지시문에는 `say --to 사용자` 규칙을 넣지 않는다(검토 L6).
   - 받는 쪽이 세션이면 지금처럼 `planDelivery` + `deliveryText`(보낸 이름과 답장 명령 포함, AX-09)로 보낸다. 프로젝트 범위 메시지는 같은 로직을 `deliverProjectMessages(projectId)`가 처리하며 답장 명령은 `say --project … --session <받는 세션 id> --to "<보낸 이름>"`이다.
 - 프로젝트 범위의 `--to` 이름은 앱이 해석한다. 앱이 받는 쪽을 처리해 결과를 남길 때 `toSessionId`를 그 참가자의 세션 id로 바꿔 쓴다(`recordedSessionId`, 결정 40; 사용자와 세션이 아직 없는 자리표시 참가자는 이름 그대로). 이름이 참가자 목록에 없으면 메시지를 `failed`(`받는 이름을 찾을 수 없습니다: <이름>`)로 정리하고 보낸 쪽은 `show`로 읽는다. 세션 id로 바꿔 쓸 때는 그 시점의 표시 이름도 `toName`에 함께 남긴다(결정 48, 그룹이 지워지거나 옮겨져 id를 못 풀 때 방이 저장된 이름을 보인다).
-- 에이전트가 보낸 프로젝트 메시지(`fromSessionId !== ROOM_USER`)가 어떤 이유로든 실패하면(없는 이름·받는 세션 삭제·터미널 전송 실패·재개 실패·본문 손상·예외) 보낸 세션에 알린다(AX-12). 문구 형식은 [[30-specs/SPEC-bots]] 오류 표에만 쓴다.
-  - `deliverNow`가 실패 결과를 `deps.append`로 기록하고, 기록이 성공한 **뒤에만** `notifySender`를 부른다. 기록이 실패하면 메시지가 `pending`으로 남아 다음 주기에 다시 처리되므로 알림도 그때 한 번만 간다.
-  - 보낸 쪽은 방 참가자 중 `kind !== 'user'`로 풀릴 때만 알린다(못 풀면 보낼 곳이 없다). 사용자가 방에서 보낸 글(`ROOM_USER`)의 실패는 알리지 않는다(입력창·방에만 보임). 알림은 `senderNoticeText`로 한 줄을 만들어 기존 `transmit`으로 보낸다(꺼져 있으면 `planSend`대로 재개). 메시지 기록으로 남기지 않고, 실패·예외는 `console.error('[bots:deliver] 보낸 세션에 실패를 알리지 못했습니다', …)`만 하고 재시도 없이 배치를 계속한다.
-  - 배치 재개 맵: `deliverNow`가 배치마다 `Map<참가자 id, 재개로 받은 터미널 id>`를 하나 만들어 메시지 전달(`deliverOne`)과 알림(`notifySender`)에 넘긴다. `transmit`은 맵에 있는 참가자에게 `planSend` 대신 그 터미널로 `sendPrompt`하고, 재개에 성공하면 `resume` 결과의 `terminalId`를 맵에 넣는다. 같은 배치에서 꺼진 봇이 메시지와 알림을 함께 받아도 Pi 프로세스가 둘이 되지 않는다(그룹 경로 `deliverBatch`의 `known`과 같은 취지). `tell`은 단발이라 새 빈 맵을 쓴다.
+- 에이전트가 보낸 프로젝트 메시지의 전달 실패는 보낸 세션에 알린다(AX-12). 알림 대상·실패 종류·문구·알림 실패 처리는 [[30-specs/SPEC-bots]] `상태·오류 처리` 표에만 쓴다. 구현 흐름:
+  - `deliverNow` → 실패 결과를 `deps.append` 로 기록 → 기록이 성공한 뒤에만 `notifySender` → `senderNoticeText` 가 만든 한 줄을 기존 `transmit` 으로 보낸다(꺼져 있으면 `planSend` 대로 재개). 기록이 실패하면 `continue` 로 알리지 않고, 메시지가 `pending` 으로 남아 다음 주기에 다시 처리될 때 알린다.
+  - 배치 재개 맵: `deliverNow` 가 배치마다 `Map<참가자 id, 재개로 받은 터미널 id>` 를 하나 만들어 메시지 전달(`deliverOne`)과 알림(`notifySender`)에 넘긴다. `transmit` 은 맵에 있는 참가자에게 `planSend` 대신 그 터미널로 `sendPrompt` 하고, 재개에 성공하면 `resume` 결과의 `terminalId` 를 맵에 넣는다. 단위 테스트(가짜 의존, `src/main/bots/service.test.ts`) 기준으로는 같은 배치에서 꺼진 봇이 메시지와 알림을 함께 받아도 재개가 한 번이다(그룹 경로 `deliverBatch` 의 `known` 과 같은 취지). 실제 Orca·Pi 에서는 확인하지 않았다. `tell` 은 단발이라 새 빈 맵을 쓴다.
   - 그룹 범위(`say --group`, `src/main/pi/deliver.ts` `deliverBatch`)는 이 알림을 하지 않는다(범위 밖 관측: [[90-reference/ux-ax-audit]] `범위 밖 관측 (AX-12)`).
 
 ### 방 합성 (`buildRoom`)
