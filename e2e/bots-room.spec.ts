@@ -446,13 +446,17 @@ test('다중 선택 답을 보내지 못하면 고른 선택지를 남기고 잠
         if (typeof release === 'function') release()
       })
 
-      await expect(page.locator('#view-bots .status.err').filter({ hasText: '질문을 찾을 수 없습니다' })).toBeVisible()
+      const errorLine = page.locator('#view-bots .status.err').filter({ hasText: '질문을 찾을 수 없습니다' })
+      await expect(errorLine).toBeVisible()
+      await expect(errorLine).toHaveAttribute('role', 'alert')
       // 실패하면 카드와 고른 것이 남고, 잠금만 풀려 다시 보낼 수 있다.
       await expect(card).toBeVisible()
       await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(card.getByRole('button', { name: /^web/ })).toBeEnabled()
       await expect(card.getByRole('button', { name: '답하기 (2)', exact: true })).toBeEnabled()
+      // 잠금이 풀린 뒤 키보드 포커스가 그 질문의 답하기로 돌아온다(보내는 동안 잠긴 버튼은 포커스를 잃는다).
+      await expect(card.getByRole('button', { name: '답하기 (2)', exact: true })).toBeFocused()
       expect(readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')).not.toContain('"status":"answered"')
     },
     (fx) =>
@@ -461,6 +465,161 @@ test('다중 선택 답을 보내지 못하면 고른 선택지를 남기고 잠
         `${JSON.stringify(question({ projectId: 'p1' }, 'q-multi', 4, 'bot-1', options, true))}\n`,
       ),
   )
+})
+
+const MULTI_OPTIONS: QuestionOption[] = [
+  { label: 'web', description: '프런트엔드' },
+  { label: 'api', description: '백엔드' },
+  { label: 'docs', description: '문서' },
+]
+
+/** 인스펙터 카드에 다중 선택 질문 하나를 세우고, 세션 줄이 보이도록 Orca 스냅샷에 그룹 워크트리를 둔다. */
+function seedPanelMultiQuestion(fx: Fixture): void {
+  appendFileSync(join(fx.data, 'groups', 'g1', 'state.jsonl'), `${JSON.stringify(question({ groupId: 'g1' }, 'q-multi', 3, 'impl-1', MULTI_OPTIONS, true))}\n`)
+  writeFileSync(
+    fx.orcaFixture,
+    JSON.stringify({
+      reachable: true,
+      projects: [{ id: 'oA', displayName: 'nimbus', path: join(fx.base, 'repo', 'Nimbus'), repoIds: ['rA'] }],
+      worktrees: [{ id: 'wt-g1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'Nimbus-impl-1'), repoId: 'rA', parentWorktreeId: null }],
+      orchestration: null,
+    }),
+  )
+}
+
+/** 대화 화면에서 그룹 세션을 고른 뒤 보드로 가 인스펙터 카드를 띄운다(수용기준 22 와 같은 길). */
+async function openPanelForImpl(page: Page): Promise<void> {
+  await page.locator('#view-tab-chat').click()
+  await page.locator('.wt-sess-row[data-session="impl-1"]').click()
+  await page.locator('#view-tab-board').click()
+}
+
+test('다중 선택 답은 보내는 중 잠기고 성공하면 카드가 사라진다(AI-06)', async () => {
+  const fx = makeFixture()
+  seedPanelMultiQuestion(fx)
+  const { app, page } = await launch(fx)
+  try {
+    // 성공을 돌려주되 보내는 순간을 붙잡아 두는 핸들러. 실제 기록 대신 요청 본문을 읽는다.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('harness:answer')
+      ipcMain.handle('harness:answer', async (_event, request) => {
+        Object.defineProperty(globalThis, 'ai06Answer', { value: request, configurable: true })
+        await new Promise<void>((resolve) => {
+          Object.defineProperty(globalThis, 'releaseAi06Answer', { value: resolve, configurable: true })
+        })
+        return { ok: true, error: null }
+      })
+    })
+    await openPanelForImpl(page)
+    const card = page.locator('.sup-question[data-question-id="q-multi"]')
+    await expect(card).toBeVisible()
+    await card.getByRole('button', { name: /^docs/ }).click()
+    await card.getByRole('button', { name: /^web/ }).click()
+    await card.getByRole('button', { name: '답하기 (2)', exact: true }).click()
+
+    // 성공 응답이 오기 전에는 카드가 그대로 있고 선택지와 답하기가 잠겨 있다.
+    await expect(card.getByRole('button', { name: /^web/ })).toBeDisabled()
+    await expect(card.getByRole('button', { name: /^docs/ })).toBeDisabled()
+    await expect(card.getByRole('button', { name: '답하기 (2)', exact: true })).toBeDisabled()
+    const request = (await app.evaluate(() => Reflect.get(globalThis, 'ai06Answer'))) as {
+      questionId: string
+      answer: Record<string, string[]>
+    }
+    // 누른 순서(docs → web)가 아니라 카드 순서(web → docs)로 보낸다.
+    expect(request.questionId).toBe('q-multi')
+    expect(request.answer).toEqual({ 저장소: ['web', 'docs'] })
+
+    await app.evaluate(() => {
+      const release = Reflect.get(globalThis, 'releaseAi06Answer')
+      if (typeof release === 'function') release()
+    })
+    await expect(card).toHaveCount(0)
+    await expect(page.locator('#view-board .status.err')).toHaveCount(0)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+})
+
+test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 돌아와도 남는다(AI-06)', async () => {
+  await withApp(
+    async (page, fx, app) => {
+      const card = page.locator('#bots-log .room-q [data-question-id="q-multi"]')
+      const submit = card.getByRole('button', { name: '답하기 (2)', exact: true })
+      await card.getByRole('button', { name: /^web/ }).click()
+      await card.getByRole('button', { name: /^docs/ }).click()
+      // 화면을 옮겼다 돌아와도 같은 질문은 같은 선택을 보인다(카드 컴포넌트 상태였다면 사라진다).
+      await page.locator('#view-tab-board').click()
+      await page.locator('#view-tab-bots').click()
+      await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(submit).toBeEnabled()
+
+      // 보내는 중에 옮겼다 돌아와도 잠금이 남는다.
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('harness:answer')
+        ipcMain.handle('harness:answer', async () => {
+          await new Promise<void>((resolve) => {
+            Object.defineProperty(globalThis, 'releaseAi06Answer', { value: resolve, configurable: true })
+          })
+          return { ok: false, error: '질문을 찾을 수 없습니다' }
+        })
+      })
+      await submit.click()
+      await expect(submit).toBeDisabled()
+      await page.locator('#view-tab-board').click()
+      await page.locator('#view-tab-bots').click()
+      await expect(submit).toBeDisabled()
+      await expect(card.getByRole('button', { name: /^web/ })).toBeDisabled()
+      await expect(card.getByRole('button', { name: /^docs/ })).toBeDisabled()
+
+      // 실패하면 카드와 고른 것을 남기고 잠금만 푼다.
+      await app.evaluate(() => {
+        const release = Reflect.get(globalThis, 'releaseAi06Answer')
+        if (typeof release === 'function') release()
+      })
+      await expect(submit).toBeEnabled()
+      await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
+      expect(readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')).not.toContain('"status":"answered"')
+    },
+    (fx) =>
+      appendFileSync(
+        join(fx.data, 'projects', 'p1', 'state.jsonl'),
+        `${JSON.stringify(question({ projectId: 'p1' }, 'q-multi', 4, 'bot-1', MULTI_OPTIONS, true))}\n`,
+      ),
+  )
+})
+
+test('인스펙터 카드에서 답을 보내지 못하면 오류를 alert 로 알리고 답하기로 포커스를 돌린다(AI-06)', async () => {
+  const fx = makeFixture()
+  seedPanelMultiQuestion(fx)
+  const { app, page } = await launch(fx)
+  try {
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('harness:answer')
+      ipcMain.handle('harness:answer', async () => ({ ok: false, error: '질문을 찾을 수 없습니다' }))
+    })
+    await openPanelForImpl(page)
+    const card = page.locator('.sup-question[data-question-id="q-multi"]')
+    await card.getByRole('button', { name: /^docs/ }).click()
+    await card.getByRole('button', { name: /^web/ }).click()
+    const submit = card.getByRole('button', { name: '답하기 (2)', exact: true })
+    await submit.click()
+
+    // QuestionCards 오류도 BotsView 와 같이 role=alert 로 알린다.
+    const errorLine = page.locator('#view-board .status.err').filter({ hasText: '질문을 찾을 수 없습니다' })
+    await expect(errorLine).toBeVisible()
+    await expect(errorLine).toHaveAttribute('role', 'alert')
+    // 실패하면 카드와 고른 것이 남고, 잠금이 풀린 뒤 포커스가 답하기로 돌아온다.
+    await expect(card).toBeVisible()
+    await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
+    await expect(submit).toBeEnabled()
+    await expect(submit).toBeFocused()
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
 })
 
 test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 갱신된다(수용기준 22)', async () => {

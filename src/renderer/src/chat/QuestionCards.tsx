@@ -6,10 +6,40 @@
  * (b) 채팅 인라인(`variant="inline"`, 목업 `.chat-question`)에 동시에 보여야 한다.
  * 두 변형은 목업 `questionHTML(q, compact)`(mock/index.html:1560-1571)의 두 갈래와 같다.
  */
-import { useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { QuestionItem, QuestionRecord } from '../../../shared/contract/index.ts';
 import { useApp } from '../state/hooks.ts';
 import { readApi } from './MessageStream.tsx';
+
+/**
+ * 질문 카드의 고른 선택지와 보내는 중 잠금. 목업 `state.askSel`(mock/index.html:1790·1810)처럼 카드 컴포넌트가 아니라
+ * 질문 레코드에 붙여 두어, 화면(Bots·보드·채팅)을 옮겼다 돌아와도 같은 질문은 같은 선택을 보인다.
+ * 성공하면 그 레코드의 기록을 지우고, 실패하면 고른 것은 남긴 채 잠금만 푼다.
+ */
+type CardPickState = {
+  picked: Record<number, Record<number, true>>;
+  locked: Record<number, true>;
+};
+const EMPTY_CARD_STATE: CardPickState = { picked: {}, locked: {} };
+const cardStates = new Map<string, CardPickState>();
+const cardListeners = new Set<() => void>();
+function subscribeCardState(listener: () => void): () => void {
+  cardListeners.add(listener);
+  return () => {
+    cardListeners.delete(listener);
+  };
+}
+function cardStateOf(recordId: string): CardPickState {
+  return cardStates.get(recordId) ?? EMPTY_CARD_STATE;
+}
+function setCardState(recordId: string, state: CardPickState): void {
+  cardStates.set(recordId, state);
+  for (const listener of cardListeners) listener();
+}
+function clearCardState(recordId: string): void {
+  if (!cardStates.delete(recordId)) return;
+  for (const listener of cardListeners) listener();
+}
 
 export type QuestionCardsProps = {
   sessionId: string | null;
@@ -22,6 +52,14 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
   const [answered, setAnswered] = useState<Record<string, true>>({});
   const [error, setError] = useState<string | null>(null);
   const variant = props.variant ?? 'inline';
+  // 보내는 도중 화면을 옮기면 이 컴포넌트는 사라진다. 늦게 온 결과로 사라진 컴포넌트에 setState 하지 않는다.
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
 
   /**
    * 선택지 클릭(단일 선택)이나 `답하기`(다중 선택) = 그 질문의 답. 계약 `QuestionItem` 에는 id 가 없어 `header` 를 키로 쓴다
@@ -36,14 +74,16 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
         answer: { [item.header]: labels },
       });
       if (!result.ok) {
-        setError(result.error ?? '답변을 보내지 못했습니다.');
+        if (mounted.current) setError(result.error ?? '답변을 보내지 못했습니다.');
         return false;
       }
-      setError(null);
-      setAnswered((prev) => ({ ...prev, [record.id]: true }));
+      if (mounted.current) {
+        setError(null);
+        setAnswered((prev) => ({ ...prev, [record.id]: true }));
+      }
       return true;
     } catch {
-      setError('답변을 보내지 못했습니다.');
+      if (mounted.current) setError('답변을 보내지 못했습니다.');
       return false;
     }
   };
@@ -65,7 +105,11 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
       {pending.map((record) => (
         <QuestionCardBody key={record.id} record={record} panel={panel} onAnswer={(item, labels) => answer(record, item, labels)} />
       ))}
-      {error === null ? null : <div className="status err">{error}</div>}
+      {error === null ? null : (
+        <div className="status err" role="alert">
+          {error}
+        </div>
+      )}
     </>
   );
 }
@@ -80,34 +124,50 @@ export function QuestionCardBody(props: {
   onAnswer: (item: QuestionItem, labels: string[]) => Promise<boolean>;
 }): ReactElement {
   const { record, panel } = props;
-  // 질문 index 별로 고른 선택지와 보내는 중 잠금을 둔다 — 레코드에 질문이 여럿이어도 서로 섞이지 않는다.
-  const [picked, setPicked] = useState<Record<number, Record<number, true>>>({});
-  const [locked, setLocked] = useState<Record<number, true>>({});
+  // 질문 index 별 고른 선택지·보내는 중 잠금은 레코드 기준 공유 저장소에 있다(레코드에 질문이 여럿이어도 섞이지 않는다).
+  const state = useSyncExternalStore(subscribeCardState, () => cardStateOf(record.id));
+  const focusAfterUnlock = useRef<number | null>(null);
+  const submitButtons = useRef<Record<number, HTMLButtonElement | null>>({});
 
-  const isPicked = (itemIndex: number, optionIndex: number): boolean => picked[itemIndex]?.[optionIndex] === true;
+  // 실패로 잠금이 풀리면 그 질문의 `답하기` 로 포커스를 돌려놓는다(카드가 아직 화면에 있을 때만).
+  useEffect(() => {
+    const index = focusAfterUnlock.current;
+    if (index === null || state.locked[index] === true) return;
+    focusAfterUnlock.current = null;
+    const button = submitButtons.current[index];
+    if (button != null && button.isConnected) button.focus();
+  }, [state]);
+
+  const isPicked = (itemIndex: number, optionIndex: number): boolean => state.picked[itemIndex]?.[optionIndex] === true;
   const toggle = (itemIndex: number, optionIndex: number): void => {
-    setPicked((prev) => {
-      const next = { ...(prev[itemIndex] ?? {}) };
-      if (next[optionIndex] === true) delete next[optionIndex];
-      else next[optionIndex] = true;
-      return { ...prev, [itemIndex]: next };
-    });
+    const current = cardStateOf(record.id);
+    const next = { ...(current.picked[itemIndex] ?? {}) };
+    if (next[optionIndex] === true) delete next[optionIndex];
+    else next[optionIndex] = true;
+    setCardState(record.id, { ...current, picked: { ...current.picked, [itemIndex]: next } });
   };
   const submit = async (item: QuestionItem, itemIndex: number): Promise<void> => {
-    if (locked[itemIndex] === true) return;
+    // 누른 순간의 저장소를 다시 읽는다(다른 화면이 먼저 바꿨을 수 있다).
+    const current = cardStateOf(record.id);
+    if (current.locked[itemIndex] === true) return;
     // 값은 누른 순서가 아니라 카드에 보이는 선택지 순서다.
-    const labels = item.options.filter((_option, optionIndex) => isPicked(itemIndex, optionIndex)).map((option) => option.label);
+    const labels = item.options
+      .filter((_option, optionIndex) => current.picked[itemIndex]?.[optionIndex] === true)
+      .map((option) => option.label);
     if (labels.length === 0) return;
-    setLocked((prev) => ({ ...prev, [itemIndex]: true }));
+    setCardState(record.id, { ...current, locked: { ...current.locked, [itemIndex]: true } });
     const ok = await props.onAnswer(item, labels);
-    // 성공하면 부모가 카드를 지운다. 실패하면 고른 것을 남겨 다시 보낼 수 있게 잠금만 푼다.
-    if (!ok) {
-      setLocked((prev) => {
-        const next = { ...prev };
-        delete next[itemIndex];
-        return next;
-      });
+    if (ok) {
+      clearCardState(record.id);
+      return;
     }
+    // 실패: 고른 것은 남기고 잠금만 풀어 다시 보낼 수 있게 한다. 같은 레코드를 그리는 다른 화면도 함께 풀린다.
+    const after = cardStateOf(record.id);
+    if (after.locked[itemIndex] !== true) return;
+    const locked = { ...after.locked };
+    delete locked[itemIndex];
+    focusAfterUnlock.current = itemIndex;
+    setCardState(record.id, { ...after, locked });
   };
   return (
     <div
@@ -119,7 +179,7 @@ export function QuestionCardBody(props: {
     >
       {record.questions.map((item, index) => {
         const multi = item.multiSelect === true;
-        const sending = multi && locked[index] === true;
+        const sending = multi && state.locked[index] === true;
         const count = multi ? item.options.filter((_option, optionIndex) => isPicked(index, optionIndex)).length : 0;
         return (
           <div key={`${record.id}-${index}`}>
@@ -136,7 +196,7 @@ export function QuestionCardBody(props: {
                     key={`${record.id}-${index}-${option.label}`}
                     type="button"
                     className="q-opt"
-                    aria-pressed={multi ? (on ? 'true' : 'false') : undefined}
+                    aria-pressed={multi ? on : undefined}
                     disabled={sending}
                     onClick={() => {
                       if (multi) toggle(index, optionIndex);
@@ -156,7 +216,15 @@ export function QuestionCardBody(props: {
               })}
             </div>
             {multi ? (
-              <button type="button" className="btn primary q-submit" disabled={sending || count === 0} onClick={() => void submit(item, index)}>
+              <button
+                ref={(element) => {
+                  submitButtons.current[index] = element;
+                }}
+                type="button"
+                className="btn primary q-submit"
+                disabled={sending || count === 0}
+                onClick={() => void submit(item, index)}
+              >
                 답하기{count === 0 ? '' : ` (${count})`}
               </button>
             ) : null}
