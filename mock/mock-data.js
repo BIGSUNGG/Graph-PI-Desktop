@@ -95,7 +95,8 @@ window.MOCK = {
     { id: "q-sec", group: "g-manual", sessionId: "s-sec-audit", status: "pending", createdAt: "13:48", answer: null, answeredAt: null, questions: [{ header: "자격 증명", question: "스테이징 DB 자격 증명을 사용할까요?", multiSelect: false, options: [{ label: "스테이징 사용 (권장)", description: "실제 스키마와 권한을 검사합니다." }, { label: "로컬 픽스처", description: "자격 증명 없이 격리된 픽스처로 검사합니다." }, { label: "건너뛰기", description: "A01을 미검사로 남깁니다." }] }] },
     { id: "q-onb", group: "g-feature", sessionId: "s-onb-api", status: "answered", createdAt: "09:46", answer: "멱등 3회 (권장)", answeredAt: "09:47", questions: [{ header: "API 계약", question: "단계 저장 API의 재시도 정책은 무엇으로 할까요?", multiSelect: false, options: [{ label: "멱등 3회 (권장)", description: "company_id + step_id로 중복을 무시합니다." }, { label: "재시도 없음", description: "클라이언트가 직접 재시도합니다." }] }] },
     { id: "q-perf", group: "g-loop", sessionId: "s-perf-query", status: "pending", createdAt: "11:53", answer: null, answeredAt: null, questions: [{ header: "Loop 종료", question: "p95 목표를 250ms로 유지할까요?", multiSelect: false, options: [{ label: "250ms 유지 (권장)", description: "현재 측정값과 기준을 유지합니다." }, { label: "300ms로 완화", description: "범위를 넓혀 다음 회차를 진행합니다." }] }] },
-    { id: "q-fix", group: "g-fix", sessionId: "s-fix-sec", status: "answered", createdAt: "15:10", answer: "격리 픽스처 사용", answeredAt: "15:12", questions: [{ header: "재현 환경", question: "세션 고정을 어디에서 재현할까요?", multiSelect: false, options: [{ label: "격리 픽스처", description: "운영 데이터 없이 재현합니다." }, { label: "스테이징", description: "실제 쿠키 흐름을 확인합니다." }] }] }
+    { id: "q-fix", group: "g-fix", sessionId: "s-fix-sec", status: "answered", createdAt: "15:10", answer: "격리 픽스처 사용", answeredAt: "15:12", questions: [{ header: "재현 환경", question: "세션 고정을 어디에서 재현할까요?", multiSelect: false, options: [{ label: "격리 픽스처", description: "운영 데이터 없이 재현합니다." }, { label: "스테이징", description: "실제 쿠키 흐름을 확인합니다." }] }] },
+    { id: "q-scope", group: "g-feature", sessionId: "s-onb-web", status: "pending", createdAt: "09:52", answer: null, answeredAt: null, questions: [{ header: "변경 범위", question: "이번 회차에 함께 고칠 저장소를 골라 주세요.", multiSelect: true, options: [{ label: "web", description: "위저드 화면" }, { label: "shared", description: "단계 스키마" }, { label: "worker", description: "가입 확인 메일" }] }] }
   ],
 
   agentMessages: [
@@ -574,6 +575,13 @@ window.MOCK.slug = (function () {
       questions: [{ header: "병합 전 확인", question: "web·api 워크트리에 미커밋 변경이 있습니다. 허브가 커밋한 뒤 병합할까요?", multiSelect: false, options: [
         { label: "커밋 후 병합 (권장)", description: "허브가 변경을 커밋한 다음 봇이 main 에 병합합니다." },
         { label: "지금은 병합하지 않음", description: "워크트리를 그대로 둡니다." }] }]
+    },
+    {
+      id: "bq-repos", project: "p-nimbus", status: "pending", createdAt: "12:04", answer: null, answeredAt: null,
+      questions: [{ header: "대상 저장소", question: "어느 저장소에 적용할까요?", multiSelect: true, options: [
+        { label: "web", description: "프런트엔드" },
+        { label: "api", description: "" },
+        { label: "docs", description: "" }] }]
     }
   ];
 
@@ -605,7 +613,8 @@ window.MOCK.slug = (function () {
       { at: "11:51", via: "create-group", from: "bot", to: "s-perf-hub", text: "API p95를 250ms 아래로 낮춰라. Loop 방식으로 검토 축을 나눠 진행한다." },
       { at: "11:52", msg: "am-3" },
       { at: "11:53", q: "q-perf", by: "s-perf-query" },
-      { at: "11:58", msg: "am-6" }
+      { at: "11:58", msg: "am-6" },
+      { at: "12:04", q: "bq-repos", by: "bot" }
     ],
     // 봇을 시작하지 못한 프로젝트는 방이 비어 있다.
     "p-ops": [],

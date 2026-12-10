@@ -421,6 +421,10 @@
   .room-q .chat-question{margin:2px 0 4px}
   .chat-question.is-answered{border-color:var(--line);background:rgb(255 255 255 / .03)}
   .chat-question .cq-a{font-size:10.5px;color:var(--muted)}
+  .q-opt[aria-pressed="true"]{border-color:var(--amber);background:rgb(212 163 0 / .16)}
+  .q-opt .q-box{margin-right:3px;color:var(--amber)}
+  .q-submit{margin-top:6px;align-self:flex-start}
+  .chat-question .q-submit{height:24px;padding:0 9px;font-size:10.5px}
   .proj{border-bottom:1px solid var(--line)}
   .proj-head{display:flex;align-items:center;gap:6px;width:100%;padding:8px 10px 4px;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:600;text-align:left;cursor:pointer}
   .proj-head:hover,.proj.is-active .proj-head{color:var(--text)}
@@ -818,7 +822,7 @@
     closed: {}, histOpen: {}, orca: true, harnessMissing: location.hash === "#harness-missing", dismissed: {}, loose: looseFromHash(),
     run: M.runs[0].id, worker: M.workers[0].id, query: "", range: "30", results: null, indexed: 0,
     zoom: 1, vx: 0, vy: 0, boardW: 0, boardH: 0, nodePts: [], pan: null, dragMoved: false, _lastGroup: null,
-    inspChatH: 280,
+    inspChatH: 280, askSel: {},
     repo: M.repos[0],
     project: (M.projects[0] || {}).id || null, syncedGroup: null
   };
@@ -1779,17 +1783,50 @@
   function goalPillClass(st) {
     return st === "complete" ? "done" : st === "aborted" ? "failed" : st === "paused" ? "idle" : "running";
   }
+  // 다중 선택: 고른 옵션은 질문 id 별로 모아 두고, 제출할 때 카드에 보이는 순서로 답을 만든다.
+  function askToggle(qid, idx) {
+    var q = findQuestion(qid), qq = q && q.questions[0];
+    if (!qq || qq.multiSelect !== true || q.status !== "pending" || !qq.options[idx]) return false;
+    var sel = state.askSel[qid] || (state.askSel[qid] = {});
+    if (sel[idx]) delete sel[idx]; else sel[idx] = true;
+    return true;
+  }
+  function askSubmit(qid) {
+    var q = findQuestion(qid), qq = q && q.questions[0];
+    if (!qq || qq.multiSelect !== true || q.status !== "pending") return "";
+    var sel = state.askSel[qid] || {};
+    var labels = qq.options.filter(function (o, i) { return sel[i]; }).map(function (o) { return o.label; });
+    if (!labels.length) return "";
+    delete state.askSel[qid];
+    q.status = "answered"; q.answer = labels.join(", "); q.answeredAt = now();
+    var qs = q.sessionId ? byId(M.sessions, q.sessionId) : null;
+    if (qs) { qs.state = "running"; qs.last = now(); }
+    return q.answer;
+  }
   function questionHTML(q, compact) {
     if (!q || !q.questions.length) return "";
     var qq = q.questions[0];
+    var multi = qq.multiSelect === true;
+    var sel = (multi && state.askSel[q.id]) || {};
     var opts = qq.options.map(function (o, i) {
-      return '<button class="q-opt" data-act="ask-answer" data-q="' + esc(q.id) + '" data-opt="' + i + '">'
-        + '<b>' + esc(o.label) + '</b>' + (o.description && o.description.trim() ? ' — ' + esc(o.description) : '') + '</button>';
+      var desc = o.description && o.description.trim() ? ' — ' + esc(o.description) : '';
+      if (!multi) {
+        return '<button class="q-opt" data-act="ask-answer" data-q="' + esc(q.id) + '" data-opt="' + i + '">'
+          + '<b>' + esc(o.label) + '</b>' + desc + '</button>';
+      }
+      var on = !!sel[i];
+      return '<button class="q-opt" data-act="ask-toggle" data-q="' + esc(q.id) + '" data-opt="' + i + '" aria-pressed="' + (on ? "true" : "false") + '">'
+        + '<span class="q-box" aria-hidden="true">' + (on ? "☑" : "☐") + '</span>'
+        + '<b>' + esc(o.label) + '</b>' + desc + '</button>';
     }).join("");
+    var picked = multi ? qq.options.filter(function (o, i) { return sel[i]; }).length : 0;
+    var submit = multi
+      ? '<button class="btn primary q-submit" data-act="ask-submit" data-q="' + esc(q.id) + '"' + (picked ? '' : ' disabled') + '>답하기' + (picked ? ' (' + picked + ')' : '') + '</button>'
+      : '';
     return '<div class="' + (compact ? "chat-question" : "sup-question") + '">'
       + '<div class="' + (compact ? "cq-h" : "q-h") + '">? 에이전트 질문 · ' + esc(qq.header) + '</div>'
-      + '<div class="' + (compact ? "cq-q" : "q-t") + '">' + esc(qq.question) + '</div>'
-      + '<div class="q-opts">' + opts + '</div></div>';
+      + '<div class="' + (compact ? "cq-q" : "q-t") + '">' + esc(qq.question) + (multi ? ' (여러 개 선택)' : '') + '</div>'
+      + '<div class="q-opts">' + opts + '</div>' + submit + '</div>';
   }
 
   function hubActionsOf(gid) {
@@ -2069,6 +2106,16 @@
           renderBoard(); renderChat(); renderInspector();
           return toast("답변 전송 — " + opt.label);
         }
+        if (act === "ask-toggle") {
+          if (askToggle(b.getAttribute("data-q"), parseInt(b.getAttribute("data-opt"), 10))) renderInspector();
+          return;
+        }
+        if (act === "ask-submit") {
+          var sent = askSubmit(b.getAttribute("data-q"));
+          if (!sent) return;
+          renderBoard(); renderChat(); renderInspector();
+          return toast("답변 전송 — " + sent);
+        }
         if (act === "wt-orca") return orcaDialog(state.selected.id);
         if (act === "wt-del") return worktreeDeleteDialog(state.selected.id);
         if (act === "s-rename") return sessionRenameDialog(state.selected.id);
@@ -2217,6 +2264,19 @@
         if (qs) { qs.state = "running"; qs.last = now(); }
         renderChat(); renderBoard(); renderInspector();
         toast("답변 전송 — " + opt.label);
+      };
+    });
+    [].forEach.call($("chat-log").querySelectorAll('[data-act="ask-toggle"]'), function (b) {
+      b.onclick = function () {
+        if (askToggle(b.getAttribute("data-q"), parseInt(b.getAttribute("data-opt"), 10))) renderChat();
+      };
+    });
+    [].forEach.call($("chat-log").querySelectorAll('[data-act="ask-submit"]'), function (b) {
+      b.onclick = function () {
+        var sent = askSubmit(b.getAttribute("data-q"));
+        if (!sent) return;
+        renderChat(); renderBoard(); renderInspector();
+        toast("답변 전송 — " + sent);
       };
     });
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
@@ -3188,6 +3248,19 @@
         // 같은 질문 기록이라 인스펙터 카드와 세션 채팅 인라인 카드도 함께 바뀐다.
         renderBots(); renderSidebar(); renderBoard(); renderChat(); renderInspector();
         toast("답변 전송 — " + opt.label);
+      };
+    });
+    [].forEach.call($("bots-log").querySelectorAll('[data-act="ask-toggle"]'), function (b) {
+      b.onclick = function () {
+        if (askToggle(b.getAttribute("data-q"), parseInt(b.getAttribute("data-opt"), 10))) renderBots();
+      };
+    });
+    [].forEach.call($("bots-log").querySelectorAll('[data-act="ask-submit"]'), function (b) {
+      b.onclick = function () {
+        var sent = askSubmit(b.getAttribute("data-q"));
+        if (!sent) return;
+        renderBots(); renderSidebar(); renderBoard(); renderChat(); renderInspector();
+        toast("답변 전송 — " + sent);
       };
     });
     $("bots-log").scrollTop = $("bots-log").scrollHeight;
