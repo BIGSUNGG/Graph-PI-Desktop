@@ -394,6 +394,12 @@ for (const f of [`id="' + p + '-models-status" role="status"`, `id="' + p + '-mo
 // UX-15 후속 2: 읽는 중·실패 예시로 모델 칸을 다시 그려도 고른 모델을 잃지 않는다(두 대화상자 모두 고른 값을 기억하고 목록이 채워지면 다시 고른다).
 for (const f of [`sel.onchange = function () { mst.chosen = sel.value; };`, `if (!(mst.loading || mst.failed)) sel.value = mst.chosen;`, `var sel = $("dlg-smodel");`, `var sel = $('dlg-wtmodel');`]) if (!js.includes(f)) errs.push('missing UX-15 chosen-model hook ' + f);
 if (js.split('sel.onchange = function () { mst.chosen = sel.value; };').length - 1 !== 2) errs.push('UX-15: both dialogs must remember the chosen model');
+// AI-03: 대화·Bots 방 상태 문구 요소는 하나의 role="status" 이고, 보내는 중 문구는 `보내는 중…` 이다(전송 중… 은 없다).
+if (!html.includes('<span class="status" id="chat-status" role="status">')) errs.push('AI-03: #chat-status needs role="status"');
+if (!html.includes('<span class="status" id="bots-status" role="status">')) errs.push('AI-03: #bots-status needs role="status"');
+if (html.includes('id="bots-status" role="alert"')) errs.push('AI-03: #bots-status must not be role="alert"');
+if (!js.includes('보내는 중…')) errs.push('AI-03: sending text 보내는 중… missing');
+if ((html + js).includes('전송 중…')) errs.push('AI-03: old sending text 전송 중… still present');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
