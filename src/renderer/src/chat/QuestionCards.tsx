@@ -52,14 +52,6 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
   const [answered, setAnswered] = useState<Record<string, true>>({});
   const [error, setError] = useState<string | null>(null);
   const variant = props.variant ?? 'inline';
-  // 보내는 도중 화면을 옮기면 이 컴포넌트는 사라진다. 늦게 온 결과로 사라진 컴포넌트에 setState 하지 않는다.
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
 
   /**
    * 선택지 클릭(단일 선택)이나 `답하기`(다중 선택) = 그 질문의 답. 계약 `QuestionItem` 에는 id 가 없어 `header` 를 키로 쓴다
@@ -74,16 +66,14 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
         answer: { [item.header]: labels },
       });
       if (!result.ok) {
-        if (mounted.current) setError(result.error ?? '답변을 보내지 못했습니다.');
+        setError(result.error ?? '답변을 보내지 못했습니다.');
         return false;
       }
-      if (mounted.current) {
-        setError(null);
-        setAnswered((prev) => ({ ...prev, [record.id]: true }));
-      }
+      setError(null);
+      setAnswered((prev) => ({ ...prev, [record.id]: true }));
       return true;
     } catch {
-      if (mounted.current) setError('답변을 보내지 못했습니다.');
+      setError('답변을 보내지 못했습니다.');
       return false;
     }
   };

@@ -38,14 +38,7 @@ export function BotsView(): ReactElement {
   const [sendError, setSendError] = useState('');
   const [restartError, setRestartError] = useState<string | null>(null);
   const [answerError, setAnswerError] = useState<string | null>(null);
-  // 보내는 도중 화면을 옮기면 이 컴포넌트는 사라진다. 늦게 온 결과로 사라진 컴포넌트에 setState 하지 않는다.
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
+
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
   const pendingCaret = useRef<number | null>(null);
@@ -145,13 +138,13 @@ export function BotsView(): ReactElement {
         ...(entry.groupId === null ? { projectId } : {}),
       });
       if (!result.ok) {
-        if (mounted.current) setAnswerError(result.error ?? '답변을 보내지 못했습니다.');
+        setAnswerError(result.error ?? '답변을 보내지 못했습니다.');
         return false;
       }
-      if (mounted.current) setAnswerError(null);
+      setAnswerError(null);
       return true;
     } catch {
-      if (mounted.current) setAnswerError('답변을 보내지 못했습니다.');
+      setAnswerError('답변을 보내지 못했습니다.');
       return false;
     }
   };
