@@ -396,6 +396,9 @@ test('다중 선택 질문 카드는 여럿을 고른 뒤 답하기로 카드 �
       const answered = page.locator('#bots-log .chat-question.is-answered')
       await expect(answered).toHaveCount(1)
       await expect(answered).toContainText('답: web, docs')
+      // 이 e2e 는 GP_ORCA_BIN 이 없는 파일이라 답은 기록되지만 세션 재개는 실패한다. 그 오류는
+      // 방에서 카드가 답변함으로 바뀐 뒤에도 카드 안에서 보여야 한다(예전에는 방 배너에만 떴다).
+      await expect(answered.getByRole('alert')).toContainText('답은 기록했지만 세션을 이어 가지 못했습니다')
       const latest = readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')
         .trim()
         .split('\n')
@@ -421,10 +424,13 @@ test('다중 선택 답을 보내지 못하면 고른 선택지를 남기고 잠
   ]
   await withApp(
     async (page, fx, app) => {
-      // 실제 파일에 답을 기록하는 대신, 보내는 중 상태를 붙잡아 둔 뒤 실패를 돌려주는 핸들러로 바꾼다.
+      // 실제 파일에 답을 기록하는 대신, 첫 보내기는 붙잡아 두었다 실패하고 둘째 보내기는 성공하는 핸들러로 바꾼다.
       await app.evaluate(({ ipcMain }) => {
         ipcMain.removeHandler('harness:answer')
         ipcMain.handle('harness:answer', async () => {
+          const calls = (Reflect.get(globalThis, 'ai06Calls') as number | undefined) ?? 0
+          Object.defineProperty(globalThis, 'ai06Calls', { value: calls + 1, configurable: true })
+          if (calls > 0) return { ok: true, error: null }
           await new Promise<void>((resolve) => {
             Object.defineProperty(globalThis, 'releaseAi06Answer', { value: resolve, configurable: true })
           })
@@ -446,9 +452,8 @@ test('다중 선택 답을 보내지 못하면 고른 선택지를 남기고 잠
         if (typeof release === 'function') release()
       })
 
-      const errorLine = page.locator('#view-bots .status.err').filter({ hasText: '질문을 찾을 수 없습니다' })
+      const errorLine = card.getByRole('alert').filter({ hasText: '질문을 찾을 수 없습니다' })
       await expect(errorLine).toBeVisible()
-      await expect(errorLine).toHaveAttribute('role', 'alert')
       // 실패하면 카드와 고른 것이 남고, 잠금만 풀려 다시 보낼 수 있다.
       await expect(card).toBeVisible()
       await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
@@ -458,6 +463,14 @@ test('다중 선택 답을 보내지 못하면 고른 선택지를 남기고 잠
       // 잠금이 풀린 뒤 키보드 포커스가 그 질문의 답하기로 돌아온다(보내는 동안 잠긴 버튼은 포커스를 잃는다).
       await expect(card.getByRole('button', { name: '답하기 (2)', exact: true })).toBeFocused()
       expect(readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')).not.toContain('"status":"answered"')
+
+      // 다시 보내면 지난 오류는 지우고 새 응답(성공)을 받는다. 스텁은 기록을 바꾸지 않아 카드는 pending 그대로지만,
+      // 성공했으니 그 레코드의 선택·잠금·오류는 지워져 있어야 한다.
+      await card.getByRole('button', { name: '답하기 (2)', exact: true }).click()
+      await expect(errorLine).toHaveCount(0)
+      await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'false')
+      await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'false')
+      await expect(card.getByRole('button', { name: '답하기', exact: true })).toBeDisabled()
     },
     (fx) =>
       appendFileSync(
@@ -521,6 +534,8 @@ test('다중 선택 답은 보내는 중 잠기고 성공하면 카드가 사라
     await expect(card.getByRole('button', { name: /^web/ })).toBeDisabled()
     await expect(card.getByRole('button', { name: /^docs/ })).toBeDisabled()
     await expect(card.getByRole('button', { name: '답하기 (2)', exact: true })).toBeDisabled()
+    // 핸들러는 요청을 받은 뒤에야 globalThis 에 남기므로, 도착할 때까지 기다렸다 읽는다.
+    await expect.poll(async () => (await app.evaluate(() => Reflect.get(globalThis, 'ai06Answer'))) !== undefined).toBe(true)
     const request = (await app.evaluate(() => Reflect.get(globalThis, 'ai06Answer'))) as {
       questionId: string
       answer: Record<string, string[]>
@@ -535,6 +550,15 @@ test('다중 선택 답은 보내는 중 잠기고 성공하면 카드가 사라
     })
     await expect(card).toHaveCount(0)
     await expect(page.locator('#view-board .status.err')).toHaveCount(0)
+    // 보내는 중 상태(선택·잠금·오류)는 성공하면 레코드에서 지운다. 스텁은 답을 기록하지 않아
+    // 기록은 아직 pending 이므로, 화면을 옮겼다 돌아오면 카드가 다시 붙는다 — 그때 아무것도 남아 있으면 안 된다.
+    await page.locator('#view-tab-chat').click()
+    await page.locator('#view-tab-board').click()
+    await expect(card).toBeVisible()
+    await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'false')
+    await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'false')
+    await expect(card.getByRole('button', { name: '답하기', exact: true })).toBeDisabled()
+    await expect(card.getByRole('alert')).toHaveCount(0)
   } finally {
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })
@@ -573,7 +597,7 @@ test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 �
       await expect(card.getByRole('button', { name: /^web/ })).toBeDisabled()
       await expect(card.getByRole('button', { name: /^docs/ })).toBeDisabled()
 
-      // 실패하면 카드와 고른 것을 남기고 잠금만 푼다.
+      // 실패하면 카드와 고른 것을 남기고 잠금만 푼다. 그리고 실패 오류는 새로 붙은 카드에서 보여 준다.
       await app.evaluate(() => {
         const release = Reflect.get(globalThis, 'releaseAi06Answer')
         if (typeof release === 'function') release()
@@ -581,7 +605,14 @@ test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 �
       await expect(submit).toBeEnabled()
       await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
       expect(readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')).not.toContain('"status":"answered"')
+
+      // 화면을 또 옮겨 새로 붙은 카드도 같은 오류를 보여 준다(오류는 카드 인스턴스가 아니라 질문 레코드에 있다).
+      await page.locator('#view-tab-board').click()
+      await page.locator('#view-tab-bots').click()
+      await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
+      await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
     },
     (fx) =>
       appendFileSync(
@@ -604,11 +635,15 @@ test('인스펙터 카드에서 답을 보내지 못하면 오류를 alert 로 �
     const card = page.locator('.sup-question[data-question-id="q-multi"]')
     await card.getByRole('button', { name: /^docs/ }).click()
     await card.getByRole('button', { name: /^web/ }).click()
+    // 인스펙터에서 고른 선택지도 화면을 옮겼다 돌아와도 남는다(AI-06: 카드가 아니라 질문 레코드가 들고 있다).
+    await page.locator('#view-tab-chat').click()
+    await page.locator('#view-tab-board').click()
+    await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
+    await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
     const submit = card.getByRole('button', { name: '답하기 (2)', exact: true })
     await submit.click()
 
-    // QuestionCards 오류도 BotsView 와 같이 role=alert 로 알린다.
-    const errorLine = page.locator('#view-board .status.err').filter({ hasText: '질문을 찾을 수 없습니다' })
+    const errorLine = card.getByRole('alert').filter({ hasText: '질문을 찾을 수 없습니다' })
     await expect(errorLine).toBeVisible()
     await expect(errorLine).toHaveAttribute('role', 'alert')
     // 실패하면 카드와 고른 것이 남고, 잠금이 풀린 뒤 포커스가 답하기로 돌아온다.
@@ -620,6 +655,63 @@ test('인스펙터 카드에서 답을 보내지 못하면 오류를 alert 로 �
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })
   }
+})
+
+test('단일 선택 답을 보내지 못하면 카드 안 alert 로 알리고 화면을 옮겼다 돌아와도 남는다(AI-06)', async () => {
+  await withApp(async (page, _fx, app) => {
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('harness:answer')
+      ipcMain.handle('harness:answer', async () => ({ ok: false, error: '질문을 찾을 수 없습니다' }))
+    })
+    const card = page.locator('#bots-log .room-q [data-question-id="q1"]')
+    await card.getByRole('button', { name: /api/ }).click()
+    await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
+    await expect(card.getByRole('button', { name: /api/ })).toBeEnabled()
+    // 오류는 카드 인스턴스가 아니라 질문 레코드에 있어, 화면을 옮겼다 돌아와도 같은 카드에 남는다.
+    await page.locator('#view-tab-board').click()
+    await page.locator('#view-tab-bots').click()
+    await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
+  })
+})
+
+test('한 카드의 질문 둘 중 하나가 실패해도 다른 질문의 고른 선택은 남는다(AI-06)', async () => {
+  const batch = {
+    ...(question({ projectId: 'p1' }, 'q-batch', 5, 'bot-1') as Record<string, unknown>),
+    questions: [
+      { header: '저장소', question: '어느 저장소에 만들까요?', multiSelect: true, options: MULTI_OPTIONS },
+      {
+        header: '환경',
+        question: '어느 환경부터 볼까요?',
+        multiSelect: true,
+        options: [
+          { label: 'server', description: '서버' },
+          { label: 'client', description: '화면' },
+        ],
+      },
+    ],
+  }
+  await withApp(
+    async (page, _fx, app) => {
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('harness:answer')
+        ipcMain.handle('harness:answer', async () => ({ ok: false, error: '질문을 찾을 수 없습니다' }))
+      })
+      const card = page.locator('#bots-log .room-q [data-question-id="q-batch"]')
+      await expect(card).toBeVisible()
+      await card.getByRole('button', { name: /^docs/ }).click()
+      await card.getByRole('button', { name: /^client/ }).click()
+      const submits = card.getByRole('button', { name: '답하기 (1)', exact: true })
+      await expect(submits).toHaveCount(2)
+      // 첫 질문만 보낸다. 같은 레코드의 둘째 질문이 고른 것은 지워지면 안 된다.
+      await submits.nth(0).click()
+      await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
+      await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(card.getByRole('button', { name: /^client/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(submits.nth(0)).toBeEnabled()
+      await expect(submits.nth(1)).toBeEnabled()
+    },
+    (fx) => appendFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), `${JSON.stringify(batch)}\n`),
+  )
 })
 
 test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 갱신된다(수용기준 22)', async () => {

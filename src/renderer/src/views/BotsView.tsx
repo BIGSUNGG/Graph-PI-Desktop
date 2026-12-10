@@ -11,7 +11,7 @@ import { DELIVERY_UNKNOWN_REASON, deliveryFailedMessage } from '../../../shared/
 import { ROOM_USER } from '../../../shared/bots/names.ts';
 import type { QuestionItem, RoomEntry } from '../../../shared/contract/index.ts';
 import { clockOf } from '../board/layout.ts';
-import { QuestionCardBody } from '../chat/QuestionCards.tsx';
+import { AnswerError, QuestionCardBody } from '../chat/QuestionCards.tsx';
 import { readApi } from '../chat/MessageStream.tsx';
 import { refMenuKeyAction } from '../chat/refMenuKeys.ts';
 import { openDialog } from '../dialogs/DialogHost.tsx';
@@ -37,7 +37,6 @@ export function BotsView(): ReactElement {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [restartError, setRestartError] = useState<string | null>(null);
-  const [answerError, setAnswerError] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -48,7 +47,6 @@ export function BotsView(): ReactElement {
     setText('');
     setSendError('');
     setRestartError(null);
-    setAnswerError(null);
   }, [projectId]);
 
   // 새 줄이 오면 맨 아래로 — 방은 채팅처럼 최신이 아래다.
@@ -126,10 +124,10 @@ export function BotsView(): ReactElement {
     }
   };
 
-  const answer = async (entry: RoomEntry, item: QuestionItem, labels: string[]): Promise<boolean> => {
-    if (projectId === null || entry.kind !== 'question') return false;
+  const answer = async (entry: RoomEntry, item: QuestionItem, labels: string[]): Promise<string | null> => {
+    if (projectId === null || entry.kind !== 'question') return '답변을 보내지 못했습니다.';
     const client = readApi();
-    if (client === null) return false;
+    if (client === null) return '답변을 보내지 못했습니다.';
     try {
       const result = await client.invoke('harness:answer', {
         questionId: entry.question.id,
@@ -137,15 +135,9 @@ export function BotsView(): ReactElement {
         // 봇의 질문(프로젝트 범위)만 프로젝트 id 로 찾는다. 그룹 허브의 질문은 그룹 범위 기록에 있다.
         ...(entry.groupId === null ? { projectId } : {}),
       });
-      if (!result.ok) {
-        setAnswerError(result.error ?? '답변을 보내지 못했습니다.');
-        return false;
-      }
-      setAnswerError(null);
-      return true;
+      return result.ok ? null : (result.error ?? '답변을 보내지 못했습니다.');
     } catch {
-      setAnswerError('답변을 보내지 못했습니다.');
-      return false;
+      return '답변을 보내지 못했습니다.';
     }
   };
 
@@ -236,11 +228,6 @@ export function BotsView(): ReactElement {
             room.entries.map((entry) => <RoomLine key={entry.id} entry={entry} onAnswer={(item, labels) => answer(entry, item, labels)} />)
           )}
         </div>
-        {answerError === null ? null : (
-          <div className="status err" role="alert">
-            {answerError}
-          </div>
-        )}
         <form
           className="composer"
           id="bots-composer"
@@ -354,7 +341,7 @@ export function BotsView(): ReactElement {
 }
 
 /** 방의 줄 하나. 보낸이 : @받는이 본문 — 모든 층의 대화가 같은 모양이다(결정 14). */
-function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labels: string[]) => Promise<boolean> }): ReactElement {
+function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labels: string[]) => Promise<string | null> }): ReactElement {
   const { entry } = props;
   if (entry.kind === 'question') {
     const record = entry.question;
@@ -377,6 +364,8 @@ function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labe
               답: {answerText(record.answer)}
               {record.answeredAt === null ? '' : ` · ${clockOf(record.answeredAt)}`}
             </div>
+            {/* 답은 기록됐지만 세션 재개가 실패한 경우 — 카드가 답변함으로 바뀌어도 오류를 보여 준다. */}
+            <AnswerError recordId={record.id} />
           </div>
         )}
       </div>

@@ -12,15 +12,17 @@ import { useApp } from '../state/hooks.ts';
 import { readApi } from './MessageStream.tsx';
 
 /**
- * 질문 카드의 고른 선택지와 보내는 중 잠금. 목업 `state.askSel`(mock/index.html:1790·1810)처럼 카드 컴포넌트가 아니라
- * 질문 레코드에 붙여 두어, 화면(Bots·보드·채팅)을 옮겼다 돌아와도 같은 질문은 같은 선택을 보인다.
- * 성공하면 그 레코드의 기록을 지우고, 실패하면 고른 것은 남긴 채 잠금만 푼다.
+ * 질문 카드의 고른 선택지·보내는 중 잠금·보내기 오류. 목업 `state.askSel`(mock/index.html:1790·1810)처럼 카드 컴포넌트가 아니라
+ * 질문 레코드에 붙여 두어, 화면(Bots·보드·채팅)을 옮겼다 돌아와도 같은 질문은 같은 선택과 오류를 보인다.
+ * 성공하면 그 레코드의 기록을 지우고, 실패하면 고른 것과 오류를 남긴 채 잠금만 푼다.
  */
 type CardPickState = {
   picked: Record<number, Record<number, true>>;
   locked: Record<number, true>;
+  /** 질문 index 별 보내기 오류. 카드가 다시 붙어도(다른 화면·답변함 카드) 그 자리에서 보여 준다. */
+  errors: Record<number, string>;
 };
-const EMPTY_CARD_STATE: CardPickState = { picked: {}, locked: {} };
+const EMPTY_CARD_STATE: CardPickState = { picked: {}, locked: {}, errors: {} };
 const cardStates = new Map<string, CardPickState>();
 const cardListeners = new Set<() => void>();
 function subscribeCardState(listener: () => void): () => void {
@@ -50,31 +52,26 @@ export type QuestionCardsProps = {
 export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
   const { harness } = useApp();
   const [answered, setAnswered] = useState<Record<string, true>>({});
-  const [error, setError] = useState<string | null>(null);
   const variant = props.variant ?? 'inline';
 
   /**
    * 선택지 클릭(단일 선택)이나 `답하기`(다중 선택) = 그 질문의 답. 계약 `QuestionItem` 에는 id 가 없어 `header` 를 키로 쓴다
-   * (task 지시의 `{[questionId]: [label]}` 형태). 성공하면 카드를 숨기고 `true`, 실패하면 오류를 남기고 `false` 를 돌려준다.
+   * (task 지시의 `{[questionId]: [label]}` 형태). 성공하면 카드를 숨기고 `null`, 실패하면 카드가 보여 줄 오류 문구를 돌려준다.
+   * 오류는 카드(레코드) 저장소가 들고 있어, 화면을 옮겼다 돌아와 새로 붙은 카드에서도 같은 자리에 보인다.
    */
-  const answer = async (record: QuestionRecord, item: QuestionItem, labels: string[]): Promise<boolean> => {
+  const answer = async (record: QuestionRecord, item: QuestionItem, labels: string[]): Promise<string | null> => {
     const client = readApi();
-    if (client === null) return false;
+    if (client === null) return '답변을 보내지 못했습니다.';
     try {
       const result = await client.invoke('harness:answer', {
         questionId: record.id,
         answer: { [item.header]: labels },
       });
-      if (!result.ok) {
-        setError(result.error ?? '답변을 보내지 못했습니다.');
-        return false;
-      }
-      setError(null);
+      if (!result.ok) return result.error ?? '답변을 보내지 못했습니다.';
       setAnswered((prev) => ({ ...prev, [record.id]: true }));
-      return true;
+      return null;
     } catch {
-      setError('답변을 보내지 못했습니다.');
-      return false;
+      return '답변을 보내지 못했습니다.';
     }
   };
 
@@ -95,11 +92,6 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
       {pending.map((record) => (
         <QuestionCardBody key={record.id} record={record} panel={panel} onAnswer={(item, labels) => answer(record, item, labels)} />
       ))}
-      {error === null ? null : (
-        <div className="status err" role="alert">
-          {error}
-        </div>
-      )}
     </>
   );
 }
@@ -111,7 +103,8 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
 export function QuestionCardBody(props: {
   record: QuestionRecord;
   panel: boolean;
-  onAnswer: (item: QuestionItem, labels: string[]) => Promise<boolean>;
+  /** 성공하면 `null`, 실패하면 카드에 보여 줄 오류 문구. */
+  onAnswer: (item: QuestionItem, labels: string[]) => Promise<string | null>;
 }): ReactElement {
   const { record, panel } = props;
   // 질문 index 별 고른 선택지·보내는 중 잠금은 레코드 기준 공유 저장소에 있다(레코드에 질문이 여럿이어도 섞이지 않는다).
@@ -136,6 +129,24 @@ export function QuestionCardBody(props: {
     else next[optionIndex] = true;
     setCardState(record.id, { ...current, picked: { ...current.picked, [itemIndex]: next } });
   };
+  /** 그 질문 index 의 오류만 남긴다(다른 질문의 오류는 그대로). */
+  const keepError = (itemIndex: number, message: string): void => {
+    const current = cardStateOf(record.id);
+    setCardState(record.id, { ...current, errors: { ...current.errors, [itemIndex]: message } });
+  };
+  /** 단일 선택: 선택지를 누르는 즉시 보낸다. 잠금 없이, 결과만 카드에 남긴다. */
+  const answerOne = async (item: QuestionItem, itemIndex: number, label: string): Promise<void> => {
+    const error = await props.onAnswer(item, [label]);
+    if (error !== null) {
+      keepError(itemIndex, error);
+      return;
+    }
+    const current = cardStateOf(record.id);
+    if (current.errors[itemIndex] === undefined) return;
+    const errors = { ...current.errors };
+    delete errors[itemIndex];
+    setCardState(record.id, { ...current, errors });
+  };
   const submit = async (item: QuestionItem, itemIndex: number): Promise<void> => {
     // 누른 순간의 저장소를 다시 읽는다(다른 화면이 먼저 바꿨을 수 있다).
     const current = cardStateOf(record.id);
@@ -145,19 +156,22 @@ export function QuestionCardBody(props: {
       .filter((_option, optionIndex) => current.picked[itemIndex]?.[optionIndex] === true)
       .map((option) => option.label);
     if (labels.length === 0) return;
-    setCardState(record.id, { ...current, locked: { ...current.locked, [itemIndex]: true } });
-    const ok = await props.onAnswer(item, labels);
-    if (ok) {
+    // 다시 보내기 시작하면 그 질문의 지난 오류는 지운다.
+    const errors = { ...current.errors };
+    delete errors[itemIndex];
+    setCardState(record.id, { ...current, locked: { ...current.locked, [itemIndex]: true }, errors });
+    const error = await props.onAnswer(item, labels);
+    if (error === null) {
       clearCardState(record.id);
       return;
     }
-    // 실패: 고른 것은 남기고 잠금만 풀어 다시 보낼 수 있게 한다. 같은 레코드를 그리는 다른 화면도 함께 풀린다.
+    // 실패: 고른 것과 오류는 남기고 잠금만 풀어 다시 보낼 수 있게 한다. 같은 레코드를 그리는 다른 화면도 함께 풀린다.
     const after = cardStateOf(record.id);
     if (after.locked[itemIndex] !== true) return;
     const locked = { ...after.locked };
     delete locked[itemIndex];
     focusAfterUnlock.current = itemIndex;
-    setCardState(record.id, { ...after, locked });
+    setCardState(record.id, { ...after, locked, errors: { ...after.errors, [itemIndex]: error } });
   };
   return (
     <div
@@ -190,7 +204,7 @@ export function QuestionCardBody(props: {
                     disabled={sending}
                     onClick={() => {
                       if (multi) toggle(index, optionIndex);
-                      else void props.onAnswer(item, [option.label]);
+                      else void answerOne(item, index, option.label);
                     }}
                   >
                     {multi ? (
@@ -221,6 +235,25 @@ export function QuestionCardBody(props: {
           </div>
         );
       })}
+      {Object.entries(state.errors).map(([itemIndex, message]) => (
+        <div key={itemIndex} className="status err" role="alert">
+          {message}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 질문 레코드에 남은 보내기 오류. 대기 카드는 `QuestionCardBody` 가, 이미 답변함으로 바뀐 레코드는 Bots 방이 이걸로 보여 준다
+ * (재개 실패처럼 답은 기록됐지만 오류가 남은 경우 카드가 바뀌어도 사용자가 알 수 있어야 한다).
+ */
+export function AnswerError(props: { recordId: string }): ReactElement | null {
+  const errors = useSyncExternalStore(subscribeCardState, () => cardStateOf(props.recordId).errors);
+  const message = Object.values(errors)[0] ?? null;
+  return message === null ? null : (
+    <div className="status err" role="alert">
+      {message}
     </div>
   );
 }
