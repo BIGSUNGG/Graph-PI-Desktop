@@ -3350,7 +3350,10 @@
     if (r.error) return fail(r.error);
     if (!r.body) return;
     if (p.deleting) return fail("프로젝트를 삭제하는 중입니다.");
-    if (r.key === "bot" && p.bot === "failed") return fail("전달하지 못했습니다: 받는 세션이 없습니다");
+    if (r.key === "bot" && p.bot === "failed") {
+      $("bots-input").value = "";
+      return fail("전달하지 못했습니다: 받는 세션이 없습니다");
+    }
     $("bots-input").value = "";
     hideBotsMenu();
     setSendState("room", pid, { text: "보내는 중…", kind: "", locked: true });
