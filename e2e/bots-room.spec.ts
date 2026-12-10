@@ -671,6 +671,23 @@ test('단일 선택 답을 보내지 못하면 카드 안 alert 로 알리고 �
     await page.locator('#view-tab-board').click()
     await page.locator('#view-tab-bots').click()
     await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
+    // 다시 보내기 시작하면 지난 오류는 바로 사라지고(다중 선택과 같다), 실패하면 다시 남는다.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('harness:answer')
+      ipcMain.handle('harness:answer', async () => {
+        await new Promise<void>((resolve) => {
+          Object.defineProperty(globalThis, 'releaseAi06Answer', { value: resolve, configurable: true })
+        })
+        return { ok: false, error: '질문을 찾을 수 없습니다' }
+      })
+    })
+    await card.getByRole('button', { name: /api/ }).click()
+    await expect(card.getByRole('alert')).toHaveCount(0)
+    await app.evaluate(() => {
+      const release = Reflect.get(globalThis, 'releaseAi06Answer')
+      if (typeof release === 'function') release()
+    })
+    await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
   })
 })
 

@@ -134,18 +134,20 @@ export function QuestionCardBody(props: {
     const current = cardStateOf(record.id);
     setCardState(record.id, { ...current, errors: { ...current.errors, [itemIndex]: message } });
   };
-  /** 단일 선택: 선택지를 누르는 즉시 보낸다. 잠금 없이, 결과만 카드에 남긴다. */
-  const answerOne = async (item: QuestionItem, itemIndex: number, label: string): Promise<void> => {
-    const error = await props.onAnswer(item, [label]);
-    if (error !== null) {
-      keepError(itemIndex, error);
-      return;
-    }
+  /** 그 질문 index 의 오류만 지운다(다른 질문의 오류는 그대로). 다시 보내기 시작하거나 성공할 때 쓴다. */
+  const dropError = (itemIndex: number): void => {
     const current = cardStateOf(record.id);
     if (current.errors[itemIndex] === undefined) return;
     const errors = { ...current.errors };
     delete errors[itemIndex];
     setCardState(record.id, { ...current, errors });
+  };
+  /** 단일 선택: 선택지를 누르는 즉시 보낸다. 잠금 없이, 결과만 카드에 남긴다. */
+  const answerOne = async (item: QuestionItem, itemIndex: number, label: string): Promise<void> => {
+    // 다시 보내기 시작하면 그 질문의 지난 오류는 지운다(다중 선택 submit 과 같다).
+    dropError(itemIndex);
+    const error = await props.onAnswer(item, [label]);
+    if (error !== null) keepError(itemIndex, error);
   };
   const submit = async (item: QuestionItem, itemIndex: number): Promise<void> => {
     // 누른 순간의 저장소를 다시 읽는다(다른 화면이 먼저 바꿨을 수 있다).
@@ -157,9 +159,9 @@ export function QuestionCardBody(props: {
       .map((option) => option.label);
     if (labels.length === 0) return;
     // 다시 보내기 시작하면 그 질문의 지난 오류는 지운다.
-    const errors = { ...current.errors };
-    delete errors[itemIndex];
-    setCardState(record.id, { ...current, locked: { ...current.locked, [itemIndex]: true }, errors });
+    dropError(itemIndex);
+    const startable = cardStateOf(record.id);
+    setCardState(record.id, { ...startable, locked: { ...startable.locked, [itemIndex]: true } });
     const error = await props.onAnswer(item, labels);
     if (error === null) {
       clearCardState(record.id);
