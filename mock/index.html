@@ -824,8 +824,12 @@
     zoom: 1, vx: 0, vy: 0, boardW: 0, boardH: 0, nodePts: [], pan: null, dragMoved: false, _lastGroup: null,
     inspChatH: 280, askSel: {},
     repo: M.repos[0],
-    project: (M.projects[0] || {}).id || null, syncedGroup: null
+    project: (M.projects[0] || {}).id || null, syncedGroup: null,
+    // 보낸 세션·프로젝트별 전송 상태(문구·class·잠금). 화면이 아니라 보낸 곳에 묶여 화면을 옮겨도 남는다(AI-03 리뷰).
+    send: { chat: {}, room: {} }
   };
+  function sendStateOf(kind, id) { return state.send[kind][id] || { text: "", kind: "", locked: false }; }
+  function setSendState(kind, id, next) { state.send[kind][id] = next; }
 
   function pill(st) {
     return '<span class="pill ' + st + '"><span class="d"></span>' + esc(STATE_LABEL[st] || st) + "</span>";
@@ -2282,15 +2286,17 @@
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
 
     var ro = !state.orca || s.removed;
+    var send = sendStateOf("chat", s.id);
     $("chat-input").disabled = ro;
-    $("chat-send").disabled = ro || chatSending === s.id;
+    $("chat-send").disabled = ro || send.locked;
     $("chat-input").placeholder = s.removed
       ? "삭제된 세션 — 기록만 표시합니다"
       : state.orca
         ? "프롬프트를 입력하세요 (Enter 전송 · Shift+Enter 줄바꿈)"
         : "Orca 연결 없음 — 프롬프트를 보낼 수 없습니다";
-    $("chat-status").textContent = "";
-    $("chat-status").className = "status";
+    // 상태는 이 세션이 보낸 전송의 것이다. 다른 세션으로 옮기면 그 세션의 상태(보통 빈 문구)가 보인다.
+    $("chat-status").textContent = send.text;
+    $("chat-status").className = send.kind ? "status " + send.kind : "status";
   }
 
   function toolParts(text) {
@@ -2363,13 +2369,13 @@
     if (list.length) list[list.length - 1].classList.add("is-new");
   }
 
-  var chatSending = null; // 보내는 동안 #chat-send 를 잠근 세션
   function sendPrompt(text, after) {
     var s = byId(M.sessions, state.chat);
     if (!s || s.removed) return;
-    if (!M.messages[s.id]) M.messages[s.id] = [];
-    M.messages[s.id].push({ role: "user", at: now(), text: text });
-    chatSending = s.id;
+    var sid = s.id;
+    if (!M.messages[sid]) M.messages[sid] = [];
+    M.messages[sid].push({ role: "user", at: now(), text: text });
+    setSendState("chat", sid, { text: "보내는 중…", kind: "", locked: true });
     renderChat();
     markNew();
     if (after) after();
@@ -2378,21 +2384,12 @@
     setHTML(typing, '<details class="think" open><summary><span class="brain">✳</span><span class="think-label">Thinking...</span><span class="think-at">' + esc(now()) + '</span><span class="chev">›</span></summary><div class="think-body"><div class="dots"><i></i><i></i><i></i></div></div></details>');
     $("chat-log").appendChild(typing);
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
-    var st = $("chat-status");
-    st.textContent = "보내는 중…";
-    st.className = "status";
     setTimeout(function () {
-      if (chatSending === s.id) chatSending = null;
-      if (state.chat !== s.id) {
-        var cur = byId(M.sessions, state.chat);
-        $("chat-send").disabled = !state.orca || !cur || cur.removed || chatSending === state.chat;
-        return;
-      }
-      M.messages[s.id].push({ role: "assistant", at: now(), thinkFor: 3, think: "요청을 읽고 목업 응답을 만들었습니다.", text: "목업 응답입니다. 실제 앱에서는 PTY로 전달되고 세션 파일에 user 레코드가 추가됩니다." });
-      renderChat(); markNew();
-      // renderChat 이 상태 문구를 비우므로 전달 문구는 그 뒤에 쓴다.
-      st.textContent = "전달됨 · 터미널 입력 대기";
-      st.className = "status ok";
+      // 보낸 세션에 결과를 남긴다. 보는 중이 아니어도 버리지 않는다 — 돌아오면 결과가 보인다.
+      M.messages[sid].push({ role: "assistant", at: now(), thinkFor: 3, think: "요청을 읽고 목업 응답을 만들었습니다.", text: "목업 응답입니다. 실제 앱에서는 PTY로 전달되고 세션 파일에 user 레코드가 추가됩니다." });
+      setSendState("chat", sid, { text: "전달됨 · 터미널 입력 대기", kind: "ok", locked: false });
+      if (state.view === "chat" && state.chat === sid) { renderChat(); markNew(); }
+      else if (byId(M.sessions, state.chat)) { renderChat(); }
       if (after) after();
     }, 1000);
   }
@@ -3273,7 +3270,11 @@
     });
     $("bots-log").scrollTop = $("bots-log").scrollHeight;
     var ro = !state.orca || !!p.deleting;
-    input.disabled = ro; $("bots-send").disabled = ro || botsSending === p.id;
+    var send = sendStateOf("room", p.id);
+    input.disabled = ro; $("bots-send").disabled = ro || send.locked;
+    // 상태는 이 프로젝트가 보낸 전송의 것이다. 다른 프로젝트로 옮기면 그 프로젝트의 상태가 보인다.
+    $("bots-status").textContent = send.text;
+    $("bots-status").className = send.kind ? "status " + send.kind : "status";
     input.placeholder = p.deleting ? "프로젝트를 삭제하는 중입니다."
       : !state.orca ? "Orca 연결이 없어 프롬프트를 보낼 수 없습니다"
       : "@로 받는 이름을 고르세요. 생략하면 @Bot 으로 보냅니다 (Enter 전송 · Shift+Enter 줄바꿈)";
@@ -3336,32 +3337,29 @@
     ta.focus();
   }
 
-  var botsSending = null; // 보내는 동안 #bots-send 를 잠근 프로젝트
   function sendRoom() {
-    var st = $("bots-status"), p = projectOf(state.project);
-    var r = parseRoomInput($("bots-input").value);
-    function fail(msg) { st.textContent = msg; st.className = "status err"; }
+    var p = projectOf(state.project);
     if (!p || !state.orca) return;
-    if (botsSending === p.id) return;
+    var pid = p.id;
+    var r = parseRoomInput($("bots-input").value);
+    function fail(msg) {
+      setSendState("room", pid, { text: msg, kind: "err", locked: false });
+      if (state.view === "bots" && state.project === pid) renderBots();
+    }
+    if (sendStateOf("room", pid).locked) return;
     if (r.error) return fail(r.error);
     if (!r.body) return;
     if (p.deleting) return fail("프로젝트를 삭제하는 중입니다.");
     if (r.key === "bot" && p.bot === "failed") return fail("전달하지 못했습니다: 받는 세션이 없습니다");
     $("bots-input").value = "";
     hideBotsMenu();
-    var pid = p.id;
-    botsSending = pid;
-    st.textContent = "보내는 중…"; st.className = "status";
-    $("bots-send").disabled = true;
+    setSendState("room", pid, { text: "보내는 중…", kind: "", locked: true });
+    if (state.view === "bots" && state.project === pid) renderBots();
     setTimeout(function () {
-      if (botsSending === pid) botsSending = null;
       M.room[pid].push({ at: now(), from: "user", to: r.key, text: r.body });
-      st.textContent = ""; st.className = "status";
+      setSendState("room", pid, { text: "", kind: "", locked: false });
       if (state.view === "bots" && state.project === pid) renderBots();
-      else {
-        var cur = projectOf(state.project);
-        $("bots-send").disabled = !state.orca || !cur || !!cur.deleting;
-      }
+      else if (projectOf(state.project)) { renderBots(); }
     }, 600);
     setTimeout(function () {
       M.room[pid].push({ at: now(), from: r.key, to: "user", text: r.key === "bot" ? "확인했습니다. 필요한 그룹을 확인하고 허브에 전달하겠습니다." : "확인했습니다. 작업에 반영합니다." });

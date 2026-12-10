@@ -14,6 +14,7 @@ import { tokenAtCursor, tokenizeRefs } from '../../../shared/refs/tokenize.ts';
 import { useSelectedGroup, useSessions, useVisibleWorktrees } from '../state/hooks.ts';
 import { isExternalSession } from '../state/selectors.ts';
 import { readApi } from './MessageStream.tsx';
+import { chatSendStatus, useSendStatus } from './send-status.ts';
 import { refMenuKeyAction } from './refMenuKeys.ts';
 
 /** 참조 종류의 한국어 표기. 목업 메뉴의 `프로젝트`·`브랜치`·`파일 참조` 어휘를 따른다. */
@@ -47,10 +48,6 @@ function newWorktreeName(token: RefToken, candidates: readonly RefCandidate[]): 
   return exists ? null : head;
 }
 
-type Status = { text: string; kind: '' | 'ok' | 'err' };
-
-const EMPTY_STATUS: Status = { text: '', kind: '' };
-
 export function Composer(props: {
   sessionId: string | null;
   groupId: string | null;
@@ -67,8 +64,9 @@ export function Composer(props: {
   const [candidates, setCandidates] = useState<RefCandidate[]>([]);
   /** 검증 결과와 그 결과를 만든 본문. 본문이 바뀌면 결과는 버린다. */
   const [checked, setChecked] = useState<{ source: string; validation: RefValidation } | null>(null);
-  const [status, setStatus] = useState<Status>(EMPTY_STATUS);
-  const [sending, setSending] = useState(false);
+  /** 지금 보고 있는 세션. 전송 결과가 도착했을 때 그 세션의 입력만 정리한다. */
+  const viewingSessionId = useRef(props.sessionId);
+  const sendStatus = useSendStatus(chatSendStatus, props.sessionId);
   /** 팝업의 생성 항목을 처리하는 동안. 연타로 워크트리를 두 번 만들지 않는다. */
   const [creating, setCreating] = useState(false);
   /** 같은 렌더의 연속 클릭을 막는 잠금. `creating` 상태보다 먼저 걸린다. */
@@ -82,6 +80,11 @@ export function Composer(props: {
   const [nav, setNav] = useState<{ key: string; index: number }>({ key: '', index: 0 });
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingCursor = useRef<number | null>(null);
+  const sending = sendStatus.locked;
+
+  useEffect(() => {
+    viewingSessionId.current = props.sessionId;
+  }, [props.sessionId]);
 
   // 수용기준 11: 선택된 그룹의 워크트리 경로에 없는 cwd 의 세션은 외부다. ChatView 를 고치지 않고
   // 여기서 스스로 판정한다(호출부가 `external` 을 주면 그 값을 우선한다).
@@ -205,15 +208,17 @@ export function Composer(props: {
    */
   const createWorktree = async (token: RefToken): Promise<void> => {
     const groupId = props.groupId;
+    const sessionId = props.sessionId;
     const client = readApi();
     const handle = newWorktreeName(token, candidates);
-    if (groupId === null || client === null || handle === null || creatingRef.current) return;
+    if (groupId === null || sessionId === null || client === null || handle === null || creatingRef.current) return;
     creatingRef.current = true;
     setCreating(true);
     try {
       const result = await client.invoke('refs:create', { groupId, kind: 'worktree', handle });
       if (result.candidate === null) {
-        setStatus({
+        chatSendStatus.set(sessionId, {
+          ...chatSendStatus.get(sessionId),
           text: result.error ?? '워크트리를 만들지 못했습니다. 다시 시도해 주세요.',
           kind: 'err',
         });
@@ -222,9 +227,17 @@ export function Composer(props: {
       replaceToken(token, result.candidate.handle);
       // 만들어진 이름으로 다시 입력할 때 같은 이름을 또 만들자고 하지 않는다.
       setDismissedHead(result.candidate.handle);
-      setStatus({ text: `워크트리 생성 — @${result.candidate.handle}`, kind: 'ok' });
+      chatSendStatus.set(sessionId, {
+        ...chatSendStatus.get(sessionId),
+        text: `워크트리 생성 — @${result.candidate.handle}`,
+        kind: 'ok',
+      });
     } catch {
-      setStatus({ text: '워크트리를 만들지 못했습니다. 다시 시도해 주세요.', kind: 'err' });
+      chatSendStatus.set(sessionId, {
+        ...chatSendStatus.get(sessionId),
+        text: '워크트리를 만들지 못했습니다. 다시 시도해 주세요.',
+        kind: 'err',
+      });
     } finally {
       creatingRef.current = false;
       setCreating(false);
@@ -237,10 +250,11 @@ export function Composer(props: {
     if (sessionId === null || external || body === '' || sending) return;
     const client = readApi();
     if (client === null) return;
+    // 같은 렌더에서 Enter 가 두 번 처리돼도 저장소의 잠금이 먼저 막는다.
+    if (chatSendStatus.get(sessionId).locked) return;
 
     const live = tokenizeRefs(body);
-    setSending(true);
-    setStatus({ text: '보내는 중…', kind: '' });
+    chatSendStatus.set(sessionId, { text: '보내는 중…', kind: '', locked: true });
     try {
       if (live.length > 0 && groupId !== null) {
         // 방금 읽은 검증이 이 본문의 것이면 그대로 쓰고, 아니면 전송 직전에 다시 확인한다.
@@ -251,9 +265,10 @@ export function Composer(props: {
           setChecked({ source: body, validation });
         }
         if (!validation.ok) {
-          setStatus({
+          chatSendStatus.set(sessionId, {
             text: '해석하지 못한 참조가 있습니다. 참조를 확인한 뒤 전송해 주세요.',
             kind: 'err',
+            locked: false,
           });
           return;
         }
@@ -261,19 +276,26 @@ export function Composer(props: {
 
       const result = await client.invoke('pi:send', { sessionId, text: body });
       if (!result.ok) {
-        setStatus({ text: result.error ?? '전송하지 못했습니다.', kind: 'err' });
+        chatSendStatus.set(sessionId, {
+          text: result.error ?? '전송하지 못했습니다.',
+          kind: 'err',
+          locked: false,
+        });
         return;
       }
-      setText('');
-      setChecked(null);
-      setDismissedHead(null);
-      setCursor(0);
-      setStatus({ text: '전달됨 · 터미널 입력 대기', kind: 'ok' });
-      props.onSent();
+      if (viewingSessionId.current === sessionId) {
+        setText('');
+        setChecked(null);
+        setDismissedHead(null);
+        setCursor(0);
+        props.onSent();
+      }
+      chatSendStatus.set(sessionId, { text: '전달됨 · 터미널 입력 대기', kind: 'ok', locked: false });
     } catch {
-      setStatus({ text: '전송하지 못했습니다.', kind: 'err' });
+      chatSendStatus.set(sessionId, { text: '전송하지 못했습니다.', kind: 'err', locked: false });
     } finally {
-      setSending(false);
+      const current = chatSendStatus.get(sessionId);
+      if (current.locked) chatSendStatus.set(sessionId, { ...current, locked: false });
     }
   };
 
@@ -522,8 +544,8 @@ export function Composer(props: {
       {external ? <div className="hint">외부 세션에는 보낼 수 없습니다</div> : null}
 
       <div className="composer-foot">
-        <span className={status.kind === '' ? 'status' : `status ${status.kind}`} role="status">
-          {status.text}
+        <span className={sendStatus.kind === '' ? 'status' : `status ${sendStatus.kind}`} role="status">
+          {sendStatus.text}
         </span>
         <button className="btn primary" type="submit" disabled={disabled || body === '' || sending}>
           전송

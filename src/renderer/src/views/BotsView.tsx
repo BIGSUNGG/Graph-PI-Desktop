@@ -14,6 +14,7 @@ import { clockOf } from '../board/layout.ts';
 import { AnswerError, QuestionCardBody } from '../chat/QuestionCards.tsx';
 import { readApi } from '../chat/MessageStream.tsx';
 import { refMenuKeyAction } from '../chat/refMenuKeys.ts';
+import { roomSendStatus, useSendStatus } from '../chat/send-status.ts';
 import { openDialog } from '../dialogs/DialogHost.tsx';
 import { useApp } from '../state/hooks.ts';
 import { botBanner, botPill, composerPlaceholder, roleSessionCount, selectedProjectId } from '../state/projects.ts';
@@ -34,19 +35,24 @@ export function BotsView(): ReactElement {
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState('');
   const [restartError, setRestartError] = useState<string | null>(null);
+  const sendStatus = useSendStatus(roomSendStatus, projectId);
+  const sending = sendStatus.locked;
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
   const pendingCaret = useRef<number | null>(null);
+  /** 지금 보고 있는 프로젝트. 전송 결과가 도착했을 때 그 방의 입력만 정리한다. */
+  const viewingProjectId = useRef(projectId);
 
-  // 프로젝트를 바꾸면 쓰던 입력·오류는 그 방의 것이 아니다.
+  // 프로젝트를 바꾸면 쓰던 입력은 그 방의 것이 아니다. 전송 상태·오류는 보낸 프로젝트에 남는다.
   useEffect(() => {
     setText('');
-    setSendError('');
     setRestartError(null);
+  }, [projectId]);
+
+  useEffect(() => {
+    viewingProjectId.current = projectId;
   }, [projectId]);
 
   // 새 줄이 오면 맨 아래로 — 방은 채팅처럼 최신이 아래다.
@@ -91,24 +97,28 @@ export function BotsView(): ReactElement {
   };
 
   const submit = async (): Promise<void> => {
-    if (projectId === null || readOnly || sending || text.trim() === '') return;
+    const sentProjectId = projectId;
+    if (sentProjectId === null || readOnly || sending || text.trim() === '') return;
     const client = readApi();
     if (client === null) return;
-    setSending(true);
+    // 같은 렌더에서 Enter 가 두 번 처리돼도 저장소의 잠금이 먼저 막는다.
+    if (roomSendStatus.get(sentProjectId).locked) return;
+    roomSendStatus.set(sentProjectId, { text: '보내는 중…', kind: '', locked: true });
     try {
-      const result = await client.invoke('bots:send', { projectId, text });
+      const result = await client.invoke('bots:send', { projectId: sentProjectId, text });
       if (result.ok) {
-        setText('');
-        setSendError('');
+        if (viewingProjectId.current === sentProjectId) setText('');
+        roomSendStatus.set(sentProjectId, { text: '', kind: '', locked: false });
         return;
       }
       const message = result.error ?? '전송하지 못했습니다.';
-      setSendError(message);
-      if (!keepsDraft(message)) setText('');
+      if (!keepsDraft(message) && viewingProjectId.current === sentProjectId) setText('');
+      roomSendStatus.set(sentProjectId, { text: message, kind: 'err', locked: false });
     } catch {
-      setSendError('전송하지 못했습니다.');
+      roomSendStatus.set(sentProjectId, { text: '전송하지 못했습니다.', kind: 'err', locked: false });
     } finally {
-      setSending(false);
+      const current = roomSendStatus.get(sentProjectId);
+      if (current.locked) roomSendStatus.set(sentProjectId, { ...current, locked: false });
     }
   };
 
@@ -328,11 +338,11 @@ export function BotsView(): ReactElement {
           />
           <div className="composer-foot">
             <span
-              className={sending || sendError === '' ? 'status' : 'status err'}
+              className={sendStatus.kind === '' ? 'status' : `status ${sendStatus.kind}`}
               id="bots-status"
               role="status"
             >
-              {sending ? '보내는 중…' : sendError}
+              {sendStatus.text}
             </span>
             <button className="btn primary" type="submit" id="bots-send" disabled={readOnly || sending || text.trim() === ''}>
               전송

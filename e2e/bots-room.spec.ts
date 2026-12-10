@@ -195,6 +195,15 @@ async function launch(fx: Fixture): Promise<{ app: ElectronApplication; page: Pa
   return { app, page }
 }
 
+async function releaseGate(app: ElectronApplication, key: string): Promise<void> {
+  await expect.poll(async () => await app.evaluate((_electron, name) => typeof Reflect.get(globalThis, name), key)).toBe('function')
+  await app.evaluate((_electron, name) => {
+    const resolve = Reflect.get(globalThis, name) as (() => void) | undefined
+    Object.defineProperty(globalThis, name, { value: undefined, configurable: true })
+    resolve?.()
+  }, key)
+}
+
 async function withApp(run: (page: Page, fx: Fixture, app: ElectronApplication) => Promise<void>, seed?: (fx: Fixture) => void): Promise<void> {
   const fx = makeFixture()
   seed?.(fx)
@@ -893,6 +902,71 @@ test('Bots 방도 보내는 중과 결과를 role=status 로 알리고 전송 �
     await expect(status).toHaveClass('status err')
     await expect(input).toHaveValue('@Bot 다시')
     await expect(send).toBeEnabled()
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+})
+
+test('보내는 중에 다른 프로젝트로 옮겨도 그 방은 잠기지 않고 초안이 남는다(AI-03)', async () => {
+  const fx = makeFixture()
+  const { app, page } = await launch(fx)
+  try {
+    // 첫 보내기는 성공, 둘째는 실패를 돌려주되 각 보내는 순간을 붙잡아 둔다.
+    await app.evaluate(({ ipcMain }) => {
+      let calls = 0
+      ipcMain.removeHandler('bots:send')
+      ipcMain.handle('bots:send', async () => {
+        calls += 1
+        const call = calls
+        await new Promise<void>((resolve) => {
+          Object.defineProperty(globalThis, `releaseAi03Room${String(call)}`, { value: resolve, configurable: true })
+        })
+        return call === 1
+          ? { ok: true }
+          : { ok: false, error: '받는 이름을 찾을 수 없습니다. @ 뒤에서 참가자를 고르세요.' }
+      })
+    })
+    const input = page.locator('#bots-input')
+    const status = page.locator('#bots-status')
+    const send = page.locator('#bots-send')
+    const p1 = page.locator('.proj-head[data-proj="p1"]')
+    const p2 = page.locator('.proj-head[data-proj="p2"]')
+
+    // 성공: P1 이 보내는 중에 P2 로 옮겨 초안을 적는다.
+    await input.fill('@Bot 첫 번째')
+    await send.click()
+    await expect(status).toHaveText('보내는 중…')
+    await expect(send).toBeDisabled()
+    await p2.click()
+    await expect(page.locator('#bots-who')).toHaveText('Zeta')
+    await expect(status).toHaveText('')
+    const draft = 'Zeta 에 남는 초안'
+    await input.fill(draft)
+    await expect(send).toBeEnabled()
+
+    await releaseGate(app, 'releaseAi03Room1')
+    // P2 는 보낸 프로젝트가 아니므로 성공 결과가 와도 잠금·문구가 붙지 않고 초안도 지워지지 않는다.
+    // (옛 코드는 성공 즉시 입력을 비워 버튼이 비활성이 된다.)
+    await expect(send).not.toBeDisabled({ timeout: 2_000 })
+    await expect(input).toHaveValue(draft)
+    await expect(status).toHaveText('')
+    await p1.click()
+    await expect(page.locator('#bots-who')).toHaveText('Nimbus')
+    await expect(status).toHaveText('')
+
+    // 실패: P1 이 보내는 중에 P2 로 옮겼다가 P1 으로 돌아오면 오류가 보인다.
+    await input.fill('@Bot 두 번째')
+    await send.click()
+    await expect(status).toHaveText('보내는 중…')
+    await p2.click()
+    await expect(status).toHaveText('')
+    await input.fill('P2 실패 초안')
+    await expect(send).toBeEnabled()
+    await releaseGate(app, 'releaseAi03Room2')
+    await p1.click()
+    await expect(status).toHaveText('받는 이름을 찾을 수 없습니다. @ 뒤에서 참가자를 고르세요.')
+    await expect(status).toHaveClass('status err')
   } finally {
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })

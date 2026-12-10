@@ -192,6 +192,105 @@ test('대화 화면이 보내는 중과 결과를 role=status 로 알리고 전�
   )
 })
 
+test('보내는 중에 다른 세션으로 옮겨도 그 세션에는 상태가 붙지 않고 결과는 보낸 세션에 남는다(AI-03)', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', {
+        hubSessionId: 'hub-1',
+        hubTerminalId: 'term-hub',
+        worktreeTerminals: { wt1: 'term-worktree' },
+      })
+    },
+    async (page, _fx, app) => {
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('pi:send')
+        ipcMain.handle('pi:send', async () => {
+          await new Promise<void>((resolve) => {
+            Object.defineProperty(globalThis, 'releaseAi03MoveSend', { value: resolve, configurable: true })
+          })
+          return { ok: true }
+        })
+      })
+      await page.getByRole('tab', { name: '대화' }).click()
+      const a = page.locator('#view-chat .chat-item[title="wt1"]')
+      const b = page.locator('#view-chat .chat-item[title="login"]')
+      const box = page.locator('#view-chat textarea')
+      const status = page.locator('#view-chat .composer .status')
+      const send = page.locator('#view-chat .composer button[type="submit"]')
+
+      await a.click()
+      await expect(box).toBeEnabled({ timeout: 20_000 })
+      await box.fill(SENT)
+      await box.press('Enter')
+      await expect(status).toHaveText('보내는 중…')
+      await expect(send).toBeDisabled()
+
+      await b.click()
+      await expect(b).toHaveClass(/is-active/)
+      await expect(status).toHaveText('')
+      const draft = 'B 에 남는 초안'
+      await box.fill(draft)
+      await expect(send).toBeEnabled()
+
+      await releaseGate(app, 'releaseAi03MoveSend')
+      // 보낸 세션 A 의 상태 요소는 B 를 보는 동안 DOM 에 없다. 옛 코드는 결과가 오는 즉시
+      // B 의 공유 상태에 `전달됨` 을 썼으므로, 그 문구가 끝내 나타나지 않는지 시간을 준다.
+      await expect(status).not.toHaveText(STATUS, { timeout: 2_000 })
+      await expect(box).toHaveValue(draft)
+
+      await a.click()
+      await expect(status).toHaveText(STATUS)
+      await expect(box).toHaveValue(draft)
+      await b.click()
+      await expect(status).toHaveText('')
+      await expect(box).toHaveValue(draft)
+    },
+  )
+})
+
+test('보내는 중에 다른 화면에 갔다 와도 보내는 중 잠금과 문구가 남는다(AI-03)', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
+    },
+    async (page, _fx, app) => {
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('pi:send')
+        ipcMain.handle('pi:send', async () => {
+          await new Promise<void>((resolve) => {
+            Object.defineProperty(globalThis, 'releaseAi03RemountSend', { value: resolve, configurable: true })
+          })
+          return { ok: true }
+        })
+      })
+      await page.getByRole('tab', { name: '대화' }).click()
+      const box = page.locator('#view-chat textarea')
+      const status = page.locator('#view-chat .composer .status')
+      const send = page.locator('#view-chat .composer button[type="submit"]')
+      await page.locator('#view-chat .chat-item[title="login"]').click()
+      await expect(box).toBeEnabled({ timeout: 20_000 })
+      await box.fill(SENT)
+      await box.press('Enter')
+      await expect(status).toHaveText('보내는 중…')
+      await expect(send).toBeDisabled()
+
+      await page.getByRole('tab', { name: '보드' }).click()
+      await page.getByRole('tab', { name: '대화' }).click()
+      await expect(status).toHaveText('보내는 중…')
+      await expect(send).toBeDisabled()
+
+      await releaseGate(app, 'releaseAi03RemountSend')
+      await expect(status).toHaveText(STATUS)
+      await expect(box).toHaveValue('')
+    },
+  )
+})
+
 test('터미널을 기록한 허브 세션에 대화 화면에서 보낸다', async () => {
   await withApp(
     PROJECT_SEED,
