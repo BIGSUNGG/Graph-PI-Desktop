@@ -240,6 +240,7 @@ export function Composer(props: {
 
     const live = tokenizeRefs(body);
     setSending(true);
+    setStatus({ text: '보내는 중…', kind: '' });
     try {
       if (live.length > 0 && groupId !== null) {
         // 방금 읽은 검증이 이 본문의 것이면 그대로 쓰고, 아니면 전송 직전에 다시 확인한다.
@@ -521,7 +522,9 @@ export function Composer(props: {
       {external ? <div className="hint">외부 세션에는 보낼 수 없습니다</div> : null}
 
       <div className="composer-foot">
-        <span className={status.kind === '' ? 'status' : `status ${status.kind}`}>{status.text}</span>
+        <span className={status.kind === '' ? 'status' : `status ${status.kind}`} role="status">
+          {status.text}
+        </span>
         <button className="btn primary" type="submit" disabled={disabled || body === '' || sending}>
           전송
         </button>

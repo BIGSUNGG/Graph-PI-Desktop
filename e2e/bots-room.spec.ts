@@ -840,3 +840,61 @@ test('프로젝트가 없으면 안내만 보이고 입력은 막힌다', async 
     rmSync(fx.base, { recursive: true, force: true })
   }
 })
+
+test('Bots 방도 보내는 중과 결과를 role=status 로 알리고 전송 버튼을 잠근다(AI-03)', async () => {
+  const fx = makeFixture()
+  const { app, page } = await launch(fx)
+  try {
+    // 첫 보내기는 성공, 둘째는 초안을 남기는 실패를 돌려주되 보내는 순간을 붙잡아 두는 핸들러로 바꾼다.
+    await app.evaluate(({ ipcMain }) => {
+      let calls = 0
+      ipcMain.removeHandler('bots:send')
+      ipcMain.handle('bots:send', async () => {
+        calls += 1
+        await new Promise<void>((resolve) => {
+          Object.defineProperty(globalThis, 'releaseAi03Room', { value: resolve, configurable: true })
+        })
+        return calls === 1
+          ? { ok: true }
+          : { ok: false, error: '받는 이름을 찾을 수 없습니다. @ 뒤에서 참가자를 고르세요.' }
+      })
+    })
+    const release = async (): Promise<void> => {
+      await expect.poll(async () => await app.evaluate((_electron, name) => typeof Reflect.get(globalThis, name), 'releaseAi03Room')).toBe('function')
+      await app.evaluate((_electron, name) => {
+        const resolve = Reflect.get(globalThis, name) as (() => void) | undefined
+        Object.defineProperty(globalThis, name, { value: undefined, configurable: true })
+        resolve?.()
+      }, 'releaseAi03Room')
+    }
+    const input = page.locator('#bots-input')
+    const status = page.locator('#bots-status')
+    const send = page.locator('#bots-send')
+    await expect(status).toHaveAttribute('role', 'status')
+
+    await input.fill('@Bot 진행 상황 알려줘')
+    await send.click()
+    await expect(status).toHaveText('보내는 중…')
+    await expect(status).toHaveClass('status')
+    await expect(send).toBeDisabled()
+    await release()
+    await expect(status).toHaveText('')
+    await expect(input).toHaveValue('')
+    // 성공하면 입력이 비므로 버튼은 빈 입력 규칙으로 비활성이다. 다시 쓰면 잠금이 풀렸는지 보인다.
+    await expect(send).toBeDisabled()
+    await input.fill('@Bot 다시')
+    await expect(send).toBeEnabled()
+
+    await send.click()
+    await expect(status).toHaveText('보내는 중…')
+    await expect(send).toBeDisabled()
+    await release()
+    await expect(status).toHaveText('받는 이름을 찾을 수 없습니다. @ 뒤에서 참가자를 고르세요.')
+    await expect(status).toHaveClass('status err')
+    await expect(input).toHaveValue('@Bot 다시')
+    await expect(send).toBeEnabled()
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true })
+  }
+})

@@ -327,8 +327,12 @@ export function BotsView(): ReactElement {
             }}
           />
           <div className="composer-foot">
-            <span className={sendError === '' ? 'status' : 'status err'} id="bots-status" role="alert">
-              {sendError}
+            <span
+              className={sending || sendError === '' ? 'status' : 'status err'}
+              id="bots-status"
+              role="status"
+            >
+              {sending ? '보내는 중…' : sendError}
             </span>
             <button className="btn primary" type="submit" id="bots-send" disabled={readOnly || sending || text.trim() === ''}>
               전송
