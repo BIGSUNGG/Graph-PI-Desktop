@@ -125,20 +125,26 @@ export function BotsView(): ReactElement {
     }
   };
 
-  const answer = async (entry: RoomEntry, item: QuestionItem, label: string): Promise<void> => {
-    if (projectId === null || entry.kind !== 'question') return;
+  const answer = async (entry: RoomEntry, item: QuestionItem, labels: string[]): Promise<boolean> => {
+    if (projectId === null || entry.kind !== 'question') return false;
     const client = readApi();
-    if (client === null) return;
+    if (client === null) return false;
     try {
       const result = await client.invoke('harness:answer', {
         questionId: entry.question.id,
-        answer: { [item.header]: [label] },
+        answer: { [item.header]: labels },
         // 봇의 질문(프로젝트 범위)만 프로젝트 id 로 찾는다. 그룹 허브의 질문은 그룹 범위 기록에 있다.
         ...(entry.groupId === null ? { projectId } : {}),
       });
-      setAnswerError(result.ok ? null : (result.error ?? '답변을 보내지 못했습니다.'));
+      if (!result.ok) {
+        setAnswerError(result.error ?? '답변을 보내지 못했습니다.');
+        return false;
+      }
+      setAnswerError(null);
+      return true;
     } catch {
       setAnswerError('답변을 보내지 못했습니다.');
+      return false;
     }
   };
 
@@ -226,7 +232,7 @@ export function BotsView(): ReactElement {
           ) : room === null || room.entries.length === 0 ? (
             <p className="empty">아직 대화가 없습니다. 봇에게 무엇을 만들지 알려 주세요.</p>
           ) : (
-            room.entries.map((entry) => <RoomLine key={entry.id} entry={entry} onAnswer={(item, label) => void answer(entry, item, label)} />)
+            room.entries.map((entry) => <RoomLine key={entry.id} entry={entry} onAnswer={(item, labels) => answer(entry, item, labels)} />)
           )}
         </div>
         {answerError === null ? null : (
@@ -347,7 +353,7 @@ export function BotsView(): ReactElement {
 }
 
 /** 방의 줄 하나. 보낸이 : @받는이 본문 — 모든 층의 대화가 같은 모양이다(결정 14). */
-function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, label: string) => void }): ReactElement {
+function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labels: string[]) => Promise<boolean> }): ReactElement {
   const { entry } = props;
   if (entry.kind === 'question') {
     const record = entry.question;

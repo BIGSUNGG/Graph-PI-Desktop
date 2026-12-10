@@ -62,6 +62,7 @@ function question(
   seq: number,
   sessionId: string,
   options: QuestionOption[] = DEFAULT_OPTIONS,
+  multiSelect = false,
 ): unknown {
   return {
     type: 'question',
@@ -72,7 +73,7 @@ function question(
       {
         header: '저장소',
         question: '어느 저장소에 만들까요?',
-        multiSelect: false,
+        multiSelect,
         options,
       },
     ],
@@ -194,12 +195,12 @@ async function launch(fx: Fixture): Promise<{ app: ElectronApplication; page: Pa
   return { app, page }
 }
 
-async function withApp(run: (page: Page, fx: Fixture) => Promise<void>, seed?: (fx: Fixture) => void): Promise<void> {
+async function withApp(run: (page: Page, fx: Fixture, app: ElectronApplication) => Promise<void>, seed?: (fx: Fixture) => void): Promise<void> {
   const fx = makeFixture()
   seed?.(fx)
   const { app, page } = await launch(fx)
   try {
-    await run(page, fx)
+    await run(page, fx, app)
   } finally {
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })
@@ -359,6 +360,106 @@ test('설명이 없는 선택지는 라벨만 보이고 설명이 있는 선택�
       }
     },
     (fx) => appendFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), `${JSON.stringify(question({ projectId: 'p1' }, 'q-empty', 4, 'bot-1', options))}\n`),
+  )
+})
+
+test('다중 선택 질문 카드는 여럿을 고른 뒤 답하기로 카드 순서대로 답한다(AI-06)', async () => {
+  const options: QuestionOption[] = [
+    { label: 'web', description: '프런트엔드' },
+    { label: 'api', description: '백엔드' },
+    { label: 'docs', description: '문서' },
+  ]
+  await withApp(
+    async (page, fx) => {
+      const card = page.locator('#bots-log .room-q [data-question-id="q-multi"]')
+      await expect(card).toBeVisible()
+      await expect(card).toContainText('어느 저장소에 만들까요? (여러 개 선택)')
+      // 선택지 3 + 답하기. 고른 것이 없으면 답하기는 잠겨 있다.
+      await expect(card.getByRole('button')).toHaveCount(4)
+      await expect(card.getByRole('button', { name: '답하기', exact: true })).toBeDisabled()
+      for (const option of [card.getByRole('button', { name: /^web/ }), card.getByRole('button', { name: /^api/ }), card.getByRole('button', { name: /^docs/ })]) {
+        await expect(option).toHaveAttribute('aria-pressed', 'false')
+      }
+
+      // 선택지는 누를 때마다 켜고 끈다. 한 번 눌렀다고 답이 기록되지 않는다(예전에는 첫 클릭이 곧 답이었다).
+      await card.getByRole('button', { name: /^docs/ }).click()
+      await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(card.getByRole('button', { name: '답하기 (1)', exact: true })).toBeEnabled()
+      await expect(card).toBeVisible()
+      await expect(page.locator('#bots-log .chat-question.is-answered')).toHaveCount(0)
+
+      // 누른 순서(docs → web)가 아니라 카드에 보이는 순서(web → docs)로 보낸다.
+      await card.getByRole('button', { name: /^web/ }).click()
+      await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
+      await card.getByRole('button', { name: '답하기 (2)', exact: true }).click()
+
+      const answered = page.locator('#bots-log .chat-question.is-answered')
+      await expect(answered).toHaveCount(1)
+      await expect(answered).toContainText('답: web, docs')
+      const latest = readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { id?: string; status?: string; answer?: Record<string, string[]> })
+        .filter((record) => record.id === 'q-multi')
+        .at(-1)
+      expect(latest?.status).toBe('answered')
+      expect(latest?.answer).toEqual({ 저장소: ['web', 'docs'] })
+    },
+    (fx) =>
+      appendFileSync(
+        join(fx.data, 'projects', 'p1', 'state.jsonl'),
+        `${JSON.stringify(question({ projectId: 'p1' }, 'q-multi', 4, 'bot-1', options, true))}\n`,
+      ),
+  )
+})
+
+test('다중 선택 답을 보내지 못하면 고른 선택지를 남기고 잠금을 풀어 다시 보낼 수 있다(AI-06)', async () => {
+  const options: QuestionOption[] = [
+    { label: 'web', description: '프런트엔드' },
+    { label: 'api', description: '백엔드' },
+    { label: 'docs', description: '문서' },
+  ]
+  await withApp(
+    async (page, fx, app) => {
+      // 실제 파일에 답을 기록하는 대신, 보내는 중 상태를 붙잡아 둔 뒤 실패를 돌려주는 핸들러로 바꾼다.
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('harness:answer')
+        ipcMain.handle('harness:answer', async () => {
+          await new Promise<void>((resolve) => {
+            Object.defineProperty(globalThis, 'releaseAi06Answer', { value: resolve, configurable: true })
+          })
+          return { ok: false, error: '질문을 찾을 수 없습니다' }
+        })
+      })
+      const card = page.locator('#bots-log .room-q [data-question-id="q-multi"]')
+      await card.getByRole('button', { name: /^web/ }).click()
+      await card.getByRole('button', { name: /^docs/ }).click()
+      await card.getByRole('button', { name: '답하기 (2)', exact: true }).click()
+
+      // 보내는 동안에는 선택지와 답하기가 잠겨 두 번 보낼 수 없다.
+      await expect(card.getByRole('button', { name: /^web/ })).toBeDisabled()
+      await expect(card.getByRole('button', { name: /^docs/ })).toBeDisabled()
+      await expect(card.getByRole('button', { name: '답하기 (2)', exact: true })).toBeDisabled()
+
+      await app.evaluate(() => {
+        const release = Reflect.get(globalThis, 'releaseAi06Answer')
+        if (typeof release === 'function') release()
+      })
+
+      await expect(page.locator('#view-bots .status.err').filter({ hasText: '질문을 찾을 수 없습니다' })).toBeVisible()
+      // 실패하면 카드와 고른 것이 남고, 잠금만 풀려 다시 보낼 수 있다.
+      await expect(card).toBeVisible()
+      await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(card.getByRole('button', { name: /^web/ })).toBeEnabled()
+      await expect(card.getByRole('button', { name: '답하기 (2)', exact: true })).toBeEnabled()
+      expect(readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')).not.toContain('"status":"answered"')
+    },
+    (fx) =>
+      appendFileSync(
+        join(fx.data, 'projects', 'p1', 'state.jsonl'),
+        `${JSON.stringify(question({ projectId: 'p1' }, 'q-multi', 4, 'bot-1', options, true))}\n`,
+      ),
   )
 })
 
