@@ -237,7 +237,7 @@ test('보내는 중에 다른 세션으로 옮겨도 그 세션에는 상태가 
 
       await releaseGate(app, 'releaseAi03MoveSend')
       // 보낸 세션 A 의 상태 요소는 B 를 보는 동안 DOM 에 없다. 옛 코드는 결과가 오는 즉시
-      // B 의 공유 상태에 `전달됨` 을 썼으므로, 그 문구가 끝내 나타나지 않는지 시간을 준다.
+      // B 의 공유 상태에 `전달됨` 을 썼다. 응답 전후 어느 시점에도 붙지 않는다.
       await expect(status).not.toHaveText(STATUS, { timeout: 2_000 })
       await expect(box).toHaveValue(draft)
 
