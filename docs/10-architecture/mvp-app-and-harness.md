@@ -58,6 +58,7 @@ index.sqlite(FTS5) ──(세션/메시지 인덱스)──> src/main/db ──�
 | `state/app-store.tsx` | IPC 구독·초기 로드·선택/설정 반영. 유일한 전역 상태 |
 | `board/layout.ts` | 좌표·슬롯·마커 계산(목업 `renderBoard` 수식 이식) |
 | `board/{GraphCanvas,NodeCard,EdgeLayer,MarkerLayer}.tsx` | 그래프 렌더 |
+| `board/{viewport,useBoardPanZoom,ZoomBar}` | 배율·이동 계산(순수), 포인터·휠·키 입력과 그룹별 보기 기억, 배율 막대 |
 | `views/InspectorView.tsx` | 4탭(Goal/List/Loop/Audit) + 그룹/세션 스코프 |
 | `views/ChatView.tsx` + `chat/*` | 세션 목록·메시지·컴포저·질문 카드·`@` 참조 |
 | `dialogs/DialogHost.tsx` | `#dialog` 백드롭 하나로 3종 다이얼로그 관리(로컬 상태) |
