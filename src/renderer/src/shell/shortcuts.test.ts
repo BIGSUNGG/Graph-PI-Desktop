@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isSearchShortcut, shouldOpenHistorySearch, type ShortcutTarget } from './shortcuts.ts'
+import { boardZoomCommand, isSearchShortcut, shouldOpenHistorySearch, type ShortcutTarget } from './shortcuts.ts'
 
 /**
  * 히스토리 검색 단축키 판정 회귀 테스트(UX-07).
@@ -124,4 +124,38 @@ test('히스토리 검색 입력(#history-search)은 예외로 받는다', () =>
     shouldOpenHistorySearch(ctrlK({ isComposing: true }), target({ tag: 'input', inputType: 'search', id: 'history-search' })),
     false,
   )
+})
+
+/* ---------- 보드 배율 단축키(UX-04) ---------- */
+
+test('Ctrl/⌘ + =, +, -, _, 0 을 배율 명령으로 받는다', () => {
+  for (const ctrl of [true, false]) {
+    const mods = { ctrlKey: ctrl, metaKey: !ctrl };
+    assert.equal(boardZoomCommand(ctrlK({ ...mods, key: '=', code: 'Equal' }), target()), 'in')
+    assert.equal(boardZoomCommand(ctrlK({ ...mods, key: '+', code: 'Equal', shiftKey: true }), target()), 'in')
+    assert.equal(boardZoomCommand(ctrlK({ ...mods, key: '-', code: 'Minus' }), target()), 'out')
+    assert.equal(boardZoomCommand(ctrlK({ ...mods, key: '_', code: 'Minus', shiftKey: true }), target()), 'out')
+    assert.equal(boardZoomCommand(ctrlK({ ...mods, key: '0', code: 'Digit0' }), target()), 'reset')
+  }
+})
+
+test('넘패드 +, -, 0 도 받는다', () => {
+  assert.equal(boardZoomCommand(ctrlK({ key: '+', code: 'NumpadAdd' }), target()), 'in')
+  assert.equal(boardZoomCommand(ctrlK({ key: '-', code: 'NumpadSubtract' }), target()), 'out')
+  assert.equal(boardZoomCommand(ctrlK({ key: '0', code: 'Numpad0' }), target()), 'reset')
+})
+
+test('수식키가 없거나 Alt 가 섞이면 배율 명령이 아니다', () => {
+  assert.equal(boardZoomCommand(ctrlK({ ctrlKey: false, metaKey: false, key: '=', code: 'Equal' }), target()), null)
+  assert.equal(boardZoomCommand(ctrlK({ altKey: true, key: '=', code: 'Equal' }), target()), null)
+  assert.equal(boardZoomCommand(ctrlK({ key: 'j', code: 'KeyJ' }), target()), null)
+})
+
+test('이미 처리된 키, 조합 중, 글을 쓰는 요소에서는 무시한다', () => {
+  assert.equal(boardZoomCommand(ctrlK({ defaultPrevented: true, key: '=', code: 'Equal' }), target()), null)
+  assert.equal(boardZoomCommand(ctrlK({ isComposing: true, key: '=', code: 'Equal' }), target()), null)
+  assert.equal(boardZoomCommand(ctrlK({ keyCode: 229, key: '=', code: 'Equal' }), target()), null)
+  assert.equal(boardZoomCommand(ctrlK({ key: '=', code: 'Equal' }), target({ tag: 'textarea' })), null)
+  assert.equal(boardZoomCommand(ctrlK({ key: '=', code: 'Equal' }), target({ tag: 'input', inputType: 'text' })), null)
+  assert.equal(boardZoomCommand(ctrlK({ key: '=', code: 'Equal' }), target({ tag: 'input', inputType: 'checkbox' })), 'in')
 })

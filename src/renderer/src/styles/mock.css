@@ -154,10 +154,10 @@
   .view{height:100%}
 
   /* ---------- board ---------- */
-  .board{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:10px;align-content:start;min-height:520px}
+  .board{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:10px;align-content:stretch;min-height:300px;height:calc(100% - 24px)}
   .graph-wrap{
     position:relative;border:1px solid var(--line);border-radius:12px;background:var(--card);
-    box-shadow:var(--shadow-sm);overflow:auto;display:flex;flex-direction:column;
+    box-shadow:var(--shadow-sm);overflow:hidden;display:flex;flex-direction:column;min-height:0;
   }
   /* 보드 배경(설정 토글). 딤은 레이어 알파로 넣어 오버레이 DOM 없이 처리한다 — 노드 카드는 --card 로 불투명 유지. */
   .graph-wrap.has-bg{
@@ -185,10 +185,19 @@
   .side-add:hover{background:rgb(255 255 255 / .08);color:var(--text)}
   .grp-body{display:flex;flex-direction:column;gap:1px;padding:0 6px 6px}
   .grp.is-closed .grp-body{display:none}
-  #graph{display:block;width:100%;height:auto;max-height:100%;min-height:0;cursor:grab;touch-action:none;user-select:none}
-  #graph.is-panning,#graph.is-panning .node{cursor:grabbing}
+  .graph-area{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:none;user-select:none}
+  #graph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
+  .graph-area.is-panning #graph,.graph-area.is-panning #graph .node{cursor:grabbing}
   #graph .node{cursor:pointer}
   #graph text{font-family:'Geist',-apple-system,'Segoe UI',sans-serif}
+  /* 배율 막대(UX-04): 목업과 같은 떠 있는 바. 버튼은 기존 `.btn ghost` 를 쓴다. */
+  .board-zoom{
+    position:absolute;right:10px;bottom:10px;z-index:2;display:flex;align-items:center;gap:6px;
+    padding:2px 3px 2px 9px;border:1px solid var(--line);border-radius:9px;
+    background:var(--card);background:color-mix(in srgb,var(--card) 84%,transparent);
+    color:var(--muted);font-size:10.5px;font-variant-numeric:tabular-nums;
+  }
+  .board-zoom .btn{height:22px;padding:0 7px;font-size:10.5px;color:var(--muted)}
   .edge-flow{stroke-dasharray:7 5;animation:edge-dash .9s linear infinite}
   .edge-dash{stroke-dasharray:6 5}
   @keyframes ring-out{0%{r:5;opacity:.85}70%{r:11;opacity:0}100%{r:11;opacity:0}}

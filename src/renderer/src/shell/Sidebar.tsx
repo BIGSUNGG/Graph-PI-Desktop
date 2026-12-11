@@ -33,7 +33,7 @@ import { SlotBadges } from '../state/slot-badges.tsx';
 import { DIALOG_EVENT, openDialog, openGroupDialog, openProjectDialog } from '../dialogs/DialogHost.tsx';
 import { buildProjectTree, projectFlag, type ProjectTreeNode } from '../state/project-tree.ts';
 import { selectedProjectId } from '../state/projects.ts';
-import { HISTORY_SEARCH_ID, shouldOpenHistorySearch, type ShortcutTarget } from './shortcuts.ts';
+import { HISTORY_SEARCH_ID, shouldOpenHistorySearch, summarizeTarget } from './shortcuts.ts';
 import { ViewSwitch } from './ViewSwitch.tsx';
 
 /** 워크트리 점 색은 소속 세션 상태 집계에서 나온다(mock/index.html:1065-1067). */
@@ -41,17 +41,6 @@ function worktreeDot(rows: SessionTreeRow[]): 'running' | 'failed' | 'done' {
   if (rows.some((row) => row.session.state === 'running')) return 'running';
   if (rows.some((row) => row.session.state === 'failed')) return 'failed';
   return 'done';
-}
-
-/** keydown 대상을 `shouldOpenHistorySearch` 가 받는 요약으로 바꾼다(DOM 이 필요해 순수 함수 밖에 둔다). */
-function summarizeTarget(target: EventTarget | null): ShortcutTarget {
-  if (!(target instanceof HTMLElement)) return { tag: '', isContentEditable: false, id: '', inputType: '' };
-  return {
-    tag: target.tagName.toLowerCase(),
-    isContentEditable: target.isContentEditable,
-    id: target.id,
-    inputType: target instanceof HTMLInputElement ? target.type.toLowerCase() : '',
-  };
 }
 
 /** 답을 기다리는 질문 수 배지(AI-04). 그룹·프로젝트 머리에 선택과 무관하게 붙는다. 0 이면 그리지 않는다. */

@@ -54,3 +54,29 @@ export function shouldOpenHistorySearch(event: ShortcutEvent, target: ShortcutTa
   if (!isSearchShortcut(event)) return false;
   return !isTypingTarget(target);
 }
+
+/** 키가 눌린 DOM 대상을 `ShortcutTarget` 으로 요약한다. DOM 이 필요해 판정 함수 밖에 둔다. */
+export function summarizeTarget(target: EventTarget | null): ShortcutTarget {
+  if (!(target instanceof HTMLElement)) return { tag: '', isContentEditable: false, id: '', inputType: '' };
+  return {
+    tag: target.tagName.toLowerCase(),
+    isContentEditable: target.isContentEditable,
+    id: target.id,
+    inputType: target instanceof HTMLInputElement ? target.type.toLowerCase() : '',
+  };
+}
+
+/**
+ * 보드 배율 단축키(UX-04). `Ctrl`/`⌘` 와 함께 `+`·`-`·`0`(숫자 열과 넘패드)만 받는다.
+ * 이미 처리된 키, 조합 중, 글을 쓰는 요소에서는 null 이다. 모달(`inert`)은 호출하는 쪽에서 거른다.
+ * `Shift` 는 `+`·`_` 를 만들 때 필요하므로 허용하고, `Alt` 는 거부한다.
+ */
+export function boardZoomCommand(event: ShortcutEvent, target: ShortcutTarget): 'in' | 'out' | 'reset' | null {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return null;
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return null;
+  if (isTypingTarget(target)) return null;
+  if (event.code === 'NumpadAdd' || event.key === '+' || event.key === '=') return 'in';
+  if (event.code === 'NumpadSubtract' || event.key === '-' || event.key === '_') return 'out';
+  if (event.code === 'Numpad0' || event.key === '0') return 'reset';
+  return null;
+}
