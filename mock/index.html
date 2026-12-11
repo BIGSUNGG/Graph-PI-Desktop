@@ -161,7 +161,7 @@
   #view-board{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
 
   /* ---------- board ---------- */
-  .board{display:grid;grid-template-columns:minmax(0,1fr) 318px;grid-template-rows:minmax(0,1fr);gap:10px;align-content:start;min-height:520px}
+  .board{display:grid;grid-template-columns:minmax(0,1fr) 318px;grid-template-rows:minmax(0,1fr);gap:10px;align-content:start;min-height:300px}
   .graph-wrap{
     position:relative;border:1px solid var(--line);border-radius:12px;background:var(--card);
     box-shadow:var(--shadow-sm);overflow:hidden;
@@ -1770,13 +1770,25 @@
     }, 500);
   }
 
-  // viewBox 안의 좌표를 카드의 실제 화면 좌표로 옮기는 배율·오프셋 (xMidYMin meet).
+  // 내용 폭을 영역 폭에 맞춘다. 확대하지 않고, 1 배율에서 내용이 영역보다 크면 세로로만 움직인다.
+  function fitScale() {
+    var r = $("graph").getBoundingClientRect();
+    if (!r.width || !state.boardW) return 0;
+    return Math.min(1, r.width / state.boardW);
+  }
+
+  // 내용 좌표를 카드의 실제 화면 좌표로 옮기는 배율·오프셋. 좁은 축은 가운데, 위는 붙인다.
   function viewScale() {
     var r = $("graph").getBoundingClientRect();
-    var vw = state.boardW / state.zoom, vh = state.boardH / state.zoom;
-    if (!r.width || !r.height || !vw || !vh) return null;
-    var s = Math.min(r.width / vw, r.height / vh);
-    return { left: r.left, top: r.top, w: r.width, h: r.height, s: s, ox: (r.width - vw * s) / 2 };
+    var fs = fitScale();
+    if (!r.width || !r.height || !state.boardW || !state.boardH || !fs) return null;
+    var s = fs * state.zoom;
+    var vw = r.width / s, vh = r.height / s;
+    return {
+      left: r.left, top: r.top, w: r.width, h: r.height, s: s, vw: vw, vh: vh,
+      ox: vw >= state.boardW ? (state.boardW - vw) / 2 : state.vx,
+      oy: vh >= state.boardH ? 0 : state.vy
+    };
   }
 
   function zoomAtClient(cx, cy, factor) {
@@ -1784,13 +1796,11 @@
     if (!m) return false;
     var z = Math.min(3, Math.max(0.5, state.zoom * factor));
     if (Math.abs(z - state.zoom) < 0.001) return false;
-    var bx = state.vx + (cx - m.left - m.ox) / m.s;
-    var by = state.vy + (cy - m.top) / m.s;
+    var bx = m.ox + (cx - m.left) / m.s;
+    var by = m.oy + (cy - m.top) / m.s;
     state.zoom = z;
-    var vw = state.boardW / z, vh = state.boardH / z;
-    var s = Math.min(m.w / vw, m.h / vh);
-    var ox = (m.w - vw * s) / 2;
-    state.vx = bx - (cx - m.left - ox) / s;
+    var s = fitScale() * z;
+    state.vx = bx - (cx - m.left) / s;
     state.vy = by - (cy - m.top) / s;
     applyView();
     return true;
@@ -1807,44 +1817,50 @@
   function applyView() {
     var W = state.boardW, H = state.boardH;
     if (!W || !H) { syncZoomUI(); return; }
-    var vw = W / state.zoom, vh = H / state.zoom;
-    var vx = vw >= W ? (W - vw) / 2 : Math.min(Math.max(state.vx, 0), W - vw);
-    var vy = vh >= H ? (H - vh) / 2 : Math.min(Math.max(state.vy, 0), H - vh);
+    var r = $("graph").getBoundingClientRect();
+    var fs = r.width ? Math.min(1, r.width / W) : 0;
+    if (!fs || !r.height) { syncZoomUI(); return; }
+    var s = fs * state.zoom;
+    var vw = r.width / s, vh = r.height / s;
+    var vx = vw >= W ? 0 : Math.min(Math.max(state.vx, 0), W - vw);
+    var vy = vh >= H ? 0 : Math.min(Math.max(state.vy, 0), H - vh);
     var pts = state.nodePts || [];
-    if (vw < W && pts.length && !pts.some(function (p) {
-      return p.x >= vx && p.x <= vx + vw && p.y >= vy && p.y <= vy + vh;
-    })) {
-      var best = pts[0], bd = Infinity;
-      pts.forEach(function (p) {
-        var cx = Math.min(Math.max(p.x, vx), vx + vw);
-        var cy = Math.min(Math.max(p.y, vy), vy + vh);
-        var d = Math.abs(p.x - cx) + Math.abs(p.y - cy);
-        if (d < bd) { bd = d; best = p; }
-      });
-      if (best.x < vx) vx = best.x - 8;
-      else if (best.x > vx + vw) vx = best.x - vw + 8;
-      if (best.y < vy) vy = best.y - 8;
-      else if (best.y > vy + vh) vy = best.y - vh + 8;
-      vx = Math.min(Math.max(vx, 0), W - vw);
-      vy = Math.min(Math.max(vy, 0), H - vh);
+    if ((vw < W || vh < H) && pts.length) {
+      var x0 = vw >= W ? (W - vw) / 2 : vx, y0 = vh >= H ? 0 : vy;
+      if (!pts.some(function (p) { return p.x >= x0 && p.x <= x0 + vw && p.y >= y0 && p.y <= y0 + vh; })) {
+        var best = pts[0], bd = Infinity;
+        pts.forEach(function (p) {
+          var cx = Math.min(Math.max(p.x, x0), x0 + vw);
+          var cy = Math.min(Math.max(p.y, y0), y0 + vh);
+          var d = Math.abs(p.x - cx) + Math.abs(p.y - cy);
+          if (d < bd) { bd = d; best = p; }
+        });
+        if (best.x < x0) vx = best.x - 8;
+        else if (best.x > x0 + vw) vx = best.x - vw + 8;
+        if (best.y < y0) vy = best.y - 8;
+        else if (best.y > y0 + vh) vy = best.y - vh + 8;
+        vx = vw >= W ? 0 : Math.min(Math.max(vx, 0), W - vw);
+        vy = vh >= H ? 0 : Math.min(Math.max(vy, 0), H - vh);
+      }
     }
     state.vx = vx;
     state.vy = vy;
     state.views[state.group] = { zoom: state.zoom, vx: vx, vy: vy };
-    $("graph").setAttribute("viewBox", vx + " " + vy + " " + vw + " " + vh);
+    var bx = vw >= W ? (W - vw) / 2 : vx, by = vh >= H ? 0 : vy;
+    $("graph").setAttribute("viewBox", bx + " " + by + " " + vw + " " + vh);
     syncZoomUI();
   }
 
   function setZoom(next) {
-    var W = state.boardW, H = state.boardH;
-    if (!W || !H) return;
+    var m = viewScale();
+    if (!m) return;
     var z = Math.min(3, Math.max(0.5, next));
     if (Math.abs(z - state.zoom) < 0.001) return;
-    var vw = W / state.zoom, vh = H / state.zoom;
-    var cx = state.vx + vw / 2, cy = state.vy + vh / 2;
+    var cx = m.ox + m.vw / 2, cy = m.oy + m.vh / 2;
     state.zoom = z;
-    state.vx = cx - W / z / 2;
-    state.vy = cy - H / z / 2;
+    var s = fitScale() * z;
+    state.vx = cx - m.w / s / 2;
+    state.vy = cy - m.h / s / 2;
     applyView();
   }
 
@@ -3921,6 +3937,7 @@
   });
   $("graph").addEventListener("pointerdown", function (e) {
     if (e.button !== 0) return;
+    if (e.target.closest("[data-session],[data-wt],.board-zoom")) return;
     state.pan = { x: e.clientX, y: e.clientY, vx: state.vx, vy: state.vy, moved: 0 };
     state.dragMoved = false;
     $("graph").classList.add("is-panning");
@@ -3965,6 +3982,7 @@
     var dy = e.shiftKey ? 0 : e.deltaY;
     panBy(dx, dy);
   }, { passive: false });
+  window.addEventListener("resize", function () { if (state.view === "board" && !$("view-board").classList.contains("hidden")) applyView(); });
   $("board-zoom-reset").onclick = function () {
     resetView();
     applyView();
