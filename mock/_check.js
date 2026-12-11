@@ -400,6 +400,35 @@ if (!html.includes('<span class="status" id="bots-status" role="status">')) errs
 if (html.includes('id="bots-status" role="alert"')) errs.push('AI-03: #bots-status must not be role="alert"');
 if (!js.includes('보내는 중…')) errs.push('AI-03: sending text 보내는 중… missing');
 if ((html + js).includes('전송 중…')) errs.push('AI-03: old sending text 전송 중… still present');
+// UX-04: 보드 확대·이동 — 보드 화면에서만 Ctrl +/-/0, Ctrl+휠은 커서 기준, 휠은 이동, 그룹별 보기 기억, 배율 막대·status.
+for (const f of [
+  'function zoomAtClient(cx, cy, factor)',
+  'function viewScale()',
+  'function syncZoomUI()',
+  'function queueZoomAnnounce()',
+  'var saved = state.views[state.group];',
+  'state.views[state.group] = { zoom: state.zoom, vx: vx, vy: vy };',
+  'Math.pow(1.2, -e.deltaY / 100)',
+  '{ passive: false }',
+  'if (e.key === "0")',
+  '$("board-zoom-status").textContent = "보드 배율 " + zoomPct() + "%";',
+  '$("board-zoom-reset").disabled = Math.abs(state.zoom - 1) < 0.001',
+  'id="board-zoom-pct"',
+  'id="board-zoom-reset"',
+  'id="board-zoom-status" role="status"',
+  '<div class="graph-wrap" id="graph-wrap">',
+  '#view-board{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}',
+  '.visually-hidden{position:absolute;width:1px;height:1px'
+]) if (!(html + js).includes(f)) errs.push('missing UX-04 hook ' + f);
+if (!js.includes('if (!$("dialog").classList.contains("hidden") || isTextTarget(e.target)) return;')) errs.push('UX-04: zoom keys must ignore dialogs and text targets before preventDefault');
+{
+  const wi = js.indexOf('$("graph-wrap").addEventListener("wheel"');
+  const pd = wi < 0 ? -1 : js.indexOf('e.preventDefault();', wi);
+  const ck = wi < 0 ? -1 : js.indexOf('e.ctrlKey || e.metaKey', wi);
+  if (wi < 0 || pd < 0 || ck < 0 || pd > ck) errs.push('UX-04: wheel must prevent page scroll before ctrl/meta zoom');
+  if (!js.slice(wi, wi + 500).includes('{ passive: false }')) errs.push('UX-04: wheel listener must be passive:false so preventDefault works');
+}
+if (/state\._lastGroup !== state\.group[\s\S]{0,200}?resetView\(\)/.test(js)) errs.push('UX-04: group switch must restore the saved view, not resetView()');
 console.log(
   errs.length
     ? 'FAIL\n' + errs.join('\n')
