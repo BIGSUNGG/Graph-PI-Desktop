@@ -86,6 +86,9 @@ export function useBoardPanZoom(groupId: string | null, content: Size, nodes: re
     drag.current = null;
     suppressClick.current = false;
     setPanning(false);
+    // 그룹 전환은 배율 알림이 아니다. 이전 그룹에서 예약된 알림도 새 그룹에서 울리지 않게 지운다.
+    window.clearTimeout(announceTimer.current);
+    setAnnouncement('');
   }, [groupId]);
 
   // 영역 크기나 내용이 바뀌면 저장된 보기를 한계에 다시 맞춘다.
@@ -166,7 +169,7 @@ export function useBoardPanZoom(groupId: string | null, content: Size, nodes: re
         announce(Math.round(next.zoom * 100), false);
         return;
       }
-      const dx = event.shiftKey ? event.deltaX || event.deltaY : event.deltaX;
+      const dx = event.shiftKey ? event.deltaX || event.deltaY : 0;
       const dy = event.shiftKey ? 0 : event.deltaY;
       commit(panBy(current.vp, -dx, -dy, current.area, current.content, current.nodes));
     };
