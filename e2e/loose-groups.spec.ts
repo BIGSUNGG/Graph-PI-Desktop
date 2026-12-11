@@ -132,8 +132,8 @@ test('프로젝트에 속하지 않은 그룹만 있는 데이터는 삭제 뒤 
     view: 'board',
   }
   await withProjectApp(seed, async (page, fx) => {
-    await expect(page.locator('#view-bots').getByRole('button', { name: '새 프로젝트' })).toBeVisible()
-    await expect(page.locator('.nav-item[data-view="bots"]')).toHaveClass(/is-active/)
+    await expect(page.locator('#view-chat').getByRole('button', { name: '새 프로젝트' })).toBeVisible()
+    await expect(page.locator('.nav-item[data-view="chat"]')).toHaveClass(/is-active/)
     await expect(page.locator('#view-board')).toHaveCount(0)
     await expect(page.locator('.sidebar')).not.toContainText('임시')
     await expect(page.locator('.banner')).toContainText('프로젝트에 속하지 않은 그룹 1개를 지웠습니다.')

@@ -99,7 +99,7 @@ test('새 프로젝트: 만들기에 성공하면 폴더·Orca 등록·프로젝
 
       // 사이드바에 새 프로젝트가 보이고 선택된다(Bots 방이 그 프로젝트를 가리킨다).
       await expect(page.locator('.proj-head[aria-pressed="true"]')).toContainText('Fresh App')
-      await expect(page.locator('#bots-who')).toHaveText('Fresh App')
+      await expect(page.locator('#room-who')).toHaveText('Fresh App')
 
       // 프로젝트 기록: 작업 폴더(이름에서 만든 슬러그)·저장소·폴더 저장소 id·봇 세션과 터미널.
       const created = readProjects(fx).find((project) => project.name === 'Fresh App')

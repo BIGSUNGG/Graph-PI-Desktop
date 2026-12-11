@@ -3,7 +3,7 @@
  * 이름과 저장소(로컬 git 저장소를 하나씩 추가)를 받는다. 검사는 main 이 한다:
  *  - 저장소를 추가할 때마다 `project:check-repo`(경로 비었음·중복·git 아님·폴더 이름 충돌)로 즉시 오류를 보인다.
  *  - `project:create` / `project:update` 의 오류는 폼 아래에 role=alert 로 보인다.
- * 만들기가 성공하면 그 프로젝트를 고르고 Bots 화면으로 간다(토스트는 없다, 결정 25). 봇을 시작하지 못했으면 Bots 화면 배너가 알린다.
+ * 만들기가 성공하면 그 프로젝트를 고르고 대화 화면의 `전체` 를 연다(토스트는 없다, 결정 25). 봇을 시작하지 못했으면 그 방의 배너가 알린다.
  */
 import { useEffect, useState, type ReactElement } from 'react';
 import { slugify } from '../../../shared/slug.ts';
@@ -160,7 +160,7 @@ export function ProjectDialog(props: Props): ReactElement {
       }
       // 만든 프로젝트의 방으로 간다. 봇을 시작하지 못했으면 그 방의 배너가 사유를 보인다.
       actions.selectProject(result.projectId);
-      actions.setView('bots');
+      actions.openRoom();
       props.onClose();
       return;
     }

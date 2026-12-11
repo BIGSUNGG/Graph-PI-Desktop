@@ -191,12 +191,12 @@ const BOTS_SEED: SeedOptions = {
   projects: (fx) => [{ id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] }],
   groups: () => [],
   lastProjectId: 'p1',
-  view: 'bots',
+  view: 'chat',
 }
 
 test('Ctrl K: 글을 쓰는 중(Bots 입력)에는 화면을 바꾸지 않고 작성 중인 글이 남는다', async () => {
   await withProjectApp(BOTS_SEED, async (page) => {
-    const input = page.locator('#bots-input')
+    const input = page.locator('#room-input')
     await expect(input).toBeEnabled()
     await input.fill('보내기 전 초안')
     await expect(input).toBeFocused()
@@ -204,7 +204,7 @@ test('Ctrl K: 글을 쓰는 중(Bots 입력)에는 화면을 바꾸지 않고 �
     await page.keyboard.press('Control+K')
     // 키 처리는 동기라 한 번 더 이벤트 루프를 돈 뒤에도 그대로인지 확인한다.
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
-    await expect(page.locator('#view-bots')).toBeVisible()
+    await expect(page.locator('#view-chat')).toBeVisible()
     await expect(page.locator('#view-history')).toHaveCount(0)
     await expect(input).toHaveValue('보내기 전 초안')
     await expect(input).toBeFocused()

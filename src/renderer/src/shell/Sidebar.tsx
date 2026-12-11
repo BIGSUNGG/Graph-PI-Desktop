@@ -44,7 +44,7 @@ function worktreeDot(rows: SessionTreeRow[]): 'running' | 'failed' | 'done' {
 }
 
 /** 답을 기다리는 질문 수 배지(AI-04). 그룹·프로젝트 머리에 선택과 무관하게 붙는다. 0 이면 그리지 않는다. */
-function QuestionBadge({ count }: { count: number }): ReactElement | null {
+export function QuestionBadge({ count }: { count: number }): ReactElement | null {
   if (count <= 0) return null;
   return (
     <span className="grp-q" data-question-count={count} title={`답을 기다리는 질문 ${String(count)}건`}>

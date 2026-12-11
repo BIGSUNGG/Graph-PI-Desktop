@@ -5,9 +5,9 @@ updated: 2026-12-09
 tags: [architecture, project, bot, hub, room, harness, launch]
 ---
 
-# projects-and-bots — 프로젝트·봇·Bots 방 설계
+# projects-and-bots — 프로젝트·봇·`전체` 방 설계
 
-한 줄 요약: 프로젝트(저장소 묶음) 아래에 그룹을 두고 프로젝트마다 봇 코디네이터를 `orca terminal create --command pi …`로 띄우며, 봇·허브·세션의 `say`·`ask` 기록을 하네스 상태에서 시간순으로 합쳐 Bots 방을 만든다. 변경할 모듈, 공개 API, 데이터, 메시지 흐름, 검증, 커밋 분할안, 실측 결과를 적는다.
+한 줄 요약: 프로젝트(저장소 묶음) 아래에 그룹을 두고 프로젝트마다 봇 코디네이터를 `orca terminal create --command pi …`로 띄우며, 봇·허브·세션의 `say`·`ask` 기록을 하네스 상태에서 시간순으로 합쳐 `전체` 방(옛 Bots 방)을 만든다. 변경할 모듈, 공개 API, 데이터, 메시지 흐름, 검증, 커밋 분할안, 실측 결과를 적는다.
 
 관련 문서: [[30-specs/SPEC-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[10-architecture/mvp-app-and-harness]]
 
@@ -81,12 +81,12 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 
 | 모듈 | 변경 |
 | --- | --- |
-| `shell/ViewSwitch.tsx`, `App.tsx`, `shell/…` | `Bots` 버튼을 목록 맨 위에 추가, `ViewId`에 `'bots'`, `VIEWS`(`state/store.ts:23`) 갱신. 기본 화면은 보드 유지(첫 실행 예외는 [[30-specs/SPEC-bots]] 오류 표 UX-13 행, 판단 코드는 `state/start-view.ts`) |
-| `views/BotsView.tsx` (신규) | 방 머리, 줄 목록, 질문 카드(`chat/QuestionCards.tsx`가 받는 목록 인자 확장), 입력창과 @ 팝업. 팝업 키보드 규칙은 [[30-specs/SPEC-hub-orchestration]] §9.1 8항이고 `chat/refMenuKeys.ts`의 순수 함수 사용 가능 여부는 구현 때 코드를 읽고 정한다 |
+| `shell/ViewSwitch.tsx`, `App.tsx`, `shell/…` | (2026-12-12 갱신) `Bots` 탭을 없애고 `ViewId`·`VIEWS` 에서 `'bots'` 를 지웠다. 저장된 `view: 'bots'` 는 `'chat'` 으로 읽고, 첫 실행 기본 화면도 `'chat'` 이다(첫 실행 예외는 [[30-specs/SPEC-bots]] 오류 표 UX-13 행, 판단 코드는 `state/start-view.ts`) |
+| `chat/ProjectRoom.tsx` (신규, `views/BotsView.tsx` 에서 개명) | 대화 화면 오른쪽 `.chat-main` 에 방 머리, 줄 목록, 질문 카드, 입력창과 @ 팝업을 그린다. 목록의 `전체` 항목은 `chat/SessionList.tsx` 의 `RoomListItem`, 방/세션 선택은 `views/ChatView.tsx` 의 `chatRoom` 이 정한다. 팝업 키보드 규칙은 [[30-specs/SPEC-hub-orchestration]] §9.1 8항이다 |
 | `shell/Sidebar.tsx` | 섹션 머리 `프로젝트`, 프로젝트 ⊃ 그룹 ⊃ 워크트리, `프로젝트 없음` 구역. `새 그룹` 버튼(`:208-212` 근처) 삭제. `deleting`이 있는 프로젝트 행에 `삭제 실패 · 다시 시도`를 보이고 누르면 삭제 대화상자를 새 미리보기로 연다. 앱이 만든 폴더 저장소는 목록에서 뺀다 |
 | `dialogs/ProjectDialog.tsx`, `ProjectDeleteDialog.tsx`, `SettingsDialog.tsx`, `GroupEditDialog.tsx` (신규) | 목업의 대화상자를 구현한다. `ProjectDeleteDialog`는 `project:delete`가 `changed`를 돌려주면 닫지 않고 새 `preview`로 다시 그리며 이름 입력칸을 비운다. `GroupEditDialog`는 `그룹 이름`·`프로젝트` 선택·`메모`·`그룹 삭제` 버튼을 가지고 `부모 저장소` 입력은 `프로젝트 없음` 그룹에만 보인다(결정 24. 앱에는 지금 그룹 편집 대화상자가 없다: `Sidebar.tsx:268` `.grp-more`는 장식, `group:delete`는 UI 없는 IPC [코드]). 새 이름은 `validateGroupName`(같은 프로젝트 안 유일)으로 검사한다. `WorktreeDialog`의 저장소 목록에서 앱이 만든 폴더 저장소는 뺀다 |
 | `dialogs/DialogHost.tsx` | 대화상자 종류 갱신. `GroupCreateDialog.tsx` 삭제와 `:43,:71,:145,:328` 참조 정리 |
-| `state/app-store.tsx` | 프로젝트·방 상태, 선택된 프로젝트(`lastProjectId`), `bots` 푸시 구독. 리듀서의 `case 'harness'`(`:105-106`)는 지금 스냅샷 하나를 덮어쓴다 [코드]. 푸시가 `groupId`를 싣게 하고 **선택된 그룹의 것만** 적용한다(펌프가 모든 그룹을 읽으면 다른 그룹 스냅샷이 인스펙터·질문 카드를 덮어쓰기 때문이다, 검토 H4) |
+| `state/app-store.tsx` | 프로젝트·방 상태, 선택된 프로젝트(`lastProjectId`), `chatRoom`(방/세션 선택, 결정 56), `bots` 푸시 구독. 리듀서의 `case 'harness'`(`:105-106`)는 지금 스냅샷 하나를 덮어쓴다 [코드]. 푸시가 `groupId`를 싣게 하고 **선택된 그룹의 것만** 적용한다(펌프가 모든 그룹을 읽으면 다른 그룹 스냅샷이 인스펙터·질문 카드를 덮어쓰기 때문이다, 검토 H4) |
 
 ## 공개 API
 
@@ -451,6 +451,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 19 | 사용자 그룹 생성 제거 | `GroupCreateDialog.tsx` 삭제, `DialogHost.tsx`, `App.tsx`, `ipc.ts:577-607`, 계약, `e2e/group-create.spec.ts` 삭제(규칙은 `commands.test.ts`로), `e2e/dialog-focus.spec.ts:127`, `e2e/flows.spec.ts:54`, `e2e/sidebar-a11y.spec.ts:180-182`, `acceptance-map.json` 16·17·62행(`check-acceptance.mjs:148`) | 결정 7, H9(`새 그룹`·`group:create` 부재) |
 | 20 | 시나리오 | `scripts/scenario-bots.mjs`, `package.json`, `hub-scenario-check.md`, `scenario-hub.mjs:58,:59`, `scenario-loop.mjs:6,:49,:98-100`(`acceptance-map.json` 61·64행), `scenario-manual.mjs:13,:58` | B1, H10, M6 |
 | 21 | 문서 마무리 | 작업일지, `mvp-app-and-harness.md` 상태 저장 표, `build-and-verify.md`, `ux-ax-audit.md`, `SPEC-mvp-acceptance.md` | |
+| 22 | Bots 탭 제거·`전체` 방(2026-12-12) | `shell/ViewSwitch.tsx`, `chat/ProjectRoom.tsx`, `chat/SessionList.tsx`, `views/ChatView.tsx`, `state/app-store.tsx`·`start-view.ts`, `main/state/store.ts`, e2e `chat-*` 로 개명 | 결정 56~58, [[30-specs/SPEC-bots]] |
 
 ### 기존 검사 중 이번 변경으로 깨지는 것
 
@@ -953,6 +954,10 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | 격리 e2e | `e2e/bots-room.spec.ts` 5건. 격리 데이터·세션 폴더·Orca 픽스처를 쓰고 `GP_ORCA_BIN`을 없는 파일로 두어 pi·Orca를 부르지 않는다. 전달은 결정적으로 실패해 `전달하지 못했습니다` 줄과 사유가 남는지만 확인한다. 실제 터미널 전달은 시나리오 5단계가 확인했다 |
 
 게이트: `node --test src/renderer/src/state/*.test.ts src/renderer/src/views/*.test.ts src/main/bots/*.test.ts src/main/state/*.test.ts`(117 통과), `npm run typecheck`, `npm run build` 뒤 `npx playwright test e2e/bots-room.spec.ts e2e/keyboard-tabs.spec.ts e2e/flows.spec.ts e2e/app.spec.ts`, `npm run check:acceptance`.
+
+### 단위 22 — Bots 탭 제거 (2026-12-12)
+
+방을 대화 화면 세션 목록의 `전체` 로 옮겼다. `chat/ProjectRoom.tsx`·`RoomListItem`·`chatRoom` 이 새 자리이고, `ViewSwitch.tsx`·`start-view.ts`·`src/main/state/store.ts` 에서 `bots` 화면 이름을 지웠다. e2e 는 `e2e/chat-room.spec.ts`(옛 `bots-room.spec.ts`) 등으로 이름을 바꿨다. 아래 단위 17 기록의 `Bots`·`bots-*` 이름은 그때 기록이다.
 
 ## 구현 단계 기록 (작업 04e, 단위 18~19)
 

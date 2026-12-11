@@ -1,19 +1,22 @@
 /**
- * 대화 화면. 좌측 세션 목록 + 우측 메시지/컴포저. 목업 `renderChat`(mock/index.html:1936-2040) 구조.
+ * 대화 화면. 좌측 목록(전체 + 세션) + 우측 메시지/컴포저. 목업 `renderChat`(mock/index.html:1936-2040) 구조.
  * 메시지·전송·질문 응답은 chat/* 컴포넌트가 맡고, 여기서는 선택과 재조회 트리거만 관리한다.
+ * `전체` 는 예전 Bots 화면이다(결정 1·5). 세션을 고르면 세션 대화, `전체` 를 고르면 프로젝트 방을 보여 준다.
  */
 import { useEffect, useState, type ReactElement } from 'react';
 import { clockOf, shortModel } from '../board/layout.ts';
 import { Composer } from '../chat/Composer.tsx';
 import { MessageStream } from '../chat/MessageStream.tsx';
+import { ProjectRoom } from '../chat/ProjectRoom.tsx';
 import { QuestionCards } from '../chat/QuestionCards.tsx';
-import { SessionList } from '../chat/SessionList.tsx';
+import { RoomListItem, SessionList } from '../chat/SessionList.tsx';
 import { keepShownSession } from '../chat/live.ts';
 import { useApp, useDispatch, useSelectedGroup, useSessions } from '../state/hooks.ts';
+import { selectedProjectId } from '../state/projects.ts';
 import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 
 export function ChatView(): ReactElement {
-  const { selection, sessionsByGroup } = useApp();
+  const { selection, sessionsByGroup, settings, status, chatRoom } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
   const sessions = useSessions(group?.id ?? null);
@@ -68,13 +71,20 @@ export function ChatView(): ReactElement {
   const inlineSessionId = resolvedId ?? (keepLastShown ? lastShown.sessionId : null);
   // 목업 `.chat-head`(mock/index.html:647) — 선택한 세션의 제목·상태·모델/시각/토큰.
   const current = sessions.find((session) => session.id === selectedId) ?? null;
+  // 세션을 고른 적이 없으면 방을 본다. 세션을 고르면 그 세션 대화로 바뀌고 `전체` 를 누르면 돌아온다(결정 5).
+  const showRoom = chatRoom || selectedId === null;
+  const projects = status?.projects ?? [];
+  const projectId = selectedProjectId(projects, settings.lastProjectId);
+  const projectName = projects.find((project) => project.id === projectId)?.name ?? null;
+  const pending = projectId === null ? 0 : (status?.pendingQuestions.byProject[projectId] ?? 0);
 
   return (
     <div className="chat">
-      {/* 목업 구조: .chat-side(세션 목록 패널) + .chat-main(mock/index.html:643-656). */}
+      {/* 목업 구조: .chat-side(목록 패널) + .chat-main(mock/index.html:643-656). */}
       <div className="chat-side">
         <div className="side-head">세션</div>
         <div className="chat-list" aria-label="세션 목록">
+          <RoomListItem active={showRoom} projectName={projectName} pending={pending} onSelect={actions.openRoom} />
           {sessions.length === 0 ? (
             <div className="hint">세션이 없습니다. 사이드바에서 새 세션을 시작하세요.</div>
           ) : (
@@ -82,34 +92,38 @@ export function ChatView(): ReactElement {
           )}
         </div>
       </div>
-      <div className="chat-main">
-        <div className="chat-head">
-          <span className="who">{current === null ? '세션 없음' : current.title}</span>
-          {current === null ? null : (
-            <span className={`pill ${current.state}`}>
-              <span className="d" />
-              {SESSION_STATE_LABEL[current.state]}
+      {showRoom ? (
+        <ProjectRoom />
+      ) : (
+        <div className="chat-main">
+          <div className="chat-head">
+            <span className="who">{current === null ? '세션 없음' : current.title}</span>
+            {current === null ? null : (
+              <span className={`pill ${current.state}`}>
+                <span className="d" />
+                {SESSION_STATE_LABEL[current.state]}
+              </span>
+            )}
+            <span className="meta">
+              {current === null
+                ? ''
+                : `${shortModel(current.model)} · ${clockOf(current.startedAt)}–${clockOf(current.lastActivityAt)} · ${String(current.usage.input + current.usage.output)} tok`}
             </span>
-          )}
-          <span className="meta">
-            {current === null
-              ? ''
-              : `${shortModel(current.model)} · ${clockOf(current.startedAt)}–${clockOf(current.lastActivityAt)} · ${String(current.usage.input + current.usage.output)} tok`}
-          </span>
+          </div>
+          <MessageStream
+            sessionId={inlineSessionId}
+            reloadKey={reloadKey}
+            footer={<QuestionCards sessionId={inlineSessionId} />}
+          />
+          <Composer
+            sessionId={selectedId}
+            groupId={groupId}
+            onSent={() => {
+              setReloadKey((key) => key + 1);
+            }}
+          />
         </div>
-        <MessageStream
-          sessionId={inlineSessionId}
-          reloadKey={reloadKey}
-          footer={<QuestionCards sessionId={inlineSessionId} />}
-        />
-        <Composer
-          sessionId={selectedId}
-          groupId={groupId}
-          onSent={() => {
-            setReloadKey((key) => key + 1);
-          }}
-        />
-      </div>
+      )}
     </div>
   );
 }

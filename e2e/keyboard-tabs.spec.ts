@@ -82,16 +82,15 @@ test('화면 전환 탭: 화살표·Home·End 로 선택과 포커스가 함께 
   const { window } = launched
   try {
     const nav = window.locator('#nav')
-    const bots = window.getByRole('tab', { name: 'Bots' })
     const board = window.getByRole('tab', { name: '보드' })
     const chat = window.getByRole('tab', { name: '대화' })
     const history = window.getByRole('tab', { name: '히스토리' })
 
-    // 세로 배치 tablist 이고, 이 목록의 탭 5개가 모두 같은 패널(#view-panel)을 가리킨다.
+    // 세로 배치 tablist 이고, 이 목록의 탭 4개가 모두 같은 패널(#view-panel)을 가리킨다.
     await expect(nav).toHaveAttribute('aria-orientation', 'vertical')
-    await expect(nav.locator('[role="tab"][aria-controls="view-panel"]')).toHaveCount(5)
+    await expect(nav.locator('[role="tab"][aria-controls="view-panel"]')).toHaveCount(4)
 
-    // 빈 데이터로 시작하면 Bots 가 열린다(UX-13). 아래 순서는 보드에서 출발하므로 보드를 먼저 연다.
+    // 빈 데이터로 시작하면 대화 화면이 열린다(UX-13). 아래 순서는 보드에서 출발하므로 보드를 먼저 연다.
     await openBoardAfterFirstRun(window)
     await board.focus()
     await expect(board).toBeFocused()
@@ -111,11 +110,11 @@ test('화면 전환 탭: 화살표·Home·End 로 선택과 포커스가 함께 
     await expect(history).toBeFocused()
     await expect(window.locator('#view-history')).toBeVisible()
 
-    // Home 은 첫 탭 — Bots 가 목록 맨 위다.
+    // Home 은 첫 탭 — 보드가 목록 맨 위다.
     await window.keyboard.press('Home')
-    await expect(bots).toHaveAttribute('aria-selected', 'true')
-    await expect(bots).toBeFocused()
-    await expect(window.locator('#view-bots')).toBeVisible()
+    await expect(board).toHaveAttribute('aria-selected', 'true')
+    await expect(board).toBeFocused()
+    await expect(window.locator('#view-board')).toBeVisible()
 
     // roving tabindex: 포커스가 **첫 탭**일 때 Tab 은 tablist 를 곧바로 벗어난다.
     // (마지막 탭에서 누르면 roving 이 깨져도 통과하므로 첫 탭에서 검사한다.)
@@ -123,8 +122,8 @@ test('화면 전환 탭: 화살표·Home·End 로 선택과 포커스가 함께 
     await expect(nav.locator('[role="tab"]:focus')).toHaveCount(0)
 
     // ↑ 는 이전 탭, 첫 탭에서는 끝으로 순환한다(Tab 으로 빠져나왔으니 첫 탭으로 되돌린 뒤 누른다).
-    await bots.focus()
-    await expect(bots).toBeFocused()
+    await board.focus()
+    await expect(board).toBeFocused()
     await window.keyboard.press('ArrowUp')
     await expect(history).toHaveAttribute('aria-selected', 'true')
     await expect(history).toBeFocused()

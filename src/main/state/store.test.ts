@@ -25,11 +25,11 @@ test('파일이 없으면 기본값이고 roleModels 는 5칸 모두 pi 기본�
   });
 });
 
-test('view 는 bots 를 받아들이고 lastProjectId 는 비어 있거나 문자열이 아니면 null 이다', () => {
+test('view 는 chat 을 받아들이고 lastProjectId 는 비어 있거나 문자열이 아니면 null 이다', () => {
   withTempFile((file) => {
-    writeFileSync(file, JSON.stringify({ view: 'bots', lastProjectId: 'p1' }), 'utf8');
+    writeFileSync(file, JSON.stringify({ view: 'chat', lastProjectId: 'p1' }), 'utf8');
     const saved = createSettingsStore(file).get();
-    assert.equal(saved.view, 'bots');
+    assert.equal(saved.view, 'chat');
     assert.equal(saved.lastProjectId, 'p1');
     for (const bad of ['', 7, null, ['p1']]) {
       writeFileSync(file, JSON.stringify({ view: 'nope', lastProjectId: bad }), 'utf8');
@@ -175,10 +175,12 @@ test('get/set 이 돌려준 roleModels 를 바꿔도 저장소와 기본값 객�
   });
 });
 
-test('view: bots 같은 아직 모르는 화면은 기본 화면으로, 알려진 화면은 유지된다', () => {
+test('view: 없어진 bots 화면은 대화로 읽고, 모르는 화면은 기본 화면으로, 알려진 화면은 유지된다', () => {
   withTempFile((file) => {
     writeFileSync(file, JSON.stringify({ view: 'orchestration' }), 'utf8');
     assert.equal(createSettingsStore(file).get().view, 'orchestration');
+    writeFileSync(file, JSON.stringify({ view: 'bots' }), 'utf8');
+    assert.equal(createSettingsStore(file).get().view, 'chat');
     writeFileSync(file, JSON.stringify({ view: 'nowhere' }), 'utf8');
     assert.equal(createSettingsStore(file).get().view, DEFAULT_SETTINGS.view);
   });

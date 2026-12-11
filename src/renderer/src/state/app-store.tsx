@@ -56,10 +56,15 @@ export type AppState = {
   banner: Banner | null;
   /** 히스토리 화면이 쓰는 인덱싱 진행률(푸시 `index`). */
   index: IndexProgress;
-  /** 프로젝트별 방 변경 횟수(푸시 `bots`). Bots 화면이 이 값이 바뀌면 `bots:room` 을 다시 읽는다. */
+  /** 프로젝트별 방 변경 횟수(푸시 `bots`). `전체` 방이 이 값이 바뀌면 `bots:room` 을 다시 읽는다. */
   botsRevision: Record<string, number>;
-  /** 프로젝트별 Bots 방(`bots:room`). 프로젝트를 고르거나 `botsRevision` 이 바뀌면 다시 읽는다. */
+  /** 프로젝트별 `전체` 방(`bots:room`). 프로젝트를 고르거나 `botsRevision` 이 바뀌면 다시 읽는다. */
   rooms: Record<string, BotsRoomView>;
+  /**
+   * 지금 대화 화면 오른쪽에 `전체` 방을 보이고 있는지(결정 5). 세션을 고르면 false, `전체` 를 고르거나
+   * 프로젝트를 만들면 true. 그룹·워크트리 선택은 이 값을 바꾸지 않는다.
+   */
+  chatRoom: boolean;
 };
 
 export type AppActions = {
@@ -79,8 +84,10 @@ export type AppActions = {
   refreshOrca(): void;
   loadSessions(groupId: string): void;
   loadHarness(groupId: string): void;
-  /** Bots 화면에서 프로젝트를 고른다. 다음 실행에도 그 프로젝트가 열린다(`Settings.lastProjectId`). */
+  /** 대화 화면 `전체` 가 보는 프로젝트를 고른다. 다음 실행에도 그 프로젝트가 열린다(`Settings.lastProjectId`). */
   selectProject(projectId: string): void;
+  /** 대화 화면의 `전체` 를 고른다(결정 5). 프로젝트를 만든 뒤에도 이 화면을 연다(결정 13). */
+  openRoom(): void;
 };
 
 type Action =
@@ -96,7 +103,8 @@ type Action =
   | { type: 'banner'; banner: Banner | null }
   | { type: 'index'; progress: IndexProgress }
   | { type: 'bots'; projectId: string }
-  | { type: 'room'; projectId: string; room: BotsRoomView };
+  | { type: 'room'; projectId: string; room: BotsRoomView }
+  | { type: 'roomOpen' };
 
 const INITIAL_STATE: AppState = {
   status: null,
@@ -110,6 +118,7 @@ const INITIAL_STATE: AppState = {
   index: EMPTY_INDEX_PROGRESS,
   botsRevision: {},
   rooms: {},
+  chatRoom: false,
 };
 
 function createInitialState(): AppState {
@@ -139,7 +148,8 @@ function reducer(state: AppState, action: Action): AppState {
       // 펌프가 모든 그룹을 읽어 푸시하므로 선택된 그룹의 스냅샷만 적용한다(검토 H4).
       return acceptsHarnessPush(state.settings.lastGroupId, action.groupId) ? { ...state, harness: action.snapshot } : state;
     case 'selection':
-      return { ...state, selection: action.selection };
+      // 세션을 고르면 방이 아니라 세션을 본다. 그룹·워크트리 선택은 방/세션 선택을 바꾸지 않는다(결정 5).
+      return { ...state, selection: action.selection, chatRoom: action.selection.kind === 'session' ? false : state.chatRoom };
     case 'banner':
       return { ...state, banner: action.banner };
     case 'index':
@@ -148,6 +158,8 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, botsRevision: { ...state.botsRevision, [action.projectId]: (state.botsRevision[action.projectId] ?? 0) + 1 } };
     case 'room':
       return { ...state, rooms: { ...state.rooms, [action.projectId]: action.room } };
+    case 'roomOpen':
+      return { ...state, chatRoom: true };
     default:
       return state;
   }
@@ -240,7 +252,7 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
           dispatch({ type: 'patchSettings', patch: { lastGroupId: start } });
           persistSettings({ lastGroupId: start });
         }
-        // 프로젝트도 그룹도 없으면 Bots 로 시작한다(UX-13). 저장된 화면을 덮고 저장한다 — view 는 "마지막 화면" 이다.
+        // 프로젝트도 그룹도 없으면 대화로 시작한다(UX-13). 저장된 화면을 덮고 저장한다 — view 는 "마지막 화면" 이다.
         const view = viewAtStartup(status.projects.length, status.groups.length, settings.view, picked);
         if (view !== undefined) {
           dispatch({ type: 'patchSettings', patch: { view } });
@@ -376,6 +388,9 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       selectProject: (target) => {
         dispatch({ type: 'patchSettings', patch: { lastProjectId: target } });
         persistSettings({ lastProjectId: target });
+      },
+      openRoom: () => {
+        dispatch({ type: 'roomOpen' });
       },
       loadHarness: (target) => {
         const client = readApi();

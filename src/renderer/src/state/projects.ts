@@ -1,5 +1,5 @@
 /**
- * Bots 화면이 쓰는 프로젝트 판정(순수). React·DOM 을 쓰지 않아 `node --test` 가 직접 읽는다.
+ * 대화 화면의 `전체` 가 쓰는 프로젝트 판정(순수). React·DOM 을 쓰지 않아 `node --test` 가 직접 읽는다.
  */
 import type { Project, RoomParticipant } from '../../../shared/contract/bots.ts';
 

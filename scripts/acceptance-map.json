@@ -6,17 +6,17 @@
       "group": "graph",
       "package": "P0",
       "source": "G1",
-      "requirement": "앱 실행 시 Bots·보드·대화·오케스트레이션·히스토리 5개 화면 탭이 보인다(Bots 가 맨 위)",
+      "requirement": "앱 실행 시 보드·대화·오케스트레이션·히스토리 4개 화면 탭이 보인다(2026-12-12 에 Bots 탭을 없애고 프로젝트 방은 대화 화면 `전체` 로 옮겼다)",
       "proof": "e2e",
       "evidence": [
         "src/renderer/src/App.tsx",
         "src/renderer/src/shell/ViewSwitch.tsx",
         "e2e/app.spec.ts",
         "e2e/flows.spec.ts",
-        "e2e/bots-room.spec.ts"
+        "e2e/chat-room.spec.ts"
       ],
       "status": "done",
-      "note": "5탭 렌더·전환은 e2e/app.spec.ts·flows.spec.ts·keyboard-tabs.spec.ts 로, Bots 가 첫 탭인 것은 e2e/bots-room.spec.ts 로 실측",
+      "note": "4탭 렌더·전환은 e2e/app.spec.ts·flows.spec.ts·keyboard-tabs.spec.ts 로, `전체` 방은 e2e/chat-room.spec.ts 로 실측",
       "auditedAt": "2026-11-24"
     },
     {

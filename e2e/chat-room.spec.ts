@@ -1,5 +1,5 @@
 /**
- * Bots 방(결정 3·14·15, 단위 17). 목업 `mock/index.html` 의 Bots 장면(`#view-bots`)과 같은 구조를 확인한다.
+ * 대화 화면의 `전체` 방(결정 3·14·15·17). 목업 `mock/index.html` 의 대화 장면과 같은 구조를 확인한다.
  *
  * pi·Orca 를 부르지 않는다: 데이터·세션 폴더·Orca 스냅샷은 격리 폴더와 픽스처(`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`·
  * `GP_ORCA_FIXTURE`)를 쓰고, `GP_ORCA_BIN` 은 없는 파일을 가리켜 전달이 결정적으로 실패하게 한다(실제 터미널에 쓰지 않는다).
@@ -13,7 +13,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 type Fixture = { base: string; data: string; sessions: string; orcaFixture: string; missingOrca: string }
 
 const AT = '2026-12-06T10:00:00.000Z'
-const SLUG = '-C-Projects-bots-fixture'
+const SLUG = '-C-Projects-chat-fixture'
 
 function writeJsonl(file: string, records: unknown[]): void {
   mkdirSync(join(file, '..'), { recursive: true })
@@ -133,7 +133,7 @@ const NIMBUS: SeedProject = { id: 'p1', name: 'Nimbus', bot: 'bot-1', botCwd: ''
 const ZETA: SeedProject = { id: 'p2', name: 'Zeta', bot: 'bot-2', botCwd: '', group: { id: 'g2', name: '결제', hub: 'hub-2', session: 'impl-2', sessionTitle: '결제 API 구현' } }
 
 function makeFixture(): Fixture {
-  const base = mkdtempSync(join(tmpdir(), 'graph-pi-bots-room-'))
+  const base = mkdtempSync(join(tmpdir(), 'graph-pi-chat-room-'))
   const fx: Fixture = {
     base,
     data: join(base, 'data'),
@@ -154,7 +154,7 @@ function makeFixture(): Fixture {
   writeFileSync(join(fx.data, 'groups.json'), JSON.stringify({ version: 1, groups: [group(fx, NIMBUS), group(fx, ZETA)] }))
   writeFileSync(
     join(fx.data, 'app-settings.json'),
-    JSON.stringify({ lastGroupId: null, lastProjectId: 'p1', view: 'bots', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
+    JSON.stringify({ lastGroupId: null, lastProjectId: 'p1', view: 'chat', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
   )
 
   for (const seed of [NIMBUS, ZETA]) {
@@ -209,6 +209,8 @@ async function withApp(run: (page: Page, fx: Fixture, app: ElectronApplication) 
   seed?.(fx)
   const { app, page } = await launch(fx)
   try {
+    // 시작 선택이 그룹의 세션이면 대화 화면은 그 세션 대화를 보인다(결정 5·11). 이 파일의 방 검사는 `전체` 로 방을 연다.
+    await page.locator('#chat-all').click()
     await run(page, fx, app)
   } finally {
     await app.close()
@@ -216,40 +218,46 @@ async function withApp(run: (page: Page, fx: Fixture, app: ElectronApplication) 
   }
 }
 
-test('Bots 탭이 맨 위이고 프로젝트마다 방이 나뉘며 모든 층의 @ 대화가 같은 모양으로 보인다', async () => {
+test('대화 탭에서 `전체` 가 목록 맨 위이고 프로젝트를 따라 방이 바뀌며 모든 층의 @ 대화가 같은 모양으로 보인다', async () => {
   await withApp(async (page, fx) => {
     const tabs = page.locator('#nav [role="tab"]')
-    await expect(tabs).toHaveCount(5)
-    await expect(tabs.first()).toHaveAttribute('aria-label', 'Bots')
-    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('#view-bots')).toBeVisible()
-    // 배지는 지금 프로젝트의 답을 기다리는 질문 수다(Nimbus 는 봇의 질문 1개).
-    await expect(page.locator('#view-tab-bots b')).toHaveText('1')
+    await expect(tabs).toHaveCount(4)
+    await expect(tabs.first()).toHaveAttribute('aria-label', '보드')
+    await expect(page.locator('.nav-item[data-view="chat"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#view-chat')).toBeVisible()
+    // 세션 목록 맨 위가 `전체` 이고, 그 줄의 배지는 지금 프로젝트의 답을 기다리는 질문 수다(Nimbus 는 봇의 질문 1개).
+    const all = page.locator('#chat-all')
+    await expect(all).toHaveClass(/is-active/)
+    await expect(all.locator('.grp-q')).toHaveAttribute('data-question-count', '1')
 
-    const log = page.locator('#bots-log')
+    const log = page.locator('#room-log')
     await expect(log).toHaveAttribute('role', 'log')
-    await expect(page.locator('#bots-who')).toHaveText('Nimbus')
-    // 사용자→봇, 봇→허브(프로젝트 범위, 이름), 허브→세션(그룹 범위, 세션 id → 이름), 세션→사용자. 모두 `보낸이 : @받는이 본문`.
-    await expect(log).toContainText('사용자 : @Bot 로그인 기능을 만들어줘')
-    await expect(log).toContainText('Bot : @로그인/허브 로그인 그룹을 만들었으니 폼부터 시작하세요')
-    await expect(log).toContainText('로그인/허브 : @로그인/구현자 로그인 폼을 구현해 주세요')
-    await expect(log).toContainText('로그인/구현자 : @사용자 폼을 구현했습니다')
+    await expect(page.locator('#room-who')).toHaveText('Nimbus')
+    // 사용자→봇, 봇→허브(프로젝트 범위, 이름), 허브→세션(그룹 범위, 세션 id → 이름), 세션→사용자.
+    // 사용자 줄은 보낸이가 사용자뿐이라 받는이·본문만, 나머지는 `보낸이 : @받는이 본문` 이다(결정 7).
+    await expect(log).toContainText('@Bot 로그인 기능을 만들어줘')
+    await expect(log).toContainText('Bot : @로그인/허브')
+    await expect(log).toContainText('로그인 그룹을 만들었으니 폼부터 시작하세요')
+    await expect(log).toContainText('로그인/허브 : @로그인/구현자')
+    await expect(log).toContainText('로그인 폼을 구현해 주세요')
+    await expect(log).toContainText('로그인/구현자 : @사용자')
+    await expect(log).toContainText('폼을 구현했습니다')
     await expect(log.locator('.room-line.from-user')).toHaveCount(1)
     await expect(log.locator('.room-line.to-user')).toHaveCount(2) // 세션→사용자 + 질문 머리줄
-    await expect(page.locator('#bots-list [data-part]')).toHaveText(['Bot', '로그인/허브', '로그인/구현자'])
-    await expect(page.locator('#bots-meta')).toHaveText('그룹 1 · 세션 1')
+    await expect(page.locator('#room-parts [data-part]')).toHaveText(['Bot', '로그인/허브', '로그인/구현자'])
+    await expect(page.locator('#room-meta')).toHaveText('그룹 1 · 세션 1')
 
     // 다른 프로젝트의 방은 그 프로젝트 기록만 보인다.
     // 프로젝트는 사이드바에서 고른다(방 안에는 따로 고르는 상자가 없다).
-    await expect(page.locator('#view-bots select')).toHaveCount(0)
+    await expect(page.locator('#view-chat select')).toHaveCount(0)
     await expect(page.locator('.proj-head[data-proj="p1"]')).toHaveAttribute('aria-pressed', 'true')
     await page.locator('.proj-head[data-proj="p2"]').click()
     await expect(page.locator('.proj-head[data-proj="p2"]')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('#bots-who')).toHaveText('Zeta')
-    await expect(log).toContainText('사용자 : @Bot 결제 모듈을 시작하자')
+    await expect(page.locator('#room-who')).toHaveText('Zeta')
+    await expect(log).toContainText('@Bot 결제 모듈을 시작하자')
     await expect(log).not.toContainText('로그인')
-    await expect(page.locator('#bots-list [data-part]')).toHaveText(['Bot', '결제/허브', '결제/구현자'])
-    await expect(page.locator('#view-tab-bots b')).toHaveText('0')
+    await expect(page.locator('#room-parts [data-part]')).toHaveText(['Bot', '결제/허브', '결제/구현자'])
+    await expect(all.locator('.grp-q')).toHaveCount(0)
 
     // 고른 프로젝트는 다음 실행에도 열린다.
     await expect
@@ -260,8 +268,8 @@ test('Bots 탭이 맨 위이고 프로젝트마다 방이 나뉘며 모든 층�
 
 test('입력창의 @ 는 참가자 후보 메뉴를 열고 키보드로 고른다', async () => {
   await withApp(async (page) => {
-    const input = page.locator('#bots-input')
-    const menu = page.locator('#bots-menu')
+    const input = page.locator('#room-input')
+    const menu = page.locator('#room-menu')
     await expect(input).toHaveAttribute('role', 'combobox')
     await expect(input).toHaveAttribute('aria-expanded', 'false')
 
@@ -271,19 +279,19 @@ test('입력창의 @ 는 참가자 후보 메뉴를 열고 키보드로 고른�
     await expect(input).toHaveAttribute('aria-expanded', 'true')
     await expect(menu.getByRole('option')).toHaveText(['@Bot프로젝트 봇', '@로그인/허브허브', '@로그인/구현자세션'])
     await expect(menu.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
-    await expect(input).toHaveAttribute('aria-activedescendant', 'bots-opt-0')
+    await expect(input).toHaveAttribute('aria-activedescendant', 'room-opt-0')
 
     // 입력하면 좁혀지고 ↓ 로 옮긴다. 사용자는 후보가 아니다.
     await input.pressSequentially('로그인')
     await expect(menu.getByRole('option')).toHaveCount(2)
     await page.keyboard.press('ArrowDown')
-    await expect(input).toHaveAttribute('aria-activedescendant', 'bots-opt-1')
+    await expect(input).toHaveAttribute('aria-activedescendant', 'room-opt-1')
 
     // Enter 는 고르기만 한다(보내지 않는다). 이름 뒤에 공백이 들어간다.
     await page.keyboard.press('Enter')
     await expect(input).toHaveValue('@로그인/구현자 ')
     await expect(menu).toBeHidden()
-    await expect(page.locator('#bots-log .room-line')).toHaveCount(5)
+    await expect(page.locator('#room-log .room-line')).toHaveCount(5)
 
     // 일치하는 후보가 없으면 안내 행만 보이고, Esc 는 메뉴만 닫는다.
     await input.fill('@없는이름')
@@ -293,22 +301,22 @@ test('입력창의 @ 는 참가자 후보 메뉴를 열고 키보드로 고른�
     await expect(input).toHaveValue('@없는이름')
 
     // 참가자 목록의 이름을 누르면 맨 앞 @조각이 그 이름으로 바뀐다.
-    await page.locator('#bots-list [data-part="로그인/허브"]').click()
+    await page.locator('#room-parts [data-part="로그인/허브"]').click()
     await expect(input).toHaveValue('@로그인/허브 ')
   })
 })
 
 test('@ 없이 보내면 @Bot 이 붙고 전달이 실패하면 줄 아래에 사유가 남는다', async () => {
   await withApp(async (page, fx) => {
-    const input = page.locator('#bots-input')
+    const input = page.locator('#room-input')
     await input.fill('화면 시안을 먼저 보여줘')
     await page.keyboard.press('Enter')
 
-    const failed = page.locator('#bots-log .room-line.failed')
+    const failed = page.locator('#room-log .room-line.failed')
     await expect(failed).toHaveCount(1)
-    await expect(failed).toContainText('사용자 : @Bot 화면 시안을 먼저 보여줘')
+    await expect(failed).toContainText('@Bot 화면 시안을 먼저 보여줘')
     await expect(failed.locator('.rl-err')).toContainText('전달하지 못했습니다:')
-    await expect(page.locator('#bots-status')).toContainText('전달하지 못했습니다:')
+    await expect(page.locator('#room-status')).toContainText('전달하지 못했습니다:')
     // 전달 실패 줄은 방에 남았으므로 입력은 비운다.
     await expect(input).toHaveValue('')
 
@@ -318,30 +326,31 @@ test('@ 없이 보내면 @Bot 이 붙고 전달이 실패하면 줄 아래에 �
     // 받는 이름을 찾지 못하면 보내지 않고 입력을 남겨 고치게 한다.
     await input.fill('@모르는사람 안녕')
     await page.keyboard.press('Enter')
-    await expect(page.locator('#bots-status')).toContainText('받는 이름을 찾을 수 없습니다')
+    await expect(page.locator('#room-status')).toContainText('받는 이름을 찾을 수 없습니다')
     await expect(input).toHaveValue('@모르는사람 안녕')
     await input.fill('@사용자 안녕')
     await page.keyboard.press('Enter')
-    await expect(page.locator('#bots-status')).toContainText('사용자에게는 보낼 수 없습니다')
+    await expect(page.locator('#room-status')).toContainText('사용자에게는 보낼 수 없습니다')
   })
 })
 
 test('방의 질문 카드에서 선택지를 누르면 답이 기록되고 카드는 답변함으로 바뀐다', async () => {
   await withApp(async (page, fx) => {
-    const card = page.locator('#bots-log .room-q [data-question-id="q1"]')
+    const card = page.locator('#room-log .room-q [data-question-id="q1"]')
     await expect(card).toBeVisible()
     await expect(card).toContainText('? 에이전트 질문 · 저장소')
     await expect(card).toContainText('어느 저장소에 만들까요?')
     await expect(card.getByRole('button')).toHaveCount(2)
-    await expect(page.locator('#view-tab-bots b')).toHaveText('1')
+    const allBadge = page.locator('#chat-all .grp-q')
+    await expect(allBadge).toHaveAttribute('data-question-count', '1')
 
     await card.getByRole('button', { name: /api/ }).click()
 
-    const answered = page.locator('#bots-log .chat-question.is-answered')
+    const answered = page.locator('#room-log .chat-question.is-answered')
     await expect(answered).toHaveCount(1)
     await expect(answered).toContainText('답변함')
     await expect(answered).toContainText('답: api')
-    await expect(page.locator('#view-tab-bots b')).toHaveText('0')
+    await expect(allBadge).toHaveCount(0)
     expect(readFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), 'utf8')).toContain('"status":"answered"')
   })
 })
@@ -356,7 +365,7 @@ test('설명이 없는 선택지는 라벨만 보이고 설명이 있는 선택�
   ]
   await withApp(
     async (page) => {
-      const card = page.locator('#bots-log .room-q [data-question-id="q-empty"]')
+      const card = page.locator('#room-log .room-q [data-question-id="q-empty"]')
       await expect(card).toBeVisible()
       await expect(card.getByRole('button')).toHaveCount(4)
       await expect(card.getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
@@ -380,7 +389,7 @@ test('다중 선택 질문 카드는 여럿을 고른 뒤 답하기로 카드 �
   ]
   await withApp(
     async (page, fx) => {
-      const card = page.locator('#bots-log .room-q [data-question-id="q-multi"]')
+      const card = page.locator('#room-log .room-q [data-question-id="q-multi"]')
       await expect(card).toBeVisible()
       await expect(card).toContainText('어느 저장소에 만들까요? (여러 개 선택)')
       // 선택지 3 + 답하기. 고른 것이 없으면 답하기는 잠겨 있다.
@@ -395,14 +404,14 @@ test('다중 선택 질문 카드는 여럿을 고른 뒤 답하기로 카드 �
       await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(card.getByRole('button', { name: '답하기 (1)', exact: true })).toBeEnabled()
       await expect(card).toBeVisible()
-      await expect(page.locator('#bots-log .chat-question.is-answered')).toHaveCount(0)
+      await expect(page.locator('#room-log .chat-question.is-answered')).toHaveCount(0)
 
       // 누른 순서(docs → web)가 아니라 카드에 보이는 순서(web → docs)로 보낸다.
       await card.getByRole('button', { name: /^web/ }).click()
       await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
       await card.getByRole('button', { name: '답하기 (2)', exact: true }).click()
 
-      const answered = page.locator('#bots-log .chat-question.is-answered')
+      const answered = page.locator('#room-log .chat-question.is-answered')
       await expect(answered).toHaveCount(1)
       await expect(answered).toContainText('답: web, docs')
       // 이 e2e 는 GP_ORCA_BIN 이 없는 파일이라 답은 기록되지만 세션 재개는 실패한다. 그 오류는
@@ -446,7 +455,7 @@ test('다중 선택 답을 보내지 못하면 고른 선택지를 남기고 잠
           return { ok: false, error: '질문을 찾을 수 없습니다' }
         })
       })
-      const card = page.locator('#bots-log .room-q [data-question-id="q-multi"]')
+      const card = page.locator('#room-log .room-q [data-question-id="q-multi"]')
       await card.getByRole('button', { name: /^web/ }).click()
       await card.getByRole('button', { name: /^docs/ }).click()
       await card.getByRole('button', { name: '답하기 (2)', exact: true }).click()
@@ -577,13 +586,13 @@ test('다중 선택 답은 보내는 중 잠기고 성공하면 카드가 사라
 test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 돌아와도 남는다(AI-06)', async () => {
   await withApp(
     async (page, fx, app) => {
-      const card = page.locator('#bots-log .room-q [data-question-id="q-multi"]')
+      const card = page.locator('#room-log .room-q [data-question-id="q-multi"]')
       const submit = card.getByRole('button', { name: '답하기 (2)', exact: true })
       await card.getByRole('button', { name: /^web/ }).click()
       await card.getByRole('button', { name: /^docs/ }).click()
       // 화면을 옮겼다 돌아와도 같은 질문은 같은 선택을 보인다(카드 컴포넌트 상태였다면 사라진다).
       await page.locator('#view-tab-board').click()
-      await page.locator('#view-tab-bots').click()
+      await page.locator('#view-tab-chat').click()
       await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(submit).toBeEnabled()
@@ -601,7 +610,7 @@ test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 �
       await submit.click()
       await expect(submit).toBeDisabled()
       await page.locator('#view-tab-board').click()
-      await page.locator('#view-tab-bots').click()
+      await page.locator('#view-tab-chat').click()
       await expect(submit).toBeDisabled()
       await expect(card.getByRole('button', { name: /^web/ })).toBeDisabled()
       await expect(card.getByRole('button', { name: /^docs/ })).toBeDisabled()
@@ -619,7 +628,7 @@ test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 �
 
       // 화면을 또 옮겨 새로 붙은 카드도 같은 오류를 보여 준다(오류는 카드 인스턴스가 아니라 질문 레코드에 있다).
       await page.locator('#view-tab-board').click()
-      await page.locator('#view-tab-bots').click()
+      await page.locator('#view-tab-chat').click()
       await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
       await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
     },
@@ -672,13 +681,13 @@ test('단일 선택 답을 보내지 못하면 카드 안 alert 로 알리고 �
       ipcMain.removeHandler('harness:answer')
       ipcMain.handle('harness:answer', async () => ({ ok: false, error: '질문을 찾을 수 없습니다' }))
     })
-    const card = page.locator('#bots-log .room-q [data-question-id="q1"]')
+    const card = page.locator('#room-log .room-q [data-question-id="q1"]')
     await card.getByRole('button', { name: /api/ }).click()
     await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
     await expect(card.getByRole('button', { name: /api/ })).toBeEnabled()
     // 오류는 카드 인스턴스가 아니라 질문 레코드에 있어, 화면을 옮겼다 돌아와도 같은 카드에 남는다.
     await page.locator('#view-tab-board').click()
-    await page.locator('#view-tab-bots').click()
+    await page.locator('#view-tab-chat').click()
     await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
     // 다시 보내기 시작하면 지난 오류는 바로 사라지고(다중 선택과 같다), 실패하면 다시 남는다.
     await app.evaluate(({ ipcMain }) => {
@@ -722,7 +731,7 @@ test('한 카드의 질문 둘 중 하나가 실패해도 다른 질문의 고�
         ipcMain.removeHandler('harness:answer')
         ipcMain.handle('harness:answer', async () => ({ ok: false, error: '질문을 찾을 수 없습니다' }))
       })
-      const card = page.locator('#bots-log .room-q [data-question-id="q-batch"]')
+      const card = page.locator('#room-log .room-q [data-question-id="q-batch"]')
       await expect(card).toBeVisible()
       await card.getByRole('button', { name: /^docs/ }).click()
       await card.getByRole('button', { name: /^client/ }).click()
@@ -766,14 +775,15 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
   try {
     const inline = (id: string) => page.locator(`.chat-question[data-question-id="${id}"]`)
     const panel = (id: string) => page.locator(`.sup-question[data-question-id="${id}"]`)
-    const roomCard = (id: string) => page.locator(`#bots-log .room-q [data-question-id="${id}"]`)
+    const roomCard = (id: string) => page.locator(`#room-log .room-q [data-question-id="${id}"]`)
 
     // 방: 프로젝트의 질문(q1)과 세션의 질문(q2·q3)이 모두 대기 카드다.
+    await page.locator('#chat-all').click()
     await expect(roomCard('q2')).toBeVisible()
     await expect(roomCard('q3')).toBeVisible()
     await expect(roomCard('q3').getByRole('button', { name: '공통', exact: true })).toHaveAccessibleName('공통')
     await expect(roomCard('q3').getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
-    await expect(page.locator('#view-tab-bots b')).toHaveText('3')
+    await expect(page.locator('#chat-all .grp-q')).toHaveAttribute('data-question-count', '3')
 
     // 대화 화면: 그 세션을 고르면 같은 질문이 채팅 인라인 카드로 보인다.
     await page.locator('#view-tab-chat').click()
@@ -799,17 +809,19 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     await expect(inline('q3').getByRole('button', { name: '공통', exact: true })).toHaveAccessibleName('공통')
     await expect(inline('q3').getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
 
-    // 방에서 보면 q2 는 답변함으로 바뀌었고 q3 는 아직 대기다.
-    await page.locator('#view-tab-bots').click()
+    // 방에서 보면 q2 는 답변함으로 바뀌었고 q3 는 아직 대기다. 세션을 고른 뒤에는 `전체` 로 돌아간다(결정 5).
+    await page.locator('#view-tab-chat').click()
+    await page.locator('#chat-all').click()
     await expect(roomCard('q2')).toHaveCount(0)
-    await expect(page.locator('#bots-log .chat-question.is-answered')).toHaveCount(1)
-    await expect(page.locator('#view-tab-bots b')).toHaveText('2')
+    await expect(page.locator('#room-log .chat-question.is-answered')).toHaveCount(1)
+    await expect(page.locator('#chat-all .grp-q')).toHaveAttribute('data-question-count', '2')
 
     // 방에서 q3 에 답하면, 대화 화면의 인라인 카드와 보드 화면의 인스펙터 카드가 모두 사라진다.
     await roomCard('q3').getByRole('button', { name: /web/ }).click()
-    await expect(page.locator('#bots-log .chat-question.is-answered')).toHaveCount(2)
+    await expect(page.locator('#room-log .chat-question.is-answered')).toHaveCount(2)
     await page.locator('#view-tab-chat').click()
     await expect(page.locator('.wt-sess-row[data-session="impl-1"]')).toBeVisible()
+    await page.locator('.wt-sess-row[data-session="impl-1"]').click()
     await expect(page.locator('.chat-question')).toHaveCount(0)
     await page.locator('#view-tab-board').click()
     await expect(page.locator('.insp-tabs')).toBeVisible()
@@ -835,14 +847,14 @@ test('프로젝트가 없으면 안내만 보이고 입력은 막힌다', async 
   writeFileSync(join(fx.data, 'groups.json'), JSON.stringify({ version: 1, groups: [] }))
   const { app, page } = await launch(fx)
   try {
-    await expect(page.locator('#bots-who')).toHaveText('프로젝트 없음')
-    await expect(page.locator('#bots-log')).toContainText('프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.')
-    await expect(page.locator('#bots-input')).toBeDisabled()
-    await expect(page.locator('#bots-input')).toHaveAttribute('placeholder', '프로젝트가 없습니다')
-    await expect(page.locator('#bots-send')).toBeDisabled()
+    await expect(page.locator('#room-who')).toHaveText('프로젝트 없음')
+    await expect(page.locator('#room-log')).toContainText('프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.')
+    await expect(page.locator('#room-input')).toBeDisabled()
+    await expect(page.locator('#room-input')).toHaveAttribute('placeholder', '프로젝트가 없습니다')
+    await expect(page.locator('#room-send')).toBeDisabled()
     // 빈 상태에는 방 안에 `새 프로젝트` 버튼이 있고(결정 10), 사이드바도 같은 안내를 보인다.
-    await expect(page.locator('#view-bots select')).toHaveCount(0)
-    await expect(page.locator('#bots-project-new')).toHaveText('새 프로젝트')
+    await expect(page.locator('#view-chat select')).toHaveCount(0)
+    await expect(page.locator('#room-project-new')).toHaveText('새 프로젝트')
     await expect(page.locator('.sidebar')).toContainText('프로젝트가 없습니다')
   } finally {
     await app.close()
@@ -850,7 +862,7 @@ test('프로젝트가 없으면 안내만 보이고 입력은 막힌다', async 
   }
 })
 
-test('Bots 방도 보내는 중과 결과를 role=status 로 알리고 전송 버튼을 잠근다(AI-03)', async () => {
+test('대화 화면의 `전체` 방도 보내는 중과 결과를 role=status 로 알리고 전송 버튼을 잠근다(AI-03)', async () => {
   const fx = makeFixture()
   const { app, page } = await launch(fx)
   try {
@@ -876,11 +888,13 @@ test('Bots 방도 보내는 중과 결과를 role=status 로 알리고 전송 �
         resolve?.()
       }, 'releaseAi03Room')
     }
-    const input = page.locator('#bots-input')
-    const status = page.locator('#bots-status')
-    const send = page.locator('#bots-send')
+    const input = page.locator('#room-input')
+    const status = page.locator('#room-status')
+    const send = page.locator('#room-send')
     await expect(status).toHaveAttribute('role', 'status')
 
+    // 시작 선택이 세션이면 대화 화면은 그 세션을 보인다 — 방은 `전체` 로 연다(결정 11).
+    await page.locator('#chat-all').click()
     await input.fill('@Bot 진행 상황 알려줘')
     await send.click()
     await expect(status).toHaveText('보내는 중…')
@@ -927,11 +941,14 @@ test('보내는 중에 다른 프로젝트로 옮겨도 그 방은 잠기지 않
           : { ok: false, error: '받는 이름을 찾을 수 없습니다. @ 뒤에서 참가자를 고르세요.' }
       })
     })
-    const input = page.locator('#bots-input')
-    const status = page.locator('#bots-status')
-    const send = page.locator('#bots-send')
+    const input = page.locator('#room-input')
+    const status = page.locator('#room-status')
+    const send = page.locator('#room-send')
     const p1 = page.locator('.proj-head[data-proj="p1"]')
     const p2 = page.locator('.proj-head[data-proj="p2"]')
+
+    // 시작 선택이 세션이면 대화 화면은 그 세션을 보인다 — 방은 `전체` 로 연다(결정 11).
+    await page.locator('#chat-all').click()
 
     // 성공: P1 이 보내는 중에 P2 로 옮겨 초안을 적는다.
     await input.fill('@Bot 첫 번째')
@@ -939,7 +956,7 @@ test('보내는 중에 다른 프로젝트로 옮겨도 그 방은 잠기지 않
     await expect(status).toHaveText('보내는 중…')
     await expect(send).toBeDisabled()
     await p2.click()
-    await expect(page.locator('#bots-who')).toHaveText('Zeta')
+    await expect(page.locator('#room-who')).toHaveText('Zeta')
     await expect(status).toHaveText('')
     const draft = 'Zeta 에 남는 초안'
     await input.fill(draft)
@@ -952,7 +969,7 @@ test('보내는 중에 다른 프로젝트로 옮겨도 그 방은 잠기지 않
     await expect(input).toHaveValue(draft)
     await expect(status).toHaveText('')
     await p1.click()
-    await expect(page.locator('#bots-who')).toHaveText('Nimbus')
+    await expect(page.locator('#room-who')).toHaveText('Nimbus')
     await expect(status).toHaveText('')
 
     // 실패: P1 이 보내는 중에 P2 로 옮겼다가 P1 으로 돌아오면 오류가 보인다.

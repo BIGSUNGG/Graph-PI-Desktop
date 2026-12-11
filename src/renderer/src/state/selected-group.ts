@@ -41,7 +41,7 @@ export type SelectionSlice = {
 
 /**
  * 상태를 따라 그룹을 자동으로 고른 상태(`groupAfterStatus` 가 그룹을 돌려준 때). 사용자가 고른 것이 아니므로 `lastGroupId`·선택만 옮기고
- * `lastProjectId` 는 그대로 둔다 — 사용자가 Bots 방에서 보던 프로젝트가 다른 프로젝트의 봇이 만든 그룹 때문에 바뀌지 않게 한다(UX-10 재리뷰 2 L2).
+ * `lastProjectId` 는 그대로 둔다 — 사용자가 `전체` 방에서 보던 프로젝트가 다른 프로젝트의 봇이 만든 그룹 때문에 바뀌지 않게 한다(UX-10 재리뷰 2 L2).
  */
 export function withAutoSelectedGroup<S extends Pick<SelectionSlice, 'settings' | 'selection'>>(state: S, groupId: string): S {
   return { ...state, selection: { kind: 'group', groupId }, settings: { ...state.settings, lastGroupId: groupId } };

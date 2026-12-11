@@ -54,7 +54,7 @@ export type SeedOptions = {
   orca?: (fx: ProjectFixture) => { projects: unknown[]; worktrees: unknown[] }
   lastProjectId?: string | null
   lastGroupId?: string | null
-  view?: 'bots' | 'board'
+  view?: 'chat' | 'board'
 }
 
 const AT = '2026-12-06T10:00:00.000Z'
@@ -153,7 +153,7 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
     JSON.stringify({
       lastGroupId: options.lastGroupId ?? null,
       lastProjectId: options.lastProjectId ?? null,
-      view: options.view ?? 'bots',
+      view: options.view ?? 'chat',
       listFilter: 'all',
       inspectorTab: 'goal',
       inspectorHeight: 260,
@@ -273,15 +273,15 @@ export async function withProjectApp(
 }
 
 /**
- * 프로젝트도 그룹도 없는 빈 데이터로 띄운 앱(UX-13)이 첫 화면(Bots)을 정할 때까지 기다린다.
- * 처음 그려질 때는 저장된 화면(기본 보드)이고, 상태가 도착한 뒤에야 시작 규칙이 Bots 로 옮긴다.
- * 그 전에 탭을 누르면 규칙이 나중에 화면을 Bots 로 되돌려 버리므로 먼저 이 신호를 기다린다.
+ * 프로젝트도 그룹도 없는 빈 데이터로 띄운 앱(UX-13)이 첫 화면(대화 화면의 `전체`)을 정할 때까지 기다린다.
+ * 처음 그려질 때는 저장된 화면(기본 보드)이고, 상태가 도착한 뒤에야 시작 규칙이 대화로 옮긴다.
+ * 그 전에 탭을 누르면 규칙이 나중에 화면을 대화로 되돌려 버리므로 먼저 이 신호를 기다린다.
  */
 export async function waitForFirstRunStart(page: Page): Promise<void> {
-  await expect(page.getByRole('tab', { name: 'Bots' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: '대화' })).toHaveAttribute('aria-selected', 'true')
 }
 
-/** 빈 데이터로 띄운 앱에서 보드 화면을 연다: 첫 화면(Bots)을 기다린 뒤 `보드` 탭을 누른다. */
+/** 빈 데이터로 띄운 앱에서 보드 화면을 연다: 첫 화면(대화 화면의 `전체`)을 기다린 뒤 `보드` 탭을 누른다. */
 export async function openBoardAfterFirstRun(page: Page): Promise<void> {
   await waitForFirstRunStart(page)
   const board = page.getByRole('tab', { name: '보드' })

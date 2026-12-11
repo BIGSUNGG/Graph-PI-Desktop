@@ -24,7 +24,11 @@ export type SettingsStore = {
   set(patch: Partial<Settings>): Settings;
 };
 
-const VIEWS: readonly ViewId[] = ['bots', 'board', 'chat', 'orchestration', 'history'];
+const VIEWS: readonly ViewId[] = ['board', 'chat', 'orchestration', 'history'];
+/** Bots 화면이 대화 화면의 `전체` 로 옮겨졌다(결정 11). 저장된 옛 화면은 대화로 읽는다. */
+function legacyView(raw: unknown): ViewId | undefined {
+  return raw === 'bots' ? 'chat' : undefined;
+}
 const LIST_FILTERS: readonly ListFilter[] = ['all', 'queued', 'active', 'blocked', 'done'];
 const INSPECTOR_TABS: readonly InspectorTab[] = ['goal', 'list', 'loop', 'audit'];
 
@@ -92,7 +96,7 @@ function sanitizeSettings(input: unknown): Settings {
   return {
     lastGroupId: lastGroupId !== null && lastGroupId.length > 0 ? lastGroupId : null,
     lastProjectId: lastProjectId !== null && lastProjectId.length > 0 ? lastProjectId : null,
-    view: oneOf(record['view'], VIEWS) ?? DEFAULT_SETTINGS.view,
+    view: oneOf(record['view'], VIEWS) ?? legacyView(record['view']) ?? DEFAULT_SETTINGS.view,
     listFilter: oneOf(record['listFilter'], LIST_FILTERS) ?? DEFAULT_SETTINGS.listFilter,
     inspectorTab: oneOf(record['inspectorTab'], INSPECTOR_TABS) ?? DEFAULT_SETTINGS.inspectorTab,
     inspectorHeight: heightOf(record['inspectorHeight']),

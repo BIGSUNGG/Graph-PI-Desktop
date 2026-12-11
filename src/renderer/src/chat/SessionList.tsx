@@ -1,12 +1,42 @@
 /**
  * 대화 화면 좌측 세션 목록. 목업 `renderChat` 의 `#chat-list`(mock/index.html:1936-1960) 를 옮겼다.
  * 좌측 칸이 212px 라서(mock/index.html:342) 제목 줄 아래에 모델·마지막 활동·토큰 합계를 한 줄 더 둔다.
+ * 목록 맨 위 `전체` 는 예전 Bots 화면 — 프로젝트 방을 본다(결정 2·3).
  */
 import type { ReactElement } from 'react';
 import type { PiSession } from '../../../shared/contract/index.ts';
 import { clockOf, shortModel, tokenK } from '../board/layout.ts';
 import { useDispatch, useVisibleWorktrees } from '../state/hooks.ts';
 import { isExternalSession, lineageDepth } from '../state/selectors.ts';
+import { QuestionBadge } from '../shell/Sidebar.tsx';
+
+/**
+ * `전체` 한 줄. 방을 보고 있으면 이 항목이 선택된 것이다(`is-active` + `aria-current`).
+ * 세션 목록의 행이 아니므로 `data-depth`·`title` 을 달지 않는다(계보·세션 선택자가 이 항목을 집지 않게).
+ */
+export function RoomListItem(props: {
+  active: boolean;
+  projectName: string | null;
+  pending: number;
+  onSelect: () => void;
+}): ReactElement {
+  return (
+    <div>
+      <button
+        type="button"
+        id="chat-all"
+        className={`chat-item chat-all${props.active ? ' is-active' : ''}`}
+        aria-current={props.active ? 'true' : undefined}
+        onClick={props.onSelect}
+      >
+        <span className="d" />
+        <span className="chat-name">전체</span>
+        <QuestionBadge count={props.pending} />
+      </button>
+      <div className="hint">{props.projectName ?? '프로젝트 없음'}</div>
+    </div>
+  );
+}
 
 export function SessionList(props: { sessions: PiSession[]; selectedId: string | null }): ReactElement {
   const actions = useDispatch();

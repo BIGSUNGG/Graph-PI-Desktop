@@ -304,3 +304,39 @@ test('터미널을 기록한 허브 세션에 대화 화면에서 보낸다', as
     },
   )
 })
+
+/**
+ * 결정 5: 대화 화면은 세션을 고르면 세션 대화, `전체`(세션 목록 맨 위)를 고르면 프로젝트 방이다.
+ * 세션을 고른 적이 없으면(시작·그룹 선택) 방을 보인다 — 예전 Bots 화면이 이 줄로 옮겨졌다.
+ */
+test('대화 화면에서 세션을 고르면 세션 대화, `전체` 를 고르면 방으로 돌아간다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 's1', join(fx.base, 'wt', 'wt1'), 5)
+    },
+    async (page) => {
+      await page.getByRole('tab', { name: '대화' }).click()
+      // 시작 선택이 세션이면 대화 화면은 그 세션을 보인다 — 방은 `전체` 로 연다(결정 11).
+      await page.locator('#chat-all').click()
+      // 세션을 고른 적이 없으면 방(전체)이 열린다.
+      await expect(page.locator('#room-log')).toBeVisible()
+      await expect(page.locator('#room-who')).toHaveText('Nimbus')
+
+      // 세션을 고르면 그 세션 대화로 바뀐다(방 로그는 없다).
+      await page.locator('#view-chat .chat-item[title="wt1"]').click()
+      await expect(page.locator('#room-log')).toHaveCount(0)
+      await expect(page.locator('.chat-main .chat-head .who')).toHaveText('wt1')
+
+      // `전체` 를 누르면 방으로 돌아간다.
+      await page.locator('#chat-all').click()
+      await expect(page.locator('#chat-all')).toHaveClass(/is-active/)
+      await expect(page.locator('#room-log')).toBeVisible()
+      await expect(page.locator('.chat-main .chat-head .who')).toHaveText('Nimbus')
+
+      // 그룹·프로젝트를 골라도 방은 그대로다(세션을 고를 때만 세션 대화로 바뀐다).
+      await page.locator('.proj-head[data-proj]:visible').first().click()
+      await expect(page.locator('#room-log')).toBeVisible()
+    },
+  )
+})

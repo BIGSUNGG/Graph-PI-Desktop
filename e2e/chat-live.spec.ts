@@ -513,8 +513,8 @@ test('앵커 행이 200개 상한에서 잘려 사라지면 남은 첫 행을 �
     // 바닥으로 튀지 않았다(폴백이 없으면 남은 scrollTop 이 그대로 남아 첫 행이 위로 잘린다).
     expect(afterTop!.distance).toBeGreaterThan(BOTTOM_SLACK_PX)
     // 잘린 행은 화면에서 사라지고, 창은 여전히 200줄이다(상한이 실제로 걸려 있다).
-    const trimmedGone = await page.evaluate((id) => {
-      const row = id === null ? null : document.querySelector(`.chat-main .chat-log [data-row-id="${CSS.escape(id)}"]`)
+    const trimmedGone = await page.evaluate((id: string | undefined) => {
+      const row = id === undefined ? null : document.querySelector(`.chat-main .chat-log [data-row-id="${CSS.escape(id)}"]`)
       return { gone: row === null, rendered: document.querySelectorAll('.chat-main .chat-log .msg').length }
     }, beforeTop.ids[0])
     expect(trimmedGone.gone).toBe(true)
@@ -570,10 +570,10 @@ test('파일이 연달아 자라도 읽던 행이 화면에서 흔들리지 않�
 
 /**
  * 최종 리뷰 MINOR 4: 세션 목록이 읽혔는데 그룹에 세션이 하나도 남지 않았으면(파일이 정말 지워짐)
- * 헤더와 로그가 같은 상태를 보여야 한다. 예전 유지 규칙은 '일시 공백' 과 '확정적 없음' 을 구분하지
- * 못해, 헤더만 `세션 없음` 이 되고 로그에는 이전 대화가 그대로 남았다.
+ * 화면이 옛 대화를 남기지 않아야 한다. 대화 화면은 세션이 없으면 방(`전체`)을 보이므로(결정 5·11),
+ * 방의 머리(프로젝트 이름)와 빈 로그가 함께 보이고 지워진 세션의 줄은 사라진다.
  */
-test('그룹에서 세션이 정말 사라지면 헤더와 로그가 함께 빈 상태가 된다', async () => {
+test('그룹에서 세션이 정말 사라지면 방으로 넘어가 그 세션의 대화를 남기지 않는다', async () => {
   const { file, data, sessions } = seedFixture(6)
   const { app, page } = await launch({
     GRAPH_PI_DATA_DIR: data,
@@ -588,10 +588,10 @@ test('그룹에서 세션이 정말 사라지면 헤더와 로그가 함께 빈 
     // 앱 밖(파일 시스템)에서 세션 파일을 지운다. 다음 3초 스캔이 이 그룹의 빈 목록을 푸시한다.
     unlinkSync(file)
 
-    // 로그가 이전 대화를 남기지 않고 헤더와 함께 빈 상태가 되어야 한다.
-    await expect(page.locator('.chat-main .chat-head .who')).toHaveText('세션 없음', { timeout: 20_000 })
-    await expect(log).toContainText('세션이 없습니다', { timeout: 20_000 })
+    // 세션이 사라지면 방으로 넘어간다. 방 머리는 프로젝트 이름이고, 지워진 세션의 줄은 남지 않는다.
+    await expect(page.locator('#room-who')).toHaveText('E2E', { timeout: 20_000 })
     await expect(log).not.toContainText('시드 질문 1:')
+    await expect(log).toContainText('아직 대화가 없습니다')
   } finally {
     await app.close()
   }

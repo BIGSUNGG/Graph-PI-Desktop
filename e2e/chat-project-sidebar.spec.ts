@@ -32,7 +32,7 @@ const SEED: SeedOptions = {
   lastProjectId: 'p1',
 }
 
-test('사이드바는 프로젝트 ⊃ 그룹을 보이고(`프로젝트 없음` 구역은 없다), 고른 프로젝트를 따라 Bots 방이 바뀐다', async () => {
+test('사이드바는 프로젝트 ⊃ 그룹을 보이고(`프로젝트 없음` 구역은 없다), 고른 프로젝트를 따라 `전체` 방이 바뀐다', async () => {
   await withProjectApp(SEED, async (page) => {
     await expect(page.locator('.sidebar .side-head').first()).toContainText('프로젝트')
     await expect(page.getByRole('button', { name: '새 그룹', exact: true })).toHaveCount(0) // 사용자가 그룹을 만들지 않는다(결정 7).
@@ -44,18 +44,18 @@ test('사이드바는 프로젝트 ⊃ 그룹을 보이고(`프로젝트 없음`
 
     // 프로젝트 줄은 `aria-pressed` 로 선택을 알리고, 사이드바의 `aria-current` 는 선택한 그룹·워크트리·세션 하나뿐이다.
     await expect(page.locator('.proj-head[data-proj="p1"]')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('#bots-who')).toHaveText('Nimbus')
+    await expect(page.locator('#room-who')).toHaveText('Nimbus')
 
     // 다른 프로젝트의 그룹을 고르면 그 프로젝트가 선택된다(방도 따라 바뀐다).
     await page.locator('.grp[data-group="g2"] .grp-head').click()
     await expect(page.locator('.proj-head[data-proj="p2"]')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.proj-head[data-proj="p1"]')).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator('#bots-who')).toHaveText('Zeta')
+    await expect(page.locator('#room-who')).toHaveText('Zeta')
     await expect(page.locator('.sidebar [aria-current="true"]')).toHaveCount(1)
 
     // 프로젝트 줄을 누르면 그 프로젝트가 선택된다.
     await page.locator('.proj-head[data-proj="p1"]').click()
-    await expect(page.locator('#bots-who')).toHaveText('Nimbus')
+    await expect(page.locator('#room-who')).toHaveText('Nimbus')
   })
 })
 
@@ -155,7 +155,7 @@ function question(scope: { groupId: string } | { projectId: string }, id: string
   }
 }
 
-test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가 보이고, Bots 탭은 고른 프로젝트의 합을 센다(AI-04)', async () => {
+test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가 보이고, `전체` 줄은 고른 프로젝트의 합을 센다(AI-04)', async () => {
   const fx = makeProjectFixture(SEED)
   // g2(프로젝트 p2): 대기 1 + 답한 질문 1(세지 않는다). p2 의 봇 질문 대기 1. g1(선택된 그룹, 프로젝트 p1)은 질문 없음.
   writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending'), question({ groupId: 'g2' }, 'q-g2-done', 2, 'answered')])
@@ -165,25 +165,23 @@ test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가
     const wait = { timeout: 10_000 }
     const groupBadge = (id: string) => page.locator(`.grp[data-group="${id}"] .grp-head .grp-q`)
     const projectBadge = (id: string) => page.locator(`.proj-head[data-proj="${id}"] .grp-q`)
-    const botsTab = page.locator('.nav-item[data-view="bots"] b')
-
-    // 선택은 g1(p1)이다. 다른 프로젝트의 그룹 머리와 프로젝트 머리에 대기 수가 보인다.
+    const allBadge = page.locator('#chat-all .grp-q')
     await expect(groupBadge('g2')).toHaveText('질문 1', wait)
     await expect(groupBadge('g2')).toHaveAttribute('title', '답을 기다리는 질문 1건')
     await expect(projectBadge('p2')).toHaveText('질문 2', wait) // 그룹 1 + 프로젝트 봇 질문 1
     await expect(groupBadge('g1')).toHaveCount(0)
     await expect(projectBadge('p1')).toHaveCount(0)
 
-    // Bots 탭 수는 방을 열지 않아도 고른 프로젝트의 합이다(p1 = 0, p2 = 2). 모든 프로젝트의 합이 아니다.
-    await expect(botsTab).toHaveText('0')
+    // `전체` 줄의 수는 방을 따로 열지 않아도 고른 프로젝트의 합이다(p1 = 0, p2 = 2). 모든 프로젝트의 합이 아니다.
+    await expect(allBadge).toHaveCount(0)
     await page.locator('.proj-head[data-proj="p2"]').click()
-    await expect(botsTab).toHaveText('2', wait)
+    await expect(allBadge).toHaveAttribute('data-question-count', '2', wait)
 
     // 앱이 떠 있는 동안 다른 프로젝트(p1)의 그룹에 질문이 생기면 주기 동기화가 그 그룹 머리와 그 프로젝트 머리에 보인다. 고른 프로젝트(p2)의 합에는 들어가지 않는다.
     writeJsonl(join(fx.data, 'groups', 'g1', 'state.jsonl'), [question({ groupId: 'g1' }, 'q-g1-open', 1, 'pending')])
     await expect(groupBadge('g1')).toHaveText('질문 1', { timeout: 15_000 })
     await expect(projectBadge('p1')).toHaveText('질문 1')
-    await expect(botsTab).toHaveText('2')
+    await expect(allBadge).toHaveAttribute('data-question-count', '2')
 
     // 상태 파일이 앱 밖에서 지워지면 질문도 없다. 옛 수가 머리에 굳지 않는다.
     rmSync(join(fx.data, 'groups', 'g1', 'state.jsonl'))
@@ -195,7 +193,7 @@ test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가
   }
 })
 
-test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 Bots 탭 수가 따라 줄어든다(AI-04)', async () => {
+test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 `전체` 줄의 수가 따라 줄어든다(AI-04)', async () => {
   const fx = makeProjectFixture(SEED)
   writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
   writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
@@ -204,23 +202,23 @@ test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 Bots �
     const wait = { timeout: 10_000 }
     const groupBadge = page.locator('.grp[data-group="g2"] .grp-head .grp-q')
     const projectBadge = page.locator('.proj-head[data-proj="p2"] .grp-q')
-    const botsTab = page.locator('.nav-item[data-view="bots"] b')
+    const allBadge = page.locator('#chat-all .grp-q')
 
     // 방은 선택한 프로젝트(p2)의 그룹·봇 질문을 함께 보인다.
     await page.locator('.proj-head[data-proj="p2"]').click()
-    await expect(botsTab).toHaveText('2', wait)
+    await expect(allBadge).toHaveAttribute('data-question-count', '2', wait)
     await expect(projectBadge).toHaveText('질문 2', wait)
 
-    // 그룹 질문에 답하면 그 그룹 머리의 배지가 사라지고 프로젝트 합과 Bots 탭이 1 로 준다.
-    await page.locator('#bots-log [data-question-id="q-g2-open"]').getByRole('button', { name: /web/ }).click()
+    // 그룹 질문에 답하면 그 그룹 머리의 배지가 사라지고 프로젝트 합과 `전체` 줄의 수가 1 로 준다.
+    await page.locator('#room-log [data-question-id="q-g2-open"]').getByRole('button', { name: /web/ }).click()
     await expect(groupBadge).toHaveCount(0, wait)
     await expect(projectBadge).toHaveText('질문 1', wait)
-    await expect(botsTab).toHaveText('1', wait)
+    await expect(allBadge).toHaveAttribute('data-question-count', '1', wait)
 
-    // 봇 질문에 답하면 프로젝트 머리의 배지도 사라지고 Bots 탭이 0 이 된다.
-    await page.locator('#bots-log [data-question-id="q-p2-bot"]').getByRole('button', { name: /web/ }).click()
+    // 봇 질문에 답하면 프로젝트 머리의 배지도 사라지고 `전체` 줄의 수가 0 이 된다.
+    await page.locator('#room-log [data-question-id="q-p2-bot"]').getByRole('button', { name: /web/ }).click()
     await expect(projectBadge).toHaveCount(0, wait)
-    await expect(botsTab).toHaveText('0', wait)
+    await expect(allBadge).toHaveCount(0, wait)
   } finally {
     await app.close()
     rmSync(fx.base, { recursive: true, force: true })
