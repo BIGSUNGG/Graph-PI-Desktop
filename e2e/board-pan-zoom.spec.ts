@@ -180,13 +180,15 @@ test('보드는 끌기·휠·키로 이동·확대하고 그룹별 보기를 기
     await expect(picked).toHaveClass(/is-sel/u)
     await expect(page.locator('.node.is-sel')).toHaveCount(1)
 
-    // 그룹 A 120% → B 100% → A 120% (메모리).
+    // 그룹 A 의 배율·위치 → B 100% → A 복원 (메모리).
+    const beforeSwitch = await readView(page)
     await page.locator('.grp[data-group="b"] .grp-head').click()
     await expect(page.locator('.grp[data-group="b"]')).toHaveClass(/is-active/u)
     await expect(pct).toHaveText('100%')
     await page.locator('.grp[data-group="a"] .grp-head').click()
     await expect(page.locator('.grp[data-group="a"]')).toHaveClass(/is-active/u)
     await expect(pct).toHaveText('120%')
+    expect((await readView(page)).transform).toEqual(beforeSwitch.transform)
 
     // 인스펙터 채팅 입력 중에는 배율 키를 무시한다.
     await page.locator('.node[data-session="a-1"]').click()
