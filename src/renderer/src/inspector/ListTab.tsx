@@ -12,7 +12,10 @@ import type {
   ListFilter,
   ListItemRecord,
 } from '../../../shared/contract/index.ts';
+import * as stylex from '@stylexjs/stylex';
 import { clockOf, clipText } from '../board/layout.ts';
+import { cx } from '../styles/cx.ts';
+import { insp } from '../styles/inspector.stylex.ts';
 
 export type ListTabProps = {
   harness: HarnessSnapshot | null;
@@ -78,7 +81,7 @@ export function ListTab(props: ListTabProps): ReactElement {
 
   if (harness === null || harness.availability !== 'ok') {
     return (
-      <div className="sup-empty">
+      <div {...stylex.props(insp.supEmpty)}>
         {harness !== null && harness.availability === 'version-mismatch'
           ? '하네스 스키마 버전이 맞지 않습니다. 패키지를 업데이트한 뒤 앱을 다시 열어 주세요.'
           : 'Pi 하네스 패키지가 없습니다. 패키지를 설치한 뒤 앱을 다시 열어 주세요.'}
@@ -98,18 +101,18 @@ export function ListTab(props: ListTabProps): ReactElement {
 
   const head = (
     <>
-      <div className="sup-head">
+      <div {...stylex.props(insp.supHead)}>
         {props.isHub ? '허브 List · 항목' : '세션 List · Goal 큐'}
-        <span className="n">
+        <span {...stylex.props(insp.supHeadN)}>
           {props.items.length}개
           {blockedCount === 0 ? '' : ` · 차단 ${String(blockedCount)}`}
         </span>
       </div>
-      <div className="tabs" aria-label="List 필터">
+      <div {...stylex.props(insp.filterTabs)} aria-label="List 필터">
         {FILTERS.map((entry) => (
           <button
             key={entry.id}
-            className={entry.id === props.filter ? 'tab is-active' : 'tab'}
+            {...stylex.props(insp.filterTab, entry.id === props.filter && insp.filterTabActive)}
             type="button"
             aria-pressed={entry.id === props.filter}
             onClick={() => {
@@ -127,7 +130,7 @@ export function ListTab(props: ListTabProps): ReactElement {
     return (
       <>
         {head}
-        <div className="sup-empty">
+        <div {...stylex.props(insp.supEmpty)}>
           {props.filter === 'all'
             ? '대기 중인 List 항목이 없습니다.'
             : '이 필터에 해당하는 항목이 없습니다.'}
@@ -145,43 +148,39 @@ export function ListTab(props: ListTabProps): ReactElement {
         const reason = blockedReason(item, props.goals);
         return (
           <div
-            className={display === 'blocked' ? 'list-row blocked' : 'list-row'}
+            {...stylex.props(insp.card, display === 'blocked' && insp.listBlocked)}
             key={item.id}
             data-list-item={item.id}
             data-display={display}
             data-attention={display === 'blocked' ? 'true' : 'false'}
           >
-            <div className="l-top">
+            <div {...stylex.props(insp.gTop)}>
               <span className={`pill ${displayPillClass(display)}`}>
                 <span className="d" />
                 {DISPLAY_LABELS[display]}
               </span>
-              <span className="g-obj">{item.title}</span>
+              <span className={cx('g-obj', insp.gObj)}>{item.title}</span>
             </div>
-            <div className="l-meta">
+            <div {...stylex.props(insp.gMeta)}>
               #{item.queueOrder} · {item.goalId === null ? '세션 Goal' : '부모 Goal'}
               {item.parentGoalId === null ? '' : ` · 부모 ${item.parentGoalId}`}
               {item.integrationNote === null ? '' : ` · ${item.integrationNote}`}
             </div>
-            <div className="l-children">
+            <div {...stylex.props(insp.children)}>
               {item.childGoalsFrozen ? (
-                <span className="l-child">
+                <span {...stylex.props(insp.child)}>
                   고정됨 · {item.childGoalsFrozenAt === null ? '시각 미상' : clockOf(item.childGoalsFrozenAt)}
                 </span>
               ) : null}
-              {reason === null ? null : <span className="l-child bad">{reason}</span>}
+              {reason === null ? null : <span {...stylex.props(insp.child, insp.childBad)}>{reason}</span>}
               {item.supersededGoalIds.length === 0 ? null : (
-                <span className="l-child">대체 {item.supersededGoalIds.length}개</span>
+                <span {...stylex.props(insp.child)}>대체 {item.supersededGoalIds.length}개</span>
               )}
               {children.map((child) => {
-                const childClass =
-                  child.status === 'complete'
-                    ? 'l-child ok'
-                    : child.status === 'aborted'
-                      ? 'l-child bad'
-                      : 'l-child';
+                const childTone =
+                  child.status === 'complete' ? insp.childOk : child.status === 'aborted' ? insp.childBad : null;
                 return (
-                  <span key={child.id} className={childClass}>
+                  <span key={child.id} {...stylex.props(insp.child, childTone)}>
                     {clipText(child.sessionId, 12)} · {GOAL_STATUS_LABELS[child.status]}
                   </span>
                 );

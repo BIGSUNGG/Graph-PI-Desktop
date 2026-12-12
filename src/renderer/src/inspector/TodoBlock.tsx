@@ -7,8 +7,18 @@
  * 허브(그룹) 인스펙터에서는 그룹 전 세션 TODO 까지 보인다(`groupWide`).
  */
 import type { ReactElement } from 'react';
+import * as stylex from '@stylexjs/stylex';
 import type { HarnessSnapshot, TodoRecord, TodoStatus } from '../../../shared/contract/index.ts';
 import { todosFor } from '../state/selectors.ts';
+import { cx } from '../styles/cx.ts';
+import { insp } from '../styles/inspector.stylex.ts';
+
+/** 상태 점 색. 목업 `.todo-row.done/.doing .td`(mock.css:349-352). */
+const DOT_STYLE: Record<TodoStatus, stylex.StyleXStyles> = {
+  todo: insp.todoDot,
+  doing: insp.todoDotDoing,
+  done: insp.todoDotDone,
+};
 
 const STATUS_ORDER: readonly TodoStatus[] = ['todo', 'doing', 'done'];
 
@@ -29,11 +39,11 @@ export function TodoBlock(props: {
 
   if (harness === null || harness.availability !== 'ok') {
     return (
-      <div className="todo-panel">
-        <div className="sup-head">
-          TODO<span className="n">읽기 전용</span>
+      <div className={cx('todo-panel', insp.todoPanel)}>
+        <div {...stylex.props(insp.supHead)}>
+          TODO<span {...stylex.props(insp.supHeadN)}>읽기 전용</span>
         </div>
-        <div className="sup-empty">
+        <div {...stylex.props(insp.supEmpty)}>
           {harness !== null && harness.availability === 'version-mismatch'
             ? '하네스 스키마 버전이 맞지 않습니다. 패키지를 업데이트한 뒤 앱을 다시 열어 주세요.'
             : 'Pi 하네스 패키지가 없습니다. 패키지를 설치한 뒤 앱을 다시 열어 주세요.'}
@@ -51,30 +61,30 @@ export function TodoBlock(props: {
   const groupCount = visible.filter((todo) => todo.scope === 'group').length;
 
   return (
-    <div className="todo-panel" data-todo-scope={groupWide ? 'group' : 'session'}>
-      <div className="sup-head">
-        TODO<span className="n">{groupWide ? `그룹 전 세션 · ${String(visible.length)}개` : '읽기 전용'}</span>
+    <div className={cx('todo-panel', insp.todoPanel)} data-todo-scope={groupWide ? 'group' : 'session'}>
+      <div {...stylex.props(insp.supHead)}>
+        TODO<span {...stylex.props(insp.supHeadN)}>{groupWide ? `그룹 전 세션 · ${String(visible.length)}개` : '읽기 전용'}</span>
       </div>
-      {visible.length === 0 ? <div className="sup-empty">TODO가 없습니다.</div> : null}
+      {visible.length === 0 ? <div {...stylex.props(insp.supEmpty)}>TODO가 없습니다.</div> : null}
       {STATUS_ORDER.map((status) => {
         const rows = visible.filter((todo) => todo.status === status);
         if (rows.length === 0) return null;
         return (
           <div key={status}>
-            <div className="sup-head">
+            <div {...stylex.props(insp.supHead)}>
               {STATUS_LABELS[status]}
-              <span className="n">{rows.length}개</span>
+              <span {...stylex.props(insp.supHeadN)}>{rows.length}개</span>
             </div>
             {rows.map((todo) => (
               <div
-                className={`todo-row ${todo.status}`}
+                {...stylex.props(insp.todoRow)}
                 key={todo.id}
                 data-todo-id={todo.id}
                 data-todo-scope={todo.scope}
               >
-                <i className="td" />
-                <span className="tt">{todo.title}</span>
-                <span className="ts">
+                <i {...stylex.props(DOT_STYLE[todo.status])} />
+                <span {...stylex.props(insp.todoTitle)}>{todo.title}</span>
+                <span {...stylex.props(insp.todoMeta)}>
                   {todo.scope === 'group' ? '그룹' : '세션'} · {todo.status}
                 </span>
               </div>
@@ -83,7 +93,7 @@ export function TodoBlock(props: {
         );
       })}
       {groupWide && visible.length > 0 ? (
-        <div className="g-meta" data-todo-summary="true">
+        <div {...stylex.props(insp.gMeta)} data-todo-summary="true">
           그룹 TODO {groupCount}개 · 세션 TODO {visible.length - groupCount}개
         </div>
       ) : null}

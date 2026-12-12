@@ -7,6 +7,7 @@
  * 수용기준 46: 세션 Audit 은 그 세션 탭에만 그린다(보드·사이드바에 독립 카드를 만들지 않는다).
  */
 import type { ReactElement } from 'react';
+import * as stylex from '@stylexjs/stylex';
 import type {
   AuditRecord,
   AuditScope,
@@ -14,6 +15,7 @@ import type {
   GoalStatus,
   HarnessSnapshot,
 } from '../../../shared/contract/index.ts';
+import { insp } from '../styles/inspector.stylex.ts';
 
 /** 통합 감사 gate 한 행(파생값). `goal-accept` 체크리스트로 그린다. */
 export type GateRow = {
@@ -65,6 +67,14 @@ export function verdictLabel(verdict: AuditVerdict | null): string {
   return VERDICT_LABELS[verdict];
 }
 
+/** `gateRowClass` 결과를 체크 표시 색으로 옮긴다. */
+export function gateRowTone(row: GateRow): stylex.StyleXStyles | null {
+  const kind = gateRowClass(row);
+  if (kind === 'no') return insp.acceptFail;
+  if (kind === 'unknown') return insp.acceptUnknown;
+  return null;
+}
+
 /** gate 행 체크 표시. 판정 전·오류는 확인 필요(?)로 둔다. */
 export function gateRowClass(row: GateRow): string {
   if (row.ok) return '';
@@ -94,21 +104,21 @@ function renderIntegrated(scope: AuditScope, audits: readonly AuditRecord[]): Re
   const scopeText = scope === 'group' ? '그룹 Audit' : '상위 세션 Audit';
   if (latest === null) {
     return (
-      <div className="audit-gate wait" data-integrated-verdict="none">
+      <div {...stylex.props(insp.gate, insp.gateWait)} data-integrated-verdict="none">
         통합 판정 · 아직 없음 — {scopeText} 기록이 생기면 여기에 표시됩니다.
       </div>
     );
   }
   if (latest.state === 'skipped') {
     return (
-      <div className="audit-gate ready" data-integrated-verdict="skipped">
+      <div {...stylex.props(insp.gate, insp.gateReady)} data-integrated-verdict="skipped">
         통합 판정 · 통합 감사 생략 — {latest.skipReason ?? '사유가 기록되지 않았습니다.'}
       </div>
     );
   }
-  const tone = latest.verdict === 'approved' ? 'ready' : 'wait';
+  const tone = latest.verdict === 'approved' ? insp.gateReady : insp.gateWait;
   return (
-    <div className={`audit-gate ${tone}`} data-integrated-verdict={latest.verdict ?? 'pending'}>
+    <div {...stylex.props(insp.gate, tone)} data-integrated-verdict={latest.verdict ?? 'pending'}>
       통합 판정 · {verdictLabel(latest.verdict)}
     </div>
   );
@@ -119,7 +129,7 @@ function renderGate(scope: AuditScope, gate: AuditGateSummary | null): ReactElem
   if (scope === 'session' || gate === null) return null;
   if (gate.total === 0) {
     return (
-      <div className="sup-empty">
+      <div {...stylex.props(insp.supEmpty)}>
         {scope === 'group'
           ? '그룹 Goal이 만든 세션에서 진행된 Goal이 없어 그룹 Audit을 실행하지 않습니다.'
           : '자식 Goal이 없어 상위 세션 Audit을 실행하지 않습니다.'}
@@ -128,14 +138,14 @@ function renderGate(scope: AuditScope, gate: AuditGateSummary | null): ReactElem
   }
   return (
     <>
-      <div className={`audit-gate ${gate.ready ? 'ready' : 'wait'}`}>
+      <div {...stylex.props(insp.gate, gate.ready ? insp.gateReady : insp.gateWait)}>
         {gate.ready ? '시작 가능' : '대기'} · {gate.ok}/{gate.total}
         {scope === 'group' ? ' 세션 승인' : ' 자식 Goal 승인'}
         {gate.ready ? ' · 감사 에이전트가 생략할 수 있습니다' : ''}
       </div>
-      <ul className="goal-accept">
+      <ul {...stylex.props(insp.accept)}>
         {gate.rows.map((row) => (
-          <li key={row.key} className={gateRowClass(row)}>
+          <li key={row.key} {...stylex.props(insp.acceptItem, gateRowTone(row))}>
             {row.label} · {GOAL_STATUS_LABELS[row.status]} — {row.skipped ? '생략' : verdictLabel(row.verdict)}
           </li>
         ))}
@@ -148,7 +158,7 @@ export function AuditTab(props: AuditTabProps): ReactElement {
   const harness = props.harness;
   if (harness === null || harness.availability !== 'ok') {
     return (
-      <div className="sup-empty">
+      <div {...stylex.props(insp.supEmpty)}>
         {harness !== null && harness.availability === 'version-mismatch'
           ? '하네스 스키마 버전이 맞지 않습니다. 패키지를 업데이트한 뒤 앱을 다시 열어 주세요.'
           : 'Pi 하네스 패키지가 없습니다. 패키지를 설치한 뒤 앱을 다시 열어 주세요.'}
@@ -163,11 +173,11 @@ export function AuditTab(props: AuditTabProps): ReactElement {
 
   return (
     <>
-      <div className="audit-ro">읽기 전용 · 소스 수정 불가 · 테스트·측정만 실행</div>
+      <div {...stylex.props(insp.ro)}>읽기 전용 · 소스 수정 불가 · 테스트·측정만 실행</div>
       <div className="hint">{scopeLine}</div>
       {renderGate(scope, props.gate)}
       {scope === 'session' ? null : renderIntegrated(scope, props.audits)}
-      {props.audits.length === 0 ? <div className="sup-empty">{emptyTextFor(scope)}</div> : null}
+      {props.audits.length === 0 ? <div {...stylex.props(insp.supEmpty)}>{emptyTextFor(scope)}</div> : null}
       {props.audits.map((audit, index) => renderAuditCard(audit, index === 0))}
     </>
   );
@@ -176,43 +186,57 @@ export function AuditTab(props: AuditTabProps): ReactElement {
 function renderAuditCard(audit: AuditRecord, latest: boolean): ReactElement {
   if (audit.state === 'skipped') {
     return (
-      <div className="audit-card skipped" key={audit.id}>
-        <div className="a-top">
-          <span className="a-verdict">통합 감사 생략</span>
-          <span className="audit-verdict skipped">생략</span>
+      <div {...stylex.props(insp.card, insp.cardSkipped)} key={audit.id}>
+        <div {...stylex.props(insp.aTop)}>
+          <span {...stylex.props(insp.aVerdict)}>통합 감사 생략</span>
+          <span {...stylex.props(insp.verdict, insp.verdictSkipped)}>생략</span>
         </div>
-        <div className="g-meta">
+        <div {...stylex.props(insp.gMeta)}>
           {audit.skippedAt === null ? '시각 미상' : audit.skippedAt} · {audit.skippedBy ?? '감사 에이전트'} 판단
         </div>
-        <div className="g-meta" style={{ marginTop: 4 }}>
+        <div {...stylex.props(insp.gMeta)} style={{ marginTop: 4 }}>
           {audit.skipReason ?? '생략 사유가 기록되지 않았습니다.'}
         </div>
       </div>
     );
   }
 
-  const badgeClass = audit.verdict === null ? 'audit-verdict' : `audit-verdict ${audit.verdict}`;
+  const badgeTone =
+    audit.verdict === 'approved'
+      ? insp.verdictApproved
+      : audit.verdict === 'rejected' || audit.verdict === 'impossible'
+        ? insp.verdictRejected
+        : audit.verdict === 'error'
+          ? insp.verdictError
+          : null;
   return (
-    <div className="audit-card" key={audit.id}>
-      <div className="a-top">
-        <span className="a-verdict">{latest ? '최신 감사' : '이전 감사'}</span>
-        <span className={badgeClass}>{verdictLabel(audit.verdict)}</span>
+    <div {...stylex.props(insp.card)} key={audit.id}>
+      <div {...stylex.props(insp.aTop)}>
+        <span {...stylex.props(insp.aVerdict)}>{latest ? '최신 감사' : '이전 감사'}</span>
+        <span {...stylex.props(insp.verdict, badgeTone)}>{verdictLabel(audit.verdict)}</span>
       </div>
-      <div className="g-meta">
+      <div {...stylex.props(insp.gMeta)}>
         {audit.createdAt} · {audit.model ?? '모델 미확인'} · commit {audit.commitHash ?? '—'} ·{' '}
         {audit.worktreeState ?? '워크트리 상태 없음'}
       </div>
       {audit.criteriaResults.length === 0 ? null : (
-        <ul className="audit-criteria">
+        <ul {...stylex.props(insp.criteria)}>
           {audit.criteriaResults.map((result, index) => (
-            <li key={`${audit.id}-${index}`}>
-              <span className={`cr ${result.result}`}>{result.result}</span>
+            <li key={`${audit.id}-${index}`} {...stylex.props(insp.criterion)}>
+              <span
+                {...stylex.props(
+                  insp.cr,
+                  result.result === 'pass' ? insp.crPass : result.result === 'fail' ? insp.crFail : insp.crUnknown,
+                )}
+              >
+                {result.result}
+              </span>
               {result.criterion} — {result.evidence}
             </li>
           ))}
         </ul>
       )}
-      <div className="g-meta" style={{ marginTop: 4 }}>
+      <div {...stylex.props(insp.gMeta)} style={{ marginTop: 4 }}>
         {audit.report ?? audit.evidenceSummary ?? '보고서가 기록되지 않았습니다.'}
       </div>
     </div>

@@ -10,6 +10,7 @@
  * 수용기준 22: pending 질문은 인스펙터 카드·채팅 인라인·보드 카드·사이드바 네 곳에 동시에 보인다.
  */
 import type { ReactElement } from 'react';
+import * as stylex from '@stylexjs/stylex';
 import type {
   AuditScope,
   GoalRecord,
@@ -47,6 +48,8 @@ import {
 import { SlotBadges } from '../state/slot-badges.tsx';
 import { InlineChat } from '../chat/InlineChat.tsx';
 import { onTablistKeyDown } from '../shell/tablist.ts';
+import { cx } from '../styles/cx.ts';
+import { insp } from '../styles/inspector.stylex.ts';
 
 const TAB_LABEL: Record<InspectorTab, string> = { goal: 'Goal', list: 'List', loop: 'Loop', audit: 'Audit' };
 const TAB_ORDER: readonly InspectorTab[] = ['goal', 'list', 'loop', 'audit'];
@@ -120,9 +123,9 @@ export function InspectorView(): ReactElement {
   } as const;
 
   return (
-    <aside className="inspector" aria-label="인스펙터" data-inspector-scope={isHub ? 'group' : 'session'}>
-      <div className="insp-head">
-        <h2>{title}</h2>
+    <aside className={cx('inspector', insp.inspector)} aria-label="인스펙터" data-inspector-scope={isHub ? 'group' : 'session'}>
+      <div className={cx('insp-head', insp.head)}>
+        <h2 {...stylex.props(insp.headTitle)}>{title}</h2>
         <span className="pill">{isHub ? '허브' : '세션'}</span>
         {slots.length === 0 ? null : <SlotBadges slots={slots} kinds={slotKinds} />}
       </div>
@@ -144,7 +147,7 @@ export function InspectorView(): ReactElement {
       </p>
       {session === null ? null : <InlineChat session={session} worktrees={worktrees} />}
       <div
-        className="sup-tabs insp-tabs"
+        className={cx('sup-tabs insp-tabs', insp.tabs)}
         role="tablist"
         aria-label="인스펙터 탭"
         onKeyDown={(event) => {
@@ -164,14 +167,14 @@ export function InspectorView(): ReactElement {
             aria-controls="insp-panel"
             // roving tabindex: Tab 키는 선택된 탭에만 멈춘다.
             tabIndex={settings.inspectorTab === tab ? 0 : -1}
-            className={settings.inspectorTab === tab ? 'sup-tab is-active' : 'sup-tab'}
+            {...stylex.props(insp.tab, settings.inspectorTab === tab && insp.tabActive)}
             aria-disabled={harnessMissing}
             onClick={() => {
               actions.setInspectorTab(tab);
             }}
           >
             {TAB_LABEL[tab]}
-            <span className="cnt">{counts[tab]}</span>
+            <span {...stylex.props(insp.cnt)}>{counts[tab]}</span>
           </button>
         ))}
       </div>
@@ -185,7 +188,7 @@ export function InspectorView(): ReactElement {
           노드를 선택하면 세션 상세가 보입니다.
         </p>
       ) : (
-        <div className="sup-panel insp-body" {...panelAttrs}>
+        <div className={cx('sup-panel insp-body', insp.panel)} {...panelAttrs}>
         {scopedSessionId === null ? null : (
           <QuestionCards sessionId={scopedSessionId} variant="panel" />
         )}

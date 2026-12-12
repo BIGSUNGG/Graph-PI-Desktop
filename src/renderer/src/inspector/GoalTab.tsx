@@ -8,6 +8,7 @@
  * 수용기준 52: Audit 이 거부하면 Goal 은 `active` 로 돌아가고 실패 조건을 접지 않고 바로 보여준다.
  */
 import { useState, type ReactElement } from 'react';
+import * as stylex from '@stylexjs/stylex';
 import type {
   AuditRecord,
   AuditVerdict,
@@ -19,7 +20,9 @@ import type {
   PauseReason,
 } from '../../../shared/contract/index.ts';
 import { clockOf } from '../board/layout.ts';
-import { gateRowClass, verdictLabel, type GateRow } from './AuditTab.tsx';
+import { cx } from '../styles/cx.ts';
+import { insp } from '../styles/inspector.stylex.ts';
+import { gateRowTone, verdictLabel, type GateRow } from './AuditTab.tsx';
 
 /** 허브 집계(하위 Goal 수·승인·중단·차단 항목). 목업 `goalTabHTML` 의 `agg` 줄. */
 export type GoalAggregate = {
@@ -85,21 +88,28 @@ function auditProblem(verdict: AuditVerdict | null): Exclude<AuditVerdict, 'appr
   return null;
 }
 
-/** 완료 조건 체크리스트 표시 클래스. 목업 `goalTabHTML` 의 ""/no/unknown(`.goal-accept li.no`/`.unknown`, mock.css:239-243). */
-function criterionClass(result: CriterionResult | null, passed: boolean): string {
-  if (result === null) return passed ? '' : 'unknown';
-  if (result.result === 'pass') return '';
-  if (result.result === 'fail') return 'no';
-  return 'unknown';
+/** 완료 조건 체크 표시 색. 목업 `goalTabHTML` 의 ""/no/unknown(`.goal-accept li.no`/`.unknown`, mock.css:239-243). */
+function criterionClass(result: CriterionResult | null, passed: boolean): stylex.StyleXStyles | null {
+  if (result === null) return passed ? null : insp.acceptUnknown;
+  if (result.result === 'pass') return null;
+  if (result.result === 'fail') return insp.acceptFail;
+  return insp.acceptUnknown;
 }
 
 /** 실패 조건 목록(거부·불가능·오류일 때는 접지 않고 바로 보여준다). */
 function FailuresList(props: { findings: readonly CriterionResult[]; always?: boolean }): ReactElement {
   return (
-    <ul className="audit-criteria" data-audit-failures={props.always === true ? 'true' : undefined}>
+    <ul {...stylex.props(insp.criteria)} data-audit-failures={props.always === true ? 'true' : undefined}>
       {props.findings.map((finding, index) => (
-        <li key={`${finding.criterion}-${index}`}>
-          <span className={`cr ${finding.result}`}>{finding.result}</span>
+        <li key={`${finding.criterion}-${index}`} {...stylex.props(insp.criterion)}>
+          <span
+            {...stylex.props(
+              insp.cr,
+              finding.result === 'pass' ? insp.crPass : finding.result === 'fail' ? insp.crFail : insp.crUnknown,
+            )}
+          >
+            {finding.result}
+          </span>
           {finding.criterion} — {finding.evidence}
         </li>
       ))}
@@ -120,7 +130,7 @@ function AuditProblemBlock(props: {
         : 'Goal 이 일시정지 상태입니다. 재시도 정책을 확인하세요.';
   return (
     <>
-      <div className="audit-gate wait" data-audit-problem={props.problem} role="status">
+      <div {...stylex.props(insp.gate, insp.gateWait)} data-audit-problem={props.problem} role="status">
         {PROBLEM_LABELS[props.problem]} · 실패 조건 {props.findings.length}개 — {tail}
       </div>
       {props.findings.length === 0 ? null : <FailuresList findings={props.findings} always />}
@@ -135,7 +145,7 @@ export function GoalTab(props: GoalTabProps): ReactElement {
 
   if (harness === null || harness.availability !== 'ok') {
     return (
-      <div className="sup-empty">
+      <div {...stylex.props(insp.supEmpty)}>
         {harness !== null && harness.availability === 'version-mismatch'
           ? '하네스 스키마 버전이 맞지 않습니다. 패키지를 업데이트한 뒤 앱을 다시 열어 주세요.'
           : 'Pi 하네스 패키지가 없습니다. 패키지를 설치한 뒤 앱을 다시 열어 주세요.'}
@@ -148,7 +158,7 @@ export function GoalTab(props: GoalTabProps): ReactElement {
   const goal = props.goal;
   if (goal === null) {
     return (
-      <div className="sup-empty">
+      <div {...stylex.props(insp.supEmpty)}>
         이 세션에 활성 Goal이 없습니다.
         <br />
         에이전트가 Goal을 만들면 여기에 표시됩니다.
@@ -165,26 +175,26 @@ export function GoalTab(props: GoalTabProps): ReactElement {
   const parentItem = props.parentItem === undefined ? null : props.parentItem;
 
   return (
-    <div className="goal-row" data-goal-status={goal.status} data-audit-verdict={verdict ?? 'none'}>
-      <div className="g-top">
+    <div {...stylex.props(insp.card)} data-goal-status={goal.status} data-audit-verdict={verdict ?? 'none'}>
+      <div {...stylex.props(insp.gTop)}>
         <span className={`pill ${pillClass(goal.status)}`}>
           <span className="d" />
           {STATUS_LABELS[goal.status]}
         </span>
-        <span className="g-obj">{goal.objective}</span>
+        <span className={cx('g-obj', insp.gObj)}>{goal.objective}</span>
       </div>
-      <div className="g-meta">
+      <div {...stylex.props(insp.gMeta)}>
         revision {goal.revision} · 감사 {goal.auditAttemptCount}회
         {goal.completedAt === null ? '' : ` · 완료 ${clockOf(goal.completedAt)}`}
         {goal.archivedAt === null ? '' : ` · 아카이브 ${clockOf(goal.archivedAt)}`}
       </div>
       {goal.pauseReason === null ? null : (
-        <div className="g-meta" data-pause-reason={goal.pauseReason}>
+        <div {...stylex.props(insp.gMeta)} data-pause-reason={goal.pauseReason}>
           일시정지 사유 · {PAUSE_LABELS[goal.pauseReason]}
         </div>
       )}
       {goal.parentListItemId === null ? null : (
-        <div className="g-meta" data-parent-item={goal.parentListItemId}>
+        <div {...stylex.props(insp.gMeta)} data-parent-item={goal.parentListItemId}>
           부모 허브 항목 ·{' '}
           {parentItem === null
             ? goal.parentListItemId
@@ -192,12 +202,12 @@ export function GoalTab(props: GoalTabProps): ReactElement {
         </div>
       )}
       {props.loopSummary === undefined || props.loopSummary === null ? null : (
-        <div className="g-meta" data-loop-summary="true">
+        <div {...stylex.props(insp.gMeta)} data-loop-summary="true">
           Loop · {props.loopSummary}
         </div>
       )}
       {aggregate === null ? null : (
-        <div className="g-meta" data-child-summary="true">
+        <div {...stylex.props(insp.gMeta)} data-child-summary="true">
           하위 Goal {aggregate.childGoals}개 · 승인 {aggregate.approved} · 중단 {aggregate.aborted} · 차단 항목{' '}
           {aggregate.blockedItems}
         </div>
@@ -206,9 +216,9 @@ export function GoalTab(props: GoalTabProps): ReactElement {
       {/* 수용기준 52: 거부/불가능/오류는 실패 조건을 접지 않고 바로 보여준다. */}
       {problem === null ? null : <AuditProblemBlock problem={problem} findings={findings} />}
 
-      <ul className="goal-accept">
+      <ul {...stylex.props(insp.accept)}>
         {goal.acceptanceCriteria.length === 0 ? (
-          <li className="unknown">완료 조건이 기록되지 않았습니다.</li>
+          <li {...stylex.props(insp.acceptItem, insp.acceptUnknown)}>완료 조건이 기록되지 않았습니다.</li>
         ) : (
           goal.acceptanceCriteria.map((criterion) => {
             const result =
@@ -216,7 +226,7 @@ export function GoalTab(props: GoalTabProps): ReactElement {
                 (entry) => entry.criterion === criterion.desc || entry.criterion === criterion.id,
               ) ?? null;
             return (
-              <li key={criterion.id} className={criterionClass(result, criterion.passed)}>
+              <li key={criterion.id} {...stylex.props(insp.acceptItem, criterionClass(result, criterion.passed))}>
                 {criterion.desc}
               </li>
             );
@@ -255,9 +265,9 @@ export function GoalTab(props: GoalTabProps): ReactElement {
         </button>
       ) : null}
       {gateOpen && props.gateRows.length > 0 ? (
-        <ul className="goal-accept">
+        <ul {...stylex.props(insp.accept)}>
           {props.gateRows.map((row) => (
-            <li key={row.key} className={gateRowClass(row)}>
+            <li key={row.key} {...stylex.props(insp.acceptItem, gateRowTone(row))}>
               {row.label} · {STATUS_LABELS[row.status]} — {row.skipped ? '생략' : verdictLabel(row.verdict)}
             </li>
           ))}
