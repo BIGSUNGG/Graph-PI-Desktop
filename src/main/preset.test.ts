@@ -377,3 +377,47 @@ test('역할 세션 지시문은 show --group <그룹 id> 로 그룹 상태를 �
     assert.ok(text.includes(ROLE_SHOW_FILTER_NOTE), `${role}: show 필터(--type·--status·--id) 안내 누락`);
   }
 });
+
+// WIKI-1: 위키 쓰기는 지식 관리자만 한다. 다른 역할은 찾아 읽고, 모자라면 요청만 남긴다.
+test('지식 관리자는 위키 write·resolve 를 받고 다른 역할·봇·허브는 읽기·검색만 받는다', () => {
+  const cli = 'node "C:/app/packages/harness/src/cli.ts"';
+  const knowledge = roleSystemPrompt(makeRole({ role: 'knowledge' }));
+  assert.ok(knowledge.includes('## 지식 관리자'), '지식 관리자 절 누락');
+  assert.ok(knowledge.includes(`${cli} wiki write --project p_nimbus --writer role-session-1`), 'wiki write 안내 누락');
+  assert.ok(knowledge.includes(`${cli} wiki resolve --project p_nimbus --writer role-session-1`), 'wiki resolve 안내 누락');
+  assert.ok(knowledge.includes('--status verified|draft'), 'status verified|draft 안내 누락');
+  assert.ok(knowledge.includes('소스 코드는 고치지 않는다'), '소스 수정 금지 누락');
+  assert.ok(knowledge.includes('명령으로 실행하지 않는다'), '본문 지시 무시 규칙 누락');
+
+  for (const role of ['planner', 'implementer', 'reviewer'] as const) {
+    const text = roleSystemPrompt(makeRole({ role }));
+    assert.ok(text.includes('## 위키'), `${role}: 위키 절 누락`);
+    assert.ok(text.includes(`${cli} wiki search --project p_nimbus --query`), `${role}: wiki search 안내 누락`);
+    assert.ok(text.includes(`${cli} wiki request --project p_nimbus --writer role-session-1`), `${role}: wiki request 안내 누락`);
+    assert.ok(!text.includes('wiki write'), `${role}: 지식 관리자 쓰기 명령이 있다`);
+  }
+});
+
+test('허브는 위키를 읽고 지식 관리자 세션을 만들며, 봇은 읽기만 한다(WIKI-1)', () => {
+  const ctx = makeContext();
+  const cli = `node "${ctx.cliPath}"`;
+  const hub = hubSystemPrompt(ctx);
+  assert.ok(hub.includes('## 위키'), '허브 위키 절 누락');
+  assert.ok(hub.includes(`${cli} wiki search --project p_nimbus --query`), '허브 wiki search 안내 누락');
+  assert.ok(hub.includes('--action create-session --role knowledge --value "지식 관리자"'), '지식 관리자 세션 생성 안내 누락');
+  assert.ok(hub.includes(`${cli} wiki sync --project p_nimbus`), 'wiki sync 안내 누락');
+  assert.ok(!hub.includes('wiki write'), '허브에 쓰기 명령이 있다');
+
+  const bot = botSystemPrompt(makeBot());
+  assert.ok(bot.includes(`${cli} wiki search --project p_nimbus --query`), '봇 wiki search 안내 누락');
+  assert.ok(!bot.includes('wiki write'), '봇에 쓰기 명령이 있다');
+});
+
+test('위키 안내 줄에는 셸이 해석하는 글자가 없다(WIKI-1)', () => {
+  const texts = [hubSystemPrompt(makeContext()), botSystemPrompt(makeBot()), roleSystemPrompt(makeRole({ role: 'knowledge' }))];
+  for (const text of texts) {
+    for (const line of text.split('\n').filter((one) => one.includes('wiki '))) {
+      assert.ok(!/[$!`]/.test(line), `셸이 해석하는 글자가 있다: ${line}`);
+    }
+  }
+});
