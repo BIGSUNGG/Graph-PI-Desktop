@@ -350,6 +350,8 @@ export type AgentCommandArgs = {
   role?: SessionRole;
   /** create-session: 프로젝트 저장소(경로). */
   repo?: string;
+  /** create-session: 과업 List 항목 id. 있으면 그 항목의 경로 역할만 허용한다. */
+  item?: string;
 };
 
 export type AgentCommandStatus = 'pending' | 'done' | 'failed';

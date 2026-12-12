@@ -137,6 +137,7 @@ const createCommands = {
   botProjectOf: (sessionId) => projects.list().find((project) => project.botSessionId === sessionId)?.id ?? null,
   worktrees: () => orca.get().worktrees,
   repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
+  routesOf: async () => [],
   createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
   createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
 }

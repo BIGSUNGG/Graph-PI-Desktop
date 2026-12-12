@@ -295,7 +295,7 @@ export async function runProjectScenario(opts) {
     )
   const wireInput = { projects, groups, settings, orca, cliPath: () => cliPath }
   // 역할 세션 실행기: scenario-hub 만 켠다. 허브·봇은 늘 기록만 한다(허브는 `pi -p` 로 따로 돈다).
-  const roleMode = opts.roleSessions === 'real' ? (process.env['SCENARIO_ROLES'] === 'fake' ? 'fake' : 'real') : 'stub'
+  const roleMode = opts.roleSessions === 'real' && process.env['SCENARIO_ROLES'] !== 'fake' ? 'real' : 'stub'
   const roles =
     roleMode === 'stub' ? null : await createRoleRunner({ mode: roleMode, orca, pi, projects, groups, settings, sessionsDir, cliPath, log: (line) => log(`${label} ${line}`) })
   const launchOne = (req) => (roles !== null && req.role !== 'hub' && req.role !== 'bot' ? roles.launch(req) : recordedLaunch(req))
@@ -307,6 +307,7 @@ export async function runProjectScenario(opts) {
     botProjectOf: (sessionId) => projects.list().find((project) => project.botSessionId === sessionId)?.id ?? null,
     worktrees: () => orca.get().worktrees,
     repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
+    routesOf: async () => [],
     createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
     createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
   }

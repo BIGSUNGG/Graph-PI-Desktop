@@ -76,7 +76,7 @@ import {
   requiresGroupAudit,
 } from './policy/audit-policy.ts';
 import { bumpGoalRevision, canCompleteGoal } from './policy/goal-policy.ts';
-import { initialRoute, latestRouteFor, riskyPathError, rolesForPath } from './policy/route-policy.ts';
+import { initialRoute, latestRouteFor, riskyPathError } from './policy/route-policy.ts';
 import { settleAudit } from './policy/settle.ts';
 import { freezeChildGoals } from './policy/list-policy.ts';
 import { advanceAfterGoal } from './policy/list-run.ts';
@@ -566,11 +566,11 @@ const ACTION_FLAGS: Record<AgentCommandAction, ActionFlags> = {
   'remove-session': { scope: 'group', required: ['target'], optional: ['value'] },
   'rename-session': { scope: 'group', required: ['target'], optional: ['value'] },
   'create-group': { scope: 'project', required: ['value', 'preset', 'prompt'], optional: [] },
-  'create-session': { scope: 'group', required: ['role', 'value', 'repo', 'prompt'], optional: ['target'] },
+  'create-session': { scope: 'group', required: ['role', 'value', 'repo', 'prompt'], optional: ['target', 'item'] },
 };
 
 /** action 마다 달라지는 값 플래그. 이 밖의 플래그(--session·--id 등 공통)는 건드리지 않는다. */
-const ACTION_VALUE_FLAGS = ['target', 'value', 'preset', 'prompt', 'role', 'repo'] as const;
+const ACTION_VALUE_FLAGS = ['target', 'value', 'preset', 'prompt', 'role', 'repo', 'item'] as const;
 
 function commandFlagLines(command: CommandName, args: Args): string[] | null {
   if (command !== 'command') return null;
@@ -750,6 +750,8 @@ function commandArgsOf(args: Args, action: AgentCommandAction): AgentCommandArgs
   if (role !== null) out.role = role;
   const repo = one(args, 'repo');
   if (repo !== null) out.repo = repo;
+  const item = one(args, 'item');
+  if (item !== null) out.item = item;
   return out;
 }
 

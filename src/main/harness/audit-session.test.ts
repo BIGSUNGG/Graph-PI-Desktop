@@ -116,7 +116,30 @@ test('감사 프롬프트는 커밋이 고정되지 않았으면 그 사실을 �
   assert.equal(prompt.includes('null'), false);
 });
 
-// (4) 파서 — 정상 보고
+// (4) 프롬프트 — 자동 검증 증거와 판정 기록 명령
+test('감사 프롬프트는 자동 검증 결과와 판정 기록 CLI 명령을 알려준다', () => {
+  const prompt = auditSystemPrompt({
+    goal: GOAL,
+    commit: 'abc123',
+    repoPath: 'C:/task',
+    cliPath: 'C:/app/cli.ts',
+    groupId: 'g_1',
+    cwd: 'C:/task',
+    hubSessionId: 'hub-1',
+    verify: { cmd: 'npm test', exitCode: 0, outputTail: 'all pass' },
+  });
+
+  assert.match(prompt, /## 자동 검증/u);
+  assert.match(prompt, /npm test/u);
+  assert.match(prompt, /all pass/u);
+  assert.match(prompt, /## 판정 기록/u);
+  assert.match(prompt, /audit finish/u);
+  assert.match(prompt, /audit finish --group g_1 --goal goal_1/u);
+  assert.match(prompt, /--cause impl --summary/u);
+  assert.match(prompt, /--to hub-1/u);
+});
+
+// (5) 파서 — 정상 보고
 test('판정 블록이 온전하면 조건 순서대로 verdict·증거를 읽는다', () => {
   const report = parseAuditReport(FULL_REPORT, CRITERIA);
 

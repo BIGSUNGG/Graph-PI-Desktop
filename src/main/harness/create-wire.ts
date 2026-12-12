@@ -4,6 +4,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { addWikiWriter } from '../../../packages/harness/src/wiki/store.ts';
+import { artifactDirOf } from './artifact-paths.ts';
+import type { HarnessSnapshot } from '../../shared/contract/harness.ts';
 import { wikiGuardPath } from '../ipc.ts';
 import type { OrcaService } from '../orca/index.ts';
 import { launchRoleSession } from '../pi/launch.ts';
@@ -21,6 +23,7 @@ export type CreateWireInput = {
   settings: SettingsStore;
   orca: OrcaService;
   cliPath(): string;
+  readSnapshot(groupId: string): Promise<HarnessSnapshot>;
 };
 
 /** Orca 에서 이 경로의 저장소 id 를 찾는다. 없으면 등록하고 다시 찾는다. */
@@ -59,6 +62,7 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     cliPath: input.cliPath,
     newSessionId: () => randomUUID(),
     addWikiWriter: (projectId, sessionId) => addWikiWriter(dataDir(), projectId, sessionId),
+    artifactDir: (groupId, listItemId) => artifactDirOf(dataDir(), groupId, listItemId),
   };
 }
 
@@ -72,6 +76,7 @@ export function createCommandDeps(input: CreateWireInput): CreateCommandDeps {
     botProjectOf: (sessionId) => projects.list().find((project) => project.botSessionId === sessionId)?.id ?? null,
     worktrees: () => orca.get().worktrees,
     repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
+    routesOf: async (groupId) => (await input.readSnapshot(groupId)).routes,
     createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
     createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
   };

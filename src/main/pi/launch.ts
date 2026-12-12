@@ -94,6 +94,8 @@ export type LaunchPromptSource = string | ((sessionId: string) => string);
 
 export type LaunchRequest = {
   role: LaunchRole;
+  /** 모델·사고 수준을 읽을 슬롯. 생략하면 `role` 과 같은 슬롯을 쓴다(감사는 역할 대신 auditor/reviewer 슬롯). */
+  modelSlot?: RoleSlot;
   cwd: string;
   /** 탭 제목(`--title`, argv 로 따로 간다). 명령줄에 들어가지 않는다. */
   title: string;
@@ -191,7 +193,7 @@ export async function launchRoleSession(
       }
     }
 
-    const setting = deps.roleModels[req.role];
+    const setting = deps.roleModels[req.modelSlot ?? req.role];
     const args = buildPiArgs({
       role: req.role,
       sessionId,

@@ -28,6 +28,8 @@ export type GroupRecord = Group & {
   sessionRoles: Record<string, SessionRole>;
   /** sessionId → 그 세션을 띄운 Orca 터미널 핸들. 방에서 보낼 때 쓴다. */
   sessionTerminals: Record<string, string>;
+  /** sessionId → 그 세션이 작업한 워크트리 id. 감사 cwd·산출물 경로가 이 매핑을 쓴다. */
+  sessionWorktrees: Record<string, string>;
   /** 그룹 폴더(`hubCwd`)를 Orca 폴더 작업공간으로 등록한 결과. 삭제 때 `repo hide` 에 쓴다. */
   hubRepoId: string | null;
 };
@@ -63,6 +65,8 @@ export type GroupStore = {
   /** 허브가 만든 역할 세션을 기록한다. 이 기록이 방 참가자·삭제 대상이 된다(결정 22). */
   setSessionRole(groupId: string, sessionId: string, role: SessionRole): Promise<void>;
   setSessionTerminal(groupId: string, sessionId: string, terminalId: string): Promise<void>;
+  /** 그 세션이 만든 워크트리 id. 한 세션은 한 워크트리만 쓴다. */
+  setSessionWorktree(groupId: string, sessionId: string, worktreeId: string): Promise<void>;
   /** 한 그룹의 세션 표시 이름만 쓴다. `setAlias('session', …)` 는 모든 그룹에 쓰므로 번호 이름에는 쓰지 않는다(결정 18). */
   setSessionName(groupId: string, sessionId: string, name: string): Promise<void>;
   setHubRepo(groupId: string, repoId: string | null): Promise<void>;
@@ -123,6 +127,7 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         projectId: input.projectId ?? null,
         sessionRoles: {},
         sessionTerminals: {},
+        sessionWorktrees: {},
         hubRepoId: null,
       };
       await persist({ version: 1, groups: [...file.groups, record] });
@@ -191,6 +196,9 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
     },
     async setSessionTerminal(groupId, sessionId, terminalId) {
       await mapGroup(groupId, (g) => ({ ...g, sessionTerminals: { ...g.sessionTerminals, [sessionId]: terminalId } }));
+    },
+    async setSessionWorktree(groupId, sessionId, worktreeId) {
+      await mapGroup(groupId, (g) => ({ ...g, sessionWorktrees: { ...g.sessionWorktrees, [sessionId]: worktreeId } }));
     },
     async setSessionName(groupId, sessionId, name) {
       await mapGroup(groupId, (g) => ({ ...g, sessionNames: { ...g.sessionNames, [sessionId]: name } }));
@@ -265,6 +273,7 @@ function withDefaults(group: GroupRecord): GroupRecord {
     projectId: typeof group.projectId === 'string' ? group.projectId : null,
     sessionRoles: roleMap(group.sessionRoles),
     sessionTerminals: stringMap(group.sessionTerminals),
+    sessionWorktrees: stringMap(group.sessionWorktrees),
     hubRepoId: typeof group.hubRepoId === 'string' ? group.hubRepoId : null,
   };
 }

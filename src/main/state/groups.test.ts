@@ -92,7 +92,7 @@ test('setSessionName: 그 세션이 속한 그룹에만 쓴다(다른 그룹의 
   }
 });
 
-test('setSessionRole·setSessionTerminal·setHubRepo 는 해당 그룹에만 쓰고 다시 읽힌다', async () => {
+test('setSessionRole·setSessionTerminal·setSessionWorktree·setHubRepo 는 해당 그룹에만 쓰고 다시 읽힌다', async () => {
   const { file, cleanup } = tempFile();
   try {
     const store = createGroupStore(file);
@@ -100,11 +100,13 @@ test('setSessionRole·setSessionTerminal·setHubRepo 는 해당 그룹에만 쓰
     const b = await store.create({ ...BASE, name: '결제' });
     await store.setSessionRole(a.id, 'sess-1', 'implementer');
     await store.setSessionTerminal(a.id, 'sess-1', 'term-1');
+    await store.setSessionWorktree(a.id, 'sess-1', 'wt-1');
     await store.setHubRepo(a.id, 'repo-hub');
     const reopened = createGroupStore(file);
     const loaded = reopened.get(a.id);
     assert.deepEqual(loaded?.sessionRoles, { 'sess-1': 'implementer' });
     assert.deepEqual(loaded?.sessionTerminals, { 'sess-1': 'term-1' });
+    assert.deepEqual(loaded?.sessionWorktrees, { 'sess-1': 'wt-1' });
     assert.equal(loaded?.hubRepoId, 'repo-hub');
     assert.equal(loaded?.projectId, 'p_1');
     assert.deepEqual(reopened.get(b.id)?.sessionRoles, {});

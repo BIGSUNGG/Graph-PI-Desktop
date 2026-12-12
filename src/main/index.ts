@@ -137,7 +137,7 @@ void app.whenReady().then(async () => {
     removeGroup: (groupId) => groupEditor.remove(groupId),
     log: (message) => console.warn(message),
   });
-  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath });
+  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath, readSnapshot });
   // 창을 열고 펌프를 돌리기 전에 끝낸다. 실패는 앱 시작을 막지 않고 로그만 남긴다(남은 그룹은 숨고 다음 시작에 다시 시도한다).
   await looseCleanup.run({ orcaReady: false }).catch((error: unknown) => { console.error('[looseCleanup]', error); });
   const resumer = createRoleResumer({

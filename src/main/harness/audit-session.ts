@@ -26,11 +26,24 @@ export type AuditTarget = {
   hubSessionId: string | null;
 };
 
+export type VerifyEvidence = {
+  cmd: string;
+  exitCode: number | null;
+  outputTail: string;
+};
+
 export type AuditPromptInput = {
   goal: GoalRecord;
   /** 감사 시작 시 고정한 커밋. 없으면 프롬프트에 "고정된 커밋 없음"으로 적는다. */
   commit: string | null;
   repoPath: string;
+  /** 감사 세션이 판정을 기록할 때 쓰는 CLI 위치와 그룹 id. 없으면 기록 절을 넣지 않는다(이전 호출 호환). */
+  cliPath?: string;
+  groupId?: string;
+  cwd?: string;
+  hubSessionId?: string | null;
+  /** 앱이 감사 전에 돌린 자동 검증 결과. 통과한 경우에만 전달된다. */
+  verify?: VerifyEvidence | null;
 };
 
 /** 판정 블록 제목. 프롬프트와 파서가 같은 문자열을 쓴다. */
@@ -108,7 +121,44 @@ export function auditSystemPrompt(input: AuditPromptInput): string {
     '- 조건 줄은 완료 조건마다 하나씩 쓴다. 조건 id 는 위 목록 대괄호 안 값이다.',
     '- evidence 가 없는 조건은 unknown 으로 쓰고 근거가 없다는 사실을 적는다.',
     '- verdict 뜻: approved = 조건을 모두 충족, rejected = 작업으로 고칠 수 있는 실패, impossible = 현재 조건으로 완료 불가, error = 감사 자체 실패(도구 오류·커밋 불일치 등).',
+    ...promptVerifyLines(input.verify ?? null),
+    ...promptFinishLines(input),
   ].join('\n');
+}
+
+function promptVerifyLines(verify: VerifyEvidence | null): string[] {
+  if (verify === null) return [];
+  return [
+    '',
+    '## 자동 검증',
+    `앱이 감사 전에 실행한 명령: ${verify.cmd} (exit ${String(verify.exitCode)})`,
+    '출력 끝부분:',
+    '```',
+    verify.outputTail,
+    '```',
+  ];
+}
+
+function promptFinishLines(input: AuditPromptInput): string[] {
+  const { cliPath, groupId, cwd } = input;
+  if (cliPath === undefined || groupId === undefined || cwd === undefined) return [];
+  const report =
+    input.hubSessionId === null || input.hubSessionId === undefined
+      ? []
+      : [
+          `판정을 기록한 뒤 허브 세션(${input.hubSessionId})에 한 줄로 보고한다:`,
+          `  node "${cliPath}" say --group ${groupId} --from <네 세션 id> --to ${input.hubSessionId} "<판정 한 줄>"`,
+        ];
+  return [
+    '',
+    '## 판정 기록',
+    '판정 블록만 쓰고 끝내지 않는다. 아래 명령으로 하네스에 판정을 기록한다(이것이 공식 판정이다).',
+    `  node "${cliPath}" audit finish --group ${groupId} --goal ${input.goal.id} --verdict approved|rejected|impossible|error --summary "<근거>" --cwd ${cwd}`,
+    '- rejected 는 원인을 --cause 로 남긴다. 생략하면 impl 이다.',
+    `  node "${cliPath}" audit finish --group ${groupId} --goal ${input.goal.id} --verdict rejected --cause impl --summary "<근거>" --cwd ${cwd}`,
+    '- cause 뜻: impl = 구현 결함, design = 설계 결함, requirement = 요구사항 자체가 틀림, wiki = 위키 지식이 틀림, env = 환경·도구 문제.',
+    ...report,
+  ];
 }
 
 /** 결과 토큰을 계약 값으로 좁힌다. 목록 밖 토큰은 null. */

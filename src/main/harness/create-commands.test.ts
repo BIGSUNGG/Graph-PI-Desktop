@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { hubName, sessionName } from '../../shared/bots/names.ts';
-import type { AgentCommandArgs, AgentCommandRecord } from '../../shared/contract/harness.ts';
+import type { AgentCommandArgs, AgentCommandRecord, RouteRecord } from '../../shared/contract/harness.ts';
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
@@ -84,7 +84,33 @@ const CONTEXT: SessionPlanContext = {
     worktree({ id: 'wt-other', repoId: 'r-other', path: join('C:', 'wt', 'other') }),
   ],
   repoPathOf: (repoId) => ({ 'r-web': REPO_WEB, 'r-api': REPO_API, 'r-other': REPO_OTHER })[repoId] ?? null,
+  routes: [],
 };
+
+function routeOf(overrides: Partial<RouteRecord>): RouteRecord {
+  return {
+    schemaVersion: 1,
+    groupId: 'g1',
+    id: 'route-1',
+    seq: 1,
+    writer: 'hub',
+    at: '2026-12-13T00:00:00.000Z',
+    type: 'route',
+    listItemId: 'item-1',
+    path: 'normal',
+    risks: [],
+    roles: ['architect', 'implementer', 'reviewer'],
+    reason: 'CRUD',
+    trigger: 'initial',
+    attempt: 1,
+    pathAttempt: 1,
+    previousRouteId: null,
+    failedAuditId: null,
+    cause: null,
+    krId: null,
+    ...overrides,
+  };
+}
 
 const SESSION_INPUT = { role: 'implementer', value: '구현자', repo: REPO_WEB, target: '', prompt: '로그인 폼을 만들어라' };
 
@@ -278,6 +304,7 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
     isOpen: () => true,
     cliPath: () => join('C:', 'app', 'cli.ts'),
     newSessionId: () => `sess-${(counter += 1)}`,
+    artifactDir: (groupId, itemId) => join('C:', 'data', 'artifacts', groupId, itemId ?? 'group'),
     async addWikiWriter(projectId, sessionId) {
       log.push(`addWikiWriter ${projectId} ${sessionId}`);
     },
@@ -683,6 +710,7 @@ function wired(): Wired {
     botProjectOf: (sessionId) => Object.values(projects).find((project) => project.botSessionId === sessionId)?.id ?? null,
     worktrees: () => CONTEXT.worktrees,
     repoPathOf: CONTEXT.repoPathOf,
+    routesOf: async () => [],
     async createGroup(project, plan) {
       created.push(`group:${project.id}:${plan.name}`);
       return { ok: true, result: `group=g-new hub=h name=${plan.name}` };
@@ -792,4 +820,61 @@ test('runCommands: 프로젝트 소속이 아닌 기존 명령은 create 연결�
   await w.run([command({ id: 'old', groupId: 'gn', action: 'remove-worktree', target: 'wt-1', value: null, fromSessionId: 'hub-9' })]);
   // worktreeName 이 null 이라 기존 규칙대로 거부된다(실행기가 프로젝트 검사에 막힌 것이 아니다).
   assert.equal(w.appended[0]?.result, '이 그룹의 워크트리를 찾을 수 없습니다: wt-1');
+});
+
+test('planCreateSession --item: 최신 경로가 허용한 역할만 만들고 item 을 돌려준다', () => {
+  const context = {
+    ...CONTEXT,
+    routes: [
+      routeOf({ id: 'route-old', seq: 1, path: 'simple', roles: ['implementer'] }),
+      routeOf({ id: 'route-new', seq: 2 }),
+    ],
+  };
+  const plan = planCreateSession({ ...SESSION_INPUT, role: 'architect', item: 'item-1' }, GROUP, PROJECT, [], context);
+  const ok = expectOk(plan);
+  assert.equal(ok.item, 'item-1');
+});
+
+test('planCreateSession --item: 경로에 없는 역할은 거부한다', () => {
+  const context = { ...CONTEXT, routes: [routeOf({})] };
+  const plan = planCreateSession({ ...SESSION_INPUT, role: 'planner', item: 'item-1' }, GROUP, PROJECT, [], context);
+  const error = expectError(plan);
+  assert.match(error, /경로\(normal\)에 없는 역할입니다: planner/);
+  assert.match(error, /architect, implementer, reviewer/);
+});
+
+test('planCreateSession --item: 경로 기록이 없으면 먼저 route 를 남기라고 거부한다', () => {
+  const plan = planCreateSession({ ...SESSION_INPUT, item: 'item-404' }, GROUP, PROJECT, [], CONTEXT);
+  assert.match(expectError(plan), /경로가 기록되지 않은 항목입니다: item-404/);
+});
+
+test('executeCreateSession --item: 세션 워크트리와 산출물 폴더를 남긴다', async () => {
+  const h = harness();
+  const mapped: string[][] = [];
+  const deps: CreateExecDeps = {
+    ...h.deps,
+    groups: {
+      ...h.deps.groups,
+      async setSessionWorktree(groupId, sessionId, worktreeId) {
+        mapped.push([groupId, sessionId, worktreeId]);
+      },
+    },
+  };
+  try {
+    const outcome = await executeCreateSession(
+      deps,
+      GROUP,
+      PROJECT,
+      expectOk(planCreateSession({ ...SESSION_INPUT, item: 'item-1' }, GROUP, PROJECT, [], { ...CONTEXT, routes: [routeOf({})] })),
+    );
+    assert.equal(outcome.ok, true);
+    assert.equal(mapped[0]?.[0], 'g1');
+    assert.equal(mapped[0]?.[1], 'sess-1');
+    assert.match(mapped[0]?.[2] ?? '', /^r-web::wt-/);
+    const prompt = h.launches[0]?.systemPrompt;
+    assert.equal(typeof prompt, 'function');
+    assert.match(typeof prompt === 'function' ? prompt('sess-1') : '', /C:\\data\\artifacts\\g1\\item-1/);
+  } finally {
+    h.cleanup();
+  }
 });

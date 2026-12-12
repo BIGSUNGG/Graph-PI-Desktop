@@ -9,7 +9,7 @@ import { hubName, nextDisplayName, sessionName, validateDisplayName, validateGro
 import type { Project, ProjectRepo, SessionRole } from '../../shared/contract/bots.ts';
 import { PRESET_KINDS } from '../../shared/contract/app.ts';
 import type { PresetKind } from '../../shared/contract/app.ts';
-import type { AgentCommandRecord } from '../../shared/contract/harness.ts';
+import type { AgentCommandRecord, RouteRecord } from '../../shared/contract/harness.ts';
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
 import { slugify } from '../../shared/slug.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
@@ -81,6 +81,8 @@ export type CreateSessionInput = {
   repo: string | undefined;
   target: string;
   prompt: string | undefined;
+  /** 어느 List 항목의 과업인가(`--item`). 있으면 그 항목의 최신 경로 역할만 허용한다. */
+  item?: string;
 };
 
 export type CreateSessionOk = {
@@ -96,6 +98,8 @@ export type CreateSessionOk = {
   target: { id: string; path: string } | null;
   /** 새 워크트리 이름(`<그룹 슬러그>-<이름 슬러그>`). 브랜치는 Orca 기본 접두 브랜치를 쓴다. */
   worktreeName: string;
+  /** 어느 List 항목의 과업인가(`--item`). 없으면 그룹 공통 작업이다. */
+  item?: string;
 };
 export type CreateSessionPlan = CreateSessionOk | { ok: false; error: string };
 
@@ -104,7 +108,19 @@ export type SessionPlanContext = {
   worktrees: readonly OrcaWorktree[];
   /** Orca repo id → 저장소 경로. 모르면 null. */
   repoPathOf: (repoId: string) => string | null;
+  /** 이 그룹의 경로 기록. `--item` 역할 검사에 쓴다. */
+  routes: readonly RouteRecord[];
 };
+
+/** 최신 경로만 필요하므로 읽기 전용 배열을 스냅샷 모양으로 감싼다. */
+function latestRouteOf(routes: readonly RouteRecord[], itemId: string): RouteRecord | null {
+  let latest: RouteRecord | null = null;
+  for (const route of routes) {
+    if (route.listItemId !== itemId) continue;
+    if (latest === null || route.seq >= latest.seq) latest = route;
+  }
+  return latest;
+}
 
 /**
  * 새 세션 판정. 저장소는 프로젝트 저장소 중 하나(경로 비교), `--target` 은 같은 그룹의 워크트리이거나
@@ -148,6 +164,17 @@ export function planCreateSession(
   const displayName = nextDisplayName(base, existingNames);
   const nameSlug = slugify(displayName) || role;
   const worktreeName = uniqueWorktreeName(`${slugify(group.name)}-${nameSlug}`, repo, context);
+  const itemId = (input.item ?? '').trim();
+  if (itemId !== '') {
+    const route = latestRouteOf(context.routes, itemId);
+    if (route === null) {
+      return { ok: false, error: `경로가 기록되지 않은 항목입니다: ${itemId}. 먼저 route 를 기록하세요` };
+    }
+    const allowed: SessionRole[] = [...route.roles, 'knowledge'];
+    if (!allowed.includes(role)) {
+      return { ok: false, error: `경로(${route.path})에 없는 역할입니다: ${role}. 쓸 수 있는 역할: ${allowed.join(', ')}` };
+    }
+  }
   return {
     ok: true,
     role,
@@ -157,6 +184,7 @@ export function planCreateSession(
     prompt,
     target,
     worktreeName,
+    ...(itemId === '' ? {} : { item: itemId }),
   };
 }
 
@@ -192,7 +220,7 @@ export function createGroupInputOf(record: AgentCommandRecord): CreateGroupInput
 }
 
 export function createSessionInputOf(record: AgentCommandRecord): CreateSessionInput {
-  return { role: record.args?.role, value: record.value, repo: record.args?.repo, target: record.target, prompt: record.args?.prompt };
+  return { role: record.args?.role, value: record.value, repo: record.args?.repo, target: record.target, prompt: record.args?.prompt, item: record.args?.item };
 }
 
 // ── 실행 ────────────────────────────────────────────────────────
@@ -211,6 +239,7 @@ export type CreateExecDeps = {
     | 'setSessionRole'
     | 'setSessionName'
     | 'setSessionTerminal'
+    | 'setSessionWorktree'
   >;
   /** 폴더를 만든다(이미 있으면 `existed`). */
   ensureFolder(path: string): Promise<{ existed: boolean }>;
@@ -232,6 +261,8 @@ export type CreateExecDeps = {
   newSessionId(): string;
   /** 지식 관리자 세션을 띄우기 전에 그 세션 id 를 프로젝트 위키 작성자 목록에 넣는다(영구 결제: 위키는 작성자만 쓴다). */
   addWikiWriter(projectId: string, sessionId: string): Promise<void>;
+  /** 역할 세션이 산출물을 쓰는 폴더. `--item` 이 없으면 그룹 산출물 루트. */
+  artifactDir(groupId: string, listItemId: string | null): string;
 };
 
 /** 새 워크트리가 기준으로 삼는 브랜치를 모를 때의 값. 기존 워크트리 만들기 대화상자의 기본값과 같다. */
@@ -390,6 +421,7 @@ export async function executeCreateSession(
           hubSessionId,
           sessionId: id,
           cliPath: deps.cliPath(),
+          artifactDir: deps.artifactDir(group.id, plan.item ?? null),
         }),
       firstPrompt: roleFirstPrompt(plan.prompt),
     });
@@ -405,6 +437,7 @@ export async function executeCreateSession(
     await deps.groups.setSessionRole(group.id, launched.result.sessionId, plan.role);
     await deps.groups.setSessionName(group.id, launched.result.sessionId, plan.displayName);
     await deps.groups.setSessionTerminal(group.id, launched.result.sessionId, launched.result.terminalId);
+    await deps.groups.setSessionWorktree(group.id, launched.result.sessionId, worktreeId);
     return { ok: true, result: `session=${launched.result.sessionId} name=${plan.displayName} worktree=${worktreeId}` };
   } catch (error) {
     return { ok: false, error: `${messageOf(error)}${createdNote()}` };
@@ -422,6 +455,8 @@ export type CreateCommandDeps = {
   botProjectOf(sessionId: string): string | null;
   worktrees(): readonly OrcaWorktree[];
   repoPathOf(repoId: string): string | null;
+  /** 그룹의 경로 기록. `--item` 역할 검사에 쓴다. */
+  routesOf(groupId: string): Promise<readonly RouteRecord[]>;
   createGroup(project: ProjectView, plan: CreateGroupOk): Promise<CreateOutcome>;
   createSession(group: GroupView, project: ProjectView, plan: CreateSessionOk): Promise<CreateOutcome>;
 };
@@ -461,6 +496,7 @@ export async function runCreateCommand(record: AgentCommandRecord, deps: CreateC
     const plan = planCreateSession(createSessionInputOf(record), group, project, Object.values(group.sessionNames), {
       worktrees: deps.worktrees(),
       repoPathOf: deps.repoPathOf,
+      routes: await deps.routesOf(group.id),
     });
     return plan.ok ? deps.createSession(group, project, plan) : { ok: false, error: plan.error };
   }

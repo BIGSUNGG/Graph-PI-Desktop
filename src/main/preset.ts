@@ -54,6 +54,8 @@ export type RoleContext = {
   hubSessionId: string;
   sessionId: string;
   cliPath: string;
+  /** 역할 세션이 산출물 파일을 쓰고 읽는 폴더. 없으면 지시에 넣지 않는다(구호출 호환). */
+  artifactDir?: string;
 };
 
 const LF = String.fromCharCode(10);
@@ -365,6 +367,9 @@ export function roleSystemPrompt(ctx: RoleContext): string {
   const hub = hubName(ctx.groupName);
   return [
     `너는 그룹 "${ctx.groupName}"(id: ${ctx.groupId}, 프로젝트 id: ${ctx.projectId})의 ${ROLE_LABEL[ctx.role]} "${ctx.displayName}" 다. 허브(${hub})의 지시를 수행한다.`,
+    ...(ctx.artifactDir === undefined
+      ? []
+      : [`산출물 폴더: ${ctx.artifactDir}. PRD·DESIGN·TASKS 같은 문서는 이 폴더에 파일로 쓰고, 다음 역할에는 경로만 넘긴다.`]),
     '',
     ...(ctx.role === 'knowledge' ? knowledgeWikiLines(cli, ctx) : memberWikiLines(cli, ctx)),
     '',

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
@@ -32,10 +33,11 @@ import type { OrcaLaunchReceipt, OrcaSnapshot } from '../shared/contract/orca.ts
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
 import { orcaJson } from './orca/cli.ts';
 import { runPendingAudits } from './harness/audit-run.ts';
+import { runVerify } from './harness/verify.ts';
+import { launchRoleSession } from './pi/launch.ts';
 
 /** 감사 세션을 띄울 때 쓰는 모델. */
-const HUB_MODEL = 'opencode-go/deepseek-v4.1-flash';
-import { groupStateFile, projectStateFile } from './paths.ts';
+import { groupStateFile, projectStateFile, dataDir } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub } from './pi/hub.ts';
 import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor } from './harness/commands.ts';
@@ -486,28 +488,51 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   const deliverAuditsOnce = async (groupId: string): Promise<void> => {
     const group = groups.get(groupId);
     if (group === null || group.hubCwd === '' || isPaused(groupId)) return;
+    const roleModels = settings.get().roleModels;
     const started = await runPendingAudits(
       groupId,
       await harness.readSnapshot(groupId),
-      { repoPath: group.hubCwd, model: HUB_MODEL },
+      { group, roleModels, cliPath: harnessCliPath() },
       {
-        headCommit: async (repoPath) => {
+        headCommit: async (cwd) => {
           try {
-            const { stdout } = await execFileGit(['rev-parse', 'HEAD'], repoPath);
+            const { stdout } = await execFileGit(['rev-parse', 'HEAD'], cwd);
             const commit = stdout.trim();
             return commit === '' ? null : commit;
           } catch {
             return null;
           }
         },
-        // 감사 세션 id 는 세션 파일이 생긴 뒤 채워진다. 여기서는 세션을 띄우는 것까지만 책임진다.
-        launch: async ({ cwd, prompt, model }) => {
-          const result = await orca.launchPi({ cwd, prompt, model });
+        worktreeState: async (cwd) => {
+          try {
+            const { stdout } = await execFileGit(['status', '--porcelain', '--untracked-files=all'], cwd);
+            return stdout;
+          } catch {
+            return null;
+          }
+        },
+        verify: (cwd, cmd) => runVerify(cwd, cmd),
+        // 세션 파일이 생긴 뒤 감사 세션 id 를 채우려고 여기서 id 를 먼저 만든다.
+        launch: async ({ cwd, slot, systemPrompt, firstPrompt, title }) => {
+          const sessionId = randomUUID();
+          const result = await launchRoleSession(
+            { dataDir: dataDir(), roleModels, guardExtension: wikiGuardPath(), createTerminal: orca.createTerminal },
+            {
+              role: 'auditor',
+              modelSlot: slot,
+              cwd,
+              title,
+              sessionId,
+              systemPrompt: systemPrompt(sessionId),
+              ...(firstPrompt === undefined ? {} : { firstPrompt }),
+            },
+          );
           if (!result.ok) return { ok: false, error: result.error };
-          return { ok: true, sessionId: null };
+          return { ok: true, sessionId };
         },
         append: async (target, record) => { await harness.append(target, record); },
         now: () => new Date().toISOString(),
+        newId: () => randomUUID(),
       },
     );
     if (started.length === 0) return;
