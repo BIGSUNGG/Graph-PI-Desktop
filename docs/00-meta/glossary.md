@@ -39,8 +39,8 @@ tags: []
 | 전체 방 (옛 Bots 방) | 대화 화면 세션 목록 맨 위 `전체` 로 여는, 프로젝트마다 하나인 대화 화면. 사용자↔봇, 봇↔허브, 허브↔세션의 `say` 메시지를 `<보낸 이름> : @<받는 이름> 본문`으로 시간순 표시한다. 도구 호출·사고 로그는 보이지 않는다. | [[SPEC-bots]] |
 | 대조군 세션 | 앱이 기록하지 않은 pi 세션. 시나리오가 그룹 워크트리의 상위 폴더와 폴더 안에 일부러 만들어 두고, 방 참가자에 나오지 않고 프로젝트 삭제가 지우지 않는지(결정 22) 확인하는 데 쓴다. | [[10-architecture/projects-and-bots]] |
 | 남겨 둘 항목 | 프로젝트 삭제 미리보기에서 앱이 만들지 않았거나 다른 그룹이 쓰는 폴더·파일. 삭제는 이 항목과 그것을 담은 폴더만 남기고 성공으로 끝나며 남긴 경로를 알린다(결정 33·41). | [[SPEC-bots]] |
-| 기획자·구현자·리뷰어 | 허브가 만드는 작업 세션의 고정 역할 3종. 역할은 모델을 연결할 때 쓴다. 표시 이름은 허브가 지으며 같은 그룹에서 겹치면 번호가 붙는다(`구현자2`). | [[SPEC-bots]] |
-| 역할별 모델 | 앱 설정에서 봇·허브·기획자·구현자·리뷰어 5칸마다 고르는 모델과 사고 수준(선택). 비면 pi 기본값이다. | [[SPEC-bots]] |
+| 기획자·구현자·리뷰어·지식 관리자 | 허브가 만드는 작업 세션의 고정 역할 4종. 역할은 모델을 연결할 때 쓴다. 표시 이름은 허브가 지으며 같은 그룹에서 겹치면 번호가 붙는다(`구현자2`). 지식 관리자는 프로젝트 위키의 유일한 작성자이고, 위키 쓰기 권한은 그룹이 아니라 프로젝트 단위다. | [[SPEC-bots]], [[SPEC-llm-wiki]] |
+| 역할별 모델 | 앱 설정에서 봇·허브·기획자·구현자·리뷰어·지식 관리자 6칸마다 고르는 모델과 사고 수준(선택). 비면 pi 기본값이다. | [[SPEC-bots]] |
 | 그룹 | 프로젝트 안의 작업 묶음(하나의 기능 작업 단위). 프로젝트의 봇이 만들고, 한 허브와 그 허브가 만든 워크트리·세션을 가진다. 앱이 직접 정의·저장하며 Orca 에는 없는 개념이다. 모든 그룹은 프로젝트에 속한다([[20-decisions/ADR-0014-groups-require-project]]). | [[SPEC-bots]], [[SPEC-graph-pi-ade]] |
 | 부모 저장소 | 그룹의 최상위 폴더. `<프로젝트 작업 폴더>\<그룹 슬러그>`이고, 허브 세션은 이 폴더에서 시작한다. 사용자가 바꾸지 않는다. | [[SPEC-bots]], [[SPEC-graph-pi-ade]] |
 | 허브 | 그룹 단위 코디네이터 세션. 봇이 그룹을 만들 때 함께 생기며, 프로젝트의 저장소 중에서 워크트리를 만들고 기획자·구현자·리뷰어 세션을 만들어 일을 맡긴다. 직접 파일을 읽거나 쓰지 않는다. 워크트리가 아니며 그룹 소유(`hubSessionId`)이고, 실행 위치는 부모 저장소 폴더다. 그룹당 하나이며 허브를 제거하면 그룹 관리용 허브 세션을 새로 만든다. | [[SPEC-bots]], [[SPEC-graph-pi-ade]] |
@@ -71,6 +71,12 @@ tags: []
 | 질문 대기 | 에이전트 질문에 답을 기다리는 동안 앱이 표시하는 세션 대기 플래그. Pi 세션의 저장 상태가 아니며 보드 카드와 사이드바 세션 행에서 강조한다. | [[SPEC-hub-orchestration]] |
 | 슬러그 | 한글 이름을 폴더 이름으로 쓸 수 있게 로마자로 옮긴 문자열. `고객 온보딩` → `gogaek-onboding`. | [[SPEC-graph-pi-ade]] |
 | 외부 세션 | Pi 세션 파일은 있으나 그 경로가 Orca 워크트리에 속하지 않는 세션. 목록에 `외부` 라벨로 남고 제어는 되지 않는다. | [[SPEC-graph-pi-ade]] |
+| 위키 | 프로젝트마다 하나인 마크다운 지식 저장소. `<dataDir>/projects/<id>/wiki/` 아래에 있고, 페이지 폴더 6개(`business`·`architecture`·`implementation`·`decisions`·`known-issues`·`failed-attempts`)를 쓴다. 세션 수명과 무관하게 남는다. | [[SPEC-llm-wiki]] |
+| 위키 페이지 | 위키의 한 문서. `<폴더>/<slug>.md` 이고 앞머리(제목·module·level·status·repo·verified_commit·source_files…)와 본문으로 이뤄진다. 저장 상태는 `verified`·`draft` 두 가지이고, `stale` 은 읽을 때 계산한다. 지식 관리자만 쓴다. | [[SPEC-llm-wiki]] |
+| 지식 관리자 | 허브가 `create-session --role knowledge` 로 만드는 역할(`SessionRole` 의 `knowledge`). 프로젝트 위키의 유일한 작성자라 소스를 조사해 `wiki write`·`wiki resolve` 를 쓰고 소스 코드는 고치지 않는다. 앱이 세션을 띄우기 전에 그 세션 id 를 작성자 목록(`.meta/writers.json`)에 넣는다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki]] |
+| 지식 요청(KR) | 위키에 없는 지식을 요청하는 기록. 모든 역할이 `wiki request` 로 남기고 `.meta/requests.jsonl` 에 append-only 로 쌓이며 `KR-001` 형식 번호를 쓴다. 지식 관리자가 조사한 뒤 `wiki resolve` 로 페이지를 연결해 닫는다. | [[SPEC-llm-wiki]] |
+| stale | `verified` 페이지의 `source_files` 가 `verified_commit` 이후 바뀐 상태. 파일에 저장하지 않고 읽을 때 `git diff --name-only <verified_commit> HEAD -- <source_files>` 로 계산하며, `wiki read` 는 `status: stale` 과 바뀐 파일을, `wiki sync` 는 stale 페이지 목록을 보여 준다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki]] |
+| verified_commit | `verified` 페이지가 근거로 삼은 저장소 커밋(40자 16진수). `wiki write --status verified` 는 `--repo`·`--source` 와 함께 이를 요구하고, `--commit` 을 빼면 그 저장소의 현재 HEAD 를 쓴다. stale 판정의 기준점이다. | [[SPEC-llm-wiki]] |
 
 확인된 정의만 쓰고 추측으로 채우지 않는다.
 

@@ -9,7 +9,9 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 
 한 줄 요약: 프로젝트(저장소 묶음) 아래에 그룹을 두고 프로젝트마다 봇 코디네이터를 `orca terminal create --command pi …`로 띄우며, 봇·허브·세션의 `say`·`ask` 기록을 하네스 상태에서 시간순으로 합쳐 `전체` 방(옛 Bots 방)을 만든다. 변경할 모듈, 공개 API, 데이터, 메시지 흐름, 검증, 커밋 분할안, 실측 결과를 적는다.
 
-관련 문서: [[30-specs/SPEC-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[10-architecture/mvp-app-and-harness]]
+관련 문서: [[30-specs/SPEC-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[10-architecture/mvp-app-and-harness]], [[10-architecture/llm-wiki]]
+
+프로젝트 위키는 그룹이 아니라 프로젝트 단위라 이 문서의 그룹·허브 구조와 분리되어 있다. 위키 모듈·권한·stale 계산은 [[10-architecture/llm-wiki]] 가 기준이다.
 
 > **2026-12-08 갱신**: 그룹은 항상 프로젝트 안에 있다. `프로젝트 없음` 그룹, 그룹 이동(`group:move`·`moveGroup`), 그룹의 `parentRepo`, 프로젝트 없는 허브 지시는 제거되었다. 아래 설계·기록 절에 남은 그 서술은 당시 기준이며, 현재 구조는 [[10-architecture/projects-and-bots#프로젝트 필수 그룹 (ADR-0014)]] 가 기준이다.
 

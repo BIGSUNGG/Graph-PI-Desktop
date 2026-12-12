@@ -16,6 +16,7 @@ tags: []
 | [[90-reference/orca-cli-and-pi-sessions]] | active | Orca 1.4.259 CLI JSON 계약과 Pi 세션 파일 v3 구조 실측 + 설치 버전 1.4.291 재확인(`orca --version`, 2026-12-07)과 `worktree rm --force` 도움말 근거 + `worktree list` 200행 잘림·`terminal close` 이미 닫힌 핸들 실측(2026-12-08) |
 | [[90-reference/astryx-skill]] | active | Astryx 소비자 스킬을 `.pi/skills/astryx/SKILL.md` 로 가져온 출처(github.com/meta/astryx, 커밋 `8902bda`)와 제외한 기여자용 스킬 2개·이유 |
 | [[90-reference/ux-ax-audit]] | active | UI/UX·AI 상호작용·AX·접근성 점검표와 개선 항목 레지스터(근거·설계·검증·커밋·리뷰) + 2차 감사(프로젝트·봇 이후: 대기 12건 재판정 유지 9·폐기 3, 새 항목 10건, UX-13 첫 실행 기본 화면·UX-15 모델 목록 출처 통일 처리 기록) + UX-04 보드 확대·이동 구현(`e06316d`) |
+| [[90-reference/pi-extension-api]] | active | pi 1.6.1 `tool_call` 차단(`{ block: true }`)·`-e` 로드(`--no-extensions` 에서도 명시 경로 로드)·실패 시 세션 시작 실패와 이 저장소 가드 사용 근거 |
 
 ## 작성 규칙
 
