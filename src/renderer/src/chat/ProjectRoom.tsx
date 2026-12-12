@@ -22,6 +22,7 @@ import { openDialog } from '../dialogs/DialogHost.tsx';
 import { useApp } from '../state/hooks.ts';
 import { botBanner, botPill, composerPlaceholder, roleSessionCount, selectedProjectId } from '../state/projects.ts';
 import { cx } from '../styles/cx.ts';
+import { chatStyles } from './chat.stylex.ts';
 import { insertMention, keepsDraft, mentionCandidates, mentionToken, participantKindLabel, replaceLeadingMention } from '../views/bots-input.ts';
 
 /**
@@ -71,7 +72,15 @@ const styles = stylex.create({
   },
   /** 참가자 칩 — `.chat-item` 기본 모양 위에 얹는 알약 모양. */
   part: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-2'],
     flexShrink: 0,
+    backgroundColor: 'transparent',
+    color: colorVars['--color-text-secondary'],
+    textAlign: 'left',
+    cursor: 'pointer',
+    lineHeight: 1.4,
     justifyContent: 'flex-start',
     width: 'auto',
     height: 'auto',
@@ -265,9 +274,9 @@ export function ProjectRoom(): ReactElement {
   const placeholder = composerPlaceholder({ hasProject: project !== null, deleting, orcaOk });
 
   return (
-    <div className="chat-main">
-      <div className="chat-head">
-        <span className="who" id="room-who">
+    <div className={cx('chat-main', chatStyles.main)}>
+      <div className={cx('chat-head', chatStyles.head)}>
+        <span className={cx('who', chatStyles.who)} id="room-who">
           {project === null ? '프로젝트 없음' : project.name}
         </span>
         {pill === null ? null : (
@@ -276,13 +285,13 @@ export function ProjectRoom(): ReactElement {
             {pill.label}
           </span>
         )}
-        <span className="meta" id="room-meta">
+        <span className={cx('meta', chatStyles.meta)} id="room-meta">
           {project === null ? '' : `그룹 ${String(groupCount)} · 세션 ${String(sessionCount)}`}
         </span>
       </div>
       {banner === null ? null : (
-        <div className="banner" id="room-banner">
-          <span className="dot" />
+        <div className={cx('banner', chatStyles.banner)} id="room-banner">
+          <span className={cx('dot', chatStyles.bannerDot)} />
           <span id="room-banner-text">{banner}</span>
           {deleting ? null : (
             <button
@@ -298,7 +307,7 @@ export function ProjectRoom(): ReactElement {
           )}
         </div>
       )}
-      <div className={cx('chat-log room-log', styles.log)} id="room-log" role="log" aria-label="전체 대화" ref={logRef}>
+      <div className={cx('chat-log room-log', chatStyles.log, styles.log)} id="room-log" role="log" aria-label="전체 대화" ref={logRef}>
         {project === null ? (
           <p className="empty">
             프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.
@@ -345,7 +354,7 @@ export function ProjectRoom(): ReactElement {
           ))}
       </div>
       <form
-        className="composer"
+        className={cx('composer', chatStyles.composer)}
         id="room-composer"
         onSubmit={(event) => {
           event.preventDefault();
@@ -400,6 +409,7 @@ export function ProjectRoom(): ReactElement {
         <textarea
           ref={inputRef}
           id="room-input"
+          {...stylex.props(chatStyles.roomTextarea)}
           rows={2}
           value={text}
           disabled={readOnly}
@@ -457,7 +467,7 @@ export function ProjectRoom(): ReactElement {
             void submit();
           }}
         />
-        <div className="composer-foot">
+        <div className={cx('composer-foot', chatStyles.composerFoot)}>
           <span className={sendStatus.kind === '' ? 'status' : `status ${sendStatus.kind}`} id="room-status" role="status">
             {sendStatus.text}
           </span>
@@ -505,22 +515,22 @@ function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labe
     .join(' ');
   const answerError = entry.status === 'failed' ? deliveryFailedMessage(entry.failureReason ?? DELIVERY_UNKNOWN_REASON) : null;
   const head = (
-    <div className="head">
+    <div className={cx('head', chatStyles.msgAgentHead)}>
       <span {...stylex.props(styles.from)}>{entry.from}</span> : <span {...stylex.props(styles.to)}>@{entry.to}</span>
       <span {...stylex.props(styles.time)}>{clockOf(entry.at)}</span>
     </div>
   );
   if (fromUser) {
     return (
-      <div className={cx(className, styles.line)} data-via={entry.via}>
-        <div className="head">
+      <div className={cx(className, chatStyles.msg, chatStyles.msgUser, styles.line)} data-via={entry.via}>
+        <div className={cx('head', chatStyles.msgUserHead)}>
           <span {...stylex.props(styles.time)}>{clockOf(entry.at)}</span>
         </div>
         {/* 보낸이는 사용자뿐이라 머리에는 시각만 두고 본문 앞에 받는이를 붙인다(목업과 같은 모양). */}
-        <div className="bubble">
+        <div className={cx('bubble', chatStyles.msgUserBubble)}>
           <span {...stylex.props(styles.to)}>@{entry.to}</span> {entry.body}
         </div>
-        {answerError === null ? null : <span className={cx('msg-error rl-err', styles.lineError)}>{answerError}</span>}
+        {answerError === null ? null : <span className={cx('msg-error rl-err', chatStyles.msgError, styles.lineError)}>{answerError}</span>}
       </div>
     );
   }
@@ -528,7 +538,7 @@ function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labe
     <div className={cx(className, styles.line)} data-via={entry.via}>
       {head}
       <div className="bubble">{entry.body}</div>
-      {answerError === null ? null : <span className={cx('msg-error rl-err', styles.lineError)}>{answerError}</span>}
+      {answerError === null ? null : <span className={cx('msg-error rl-err', chatStyles.msgError, styles.lineError)}>{answerError}</span>}
     </div>
   );
 }

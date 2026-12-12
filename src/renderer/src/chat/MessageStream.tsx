@@ -4,6 +4,7 @@
  * 메시지는 `pi:messages` 로 읽고, 세션 파일 경고는 로그 위 1줄로 표시한다(acceptance 21행).
  */
 import { Text } from '@astryxdesign/core';
+import * as stylex from '@stylexjs/stylex';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type {
   AgentMessageRecord,
@@ -39,6 +40,8 @@ import {
   type Turn,
   type TurnRowIds,
 } from './live.ts';
+import { chatStyles } from './chat.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 /** 한 번에 읽는 메시지 수 상한. task 계약(pi:messages 의 limit)을 그대로 쓴다. */
 const MESSAGE_LIMIT = 200;
@@ -343,21 +346,21 @@ export function MessageStream(props: {
   return (
     <>
       {refreshFailed ? (
-        <div className="banner" role="status">
-          <span className="dot" />
+        <div className={cx('banner', chatStyles.banner)} role="status">
+          <span className={cx('dot', chatStyles.bannerDot)} />
           새 메시지를 읽지 못했습니다 — 다음 갱신 때 다시 시도합니다
         </div>
       ) : null}
       {warning === null ? null : (
-        <div className="banner" title={`${warning.filePath}${warning.detail === '' ? '' : ` · ${warning.detail}`}`}>
-          <span className="dot" />
+        <div className={cx('banner', chatStyles.banner)} title={`${warning.filePath}${warning.detail === '' ? '' : ` · ${warning.detail}`}`}>
+          <span className={cx('dot', chatStyles.bannerDot)} />
           세션 파일 경고 {warnings.length}건 · {WARNING_KIND[warning.kind]}
           {warning.line === null ? '' : ` · ${warning.line}행`}
           {warnings.length > 1 ? ` 외 ${warnings.length - 1}건` : ''}
         </div>
       )}
       <div
-        className="chat-log"
+        className={cx('chat-log', chatStyles.log)}
         ref={logRef}
         // 브라우저의 자동 스크롤 앵커링과 이중으로 보정하지 않는다(복원은 아래 앵커 계획이 맡는다).
         style={{ overflowAnchor: 'none' }}
@@ -382,7 +385,7 @@ function TurnView(props: { turn: Turn; ids: TurnRowIds; latest: boolean }): Reac
   const turn = props.turn;
   if (turn.kind === 'divider') {
     return (
-      <div className="divider" data-row-id={props.ids.divider === null ? undefined : piRowId(props.ids.divider)}>
+      <div className={cx('divider', chatStyles.divider)} data-row-id={props.ids.divider === null ? undefined : piRowId(props.ids.divider)}>
         {turn.message.text} · {clockOf(turn.message.at)}
       </div>
     );
@@ -396,23 +399,23 @@ function TurnView(props: { turn: Turn; ids: TurnRowIds; latest: boolean }): Reac
   return (
     <>
       {turn.user === null ? null : (
-        <div className="msg user" data-row-id={props.ids.user === null ? undefined : piRowId(props.ids.user)}>
-          <div className="head">
+        <div className={cx('msg user', chatStyles.msg, chatStyles.msgUser)} data-row-id={props.ids.user === null ? undefined : piRowId(props.ids.user)}>
+          <div className={cx('head', chatStyles.msgUserHead)}>
             <span>{clockOf(turn.user.at)}</span>
           </div>
-          <div className="bubble">{turn.user.text}</div>
+          <div className={cx('bubble', chatStyles.msgUserBubble)}>{turn.user.text}</div>
         </div>
       )}
       {turn.agent.length === 0 ? null : (
         <div
-          className={`msg agent${props.latest ? ' is-new' : ''}`}
+          className={cx(`msg agent${props.latest ? ' is-new' : ''}`, chatStyles.msg, chatStyles.msgAgent)}
           data-row-id={props.ids.agent === null ? undefined : piRowId(props.ids.agent)}
         >
           {hasThink ? <ThinkBlock answers={answers} tools={tools} open={props.latest} at={stamp} /> : null}
           {answers.map((answer) => (
             <Fragment key={answer.id}>
-              <div className="answer">{answer.text}</div>
-              <div className="answer-at">{usageText(answer)}</div>
+              <div className={cx('answer', chatStyles.answer)}>{answer.text}</div>
+              <div className={cx('answer-at', chatStyles.answerAt)}>{usageText(answer)}</div>
             </Fragment>
           ))}
         </div>
@@ -442,22 +445,22 @@ function ThinkBlock(props: {
 
   return (
     <details
-      className="think"
+      className={cx('think', chatStyles.think)}
       open={open}
       onToggle={(event) => {
         setOpen(event.currentTarget.open);
       }}
     >
-      <summary>
-        <span className="brain">✳</span>
+      <summary {...stylex.props(chatStyles.thinkSummary)}>
+        <span className={cx('brain', chatStyles.thinkBrain)}>✳</span>
         <span className="think-label">{label}</span>
-        {props.tools.length > 0 ? <span className="think-count">도구 {props.tools.length}개</span> : null}
-        {props.at === '' ? null : <span className="think-at">{clockOf(props.at)}</span>}
+        {props.tools.length > 0 ? <span className={cx('think-count', chatStyles.thinkCount)}>도구 {props.tools.length}개</span> : null}
+        {props.at === '' ? null : <span className={cx('think-at', chatStyles.thinkAt)}>{clockOf(props.at)}</span>}
         <span className="chev">›</span>
       </summary>
-      <div className="think-body">
+      <div className={cx('think-body', chatStyles.thinkBody)}>
         {bodyLines.map((line, index) => (
-          <p className="think-line" key={`think-${index}`}>
+          <p className={cx('think-line', chatStyles.thinkLine)} key={`think-${index}`}>
             {line}
           </p>
         ))}
@@ -472,13 +475,13 @@ function ThinkBlock(props: {
 function ToolRow(props: { message: PiMessage }): ReactElement {
   const parts = toolParts(props.message.text);
   return (
-    <div className="tool-row">
-      <span className="ico">{toolIcon(parts.name)}</span>
-      <span className="name" title={parts.name}>
+    <div className={cx('tool-row', chatStyles.toolRow)}>
+      <span className={cx('ico', chatStyles.toolIcon)}>{toolIcon(parts.name)}</span>
+      <span className={cx('name', chatStyles.toolName)} title={parts.name}>
         {parts.name}
       </span>
-      <span className="tool-at">{clockOf(props.message.at)}</span>
-      {parts.out === '' ? null : <span className="out">{parts.out}</span>}
+      <span className={cx('tool-at', chatStyles.toolAt)}>{clockOf(props.message.at)}</span>
+      {parts.out === '' ? null : <span className={cx('out', chatStyles.toolOut)}>{parts.out}</span>}
     </div>
   );
 }
@@ -495,14 +498,14 @@ function AgentMessageRow(props: {
 }): ReactElement {
   const out = isOutgoingAgentMessage(props.message, props.sessionId);
   return (
-    <div className={`msg agent-msg${out ? ' is-out' : ''}`} data-row-id={harnessRowId(props.rowId)}>
-      <div className="head">
+    <div className={cx(`msg agent-msg${out ? ' is-out' : ''}`, chatStyles.msg, chatStyles.msgAgentIn, out && chatStyles.msgAgentOut)} data-row-id={harnessRowId(props.rowId)}>
+      <div className={cx('head', chatStyles.msgAgentHead)}>
         <span>{agentMessageLabel(props.message, props.sessionId)}</span>
         <span>{clockOf(props.message.createdAt)}</span>
       </div>
-      <div className="bubble">{props.message.body}</div>
+      <div className={cx('bubble', chatStyles.msgAgentBubble)}>{props.message.body}</div>
       {props.message.status === 'failed' ? (
-        <div className="msg-error">{props.message.failureReason ?? '전달하지 못했습니다'}</div>
+        <div className={cx('msg-error', chatStyles.msgError)}>{props.message.failureReason ?? '전달하지 못했습니다'}</div>
       ) : null}
     </div>
   );

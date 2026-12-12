@@ -15,6 +15,8 @@ import { keepShownSession } from '../chat/live.ts';
 import { useApp, useDispatch, useSelectedGroup, useSessions } from '../state/hooks.ts';
 import { selectedProjectId } from '../state/projects.ts';
 import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
+import { chatStyles } from '../chat/chat.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 export function ChatView(): ReactElement {
   const { selection, sessionsByGroup, settings, status, chatRoom } = useApp();
@@ -84,10 +86,10 @@ export function ChatView(): ReactElement {
   const pending = projectId === null ? 0 : (status?.pendingQuestions.byProject[projectId] ?? 0);
 
   return (
-    <div className="chat">
+    <div className={cx('chat', chatStyles.chat)}>
       {/* 목업 구조: .chat-side(목록 패널) + .chat-main(mock/index.html:643-656). */}
-      <div className="chat-side">
-        <div className="side-head">
+      <div className={cx('chat-side', chatStyles.side)}>
+        <div className={cx('side-head', chatStyles.sideHead)}>
           <Text type="label" color="secondary">
             세션
           </Text>
@@ -104,9 +106,9 @@ export function ChatView(): ReactElement {
       {showRoom ? (
         <ProjectRoom />
       ) : (
-        <div className="chat-main">
-          <div className="chat-head">
-            <span className="who">
+        <div className={cx('chat-main', chatStyles.main)}>
+          <div className={cx('chat-head', chatStyles.head)}>
+            <span className={cx('who', chatStyles.who)}>
               <Text type="body" weight="semibold">
                 {current === null ? '세션 없음' : current.title}
               </Text>
@@ -119,7 +121,7 @@ export function ChatView(): ReactElement {
                 icon={<span className="d" />}
               />
             )}
-            <span className="meta">
+            <span className={cx('meta', chatStyles.meta)}>
               <Text type="supporting">
                 {current === null
                   ? ''

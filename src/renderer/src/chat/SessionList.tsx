@@ -4,17 +4,27 @@
  * 목록 맨 위 `전체` 는 예전 Bots 화면 — 프로젝트 방을 본다(결정 2·3).
  */
 import * as stylex from '@stylexjs/stylex';
+import type { StyleXStyles } from '@stylexjs/stylex';
 import type { ReactElement } from 'react';
 import type { PiSession } from '../../../shared/contract/index.ts';
 import { clockOf, shortModel, tokenK } from '../board/layout.ts';
 import { useDispatch, useVisibleWorktrees } from '../state/hooks.ts';
 import { isExternalSession, lineageDepth } from '../state/selectors.ts';
 import { QuestionBadge } from '../shell/Sidebar.tsx';
+import { chatStyles } from './chat.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
-/** 계보 깊이만큼 왼쪽을 들여쓴다(수용기준 7). 기존 10px + 12px/단계 값을 그대로 StyleX 로 옮겼다. */
-const styles = stylex.create({
-  indent: (depth: number) => ({ paddingLeft: 10 + 12 * depth }),
-});
+/** 계보 깊이만큼 왼쪽을 들여쓴다(수용기준 7). 기존 10px + 12px/단계 값. */
+function indentStyle(depth: number): { paddingLeft: number } {
+  return { paddingLeft: 10 + 12 * depth };
+}
+
+function dotStyle(state: PiSession['state']): StyleXStyles[] {
+  if (state === 'running') return [chatStyles.itemDot, chatStyles.itemDotRunning];
+  if (state === 'done') return [chatStyles.itemDot, chatStyles.itemDotDone];
+  if (state === 'failed') return [chatStyles.itemDot, chatStyles.itemDotFailed];
+  return [chatStyles.itemDot];
+}
 
 /**
  * `전체` 한 줄. 방을 보고 있으면 이 항목이 선택된 것이다(`is-active` + `aria-current`).
@@ -31,12 +41,12 @@ export function RoomListItem(props: {
       <button
         type="button"
         id="chat-all"
-        className={`chat-item chat-all${props.active ? ' is-active' : ''}`}
+        className={cx(`chat-item chat-all${props.active ? ' is-active' : ''}`, chatStyles.item, props.active && chatStyles.itemActive)}
         aria-current={props.active ? 'true' : undefined}
         onClick={props.onSelect}
       >
-        <span className="d" />
-        <span className="chat-name">전체</span>
+        <span className={cx('d', chatStyles.itemDot)} />
+        <span className={cx('chat-name', chatStyles.itemName)}>전체</span>
         <QuestionBadge count={props.pending} />
       </button>
       <div className="hint">{props.projectName ?? '프로젝트 없음'}</div>
@@ -54,25 +64,25 @@ export function SessionList(props: { sessions: PiSession[]; selectedId: string |
     <>
       {props.sessions.map((session) => {
         const active = props.selectedId !== null && props.selectedId === session.id;
-        const indent = stylex.props(styles.indent(depth.get(session.id) ?? 0));
+        const indent = indentStyle(depth.get(session.id) ?? 0);
         return (
           <div key={session.id}>
             <button
               type="button"
-              {...indent}
-              className={`chat-item ${session.state}${active ? ' is-active' : ''}${indent.className === undefined ? '' : ` ${indent.className}`}`}
+              style={indent}
+              className={cx(`chat-item ${session.state}${active ? ' is-active' : ''}`, chatStyles.item, active && chatStyles.itemActive)}
               title={session.title}
               data-depth={String(depth.get(session.id) ?? 0)}
               onClick={() => {
                 actions.select({ kind: 'session', sessionId: session.id });
               }}
             >
-              <span className="d" />
-              <span className="chat-name">{session.title}</span>
+              <span {...stylex.props(dotStyle(session.state))} />
+              <span className={cx('chat-name', chatStyles.itemName)}>{session.title}</span>
               {isExternalSession(session, worktrees) ? (
                 <span className="badge external muted">외부</span>
               ) : null}
-              {session.isAudit ? <span className="audit-badge">AUDIT</span> : null}
+              {session.isAudit ? <span className={cx('audit-badge', chatStyles.auditBadge)}>AUDIT</span> : null}
             </button>
             <div className="hint">
               {shortModel(session.model)} ·{' '}
