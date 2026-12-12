@@ -16,12 +16,12 @@ function withTempFile(run: (file: string) => void): void {
   }
 }
 
-test('파일이 없으면 기본값이고 roleModels 는 5칸 모두 pi 기본값(null)이다', () => {
+test('파일이 없으면 기본값이고 roleModels 는 6칸 모두 pi 기본값(null)이다', () => {
   withTempFile((file) => {
     const settings = createSettingsStore(file).get();
     assert.equal(settings.view, DEFAULT_SETTINGS.view);
     assert.deepEqual(settings.roleModels, emptyRoleModels());
-    assert.deepEqual(Object.keys(settings.roleModels), ['bot', 'hub', 'planner', 'implementer', 'reviewer']);
+    assert.deepEqual(Object.keys(settings.roleModels), ['bot', 'hub', 'planner', 'implementer', 'reviewer', 'knowledge']);
   });
 });
 
@@ -71,6 +71,7 @@ test('roleModels sanitize: 알 수 없는 값은 null, 올바른 값은 유지, 
       planner: { model: null, thinking: null },
       implementer: { model: null, thinking: null },
       reviewer: { model: 'anthropic/claude-haiku-5-5', thinking: 'max' },
+      knowledge: { model: null, thinking: null },
     });
     assert.ok(!('stranger' in settings.roleModels));
   });

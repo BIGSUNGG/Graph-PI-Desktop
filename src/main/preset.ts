@@ -304,6 +304,7 @@ const ROLE_LABEL: Record<SessionRole, string> = {
   planner: '기획자',
   implementer: '구현자',
   reviewer: '리뷰어',
+  knowledge: '지식 관리자',
 };
 
 /** 기획자·구현자·리뷰어 세션의 시스템 지시(결정 5·6). 도구 제한은 없다 — 허브 지시를 수행하고 결과를 허브에 보고한다. */

@@ -67,8 +67,9 @@ test('설정에서 역할별 모델·사고 수준을 고르고 저장하면 다
   const dialog = page.locator('#dialog .dialog')
   await expect(dialog.getByRole('heading', { name: '앱 설정' })).toBeVisible()
   await expect(dialog.getByRole('heading', { name: '역할별 모델' })).toBeVisible()
-  // 5역할 × (모델 + 사고 수준) = 10칸. 목록을 읽는 동안에도 열려 있고 막히지 않는다.
-  await expect(page.locator('#dialog [role="combobox"]')).toHaveCount(10)
+  // 6역할 × (모델 + 사고 수준) = 12칸. 목록을 읽는 동안에도 열려 있고 막히지 않는다.
+  await expect(page.locator('#dialog [role="combobox"]')).toHaveCount(12)
+  await expect(page.getByRole('combobox', { name: '지식 관리자 모델' })).toBeVisible()
   await expect(page.locator('#dlg-models-loading')).toHaveText('모델 목록을 읽는 중입니다…')
   expect(await selectorOptions(page, page.locator('#dlg-role-bot-model'))).toEqual(['pi 기본값'])
   await expect(dialog.getByText('비워 두면 pi 기본 모델을 씁니다. 변경은 새로 시작하는 세션부터 적용됩니다.')).toBeVisible()
@@ -106,6 +107,7 @@ test('설정에서 역할별 모델·사고 수준을 고르고 저장하면 다
     planner: { model: null, thinking: null },
     implementer: { model: 'opencode-go/deepseek-v4.1-flash', thinking: 'max' },
     reviewer: { model: null, thinking: 'low' },
+    knowledge: { model: null, thinking: null },
   }
   await expect.poll(() => savedRoleModels(fx)).toEqual(expected)
 
@@ -164,6 +166,7 @@ test('모델 목록을 못 읽어도 저장한 값은 남고 실패 사유가 �
       planner: { model: null, thinking: null },
       implementer: { model: null, thinking: null },
       reviewer: { model: null, thinking: 'low' },
+      knowledge: { model: null, thinking: null },
     })
 
   await app.close()
@@ -186,7 +189,7 @@ test('설정 파일을 쓸 수 없으면 대화상자를 닫지 않고 오류를
   await expect(error).toContainText('설정을 저장하지 못했습니다: ')
   await expect(error).toHaveAttribute('role', 'alert')
   // 닫히지 않고 고른 값도 그대로이며 저장 버튼을 다시 누를 수 있다.
-  await expect(page.locator('#dialog [role="combobox"]')).toHaveCount(10)
+  await expect(page.locator('#dialog [role="combobox"]')).toHaveCount(12)
   await expect(page.getByRole('combobox', { name: '구현자 모델' })).toHaveText('opencode-go/deepseek-v4.1-flash')
   await expect(page.locator('#dialog').getByRole('button', { name: '저장' })).toBeEnabled()
 

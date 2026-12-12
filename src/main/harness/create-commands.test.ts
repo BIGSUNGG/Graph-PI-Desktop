@@ -278,6 +278,9 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
     isOpen: () => true,
     cliPath: () => join('C:', 'app', 'cli.ts'),
     newSessionId: () => `sess-${(counter += 1)}`,
+    async addWikiWriter(projectId, sessionId) {
+      log.push(`addWikiWriter ${projectId} ${sessionId}`);
+    },
     ...overrides,
   };
   return { deps, log, launches, worktreeRequests, store, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
@@ -492,6 +495,20 @@ test('executeCreateSession: 새 워크트리를 만들어 그룹에 연결하고
     const system = typeof launch.systemPrompt === 'function' ? launch.systemPrompt('sess-1') : '';
     assert.ok(system.includes('hub-1'));
     assert.ok(system.includes('구현자2'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateSession: 지식 관리자는 띄우기 전에 그 세션 id 를 위키 작성자로 등록하고 역할도 지식 관리자로 남는다', async () => {
+  const h = harness();
+  try {
+    const group = await groupWithHub(h);
+    const outcome = await executeCreateSession(h.deps, group, PROJECT, sessionPlan({ role: 'knowledge', displayName: '지식 관리자' }));
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(h.log, ['resolveRepoId', 'createWorktree', 'addWikiWriter p1 sess-1', 'launch']);
+    assert.equal(h.launches[0]?.role, 'knowledge');
+    assert.deepEqual(h.store.get(group.id)?.sessionRoles, { 'sess-1': 'knowledge' });
   } finally {
     h.cleanup();
   }

@@ -26,6 +26,7 @@ const BLANK_MODELS: RoleModels = {
   planner: { model: null, thinking: null },
   implementer: { model: null, thinking: null },
   reviewer: { model: null, thinking: null },
+  knowledge: { model: null, thinking: null },
 };
 
 test('봇·허브만 --exclude-tools read,edit,write --no-extensions --no-mcp 를 받는다', () => {

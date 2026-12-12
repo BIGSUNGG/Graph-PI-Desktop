@@ -3,6 +3,7 @@
  * 여기에는 판단이 없다(단위 테스트는 create-commands.test.ts 가 가짜 deps 로 한다).
  */
 import { randomUUID } from 'node:crypto';
+import { addWikiWriter } from '../../../packages/harness/src/wiki/store.ts';
 import type { OrcaService } from '../orca/index.ts';
 import { launchRoleSession } from '../pi/launch.ts';
 import { dataDir } from '../paths.ts';
@@ -56,6 +57,7 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     },
     cliPath: input.cliPath,
     newSessionId: () => randomUUID(),
+    addWikiWriter: (projectId, sessionId) => addWikiWriter(dataDir(), projectId, sessionId),
   };
 }
 

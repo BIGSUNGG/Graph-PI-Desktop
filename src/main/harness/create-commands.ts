@@ -32,7 +32,7 @@ export const PROMPT_REQUIRED_MESSAGE = '지시가 비어 있습니다.';
 export const NO_HUB_MESSAGE = '이 그룹에는 허브 세션이 없습니다.';
 export const NOT_PROJECT_GROUP_MESSAGE = '프로젝트에 속한 그룹이 아닙니다.';
 
-const SESSION_ROLE_LIST: readonly SessionRole[] = ['planner', 'implementer', 'reviewer'];
+const SESSION_ROLE_LIST: readonly SessionRole[] = ['planner', 'implementer', 'reviewer', 'knowledge'];
 
 export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId'>;
 export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId'>;
@@ -230,6 +230,8 @@ export type CreateExecDeps = {
   isOpen(projectId: string, groupId: string | null): boolean;
   cliPath(): string;
   newSessionId(): string;
+  /** 지식 관리자 세션을 띄우기 전에 그 세션 id 를 프로젝트 위키 작성자 목록에 넣는다(영구 결제: 위키는 작성자만 쓴다). */
+  addWikiWriter(projectId: string, sessionId: string): Promise<void>;
 };
 
 /** 새 워크트리가 기준으로 삼는 브랜치를 모를 때의 값. 기존 워크트리 만들기 대화상자의 기본값과 같다. */
@@ -371,6 +373,8 @@ export async function executeCreateSession(
       await deps.groups.linkWorktree(group.id, worktreeId, cwd);
     }
     sessionId = deps.newSessionId();
+    // 띄운 뒤가 아니라 띄우기 전에 등록한다 — 첫 쓰기가 등록과 경합하지 않는다.
+    if (plan.role === 'knowledge') await deps.addWikiWriter(project.id, sessionId);
     const launched = await deps.launch({
       role: plan.role,
       cwd,

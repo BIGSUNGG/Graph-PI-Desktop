@@ -259,7 +259,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     usage: [
       `command --group <id> --action <action> --target <id> [--value "<새 이름>"]`,
       `command --project <id> --action create-group --value "<그룹 이름>" --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
-      `command --group <id> --action create-session --role planner|implementer|reviewer --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
+      `command --group <id> --action create-session --role planner|implementer|reviewer|knowledge --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
     ],
     flags: [
       [
@@ -270,7 +270,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       ['--value <text>', 'rename 일 때 새 이름, create-group 은 그룹 이름, create-session 은 세션 표시 이름'],
       ['--preset <kind>', 'create-group 의 프리셋: feature | loop | manual (필수)'],
       ['--prompt <text>', 'create-group 은 그룹 허브의 첫 프롬프트, create-session 은 세션에 줄 지시 (필수)'],
-      ['--role <role>', 'create-session 의 역할: planner | implementer | reviewer (필수)'],
+      ['--role <role>', 'create-session 의 역할: planner | implementer | reviewer | knowledge (필수)'],
       ['--repo <path>', 'create-session 이 일할 프로젝트 저장소 경로 (필수)'],
     ],
     examples: [

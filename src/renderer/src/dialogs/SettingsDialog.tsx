@@ -1,6 +1,6 @@
 /**
  * 앱 설정 다이얼로그 — 목업 `settingsDialog`(mock/index.html `#settings-open`, scene role-models)와 같은 구조:
- * `역할별 모델` 표(봇·허브·기획자·구현자·리뷰어 × 모델·사고 수준) + 안내 문구. 결정 12.
+ * `역할별 모델` 표(봇·허브·기획자·구현자·리뷰어·지식 관리자 × 모델·사고 수준) + 안내 문구. 결정 12.
  *
  * - 모델 목록은 `usePiModels`(`models:pi`, `pi --list-models`; 새 세션·워크트리 추가 대화상자와 같은 출처)로 읽는다. 처음 읽을 때는 오래 걸릴 수 있어(Electron 첫 실행 약 21초)
  *   다이얼로그를 막지 않고 `모델 목록을 읽는 중입니다…`만 보인다. 메인이 첫 성공 결과를 캐시한다.
@@ -28,6 +28,7 @@ const ROLE_LABELS: Record<RoleSlot, string> = {
   planner: '기획자',
   implementer: '구현자',
   reviewer: '리뷰어',
+  knowledge: '지식 관리자',
 };
 
 /** 저장소 객체를 건드리지 않게 열 때 한 번 복사한다(draft 는 저장을 눌러야 반영된다). */

@@ -4,21 +4,26 @@
  */
 import type { QuestionRecord } from './harness.ts';
 
-/** 허브가 `create-session` 으로 만드는 역할 세션. 3종으로 고정이다(결정 3). */
-export type SessionRole = 'planner' | 'implementer' | 'reviewer';
+/** 허브가 `create-session` 으로 만드는 역할 세션. 4종으로 고정이다(결정 3). */
+export type SessionRole = 'planner' | 'implementer' | 'reviewer' | 'knowledge';
 
 /** 역할 라벨. 표시 이름이 없는 세션의 방 이름 대체값이다(Q-A20). */
-export const SESSION_ROLE_LABELS: Record<SessionRole, string> = { planner: '기획자', implementer: '구현자', reviewer: '리뷰어' };
+export const SESSION_ROLE_LABELS: Record<SessionRole, string> = {
+  planner: '기획자',
+  implementer: '구현자',
+  reviewer: '리뷰어',
+  knowledge: '지식 관리자',
+};
 
 /** pi `--thinking` 이 받는 단계(`pi --help` 실측). 모델 id 뒤 `:level` 접미사는 쓰지 않는다. */
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-/** 앱 설정의 역할별 모델 슬롯 5개(결정 12). */
+/** 앱 설정의 역할별 모델 슬롯 6개(결정 12). */
 export type RoleSlot = 'bot' | 'hub' | SessionRole;
 
-export const ROLE_SLOTS: readonly RoleSlot[] = ['bot', 'hub', 'planner', 'implementer', 'reviewer'];
+export const ROLE_SLOTS: readonly RoleSlot[] = ['bot', 'hub', 'planner', 'implementer', 'reviewer', 'knowledge'];
 
 /** 둘 다 `null` 이면 pi 기본값을 쓴다(인자를 만들지 않는다). */
 export type RoleModelSetting = { model: string | null; thinking: ThinkingLevel | null };
@@ -33,6 +38,7 @@ export function emptyRoleModels(): RoleModels {
     planner: { model: null, thinking: null },
     implementer: { model: null, thinking: null },
     reviewer: { model: null, thinking: null },
+    knowledge: { model: null, thinking: null },
   };
 }
 

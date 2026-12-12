@@ -102,7 +102,7 @@ const COMMAND_ACTIONS = contractValues<AgentCommandAction>()([
 ] as const);
 
 const PRESETS = contractValues<PresetKind>()(['feature', 'loop', 'manual'] as const);
-const SESSION_ROLES = contractValues<SessionRole>()(['planner', 'implementer', 'reviewer'] as const);
+const SESSION_ROLES = contractValues<SessionRole>()(['planner', 'implementer', 'reviewer', 'knowledge'] as const);
 
 /** 허브가 요청하는 보드 조작 이름을 계약 값으로 좁힌다(오타를 조용히 저장하지 않는다). */
 function commandAction(value: string): AgentCommandAction {

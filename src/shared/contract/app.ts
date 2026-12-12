@@ -113,7 +113,7 @@ export type Settings = {
   inspectorHeight: number;
   /** 보드 캔버스 배경 그라디언트. 켜면 `.graph-wrap.has-bg` 가 칠해진다. */
   background: boolean;
-  /** 봇·허브·기획자·구현자·리뷰어 슬롯별 모델·사고 수준(결정 12). 비어 있으면(null) pi 기본값이다. 새로 시작하는 세션부터 적용된다. */
+  /** 봇·허브·기획자·구현자·리뷰어·지식 관리자 슬롯별 모델·사고 수준(결정 12). 비어 있으면(null) pi 기본값이다. 새로 시작하는 세션부터 적용된다. */
   roleModels: RoleModels;
   /** 시작 시 자동 삭제가 지키는 프로젝트 id. 규칙은 [[30-specs/SPEC-bots]] `시작 시 자동 삭제`. 앱이 쓰고 화면은 건드리지 않는다. */
   keptProjectIds: string[];
