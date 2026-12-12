@@ -134,10 +134,8 @@
   .grp-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .grp-q{flex:0 0 auto;padding:0 5px;border:1px solid rgb(212 163 0 / .38);border-radius:8px;background:rgb(212 163 0 / .1);color:var(--amber);font-size:9.5px;font-weight:500;line-height:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
   .grp-head em{flex:1 1 auto;min-width:0;margin-left:6px;font-style:normal;font-size:9.5px;color:var(--dim);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .grp-more{margin-left:auto;padding:0 3px;font-style:normal;font-size:12px;color:var(--dim);line-height:1}
-  .grp-more:hover{color:var(--text)}
-  .side-add{margin-left:4px;height:18px;padding:0 5px;border:1px solid var(--input-line);border-radius:6px;background:transparent;color:var(--muted);font-size:11px;line-height:1;cursor:pointer}
-  .side-add:hover{background:rgb(255 255 255 / .08);color:var(--text)}
+  .grp-more{margin-left:auto}
+  .side-add{margin-left:4px}
   .grp-body{display:flex;flex-direction:column;gap:1px;padding:0 6px 6px}
   .grp.is-closed .grp-body{display:none}
   .graph-area{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:none;user-select:none}
@@ -595,7 +593,7 @@
 
 /* 사이드바 워크트리 삭제 트리거(SPEC G2, graph-pi-ade 198). 확인 없이는 지우지 않는다. */
 .wt-item{position:relative}
-.wt-del{position:absolute;top:6px;right:8px;z-index:1;width:20px;height:20px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted);font:inherit;font-size:13px;line-height:1;cursor:pointer;opacity:0}
+.wt-del{position:absolute;top:6px;right:8px;z-index:1;opacity:0}
 .wt-item:hover .wt-del,.wt-del:focus-visible{opacity:1}
 .wt-del:hover{color:var(--danger);border-color:var(--danger)}
 
@@ -658,16 +656,16 @@
   #room-menu .ri-d{font-size:9px;color:var(--dim)}
   /* 프로젝트 트리(결정 9) — 목업 mock/index.html:423-439. ⋯ 편집 버튼은 머리 버튼의 형제라 머리 오른쪽 끝에 얹는다. */
   .proj{position:relative;border-bottom:1px solid var(--line)}
-  .proj-head{display:flex;align-items:center;gap:6px;width:100%;padding:8px 28px 4px 10px;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:600;text-align:left;cursor:pointer}
+  .proj-head{display:flex;align-items:center;gap:6px;width:100%;padding:8px 36px 4px 10px;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:600;text-align:left;cursor:pointer}
   .proj-head:hover,.proj.is-active .proj-head{color:var(--text)}
   .proj-head b{font-size:10px;font-weight:500;color:var(--dim);margin-left:auto}
   .proj-flag{color:var(--red);font-size:10px}
   .proj-retry{display:block;width:100%;text-align:left;background:none;border:0;color:var(--red);font-size:11px;padding:4px 8px;cursor:pointer}
   .proj-body{padding-left:8px}
   .grp{position:relative}
-  .grp-edit,.proj-edit{position:absolute;top:4px;right:6px;margin:0;padding:2px 5px;border:0;border-radius:5px;background:transparent;cursor:pointer}
+  .grp-edit,.proj-edit{position:absolute;top:4px;right:6px;margin:0}
   .grp-edit{top:5px}
-  .grp.has-edit .grp-head{padding-right:28px}
+  .grp.has-edit .grp-head{padding-right:36px}
   #dialog .addrow{display:flex;align-items:center;gap:6px}
   #dialog .addrow .btn{flex:0 0 auto}
   #dialog .del-item .btn{height:22px;margin-left:auto;padding:0 8px;font-size:10.5px}

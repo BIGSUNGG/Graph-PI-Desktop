@@ -6,6 +6,7 @@
  *               문제가 있는 슬롯은 `data-attention="true"` 로 강조한다.
  * 수용기준 22: pending 질문이 있는 세션 행은 `session-attn` + `?` + `data-question="true"` 로 강조한다.
  */
+import { IconButton } from '@astryxdesign/core';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { flushSync } from 'react-dom';
 import type { PiSession, WorktreeView } from '../../../shared/contract/index.ts';
@@ -107,20 +108,19 @@ export function Sidebar(): ReactElement {
             ▾
           </span>
         </button>
-        <button
+        <IconButton
           className="wt-del"
-          type="button"
-          title="워크트리 삭제"
-          aria-label={`${worktree.repo} · ${worktree.branch} 워크트리 삭제`}
+          label={`${worktree.repo} · ${worktree.branch} 워크트리 삭제`}
+          icon={<span aria-hidden="true">×</span>}
+          variant="ghost"
+          size="sm"
           onClick={() => {
             // 삭제는 반드시 확인 다이얼로그를 거친다(SPEC G2, graph-pi-ade 198).
             window.dispatchEvent(
               new CustomEvent(DIALOG_EVENT, { detail: { kind: 'worktree-delete', worktreeId: worktree.id } }),
             );
           }}
-        >
-          ×
-        </button>
+        />
         <div className="wt-sess">
           {rows.length === 0 ? (
             <div className="wt-sess-empty">세션 없음</div>
@@ -254,17 +254,16 @@ export function Sidebar(): ReactElement {
           {isActive && orca.reachable ? <b>{groupWorktrees.length}</b> : null}
         </button>
         {/* 머리 버튼 안에 버튼을 넣을 수 없어 형제로 둔다(위치는 CSS 가 머리 오른쪽 끝에 얹는다). */}
-        <button
+        <IconButton
           className="grp-more grp-edit"
-          type="button"
-          title="그룹 편집"
-          aria-label={`${group.name} 그룹 편집`}
+          label={`${group.name} 그룹 편집`}
+          icon={<span aria-hidden="true">⋯</span>}
+          variant="ghost"
+          size="sm"
           onClick={() => {
             openGroupDialog('group-edit', group.id);
           }}
-        >
-          ⋯
-        </button>
+        />
         <div className="grp-body">
           {groupWorktrees.length === 0 ? (
             <div className="wt-sess-empty">
@@ -317,17 +316,16 @@ export function Sidebar(): ReactElement {
           <QuestionBadge count={pendingQuestions.byProject[project.id] ?? 0} />
           <b>{node.groups.length}</b>
         </button>
-        <button
+        <IconButton
           className="grp-more proj-edit"
-          type="button"
-          title="프로젝트 편집"
-          aria-label={`${project.name} 편집`}
+          label={`${project.name} 편집`}
+          icon={<span aria-hidden="true">⋯</span>}
+          variant="ghost"
+          size="sm"
           onClick={() => {
             openProjectDialog('project-edit', project.id);
           }}
-        >
-          ⋯
-        </button>
+        />
         <div className="proj-body">
           {project.deleting === null ? null : (
             <button
@@ -419,18 +417,17 @@ export function Sidebar(): ReactElement {
       <div className="side-sec">
         <div className="side-head">
           프로젝트<span>{projects.length}</span>
-          <button
+          <IconButton
             className="side-add"
             id="project-new"
-            type="button"
-            title="새 프로젝트"
-            aria-label="새 프로젝트"
+            label="새 프로젝트"
+            icon={<span aria-hidden="true">+</span>}
+            variant="ghost"
+            size="sm"
             onClick={() => {
               openDialog('project-create');
             }}
-          >
-            +
-          </button>
+          />
         </div>
         <div>
           {tree.projects.map(renderProject)}
