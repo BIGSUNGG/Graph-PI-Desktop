@@ -112,10 +112,10 @@ function makeDeps(overrides: Partial<AuditRunDeps> = {}): {
   deps: AuditRunDeps;
   appended: HarnessRecord[];
   launches: () => number;
-  launchCalls: () => { cwd: string; slot: string; title: string }[];
+  launchCalls: () => { cwd: string; slot: string; title: string; firstPrompt: string | undefined }[];
 } {
   const appended: HarnessRecord[] = [];
-  const calls: { cwd: string; slot: string; title: string }[] = [];
+  const calls: { cwd: string; slot: string; title: string; firstPrompt: string | undefined }[] = [];
   let launches = 0;
   const deps: AuditRunDeps = {
     headCommit: async () => 'abc123',
@@ -123,7 +123,7 @@ function makeDeps(overrides: Partial<AuditRunDeps> = {}): {
     verify: async () => ({ exitCode: 0, outputTail: 'ok', timedOut: false }),
     launch: async (req) => {
       launches += 1;
-      calls.push({ cwd: req.cwd, slot: req.slot, title: req.title });
+      calls.push({ cwd: req.cwd, slot: req.slot, title: req.title, firstPrompt: req.firstPrompt });
       return { ok: true, sessionId: 'audit-session-1' };
     },
     append: async (_groupId, record) => {
@@ -152,6 +152,15 @@ test('auditing Goal 이면 과업 워크트리에서 감사 세션을 띄우고 
   assert.equal(record.worktreeState, '');
   assert.equal(record.seq, 2);
   assert.equal(harness.launchCalls()[0]?.slot, 'reviewer');
+});
+
+test('감사 세션 시작 요청에 비어 있지 않은 시작 프롬프트가 들어간다', async () => {
+  const harness = makeDeps();
+  await runPendingAudits('g', snapshotWith([auditingGoal()]), contextOf(), harness.deps);
+
+  // firstPrompt 없이 띄우면 `pi -p` 가 바로 끝난다(R6 결함).
+  const firstPrompt = harness.launchCalls()[0]?.firstPrompt ?? '';
+  assert.notEqual(firstPrompt.trim(), '');
 });
 
 test('세션→워크트리 매핑이 있으면 감사 cwd·변경 검사가 과업 워크트리다', async () => {
