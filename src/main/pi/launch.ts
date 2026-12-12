@@ -9,12 +9,25 @@ import { access, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { THINKING_LEVELS, type RoleModels, type RoleSlot, type ThinkingLevel } from '../../shared/contract/bots.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
+import { AUDIT_TOOLS } from '../harness/audit-session.ts';
 
 export type LaunchRole = RoleSlot;
 
-/** 봇·허브만 파일 읽기·쓰기와 확장·MCP 도구를 막는다(결정 8·20). 기획자·구현자·리뷰어는 막지 않는다. */
-const RESTRICTED_ROLES: readonly LaunchRole[] = ['bot', 'hub'];
-const RESTRICTED_ARGS: readonly string[] = ['--exclude-tools', 'read,edit,write', '--no-extensions', '--no-mcp'];
+/**
+ * 역할별 pi 도구 인자(D9). 인자로 막을 수 있는 것은 인자로 막고, 경로 단위 허용은 가드가 맡는다.
+ * 순서는 기존 봇·허브 인자와 같게 둔다(재개·수리 경로가 같은 조립을 쓴다).
+ */
+const ROLE_ARGS: Record<LaunchRole, readonly string[]> = {
+  bot: ['--exclude-tools', 'read,edit,write', '--no-extensions', '--no-mcp'],
+  hub: ['--exclude-tools', 'read,edit,write', '--no-extensions', '--no-mcp'],
+  planner: ['--no-mcp'],
+  architect: ['--no-mcp'],
+  implementer: [],
+  senior: [],
+  reviewer: ['--exclude-tools', 'edit,write', '--no-mcp'],
+  knowledge: ['--exclude-tools', 'edit', '--no-mcp'],
+  auditor: ['--tools', AUDIT_TOOLS.join(','), '--no-extensions', '--no-mcp'],
+};
 
 /** 쉘은 항상 `powershell.exe` 로 명시한다(Windows 에 있고 `cmd` 분기를 만들 곳이 없다, 검토 L5). */
 export const LAUNCH_SHELL = 'powershell.exe';
@@ -48,10 +61,9 @@ function assertSafeArg(arg: string, label: string): void {
 /** 빈 인자와 `"` 가 든 인자는 만들지 않는다(powershell.exe 5.1 이 떨어뜨린다). 이름은 명령줄에 넣지 않는다(`--name` 없음). */
 export function buildPiArgs(input: PiLaunchInput): string[] {
   if (!SESSION_ID.test(input.sessionId)) throw new Error(`세션 id 형식이 맞지 않습니다: ${input.sessionId}`);
-  const args: string[] = [];
-  if (RESTRICTED_ROLES.includes(input.role)) args.push(...RESTRICTED_ARGS);
-  // 봇·허브의 `--no-extensions` 는 자동 발견 확장만 끄고 명시 `-e` 는 그대로 연다(pi docs/cli.md).
-  if (input.role !== 'knowledge' && input.guardExtension !== null) {
+  const args: string[] = [...ROLE_ARGS[input.role]];
+  // `--no-extensions` 는 자동 발견 확장만 끄고 명시 `-e` 는 그대로 연다(pi docs/cli.md). 가드는 모든 역할에 넣는다.
+  if (input.guardExtension !== null) {
     assertSafeArg(input.guardExtension, '가드 확장 경로');
     args.push('-e', input.guardExtension);
   }
@@ -83,11 +95,13 @@ function quote(value: string, label: string): string {
 
 /**
  * PowerShell 한 줄 명령. 맨 앞에 `$env:GRAPH_PI_DATA_DIR='…'; ` 를 항상 붙인다 — `orca terminal create` 로 띄운 에이전트는
- * 앱의 환경 변수를 물려받지 않아 하네스 CLI 가 기본 폴더를 쓰기 때문이다(검토 M10). 모든 값은 작은따옴표 리터럴로 감싼다.
+ * 앱의 환경 변수를 물려받지 않아 하네스 CLI 가 기본 폴더를 쓰기 때문이다(검토 M10). 역할이 있으면
+ * `$env:GRAPH_PI_ROLE` 도 넣어 가드가 역할별 쓰기 범위를 판정한다. 모든 값은 작은따옴표 리터럴로 감싼다.
  */
-export function toShellCommand(args: readonly string[], dataDir: string): string {
+export function toShellCommand(args: readonly string[], dataDir: string, role?: LaunchRole): string {
   const env = `$env:GRAPH_PI_DATA_DIR=${quote(dataDir, '데이터 폴더 경로')}`;
-  return `${env}; ${[PI_COMMAND, ...args.map((arg) => quote(arg, '인자'))].join(' ')}`;
+  const roleEnv = role === undefined ? '' : `; $env:GRAPH_PI_ROLE=${quote(role, '역할')}`;
+  return `${env}${roleEnv}; ${[PI_COMMAND, ...args.map((arg) => quote(arg, '인자'))].join(' ')}`;
 }
 
 export type LaunchPromptSource = string | ((sessionId: string) => string);
@@ -203,7 +217,7 @@ export async function launchRoleSession(
       firstPromptFile,
       guardExtension: deps.guardExtension,
     });
-    const command = toShellCommand(args, deps.dataDir);
+    const command = toShellCommand(args, deps.dataDir, req.role);
     const created = await deps.createTerminal({ cwd: req.cwd, title: req.title, command, shell: LAUNCH_SHELL });
     if (!created.ok) return created;
     return { ok: true, result: { sessionId, terminalId: created.result.terminalId } };

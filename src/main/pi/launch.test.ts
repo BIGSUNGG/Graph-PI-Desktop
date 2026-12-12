@@ -32,37 +32,43 @@ const BLANK_MODELS: RoleModels = {
   auditor: { model: null, thinking: null },
 };
 
-test('봇·허브만 --exclude-tools read,edit,write --no-extensions --no-mcp 를 받는다', () => {
-  for (const role of ['bot', 'hub'] as const) {
-    assert.deepEqual(buildPiArgs(input({ role })).slice(0, 4), EXCLUDE, role);
-  }
-  for (const role of ['planner', 'implementer', 'reviewer'] as const) {
-    const args = buildPiArgs(input({ role }));
-    for (const flag of ['--exclude-tools', '--no-extensions', '--no-mcp']) assert.ok(!args.includes(flag), `${role} ${flag}`);
+test('역할별 pi 도구 인자는 D9 표와 같다', () => {
+  const table = {
+    bot: EXCLUDE,
+    hub: EXCLUDE,
+    planner: ['--no-mcp'],
+    architect: ['--no-mcp'],
+    implementer: [],
+    senior: [],
+    reviewer: ['--exclude-tools', 'edit,write', '--no-mcp'],
+    knowledge: ['--exclude-tools', 'edit', '--no-mcp'],
+    auditor: ['--tools', 'read,grep,find,ls,bash', '--no-extensions', '--no-mcp'],
+  };
+  for (const [role, expected] of Object.entries(table)) {
+    assert.deepEqual(buildPiArgs(input({ role: role as PiLaunchInput['role'] })), [...expected, '--session-id', 'sess-1'], role);
   }
 });
 
-test('가드 확장은 지식 관리자가 아닌 역할에만 -e 로 붙고 봇은 --no-extensions 와 함께 받는다', () => {
+test('가드 확장은 모든 역할에 -e 로 붙고 봇은 --no-extensions 와 함께 받는다', () => {
   const guard = 'C:/app/packages/harness/src/wiki/guard.ts';
   assert.deepEqual(buildPiArgs(input({ role: 'implementer', guardExtension: guard })), ['-e', guard, '--session-id', 'sess-1']);
-  for (const role of ['bot', 'hub', 'planner', 'reviewer'] as const) {
+  for (const role of ['bot', 'hub', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'auditor'] as const) {
     const args = buildPiArgs(input({ role, guardExtension: guard }));
     assert.equal(args[args.indexOf('-e') + 1], guard, role);
     if (role === 'bot' || role === 'hub') assert.ok(args.includes('--no-extensions'), role);
   }
-  assert.ok(!buildPiArgs(input({ role: 'knowledge', guardExtension: guard })).includes('-e'));
   assert.ok(!buildPiArgs(input({ role: 'implementer' })).includes('-e'));
   assert.throws(() => buildPiArgs(input({ role: 'bot', guardExtension: 'a"b' })), /\"/);
 });
 
 test('모델·사고 수준이 비어 있으면 인자를 만들지 않는다', () => {
-  assert.deepEqual(buildPiArgs(input({ role: 'planner' })), ['--session-id', 'sess-1']);
-  assert.deepEqual(buildPiArgs(input({ role: 'planner', model: '  ' })), ['--session-id', 'sess-1']);
+  assert.deepEqual(buildPiArgs(input({ role: 'planner' })), ['--no-mcp', '--session-id', 'sess-1']);
+  assert.deepEqual(buildPiArgs(input({ role: 'planner', model: '  ' })), ['--no-mcp', '--session-id', 'sess-1']);
 });
 
 test('모델 id 의 : 는 그대로 두고 사고 수준은 --thinking 으로 따로 준다', () => {
   const args = buildPiArgs(input({ role: 'planner', model: 'openrouter/vendor/model:free', thinking: 'high' }));
-  assert.deepEqual(args, ['--model', 'openrouter/vendor/model:free', '--thinking', 'high', '--session-id', 'sess-1']);
+  assert.deepEqual(args, ['--no-mcp', '--model', 'openrouter/vendor/model:free', '--thinking', 'high', '--session-id', 'sess-1']);
 });
 
 test('--session-id 와 시스템·첫 프롬프트 파일 인자 순서, --name 은 없다', () => {
@@ -179,7 +185,7 @@ test('새 시작: 파일을 쓰고 powershell.exe 로 terminal create 를 부른
   assert.equal(call.shell, LAUNCH_SHELL);
   assert.equal(call.cwd, 'C:/프로젝트/그룹');
   assert.equal(call.title, '고객-온보딩/허브');
-  const head = `$env:GRAPH_PI_DATA_DIR='${dataDir}'; pi '--exclude-tools' 'read,edit,write' '--no-extensions' '--no-mcp' '--session-id' 'hub-1'`;
+  const head = `$env:GRAPH_PI_DATA_DIR='${dataDir}'; $env:GRAPH_PI_ROLE='hub'; pi '--exclude-tools' 'read,edit,write' '--no-extensions' '--no-mcp' '--session-id' 'hub-1'`;
   assert.ok(call.command.startsWith(head), call.command);
   assert.ok(!call.command.includes('고객-온보딩'), '이름은 명령줄에 넣지 않는다');
   assert.ok(!call.command.includes('--name'));

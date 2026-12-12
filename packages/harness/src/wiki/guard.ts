@@ -1,19 +1,21 @@
 /**
- * pi 확장 — 지식 관리자가 아닌 세션의 위키 쓰기를 도구 단계에서 막는다(ADR-0016 D4, 계획 §3.6).
+ * pi 확장 — 역할별 쓰기 범위와 위키 쓰기를 도구 단계에서 막는다(ADR-0016 D4, ADR-0017 D9).
  *
- * 앱은 비지식 역할(bot·hub·planner·implementer·reviewer)의 실행 인자에 `-e <이 파일>` 을 넣는다.
- * 차단 대상: `write`·`edit` 의 경로가 위키 폴더 아래인 호출, `bash` 가 `wiki write`·`wiki resolve`
- * 하위 명령을 부르거나 위키 폴더 경로를 담은 호출. 읽기(`wiki search`·`wiki read`)는 막지 않는다.
+ * 앱은 모든 역할의 실행 인자에 `-e <이 파일>` 을 넣고 셸 앞에 `$env:GRAPH_PI_ROLE` 을 붙인다.
+ * 강제는 세 겹이다: pi 실행 인자(`--tools`·`--exclude-tools`) → 이 가드(`tool_call`) → CLI 작성자 검사.
  * bash 문자열 검사는 우회 가능성이 남는다(계획 §8 R2). 정식 차단은 CLI 작성자 검사다.
  *
  * `@earendil-works/pi-coding-agent` 를 import 하지 않는다 — 앱 체크아웃에서 패키지 해석을 만들지 않으려고
  * 필요한 타입만 로컬로 선언한다(계획 §3.6). pi 가 이 파일을 확장으로 로드한다.
  */
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /** CLI 거부 문구(`WIKI_WRITER_ONLY`)와 다른, 도구 단계용 문구. */
 export const WIKI_GUARD_REASON = '위키는 지식 관리자만 씁니다. 읽기는 wiki search, wiki read 를 쓰세요.';
+
+/** 역할 이름(env `GRAPH_PI_ROLE`). 없으면 null — 기존 위키 규칙만 적용한다. */
+export type GuardRole = string | null;
 
 /** `wiki write`·`wiki resolve`. `wiki read`·`wiki search`·`wiki request` 는 허용한다. */
 const WIKI_WRITE_COMMAND = /\bwiki\s+(?:write|resolve)\b/;
@@ -21,6 +23,17 @@ const WIKI_WRITE_COMMAND = /\bwiki\s+(?:write|resolve)\b/;
 /** Windows 대소문자·역슬래시·중복 구분자를 하나로 맞춘다(계획 §8 R4). */
 function normalize(value: string): string {
   return value.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase();
+}
+
+/** 경로 비교용 절대 경로. 상대 경로는 세션이 도는 cwd 기준이다. */
+function absolute(value: string): string {
+  return normalize(resolve(value)).replace(/\/+$/, '');
+}
+
+function under(base: string, path: string): boolean {
+  const root = absolute(base);
+  const target = absolute(path);
+  return target === root || target.startsWith(`${root}/`);
 }
 
 /**
@@ -38,21 +51,57 @@ function field(input: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** 역할이 이 경로에 쓸 수 없을 때의 설명. `where` 가 null 이면 쓸 수 있는 곳이 없다는 뜻이다. */
+export function roleWriteReason(role: string, where: string | null): string {
+  return `이 역할은 이 경로에 쓸 수 없습니다: ${role}. 쓸 수 있는 곳: ${where ?? '없음'}`;
+}
+
+/** 쓰기·수정 도구가 역할의 폴더 범위를 벗어나는지. 위키 규칙과 별개다. */
+function roleWriteBlock(
+  role: string,
+  toolName: string,
+  path: string,
+  dataDir: string,
+): { block: true; reason: string } | undefined {
+  const blocked = (where: string | null): { block: true; reason: string } => ({
+    block: true,
+    reason: roleWriteReason(role, where),
+  });
+  if (toolName !== 'write' && toolName !== 'edit') return undefined;
+  if (role === 'reviewer' || role === 'auditor') return blocked(null);
+  if (role === 'planner' || role === 'architect') {
+    const artifacts = join(dataDir, 'groups');
+    const insideArtifacts = under(artifacts, path) && absolute(path).slice(absolute(artifacts).length).includes('/artifacts/');
+    return insideArtifacts ? undefined : blocked(`${artifacts}/<그룹 id>/artifacts`);
+  }
+  if (role === 'knowledge') {
+    const scratch = join(dataDir, 'scratch');
+    return under(scratch, path) ? undefined : blocked(scratch);
+  }
+  return undefined;
+}
+
 /** 차단이면 `{ block: true, reason }`, 아니면 `undefined`. 순수 함수라 테스트가 저장소 없이 돈다. */
 export function guardDecision(
   toolName: string,
   input: unknown,
   dataDir: string,
+  role: GuardRole = null,
 ): { block: true; reason: string } | undefined {
   const blocked = (): { block: true; reason: string } => ({ block: true, reason: WIKI_GUARD_REASON });
   const wikiPath = wikiPathPattern(dataDir);
   if (toolName === 'write' || toolName === 'edit') {
     const path = field(input, 'path');
-    return path !== null && wikiPath.test(normalize(path)) ? blocked() : undefined;
+    if (path === null) return undefined;
+    // 위키 폴더 직접 쓰기는 지식 관리자도 막는다 — 위키는 CLI 로만 쓴다.
+    if (wikiPath.test(normalize(path))) return blocked();
+    return role === null ? undefined : roleWriteBlock(role, toolName, path, dataDir);
   }
   if (toolName === 'bash') {
     const command = field(input, 'command');
     if (command === null) return undefined;
+    // 지식 관리자는 CLI(`wiki write`)로 위키를 쓴다. 위키 폴더를 직접 건드리는 명령은 여전히 막는다.
+    if (role === 'knowledge' && !wikiPath.test(normalize(command))) return undefined;
     const normalized = normalize(command);
     return WIKI_WRITE_COMMAND.test(normalized) || wikiPath.test(normalized) ? blocked() : undefined;
   }
@@ -70,5 +119,7 @@ function dataDir(): string {
 }
 
 export default function wikiWriteGuard(pi: GuardPi): void {
-  pi.on('tool_call', (event) => guardDecision(event.toolName, event.input, dataDir()));
+  pi.on('tool_call', (event) =>
+    guardDecision(event.toolName, event.input, dataDir(), process.env['GRAPH_PI_ROLE'] ?? null),
+  );
 }
