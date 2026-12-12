@@ -35,6 +35,8 @@ export type PiLaunchInput = {
   systemPromptFile: string | null;
   /** 재개면 `resume-<n>.md`. */
   firstPromptFile: string | null;
+  /** 위키 쓰기 가드 확장 경로. 지식 관리자가 아닌 역할에만 `-e` 로 넣는다(ADR-0016 D4). */
+  guardExtension: string | null;
 };
 
 function assertSafeArg(arg: string, label: string): void {
@@ -48,6 +50,11 @@ export function buildPiArgs(input: PiLaunchInput): string[] {
   if (!SESSION_ID.test(input.sessionId)) throw new Error(`세션 id 형식이 맞지 않습니다: ${input.sessionId}`);
   const args: string[] = [];
   if (RESTRICTED_ROLES.includes(input.role)) args.push(...RESTRICTED_ARGS);
+  // 봇·허브의 `--no-extensions` 는 자동 발견 확장만 끄고 명시 `-e` 는 그대로 연다(pi docs/cli.md).
+  if (input.role !== 'knowledge' && input.guardExtension !== null) {
+    assertSafeArg(input.guardExtension, '가드 확장 경로');
+    args.push('-e', input.guardExtension);
+  }
   if (input.model !== null && input.model.trim() !== '') {
     assertSafeArg(input.model, '모델 id');
     args.push('--model', input.model);
@@ -103,6 +110,8 @@ export type LaunchRequest = {
 export type LaunchDeps = {
   dataDir: string;
   roleModels: RoleModels;
+  /** 위키 쓰기 가드 확장 경로. null 이면 넣지 않는다(테스트·가드 없는 실행). */
+  guardExtension: string | null;
   createTerminal(req: { cwd: string; title: string; command: string; shell: string }): Promise<OrcaRunResult<{ terminalId: string }>>;
 };
 
@@ -190,6 +199,7 @@ export async function launchRoleSession(
       thinking: setting.thinking,
       systemPromptFile,
       firstPromptFile,
+      guardExtension: deps.guardExtension,
     });
     const command = toShellCommand(args, deps.dataDir);
     const created = await deps.createTerminal({ cwd: req.cwd, title: req.title, command, shell: LAUNCH_SHELL });

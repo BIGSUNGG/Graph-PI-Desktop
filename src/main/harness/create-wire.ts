@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { addWikiWriter } from '../../../packages/harness/src/wiki/store.ts';
+import { wikiGuardPath } from '../ipc.ts';
 import type { OrcaService } from '../orca/index.ts';
 import { launchRoleSession } from '../pi/launch.ts';
 import { dataDir } from '../paths.ts';
@@ -48,7 +49,7 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     },
     createWorktree: (req) => orca.createWorktree(req),
     launch: (req) =>
-      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
     isOpen(projectId, groupId) {
       const project = projects.get(projectId);

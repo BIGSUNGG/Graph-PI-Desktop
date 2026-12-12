@@ -17,7 +17,7 @@ const win = (...parts: string[]): string => parts.join(BS);
 const EXCLUDE = ['--exclude-tools', 'read,edit,write', '--no-extensions', '--no-mcp'];
 
 function input(patch: Partial<PiLaunchInput> = {}): PiLaunchInput {
-  return { role: 'bot', sessionId: 'sess-1', model: null, thinking: null, systemPromptFile: null, firstPromptFile: null, ...patch };
+  return { role: 'bot', sessionId: 'sess-1', model: null, thinking: null, systemPromptFile: null, firstPromptFile: null, guardExtension: null, ...patch };
 }
 
 const BLANK_MODELS: RoleModels = {
@@ -37,6 +37,19 @@ test('봇·허브만 --exclude-tools read,edit,write --no-extensions --no-mcp �
     const args = buildPiArgs(input({ role }));
     for (const flag of ['--exclude-tools', '--no-extensions', '--no-mcp']) assert.ok(!args.includes(flag), `${role} ${flag}`);
   }
+});
+
+test('가드 확장은 지식 관리자가 아닌 역할에만 -e 로 붙고 봇은 --no-extensions 와 함께 받는다', () => {
+  const guard = 'C:/app/packages/harness/src/wiki/guard.ts';
+  assert.deepEqual(buildPiArgs(input({ role: 'implementer', guardExtension: guard })), ['-e', guard, '--session-id', 'sess-1']);
+  for (const role of ['bot', 'hub', 'planner', 'reviewer'] as const) {
+    const args = buildPiArgs(input({ role, guardExtension: guard }));
+    assert.equal(args[args.indexOf('-e') + 1], guard, role);
+    if (role === 'bot' || role === 'hub') assert.ok(args.includes('--no-extensions'), role);
+  }
+  assert.ok(!buildPiArgs(input({ role: 'knowledge', guardExtension: guard })).includes('-e'));
+  assert.ok(!buildPiArgs(input({ role: 'implementer' })).includes('-e'));
+  assert.throws(() => buildPiArgs(input({ role: 'bot', guardExtension: 'a"b' })), /\"/);
 });
 
 test('모델·사고 수준이 비어 있으면 인자를 만들지 않는다', () => {
@@ -65,8 +78,7 @@ test('빈 인자·쌍따옴표·제어 문자가 든 값은 만들지 않고 오
   assert.throws(() => buildPiArgs(input({ thinking: 'turbo' as never })), /사고 수준/);
 });
 
-test('명령은 맨 앞에 $env:GRAPH_PI_DATA_DIR 를 붙이고 모든 인자를 작은따옴표로 감싼다', () => {
-  const dataDir = win('C:', 'Users', 'a b', 'data');
+test('명령은 맨 앞에 $env:GRAPH_PI_DATA_DIR 를 붙이고 모든 인자를 작은따옴표로 감싼다', () => {  const dataDir = win('C:', 'Users', 'a b', 'data');
   const command = toShellCommand(['--session-id', 'sess-1'], dataDir);
   assert.equal(command, `$env:GRAPH_PI_DATA_DIR='${dataDir}'; pi '--session-id' 'sess-1'`);
 });
@@ -141,7 +153,7 @@ function setup(patch: Partial<LaunchDeps> = {}): { deps: LaunchDeps; calls: Crea
     calls.push(req);
     return { ok: true, result: { terminalId: 'term_1' } };
   };
-  return { deps: { dataDir, roleModels: BLANK_MODELS, createTerminal, ...patch }, calls, dataDir };
+  return { deps: { dataDir, roleModels: BLANK_MODELS, createTerminal, guardExtension: null, ...patch }, calls, dataDir };
 }
 
 test('새 시작: 파일을 쓰고 powershell.exe 로 terminal create 를 부른다', async () => {

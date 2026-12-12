@@ -58,6 +58,7 @@ export type ProjectWireInput = {
   orca: OrcaService;
   files(): SessionFileInfo[];
   cliPath(): string;
+  guardExtension: string | null;
 };
 
 export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps {
@@ -95,7 +96,7 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
     },
     launch: (req) =>
       launchRoleSession(
-        { dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) },
+        { dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: input.guardExtension, createTerminal: (terminal) => orca.createTerminal(terminal) },
         req,
       ),
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),

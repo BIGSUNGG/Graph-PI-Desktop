@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import type { WebContents } from 'electron';
 import { join } from 'node:path';
-import { harnessCliPath, registerIpc } from './ipc.ts';
+import { harnessCliPath, registerIpc, wikiGuardPath } from './ipc.ts';
 import { createRoleResumer } from './bots/resume.ts';
 import { launchRoleSession } from './pi/launch.ts';
 import { createProjectHub } from './projects/hub.ts';
@@ -101,7 +101,7 @@ void app.whenReady().then(async () => {
   const pi = createPiService();
   const index = createIndexService({ dbPath: indexDbPath() });
 
-  const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath });
+  const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath() });
   const projectService = createProjectService(serviceDeps);
   const projectHub = createProjectHub({ ...serviceDeps, projects, groups });
   const harness = {
@@ -144,7 +144,7 @@ void app.whenReady().then(async () => {
     projects,
     groups,
     launch: (req) =>
-      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
     sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
   });
   const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, index, harness });

@@ -84,6 +84,12 @@ import type { SettingsStore } from './state/store.ts';
  */
 export const harnessCliPath = (): string => join(app.getAppPath(), 'packages/harness/src/cli.ts');
 
+/**
+ * 위키 쓰기 가드 확장 경로. 지식 관리자가 아닌 역할의 pi 실행 인자에 `-e` 로 들어간다(ADR-0016 D4).
+ * `harnessCliPath` 와 같은 이유로 app.getAppPath() 기준 상대 경로를 쓴다.
+ */
+export const wikiGuardPath = (): string => join(app.getAppPath(), 'packages/harness/src/wiki/guard.ts');
+
 export type IpcDeps = {
   groups: GroupStore;
   projects: ProjectStore;
