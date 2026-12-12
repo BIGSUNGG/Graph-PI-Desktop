@@ -5,9 +5,12 @@
  * `삭제` 는 main 이 먼저 봇·허브·세션을 멈추고 목록을 다시 만든다. 달라졌으면(`changed`) 닫지 않고 새 목록과 알림을 보이고 입력을 비운다.
  * 앱이 만들지 않은 항목이 남으면 성공으로 끝나며 이 대화상자가 남긴 경로를 알린다(결정 33).
  */
+import { Button, TextInput } from '@astryxdesign/core';
+import * as stylex from '@stylexjs/stylex';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ProjectDeletePreview } from '../../../shared/contract/bots.ts';
 import { useApp } from '../state/hooks.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
 import { REQUEST_FAILED_MESSAGE, baseName, invokeApi } from './invoke.ts';
 
 export const CHANGED_ALERT = '삭제 대상이 바뀌었습니다. 새 목록을 확인하고 이름을 다시 입력하세요.';
@@ -53,7 +56,9 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           실행 중 세션 {preview.runningSessions}개
         </span>
       </div>
-      <p className="del-sub">미커밋 변경이 있는 워크트리</p>
+      <p {...stylex.props(dlg.delSub)}>
+        미커밋 변경이 있는 워크트리
+      </p>
       <Rows
         empty="없음"
         rows={preview.dirty.map((item) => ({
@@ -71,7 +76,9 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           ),
         }))}
       />
-      <p className="del-sub">병합되지 않은 브랜치</p>
+      <p {...stylex.props(dlg.delSub)}>
+        병합되지 않은 브랜치
+      </p>
       <Rows
         empty="없음"
         rows={preview.unmerged.map((item) => ({
@@ -87,7 +94,7 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
       />
       {preview.unchecked.length === 0 ? null : (
         <>
-          <p className="del-sub" id="dlg-pdel-unchecked">
+          <p id="dlg-pdel-unchecked" {...stylex.props(dlg.delSub)}>
             확인 불가 (변경 여부를 읽지 못했습니다)
           </p>
           <Rows
@@ -108,7 +115,7 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           </div>
         </>
       )}
-      <p className="del-sub" id="dlg-pdel-excluded">
+      <p id="dlg-pdel-excluded" {...stylex.props(dlg.delSub)}>
         제외한 항목 (지우지 않습니다)
       </p>
       <Rows
@@ -124,7 +131,7 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           ),
         }))}
       />
-      <p className="del-sub" id="dlg-pdel-kept">
+      <p id="dlg-pdel-kept" {...stylex.props(dlg.delSub)}>
         남겨 둘 항목 (앱이 만들지 않아 지우지 않습니다)
       </p>
       <Rows
@@ -238,9 +245,7 @@ export function ProjectDeleteDialog(props: {
           </div>
         </div>
         <div className="dlg-actions">
-          <button className="btn ghost" type="button" ref={closeRef} onClick={props.onClose}>
-            닫기
-          </button>
+          <Button ref={closeRef} variant="ghost" size="sm" label="닫기" onClick={props.onClose} />
         </div>
       </>
     );
@@ -280,17 +285,18 @@ export function ProjectDeleteDialog(props: {
         <p className="hintx" id="dlg-pdel-recheck">
           삭제를 누르면 봇·허브·세션을 먼저 멈추고 목록을 다시 확인합니다.
         </p>
-        <label className="field">
-          <span className="lbl">삭제하려면 프로젝트 이름 &quot;{name}&quot;을 입력하세요.</span>
-          <input
+        <div className="field">
+          <TextInput
             id="dlg-pdel-name"
+            label={`삭제하려면 프로젝트 이름 "${name}"을 입력하세요.`}
+            size="sm"
             value={typed}
             autoComplete="off"
-            onChange={(event) => {
-              setTyped(event.target.value);
+            onChange={(value) => {
+              setTyped(value);
             }}
           />
-        </label>
+        </div>
         {error === null ? null : (
           <div className="warn" role="alert">
             {error}
@@ -300,20 +306,17 @@ export function ProjectDeleteDialog(props: {
 
       <div className="dlg-actions">
         {/* 파괴 동작이므로 첫 포커스는 `취소` 에 둔다(DialogHost 의 focusInitial). */}
-        <button className="btn ghost" type="button" data-initial-focus="" disabled={busy} onClick={props.onClose}>
-          취소
-        </button>
-        <button
-          className="btn danger"
-          type="button"
+        <Button variant="ghost" size="sm" label="취소" data-initial-focus="" isDisabled={busy} onClick={props.onClose} />
+        <Button
+          variant="destructive"
+          size="sm"
           id="dlg-ok"
-          disabled={!canDelete}
+          label={busy ? '삭제 중…' : '삭제'}
+          isDisabled={!canDelete}
           onClick={() => {
             void confirmDelete();
           }}
-        >
-          {busy ? '삭제 중…' : '삭제'}
-        </button>
+        />
       </div>
     </>
   );

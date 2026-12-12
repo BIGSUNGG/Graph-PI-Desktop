@@ -3,9 +3,12 @@
  * 제목·모델·첫 프롬프트(선택) → `pi:start`. 대상이 허브(그룹 폴더)면 `worktreeId: null` 이다.
  * 대상 워크트리는 현재 선택에서 온다 — 워크트리가 선택돼 있으면 그 워크트리, 아니면 허브 세션.
  */
+import { Button, TextArea, TextInput } from '@astryxdesign/core';
+import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
 import { usePiModels } from './use-pi-models.ts';
 
 /** `window.api` 는 preload 없이 렌더되는 단위 환경에서 undefined 일 수 있다. */
@@ -93,16 +96,15 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
         </p>
         <div className="form">
           <div className="field">
-            {/* WorktreeDialog 와 같은 명시적 연결(span.lbl + htmlFor/id)로 통일한다. */}
-            <label className="lbl" htmlFor="dlg-s-title">
-              제목
-            </label>
-            <input
+            <TextInput
               id="dlg-s-title"
+              label="제목"
+              size="sm"
               value={title}
               placeholder="비우면 새 세션"
-              onChange={(event) => {
-                setTitle(event.target.value);
+              autoComplete="off"
+              onChange={(value) => {
+                setTitle(value);
                 setError(null);
               }}
             />
@@ -134,23 +136,22 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
               {models.kind === 'loading' ? '모델 목록을 읽는 중입니다…' : ''}
             </p>
             {models.kind === 'failed' ? (
-              <p className="move-err" id="dlg-s-models-error" role="alert">
+              <p {...stylex.props(dlg.moveErr)} id="dlg-s-models-error" role="alert">
                 모델 목록을 불러오지 못했습니다: {models.error}
               </p>
             ) : null}
           </div>
 
           <div className="field">
-            <label className="lbl" htmlFor="dlg-s-prompt">
-              첫 프롬프트 (선택)
-            </label>
-            <textarea
+            <TextArea
               id="dlg-s-prompt"
+              label="첫 프롬프트 (선택)"
+              size="sm"
               rows={3}
               value={prompt}
               placeholder="무엇을 할까요?"
-              onChange={(event) => {
-                setPrompt(event.target.value);
+              onChange={(value) => {
+                setPrompt(value);
               }}
             />
           </div>
@@ -167,19 +168,16 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
       </div>
 
       <div className="dlg-actions">
-        <button className="btn" type="button" disabled={busy} onClick={props.onClose}>
-          취소
-        </button>
-        <button
-          className="btn primary"
-          type="button"
-          disabled={busy || offline}
+        <Button variant="ghost" size="sm" label="취소" isDisabled={busy} onClick={props.onClose} />
+        <Button
+          variant="primary"
+          size="sm"
+          label={busy ? '시작 중…' : '시작'}
+          isDisabled={busy || offline}
           onClick={() => {
             void submit();
           }}
-        >
-          {busy ? '시작 중…' : '시작'}
-        </button>
+        />
       </div>
     </>
   );

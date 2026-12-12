@@ -4,9 +4,11 @@
  * 이름 오류는 고르는 즉시 role=alert 로 보이고 저장을 막는다: 이름은 같은 프로젝트 안에서 겹치지 않아야 한다(`validateGroupName`).
  */
 import { Button, TextInput } from '@astryxdesign/core';
+import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import { validateGroupName } from '../../../shared/bots/names.ts';
 import { useApp, useSessions } from '../state/hooks.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
 import { openGroupDialog } from './DialogHost.tsx';
 import { REQUEST_FAILED_MESSAGE, invokeApi } from './invoke.ts';
 
@@ -64,7 +66,7 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
             setName(value);
           }}
         />
-        <p className="move-err" id="dlg-gname-err" role="alert">
+        <p {...stylex.props(dlg.moveErr)} id="dlg-gname-err" role="alert">
           {nameError ?? ''}
         </p>
         <TextInput

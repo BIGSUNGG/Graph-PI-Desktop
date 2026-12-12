@@ -5,6 +5,8 @@
  * 대신 목업 인스펙터의 `삭제`(mock/index.html:1778, 2663-2690)를 이 다이얼로그에 모아,
  * 워크트리 삭제는 항상 확인 다이얼로그(`worktree-delete`)를 거치게 한다.
  */
+import { Button, TextInput } from '@astryxdesign/core';
+import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, SelectOption } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
@@ -13,6 +15,7 @@ import { ComboSelect } from './ComboSelect.tsx';
 // 순환 import 처럼 보이지만, 이 함수는 클릭 시점에만 쓰인다(모듈 평가 중에는 접근하지 않는다).
 import { openWorktreeDeleteDialog } from './DialogHost.tsx';
 import { usePiModels } from './use-pi-models.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
 
 /** `window.api` 는 preload 없이 렌더되는 단위 환경에서 undefined 일 수 있다. */
 function readApi(): GraphPiApi | null {
@@ -128,30 +131,34 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                 }}
               />
             </div>
-            <label className="field">
-              <span className="lbl">이름</span>
-              <input
+            <div className="field">
+              <TextInput
+                label="이름"
+                size="sm"
                 value={name}
                 placeholder="예: billing-api"
-                onChange={(event) => {
-                  setName(event.target.value);
+                autoComplete="off"
+                onChange={(value) => {
+                  setName(value);
                   setError(null);
                 }}
               />
-            </label>
+            </div>
           </div>
 
           <div className="grid2">
-            <label className="field">
-              <span className="lbl">브랜치</span>
-              <input
+            <div className="field">
+              <TextInput
+                label="브랜치"
+                size="sm"
                 value={branch}
                 placeholder={'비우면 feature/<이름>'}
-                onChange={(event) => {
-                  setBranch(event.target.value);
+                autoComplete="off"
+                onChange={(value) => {
+                  setBranch(value);
                 }}
               />
-            </label>
+            </div>
             <div className="field">
               <span className="lbl">베이스 브랜치</span>
               <ComboSelect
@@ -185,7 +192,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                 {models.kind === 'loading' ? '모델 목록을 읽는 중입니다…' : ''}
               </p>
               {models.kind === 'failed' ? (
-                <p className="move-err" id="dlg-wt-models-error" role="alert">
+                <p {...stylex.props(dlg.moveErr)} id="dlg-wt-models-error" role="alert">
                   모델 목록을 불러오지 못했습니다: {models.error}
                 </p>
               ) : null}
@@ -231,19 +238,18 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                     {worktree.name} · {worktree.branch}
                   </span>
                   {isSelected ? <span className="pill">선택</span> : null}
-                  <button
-                    className="btn danger"
-                    type="button"
-                    disabled={busy}
-                    title={`${worktree.name} 삭제 (확인 필요)`}
-                    aria-label={`${worktree.name} 삭제`}
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    label={`${worktree.name} 삭제`}
+                    isDisabled={busy}
                     onClick={() => {
                       // 확인 다이얼로그가 열리고, 실제 삭제는 그 창의 `삭제` 클릭 뒤에만 실행된다.
                       openWorktreeDeleteDialog(worktree.id);
                     }}
                   >
                     삭제
-                  </button>
+                  </Button>
                 </div>
               );
             })}
@@ -252,19 +258,16 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
       </div>
 
       <div className="dlg-actions">
-        <button className="btn" type="button" disabled={busy} onClick={props.onClose}>
-          취소
-        </button>
-        <button
-          className="btn primary"
-          type="button"
-          disabled={busy}
+        <Button variant="ghost" size="sm" label="취소" isDisabled={busy} onClick={props.onClose} />
+        <Button
+          variant="primary"
+          size="sm"
+          label={busy ? '추가 중…' : '추가'}
+          isDisabled={busy}
           onClick={() => {
             void submit();
           }}
-        >
-          {busy ? '추가 중…' : '추가'}
-        </button>
+        />
       </div>
     </>
   );

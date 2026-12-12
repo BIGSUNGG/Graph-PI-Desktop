@@ -48,6 +48,41 @@ export const dlg = stylex.create({
     fontWeight: 600,
     color: 'var(--color-text-primary)',
   },
+  /** 저장소 경로처럼 입력과 버튼을 한 줄에 두는 행(목업 `#dialog .addrow`). */
+  addRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+  },
+  addRowInput: {
+    flex: 1,
+    minWidth: 0,
+  },
+  /** 칸 아래 오류 문구(목업 `#dialog .move-err`). 내용이 없으면 컴포넌트가 그리지 않는다. */
+  moveErr: {
+    margin: '8px 0 0',
+    fontSize: 10.5,
+    color: 'var(--color-text-error)',
+  },
+  /** 삭제 목록의 소제목(목업 `#dialog .del-sub`). */
+  delSub: {
+    margin: '8px 0 0',
+    fontSize: 10.5,
+    color: 'var(--color-text-disabled)',
+  },
+  /** 역할별 모델 표(목업 `#dialog .role-grid`). */
+  roleGrid: {
+    display: 'grid',
+    gridTemplateColumns: '64px minmax(0, 1fr) 120px',
+    alignItems: 'center',
+    gap: 8,
+    fontSize: 11.5,
+  },
+  roleHead: {
+    fontSize: 10,
+    color: 'var(--color-text-disabled)',
+  },
   combo: {
     position: 'relative',
     minWidth: 0,

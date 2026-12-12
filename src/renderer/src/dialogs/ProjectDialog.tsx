@@ -5,10 +5,13 @@
  *  - `project:create` / `project:update` 의 오류는 폼 아래에 role=alert 로 보인다.
  * 만들기가 성공하면 그 프로젝트를 고르고 대화 화면의 `전체` 를 연다(토스트는 없다, 결정 25). 봇을 시작하지 못했으면 그 방의 배너가 알린다.
  */
+import { Button, TextInput } from '@astryxdesign/core';
+import * as stylex from '@stylexjs/stylex';
 import { useEffect, useState, type ReactElement } from 'react';
 import { slugify } from '../../../shared/slug.ts';
 import { useApp, useDispatch } from '../state/hooks.ts';
 import { botPill } from '../state/projects.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
 import { openProjectDialog } from './DialogHost.tsx';
 import { REQUEST_FAILED_MESSAGE, baseName, invokeApi } from './invoke.ts';
 
@@ -45,17 +48,17 @@ function RepoList(props: {
                 <span className="mono muted">{path}</span>
                 {used > 0 ? <span className="muted">{usedNote(used)}</span> : null}
                 {unknown ? <span className="muted">{props.usageError}</span> : null}
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={used > 0 || unknown}
-                  aria-label={`${baseName(path)} 제거`}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={`${baseName(path)} 제거`}
+                  isDisabled={used > 0 || unknown}
                   onClick={() => {
                     props.onRemove(path);
                   }}
                 >
                   제거
-                </button>
+                </Button>
               </div>
             );
           })}
@@ -182,16 +185,17 @@ export function ProjectDialog(props: Props): ReactElement {
 
   const form = (
     <div className="form">
-      <label className="field">
-        <span className="lbl">프로젝트 이름</span>
-        <input
+      <div className="field">
+        <TextInput
           id="dlg-pname"
+          label="프로젝트 이름"
+          size="sm"
           value={name}
           placeholder="예: Nimbus 웹"
           autoComplete="off"
           aria-invalid={nameError === null ? undefined : true}
-          onChange={(event) => {
-            setName(event.target.value);
+          onChange={(value) => {
+            setName(value);
             setNameError(null);
             setFormError(null);
           }}
@@ -201,38 +205,39 @@ export function ProjectDialog(props: Props): ReactElement {
             {nameError}
           </span>
         )}
-      </label>
+      </div>
       <div className="field">
         <label className="lbl" htmlFor="dlg-prepo">
           저장소 경로
         </label>
-        <div className="addrow">
-          <input
+        <div {...stylex.props(dlg.addRow)}>
+          <TextInput
             id="dlg-prepo"
+            label="저장소 경로"
+            isLabelHidden
+            size="sm"
             value={repoInput}
             placeholder="예: C:\Users\me\work\web"
             autoComplete="off"
-            onChange={(event) => {
-              setRepoInput(event.target.value);
+            containerXstyle={dlg.addRowInput}
+            onChange={(value) => {
+              setRepoInput(value);
               setRepoError(null);
             }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-              event.preventDefault();
+            onEnter={() => {
               void addRepo();
             }}
           />
-          <button
-            className="btn"
-            type="button"
+          <Button
             id="dlg-prepo-add"
-            disabled={checking}
+            variant="secondary"
+            size="sm"
+            label="저장소 추가"
+            isDisabled={checking}
             onClick={() => {
               void addRepo();
             }}
-          >
-            저장소 추가
-          </button>
+          />
         </div>
         {repoError === null ? null : (
           <span className="err-txt" role="alert">
@@ -303,32 +308,28 @@ export function ProjectDialog(props: Props): ReactElement {
 
       <div className="dlg-actions">
         {editing && project !== null ? (
-          <button
-            className="btn danger"
-            type="button"
+          <Button
+            variant="destructive"
+            size="sm"
             id="dlg-pedit-delete"
-            disabled={busy}
+            label="프로젝트 삭제"
+            isDisabled={busy}
             onClick={() => {
               openProjectDialog('project-delete', project.id);
             }}
-          >
-            프로젝트 삭제
-          </button>
+          />
         ) : null}
-        <button className="btn ghost" type="button" disabled={busy} onClick={props.onClose}>
-          취소
-        </button>
-        <button
-          className="btn primary"
-          type="button"
+        <Button variant="ghost" size="sm" label="취소" isDisabled={busy} onClick={props.onClose} />
+        <Button
+          variant="primary"
+          size="sm"
           id="dlg-ok"
-          disabled={busy}
+          label={busy ? '저장 중…' : editing ? '저장' : '프로젝트 만들기'}
+          isDisabled={busy}
           onClick={() => {
             void submit();
           }}
-        >
-          {busy ? '저장 중…' : editing ? '저장' : '프로젝트 만들기'}
-        </button>
+        />
       </div>
     </>
   );

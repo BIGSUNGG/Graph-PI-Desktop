@@ -7,6 +7,8 @@
  * - 목록을 못 읽어도 이미 저장한 모델 값은 선택지에 남겨 저장 때 지워지지 않게 한다. 실패 사유는 `role="alert"` 로 알린다.
  * - 비워 두면(`pi 기본값`·`기본값`) 그 슬롯은 null 이고 pi 가 기본 모델을 쓴다. 저장은 5칸을 통째로 보낸다.
  */
+import { Button } from '@astryxdesign/core';
+import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import {
   ROLE_SLOTS,
@@ -17,6 +19,7 @@ import {
 } from '../../../shared/contract/index.ts';
 import { useApp, useDispatch } from '../state/hooks.ts';
 import { usePiModels } from './use-pi-models.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
 
 const ROLE_LABELS: Record<RoleSlot, string> = {
   bot: '봇',
@@ -55,10 +58,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
     <>
       <div>
         <h2 className="card-h">역할별 모델</h2>
-        <div className="role-grid">
-          <span className="rg-h">역할</span>
-          <span className="rg-h">모델</span>
-          <span className="rg-h">사고 수준</span>
+        <div {...stylex.props(dlg.roleGrid)}>
+          <span {...stylex.props(dlg.roleHead)}>역할</span>
+          <span {...stylex.props(dlg.roleHead)}>모델</span>
+          <span {...stylex.props(dlg.roleHead)}>사고 수준</span>
           {ROLE_SLOTS.map((slot) => {
             const label = ROLE_LABELS[slot];
             const current = draft[slot].model;
@@ -88,26 +91,25 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
           </p>
         ) : null}
         {list.kind === 'failed' ? (
-          <p className="move-err" role="alert">
+          <p {...stylex.props(dlg.moveErr)} role="alert">
             모델 목록을 불러오지 못했습니다: {list.error}
           </p>
         ) : null}
         <p className="hintx">비워 두면 pi 기본 모델을 씁니다. 변경은 새로 시작하는 세션부터 적용됩니다.</p>
         {saveError !== null ? (
-          <p className="move-err" id="dlg-settings-save-error" role="alert">
+          <p {...stylex.props(dlg.moveErr)} id="dlg-settings-save-error" role="alert">
             설정을 저장하지 못했습니다: {saveError}
           </p>
         ) : null}
       </div>
 
       <div className="dialog-actions">
-        <button className="btn ghost" type="button" onClick={onClose}>
-          취소
-        </button>
-        <button
-          className="btn primary"
-          type="button"
-          disabled={saving}
+        <Button variant="ghost" size="sm" label="취소" onClick={onClose} />
+        <Button
+          variant="primary"
+          size="sm"
+          label="저장"
+          isDisabled={saving}
           onClick={() => {
             setSaving(true);
             setSaveError(null);
@@ -117,9 +119,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
               else setSaveError(error);
             });
           }}
-        >
-          저장
-        </button>
+        />
       </div>
     </>
   );
