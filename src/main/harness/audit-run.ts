@@ -231,7 +231,8 @@ export async function runPendingAudits(
           hubSessionId: context.group.hubSessionId,
           verify: verifyEvidence,
         }),
-      firstPrompt: undefined,
+      // pi 는 첫 사용자 메시지가 있어야 작업을 시작한다. 감사 지시는 시스템 프롬프트에 있으므로 시작 신호만 보낸다.
+      firstPrompt: '지금부터 감사를 수행하라. 감사 대상·완료 조건·판정 형식은 시스템 프롬프트에 있다.',
       title: `감사 ${goal.id}`,
     });
 
