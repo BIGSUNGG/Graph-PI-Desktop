@@ -39,6 +39,7 @@ import { cx } from '../styles/cx.ts';
 import { HISTORY_SEARCH_ID, shouldOpenHistorySearch, summarizeTarget } from './shortcuts.ts';
 import { sidebarStyles as s } from './sidebar.stylex.ts';
 import { ViewSwitch } from './ViewSwitch.tsx';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 /** 워크트리 점 색은 소속 세션 상태 집계에서 나온다(mock/index.html:1065-1067). */
 function worktreeDot(rows: SessionTreeRow[]): 'running' | 'failed' | 'done' {
@@ -68,6 +69,7 @@ export function Sidebar(): ReactElement {
   const worktrees = useVisibleWorktrees();
   const sessions = useSessions(activeGroup === null ? null : activeGroup.id);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [hoveredWt, setHoveredWt] = useState<string | null>(null);
 
   const pending = new Set(pendingQuestionsOf(harness, null).map((question) => question.sessionId));
   const aggregate = groupAggregate(harness, sessions);
@@ -87,7 +89,12 @@ export function Sidebar(): ReactElement {
     const selected = selection.kind === 'worktree' && selection.worktreeId === worktree.id;
     const dot = worktreeDot(rows);
     return (
-      <div className={cx('wt-item', s.worktreeItem)} key={worktree.id}>
+      <div
+        className={cx('wt-item', s.worktreeItem)}
+        key={worktree.id}
+        onMouseEnter={() => { setHoveredWt(worktree.id); }}
+        onMouseLeave={() => { setHoveredWt((current) => (current === worktree.id ? null : current)); }}
+      >
         {/* UX-08: 행에 실제 펼침·접힘이 없으므로 aria-expanded 를 두지 않는다(선택은 aria-current). */}
         <button
           className={cx(selected ? 'wt-row is-sel' : 'wt-row', s.worktreeRow, selected && s.worktreeRowSelected)}
@@ -100,7 +107,7 @@ export function Sidebar(): ReactElement {
           <span className={cx(`d ${dot}`, s.worktreeDot, dot === 'running' && s.dotRunning, dot === 'done' && s.dotDone, dot === 'failed' && s.dotFailed)} />
           {/* 세션이 없는 워크트리는 집계 상태가 없다(worktreeDot 은 'done' 을 돌려준다) — 문구도 붙이지 않는다. */}
           {rows.length === 0 ? null : (
-            <span className="visually-hidden">{SESSION_STATE_LABEL[dot]}</span>
+            <span className={cx('visually-hidden', atoms.visuallyHidden)}>{SESSION_STATE_LABEL[dot]}</span>
           )}
           <span className={cx('wt-name', s.worktreeName)}>
             {worktree.repo} · {worktree.branch}
@@ -113,7 +120,7 @@ export function Sidebar(): ReactElement {
         </button>
         <IconButton
           className="wt-del"
-          xstyle={s.deleteButton}
+          xstyle={[s.deleteButton, hoveredWt === worktree.id ? s.deleteButtonShown : s.deleteButtonHidden]}
           label={`${worktree.repo} · ${worktree.branch} 워크트리 삭제`}
           icon={<span aria-hidden="true">×</span>}
           variant="ghost"
@@ -153,6 +160,7 @@ export function Sidebar(): ReactElement {
         className={cx(
           `wt-sess-row${selected ? ' is-sel' : ''}${attention ? ' session-attn' : ''}`,
           s.sessionRow,
+          attention && s.sessionAttn,
           selected && s.sessionRowSelected,
         )}
         type="button"
@@ -167,7 +175,7 @@ export function Sidebar(): ReactElement {
       >
         {guide === '' ? null : <span className={cx('sess-guide', s.sessionGuide)}>{guide}</span>}
         <span className={cx(`d ${session.state}`, s.sessionDot, session.state === 'running' && s.dotRunning, session.state === 'done' && s.dotDone, session.state === 'failed' && s.dotFailed)} />
-        <span className="visually-hidden">{SESSION_STATE_LABEL[session.state]}</span>
+        <span className={cx('visually-hidden', atoms.visuallyHidden)}>{SESSION_STATE_LABEL[session.state]}</span>
         <span className={cx('wt-sess-name', s.sessionName)}>{session.title}</span>
         {isExternalSession(session, worktrees) ? (
           <span className="badge external muted">외부</span>
@@ -189,7 +197,7 @@ export function Sidebar(): ReactElement {
               ?
             </span>
             {/* UX-08: `?` 기호·툴팁만으로는 상태가 전달되지 않아 숨김 텍스트를 함께 둔다. */}
-            <span className="visually-hidden">질문 대기</span>
+            <span className={cx('visually-hidden', atoms.visuallyHidden)}>질문 대기</span>
           </>
         ) : null}
         <span className={cx('wt-sess-time', s.sessionTime)}>
@@ -428,8 +436,8 @@ export function Sidebar(): ReactElement {
       <ViewSwitch />
 
       <div className={cx('side-sec', s.sideSec)}>
-        <div className="side-head">
-          프로젝트<span>{projects.length}</span>
+        <div className={cx('side-head', s.sideHead)}>
+          프로젝트<span className={cx('', s.sideHeadCount)}>{projects.length}</span>
           <IconButton
             className="side-add"
             id="project-new"
@@ -450,7 +458,7 @@ export function Sidebar(): ReactElement {
       </div>
 
       <div className={cx('side-foot', s.sideFoot)}>
-        <div className="field">
+        <div className={cx('field', atoms.field)}>
           <Selector
             label="워크스페이스"
             size="sm"
@@ -475,7 +483,7 @@ export function Sidebar(): ReactElement {
         >
           Orca 새로고침
         </button>
-        <p className="hint">
+        <p className={cx('hint', atoms.hint)}>
           {orca.reachable ? 'Orca 연결됨' : 'Orca 연결 없음'}
           {orca.stale ? ' · 지난 값' : ''}
           <br />

@@ -13,7 +13,7 @@ import { todosFor } from '../state/selectors.ts';
 import { cx } from '../styles/cx.ts';
 import { insp } from '../styles/inspector.stylex.ts';
 
-/** 상태 점 색. 목업 `.todo-row.done/.doing .td`(mock.css:349-352). */
+/** 상태 점 색. 목업 `.todo-row.done/.doing .td`. */
 const DOT_STYLE: Record<TodoStatus, stylex.StyleXStyles> = {
   todo: insp.todoDot,
   doing: insp.todoDotDoing,

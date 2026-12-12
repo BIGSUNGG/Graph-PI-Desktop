@@ -1,5 +1,5 @@
 /**
- * 대화 화면 스타일. P12b 에서 `mock.css` 의 대화 규칙을 옮겼다.
+ * 대화 화면 스타일. P12b 에서 목업의 대화 규칙을 옮겼다.
  * 표식 클래스(`chat`, `chat-item`, `msg`, `banner`, `composer` 등)는 e2e 계약이라 남기고 스타일만 여기서 준다.
  */
 import * as stylex from '@stylexjs/stylex';
@@ -30,6 +30,15 @@ export const chatStyles = stylex.create({
     backgroundColor: colorVars['--color-background-card'],
     boxShadow: shadowVars['--shadow-low'],
     overflow: 'auto',
+  },
+  msgNew: {
+    animationName: stylex.keyframes({
+      '0%': { backgroundColor: 'rgb(81 162 255 / 0.2)' },
+      '100%': { backgroundColor: 'rgb(255 255 255 / 0.06)' },
+    }),
+    animationDuration: '0.9s',
+    animationTimingFunction: 'ease-out',
+    animationFillMode: 'both',
   },
   sideHead: {
     display: 'flex',
@@ -82,10 +91,10 @@ export const chatStyles = stylex.create({
     paddingInline: 3,
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: 'rgb(192 132 252 / .45)',
+    borderColor: `color-mix(in srgb, ${colorVars['--color-text-purple']} 45%, transparent)`,
     borderRadius: 3,
-    backgroundColor: 'rgb(192 132 252 / .1)',
-    color: '#d8b4fe',
+    backgroundColor: `color-mix(in srgb, ${colorVars['--color-text-purple']} 10%, transparent)`,
+    color: colorVars['--color-text-purple'],
     fontSize: 7.5,
     fontWeight: fontWeightVars['--font-weight-semibold'],
     letterSpacing: '0.04em',
@@ -192,6 +201,9 @@ export const chatStyles = stylex.create({
   divider: { display: 'flex', alignItems: 'center', gap: 10, color: colorVars['--color-text-disabled'], fontSize: textSizeVars['--font-size-xs'], '::before': { content: '""', flex: 1, height: 1, backgroundColor: colorVars['--color-border'] }, '::after': { content: '""', flex: 1, height: 1, backgroundColor: colorVars['--color-border'] } },
   composer: {
     position: 'relative',
+    width: '100%',
+    boxSizing: 'border-box',
+    alignSelf: 'stretch',
     paddingBlock: 10,
     paddingInline: 12,
     borderTopWidth: 1,
@@ -199,9 +211,23 @@ export const chatStyles = stylex.create({
     borderTopColor: colorVars['--color-border'],
     backgroundColor: colorVars['--color-background-card'],
   },
-  roomTextarea: { resize: 'none', minHeight: 46, fontSize: textSizeVars['--font-size-sm'], backgroundColor: colorVars['--color-overlay-hover'] },
+  roomTextarea: {
+    width: '100%',
+    boxSizing: 'border-box',
+    resize: 'none',
+    minHeight: 46,
+    fontSize: textSizeVars['--font-size-sm'],
+    color: colorVars['--color-text-primary'],
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-control'],
+    borderRadius: 8,
+    paddingBlock: 6,
+    paddingInline: 9,
+    outline: 'none',
+    backgroundColor: colorVars['--color-overlay-hover'],
+  },
   composerFoot: { display: 'flex', alignItems: 'center', gap: spacingVars['--spacing-2'], marginTop: spacingVars['--spacing-2'] },
-  status: { marginInlineStart: 'auto', fontSize: textSizeVars['--font-size-sm'], color: colorVars['--color-text-disabled'] },
   statusOk: { color: colorVars['--color-text-success'] },
   statusErr: { color: colorVars['--color-text-error'] },
   banner: {

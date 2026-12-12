@@ -1,4 +1,4 @@
-/** 보드(SVG)·슬롯 범례 스타일. 목업 mock.css 의 보드/슬롯 규칙을 토큰으로 옮긴 것. */
+/** 보드(SVG)·슬롯 범례 스타일. 목업의 보드/슬롯 규칙을 토큰으로 옮긴 것. */
 import * as stylex from '@stylexjs/stylex';
 import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 
@@ -135,7 +135,6 @@ export const boardStyles = stylex.create({
   legendTitle: { fontWeight: 500, color: colorVars['--color-text-secondary'] },
   legendPri: { marginInlineStart: 'auto', color: colorVars['--color-text-secondary'] },
   boardChat: { borderTop: `1px solid ${colorVars['--color-border']}` },
-  boardChatInner: { padding: '8px 12px' },
   view: {
     animationName: stylex.keyframes({ from: { opacity: 0, transform: 'translateY(4px)' }, to: { opacity: 1, transform: 'none' } }),
     animationDuration: '0.22s',

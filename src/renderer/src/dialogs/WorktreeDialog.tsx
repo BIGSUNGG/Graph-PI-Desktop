@@ -16,6 +16,9 @@ import { ComboSelect } from './ComboSelect.tsx';
 import { openWorktreeDeleteDialog } from './DialogHost.tsx';
 import { usePiModels } from './use-pi-models.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
+import { pillClassName } from '../styles/pill.stylex.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 /** `window.api` 는 preload 없이 렌더되는 단위 환경에서 undefined 일 수 있다. */
 function readApi(): GraphPiApi | null {
@@ -105,17 +108,17 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
 
   return (
     <>
-      <div className="dlg-body">
+      <div className={cx('dlg-body', dlg.body)}>
         {group === null ? (
-          <p className="muted">그룹이 없습니다. 먼저 그룹을 만드세요.</p>
+          <p className={cx('muted', atoms.muted, dlg.text)}>그룹이 없습니다. 먼저 그룹을 만드세요.</p>
         ) : (
-          <p className="muted">{group.name} 그룹에 추가합니다.</p>
+          <p className={cx('muted', atoms.muted, dlg.text)}>{group.name} 그룹에 추가합니다.</p>
         )}
         <div className="form">
-          <div className="grid2">
+          <div className={cx('grid2', dlg.grid2)}>
             {/* ComboSelect 는 버튼(`.combo-btn`)이 컨트롤이라 label 로 감싸면 잘못된 짝이 된다.
                 SessionDialog 처럼 span.lbl 로 보이고 이름은 버튼의 aria-label 이 제공한다. */}
-            <div className="field">
+            <div className={cx('field', atoms.field)}>
               <span className="lbl">레포지토리</span>
               <ComboSelect
                 label="레포지토리"
@@ -131,7 +134,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                 }}
               />
             </div>
-            <div className="field">
+            <div className={cx('field', atoms.field)}>
               <TextInput
                 label="이름"
                 size="sm"
@@ -146,8 +149,8 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
             </div>
           </div>
 
-          <div className="grid2">
-            <div className="field">
+          <div className={cx('grid2', dlg.grid2)}>
+            <div className={cx('field', atoms.field)}>
               <TextInput
                 label="브랜치"
                 size="sm"
@@ -159,7 +162,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                 }}
               />
             </div>
-            <div className="field">
+            <div className={cx('field', atoms.field)}>
               <span className="lbl">베이스 브랜치</span>
               <ComboSelect
                 label="베이스 브랜치"
@@ -173,8 +176,8 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
             </div>
           </div>
 
-          <div className="grid2">
-            <div className="field">
+          <div className={cx('grid2', dlg.grid2)}>
+            <div className={cx('field', atoms.field)}>
               <span className="lbl">모델</span>
               <ComboSelect
                 label="모델"
@@ -197,7 +200,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                 </p>
               ) : null}
             </div>
-            <div className="field">
+            <div className={cx('field', atoms.field)}>
               <span className="lbl">부모 워크트리</span>
               <ComboSelect
                 label="부모 워크트리"
@@ -216,7 +219,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
           </div>
 
           {error === null ? null : (
-            <div className="field err">
+            <div className={cx('field err', atoms.field)}>
               <span className="err-txt" role="alert">
                 {error}
               </span>
@@ -226,18 +229,18 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
 
         <div className="card-h">기존 워크트리 삭제</div>
         {worktrees.length === 0 ? (
-          <p className="muted">워크트리 없음</p>
+          <p className={cx('muted', atoms.muted, dlg.text)}>워크트리 없음</p>
         ) : (
-          <div className="dlg-list">
+          <div className={cx('dlg-list', dlg.dlgList)}>
             {worktrees.map((worktree) => {
               const isSelected =
                 selection.kind === 'worktree' && selection.worktreeId === worktree.id;
               return (
-                <div className="dlg-row" key={worktree.id}>
-                  <span className="grow">
+                <div className={cx('dlg-row', dlg.dlgRow)} key={worktree.id}>
+                  <span className={cx('grow', dlg.grow)}>
                     {worktree.name} · {worktree.branch}
                   </span>
-                  {isSelected ? <span className="pill">선택</span> : null}
+                  {isSelected ? <span className={pillClassName()}>선택</span> : null}
                   <Button
                     variant="destructive"
                     size="sm"
@@ -257,7 +260,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
         )}
       </div>
 
-      <div className="dlg-actions">
+      <div className={cx('dlg-actions', dlg.actions)}>
         <Button variant="ghost" size="sm" label="취소" isDisabled={busy} onClick={props.onClose} />
         <Button
           variant="primary"

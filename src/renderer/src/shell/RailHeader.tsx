@@ -8,7 +8,7 @@
  * 왼쪽 로고 블록이 좌측 레일 위에 놓여 레일 헤더처럼 보이게 한다.
  * 화면 전환 탭은 목업처럼 레일 내비(Sidebar 안 `nav.nav`)로 옮겼다 — 여기에는 두지 않는다.
  */
-import { Badge, Icon, IconButton } from '@astryxdesign/core';
+import { Badge, Button, Icon, IconButton } from '@astryxdesign/core';
 import {
   borderVars,
   colorVars,
@@ -24,6 +24,7 @@ import { openDialog } from '../dialogs/DialogHost.tsx';
 import { BackgroundIcon } from '../icons.tsx';
 import { useApp, useDispatch, useSelectedGroup } from '../state/hooks.ts';
 import { layout } from '../styles/layout.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 // SAFETY: -webkit-app-region 은 표준 CSS 속성도 CSSProperties 키도 아니다. 값은 'drag'/'no-drag' 리터럴뿐이다.
 const DRAG_REGION = { WebkitAppRegion: 'drag' } as unknown as CSSProperties;
@@ -31,6 +32,27 @@ const DRAG_REGION = { WebkitAppRegion: 'drag' } as unknown as CSSProperties;
 const NO_DRAG = { WebkitAppRegion: 'no-drag' } as unknown as CSSProperties;
 
 const styles = stylex.create({
+  banner: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    paddingBlock: 7,
+    paddingInline: 16,
+    fontSize: '11.5px',
+    backgroundColor: 'rgb(212 163 0 / 0.12)',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'rgb(212 163 0 / 0.3)',
+    color: 'color-mix(in srgb, var(--color-warning) 45%, var(--color-text-primary))',
+  },
+  bannerActions: { marginInlineStart: 'auto' },
+  bannerDot: {
+    width: 6,
+    height: 6,
+    borderRadius: '50%',
+    backgroundColor: 'var(--color-warning)',
+    flexShrink: 0,
+  },
   header: {
     display: 'flex',
     alignItems: 'center',
@@ -141,30 +163,32 @@ export function AppBanner(): ReactElement {
   return (
     <div className="banner-live" role="status">
       {banner === null ? null : (
-        <div className="banner">
-          <span className="dot" />
+        <div className={cx('banner', styles.banner)}>
+          <span className={cx('dot', styles.bannerDot)} />
           <span>{banner.message}</span>
           {banner.actionLabel === null ? null : (
-            <button
-              className="btn ghost"
-              type="button"
-              onClick={() => {
-                actions.refreshOrca();
-              }}
-            >
-              {banner.actionLabel}
-            </button>
+            <span className={cx('', styles.bannerActions)}>
+              <Button
+                className="btn ghost"
+                variant="ghost"
+                size="sm"
+                label={banner.actionLabel}
+                onClick={() => {
+                  actions.refreshOrca();
+                }}
+              />
+            </span>
           )}
-          <button
+          <IconButton
             className="btn ghost"
-            type="button"
-            aria-label="배너 닫기"
+            variant="ghost"
+            size="sm"
+            label="배너 닫기"
+            icon={<span aria-hidden="true">×</span>}
             onClick={() => {
               actions.dismissBanner(banner.kind);
             }}
-          >
-            {banner.kind === 'loose-groups-removed' ? '닫기' : '×'}
-          </button>
+          />
         </div>
       )}
     </div>

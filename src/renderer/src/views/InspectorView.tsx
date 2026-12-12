@@ -2,7 +2,7 @@
  * 오른쪽 인스펙터 패널. 목업(mock/index.html:1540-1805)의 4탭 구조를 그대로 옮기고,
  * 탭 본문은 inspector/* 컴포넌트에 맡긴다. 이 파일은 "무엇을 어떤 스코프로 보여줄지"만 정한다.
  *
- * 배치: 목업처럼 보드 그리드의 오른쪽 열(`.board` 2열, mock.css:145)이다. 상단에 탭(`.sup-tabs`),
+ * 배치: 목업처럼 보드 그리드의 오른쪽 열(`.board` 2열)이다. 상단에 탭(`.sup-tabs`),
  * 선택이 없으면 목업 문구(`.empty`)만 보여준다.
  *
  * 수용기준 33: 그룹(허브) 선택 = 허브 4탭 + 하위 세션 집계(세션 수·문제 세션 수·합산 토큰).
@@ -50,6 +50,8 @@ import { InlineChat } from '../chat/InlineChat.tsx';
 import { onTablistKeyDown } from '../shell/tablist.ts';
 import { cx } from '../styles/cx.ts';
 import { insp } from '../styles/inspector.stylex.ts';
+import { pillClassName } from '../styles/pill.stylex.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 const TAB_LABEL: Record<InspectorTab, string> = { goal: 'Goal', list: 'List', loop: 'Loop', audit: 'Audit' };
 const TAB_ORDER: readonly InspectorTab[] = ['goal', 'list', 'loop', 'audit'];
@@ -126,10 +128,10 @@ export function InspectorView(): ReactElement {
     <aside className={cx('inspector', insp.inspector)} aria-label="인스펙터" data-inspector-scope={isHub ? 'group' : 'session'}>
       <div className={cx('insp-head', insp.head)}>
         <h2 {...stylex.props(insp.headTitle)}>{title}</h2>
-        <span className="pill">{isHub ? '허브' : '세션'}</span>
+        <span className={pillClassName()}>{isHub ? '허브' : '세션'}</span>
         {slots.length === 0 ? null : <SlotBadges slots={slots} kinds={slotKinds} />}
       </div>
-      <p className="sub">
+      <p className={cx('sub', atoms.sub)}>
         {aggregate === null ? (
           session === null ? (
             <span>{group === null ? '그룹 없음' : '그룹 스코프'}</span>
@@ -180,11 +182,11 @@ export function InspectorView(): ReactElement {
       </div>
 
       {harnessMissing ? (
-        <p className="empty" {...panelAttrs}>
+        <p className={cx('empty', atoms.empty)} {...panelAttrs}>
           하네스 상태가 없어 Goal·List·Loop·Audit 을 표시할 수 없습니다.
         </p>
       ) : empty ? (
-        <p className="empty" {...panelAttrs}>
+        <p className={cx('empty', atoms.empty)} {...panelAttrs}>
           노드를 선택하면 세션 상세가 보입니다.
         </p>
       ) : (

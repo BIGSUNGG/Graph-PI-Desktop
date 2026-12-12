@@ -20,6 +20,7 @@ import {
 import { useApp, useDispatch } from '../state/hooks.ts';
 import { usePiModels } from './use-pi-models.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 const ROLE_LABELS: Record<RoleSlot, string> = {
   bot: '봇',
@@ -103,7 +104,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
         ) : null}
       </div>
 
-      <div className="dialog-actions">
+      <div className={cx('dialog-actions', dlg.dialogActions)}>
         <Button variant="ghost" size="sm" label="취소" onClick={onClose} />
         <Button
           variant="primary"

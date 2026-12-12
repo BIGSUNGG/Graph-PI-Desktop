@@ -13,10 +13,15 @@ import { isExternalSession } from '../state/selectors.ts';
 import { cx } from '../styles/cx.ts';
 import { readApi } from './MessageStream.tsx';
 
-/** 목업 `.insp-chat`·`.insp-chat-input`·`.insp-chat .warn` (styles/mock.css) 의 모양. */
+/** 목업 `.insp-chat`·`.insp-chat-input`·`.insp-chat .warn` (목업 규칙) 의 모양. */
 const styles = stylex.create({
   row: {
     display: 'flex',
+    marginTop: '16px',
+    paddingTop: '12px',
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: colorVars['--color-border'],
     gap: '6px',
     alignItems: 'flex-end',
     paddingInline: '12px',
@@ -40,15 +45,19 @@ const styles = stylex.create({
     fontSize: textSizeVars['--font-size-sm'],
   },
   warn: { width: '100%', fontSize: '10.5px', color: colorVars['--color-text-error'] },
+  boardRow: { marginTop: 0, paddingTop: 0, paddingBottom: 8, borderTopWidth: 0 },
 });
 
 export type InlineChatProps = {
   session: PiSession;
+  /** 보드 아래 한 줄에 붙는 변형(위 테두리·여백 없음). */
+  variant?: 'panel' | 'board';
   /** 그룹 워크트리 목록(외부 세션 판정에 쓴다). */
   worktrees: readonly WorktreeView[];
 };
 
 export function InlineChat(props: InlineChatProps): ReactElement {
+  const board = props.variant === 'board';
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +80,7 @@ export function InlineChat(props: InlineChatProps): ReactElement {
   };
 
   return (
-    <div className={cx('insp-chat', styles.row)} data-session={props.session.id}>
+    <div className={cx('insp-chat', styles.row, board && styles.boardRow)} data-session={props.session.id}>
       <textarea
         className={cx('insp-chat-input', styles.input)}
         rows={2}

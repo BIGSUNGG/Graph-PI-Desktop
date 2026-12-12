@@ -24,6 +24,8 @@ import { botBanner, botPill, composerPlaceholder, roleSessionCount, selectedProj
 import { cx } from '../styles/cx.ts';
 import { chatStyles } from './chat.stylex.ts';
 import { insertMention, keepsDraft, mentionCandidates, mentionToken, participantKindLabel, replaceLeadingMention } from '../views/bots-input.ts';
+import { pillClassName, pillDotClassName } from '../styles/pill.stylex.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 /**
  * 목업 방 규칙(`.room-log`·`.room-line`·`.rl-*`·`.room-q`·`#room-parts`·`#room-menu`·`.chat-question.is-answered`)의 모양.
@@ -76,7 +78,7 @@ const styles = stylex.create({
     alignItems: 'center',
     gap: spacingVars['--spacing-2'],
     flexShrink: 0,
-    backgroundColor: 'transparent',
+    backgroundColor: 'rgb(255 255 255 / 0.03)',
     color: colorVars['--color-text-secondary'],
     textAlign: 'left',
     cursor: 'pointer',
@@ -88,9 +90,9 @@ const styles = stylex.create({
     paddingInline: spacingVars['--spacing-2'],
     borderWidth: borderVars['--border-width'],
     borderStyle: 'solid',
-    borderColor: colorVars['--color-border-control'],
+    borderColor: colorVars['--color-border'],
     borderRadius: radiusVars['--radius-full'],
-    fontSize: '11px',
+    fontSize: '10px',
     whiteSpace: 'nowrap',
   },
   partDot: {
@@ -280,8 +282,8 @@ export function ProjectRoom(): ReactElement {
           {project === null ? '프로젝트 없음' : project.name}
         </span>
         {pill === null ? null : (
-          <span className={`pill ${pill.tone}`} id="room-pill">
-            <span className="d" />
+          <span className={pillClassName(pill.tone)} id="room-pill">
+            <span className={pillDotClassName()} />
             {pill.label}
           </span>
         )}
@@ -309,7 +311,7 @@ export function ProjectRoom(): ReactElement {
       )}
       <div className={cx('chat-log room-log', chatStyles.log, styles.log)} id="room-log" role="log" aria-label="전체 대화" ref={logRef}>
         {project === null ? (
-          <p className="empty">
+          <p className={cx('empty', atoms.empty)}>
             프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.
             <br />
             <button
@@ -324,7 +326,7 @@ export function ProjectRoom(): ReactElement {
             </button>
           </p>
         ) : room === null || room.entries.length === 0 ? (
-          <p className="empty">아직 대화가 없습니다. 봇에게 무엇을 만들지 알려 주세요.</p>
+          <p className={cx('empty', atoms.empty)}>아직 대화가 없습니다. 봇에게 무엇을 만들지 알려 주세요.</p>
         ) : (
           room.entries.map((entry) => <RoomLine key={entry.id} entry={entry} onAnswer={(item, labels) => answer(entry, item, labels)} />)
         )}
@@ -468,7 +470,7 @@ export function ProjectRoom(): ReactElement {
           }}
         />
         <div className={cx('composer-foot', chatStyles.composerFoot)}>
-          <span className={sendStatus.kind === '' ? 'status' : `status ${sendStatus.kind}`} id="room-status" role="status">
+          <span className={sendStatus.kind === '' ? 'status' : `status ${sendStatus.kind}`} style={{ marginLeft: 'auto' }} id="room-status" role="status">
             {sendStatus.text}
           </span>
           <Button className="btn primary" type="submit" id="room-send" variant="primary" label="전송" isDisabled={readOnly || sending || text.trim() === ''} />

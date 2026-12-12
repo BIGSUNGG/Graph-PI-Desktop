@@ -2,8 +2,8 @@
  * Goal·List·Loop·Audit 4슬롯 배지(HTML). 사이드바·인스펙터가 같은 마크업을 쓴다.
  * 구조는 목업 `slotsHTML`(mock/index.html:938-942)의 `.slot-badges`/`.slot` 그대로다.
  *
- * 강조는 `data-attention="true"` 와 mock.css 토큰 색(--red/--amber)만 쓴다.
- * mock.css 에 "문제 슬롯" 강조 클래스가 없어 테두리만 인라인으로 준다.
+ * 강조는 `data-attention="true"` 와 목업 토큰 색(--red/--amber)만 쓴다.
+ * 목업에 "문제 슬롯" 강조 클래스가 없어 테두리만 인라인으로 준다.
  */
 import type { ReactElement } from 'react';
 import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';

@@ -10,6 +10,8 @@ import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../sha
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { usePiModels } from './use-pi-models.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 /** `window.api` 는 preload 없이 렌더되는 단위 환경에서 undefined 일 수 있다. */
 function readApi(): GraphPiApi | null {
@@ -90,12 +92,12 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
 
   return (
     <>
-      <div className="dlg-body">
-        <p className="muted">
+      <div className={cx('dlg-body', dlg.body)}>
+        <p className={cx('muted', atoms.muted, dlg.text)}>
           대상: {worktree === null ? '허브 세션 (그룹 폴더)' : `${worktree.repo} · ${worktree.name}`}
         </p>
         <div className="form">
-          <div className="field">
+          <div className={cx('field', atoms.field)}>
             <TextInput
               id="dlg-s-title"
               label="제목"
@@ -110,7 +112,7 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
             />
           </div>
 
-          <div className="field">
+          <div className={cx('field', atoms.field)}>
             <Selector
               id="dlg-s-model"
               label="모델"
@@ -137,7 +139,7 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
             ) : null}
           </div>
 
-          <div className="field">
+          <div className={cx('field', atoms.field)}>
             <TextArea
               id="dlg-s-prompt"
               label="첫 프롬프트 (선택)"
@@ -152,17 +154,17 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
           </div>
 
           {error === null ? null : (
-            <div className="field err">
+            <div className={cx('field err', atoms.field)}>
               <span className="err-txt" role="alert">
                 {error}
               </span>
             </div>
           )}
         </div>
-        {offline ? <p className="muted">Orca 연결 없음 · 세션을 시작할 수 없습니다.</p> : null}
+        {offline ? <p className={cx('muted', atoms.muted, dlg.text)}>Orca 연결 없음 · 세션을 시작할 수 없습니다.</p> : null}
       </div>
 
-      <div className="dlg-actions">
+      <div className={cx('dlg-actions', dlg.actions)}>
         <Button variant="ghost" size="sm" label="취소" isDisabled={busy} onClick={props.onClose} />
         <Button
           variant="primary"

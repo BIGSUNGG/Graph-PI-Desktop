@@ -10,8 +10,41 @@ import { useState, type ReactElement } from 'react';
 import type { OrcaTask, OrcaWorker } from '../../../shared/contract/index.ts';
 import { useApp } from '../state/hooks.ts';
 import { cx } from '../styles/cx.ts';
+import { pillClassName, pillDotClassName } from '../styles/pill.stylex.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 const styles = stylex.create({
+  chk: {
+    width: 13,
+    height: 13,
+    flexShrink: 0,
+    stroke: 'var(--color-success)',
+    strokeWidth: 2,
+    fill: 'none',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    strokeDasharray: '16',
+    animationName: stylex.keyframes({ from: { strokeDashoffset: 16 } }),
+    animationDuration: '0.6s',
+    animationTimingFunction: 'ease-out',
+    animationFillMode: 'both',
+  },
+  panel: {
+    border: '1px solid var(--color-border)',
+    borderRadius: 12,
+    backgroundColor: 'var(--color-background-card)',
+    boxShadow: 'var(--shadow-low)',
+    padding: 12,
+    overflow: 'auto',
+  },
+  panelTitle: {
+    margin: '0 0 8px',
+    fontSize: 10,
+    fontWeight: 600,
+    color: 'var(--color-text-disabled)',
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase',
+  },
   orch: { display: 'flex', flexDirection: 'column', gap: 10, height: '100%' },
   head: { display: 'flex', alignItems: 'center', gap: 8 },
   grid: {
@@ -114,7 +147,7 @@ function workerPill(state: OrcaWorker['state']): string {
 }
 
 function pillClass(variant: string): string {
-  return variant === '' ? 'pill' : `pill ${variant}`;
+  return pillClassName(variant);
 }
 
 /** 목업은 `HH:MM` 문자열을 그대로 썼다(:715). 계약은 ISO 이므로 화면에서 `MM-DD HH:MM` 으로 자른다. */
@@ -137,7 +170,7 @@ export function OrchestrationView(): ReactElement {
 
   // Orca 오프라인이면 표를 그리지 않는다(목업 :1216-1219 의 `setOrca` 와 같은 문구).
   if (!orca.reachable) {
-    return <div className="empty">{status === null ? 'Orca 연결 확인 중…' : 'Orca 연결 없음'}</div>;
+    return <div className={cx('empty', atoms.empty)}>{status === null ? 'Orca 연결 확인 중…' : 'Orca 연결 없음'}</div>;
   }
 
   // 선택이 없거나 사라진 run 이면 첫 run 을 쓴다(목업 :2113-2114 와 같은 기본값).
@@ -166,20 +199,20 @@ export function OrchestrationView(): ReactElement {
               : runs.map((entry) => ({ value: entry.id, label: `${entry.id} — 목적: ${entry.goal}` }))
           }
         />
-        <span className="pill readonly">읽기 전용</span>
-        <span className="muted">
+        <span className={pillClassName('readonly')}>읽기 전용</span>
+        <span className={cx('muted', atoms.muted)}>
           {run === null
             ? '실행 없음'
             : `목적: ${run.goal} · 상태 ${run.status} · 시작 ${stampOf(run.startedAt)} · task ${runTasks.length}개`}
         </span>
-        {orca.stale ? <span className="pill idle">지난 값</span> : null}
+        {orca.stale ? <span className={pillClassName('idle')}>지난 값</span> : null}
       </div>
 
       <div {...stylex.props(styles.grid)}>
-        <section className="panel" aria-label="Task">
-          <h3>Task</h3>
+        <section className={cx('panel', styles.panel)} aria-label="Task">
+          <h3 className={cx('', styles.panelTitle)}>Task</h3>
           {runTasks.length === 0 ? (
-            <p className="empty">{run === null ? '실행 없음' : 'Task 없음'}</p>
+            <p className={cx('empty', atoms.empty)}>{run === null ? '실행 없음' : 'Task 없음'}</p>
           ) : (
             <>
               <div className={cx('progress-row', styles.progressRow)}>
@@ -200,7 +233,7 @@ export function OrchestrationView(): ReactElement {
                   )}
                 >
                   <span className={pillClass(TASK_PILL[task.state])}>
-                    <span className="d" />
+                    <span className={pillDotClassName()} />
                     {task.state}
                   </span>
                   <div {...stylex.props(styles.tMain)}>
@@ -219,10 +252,10 @@ export function OrchestrationView(): ReactElement {
           )}
         </section>
 
-        <section className="panel" aria-label="Worker">
-          <h3>Worker</h3>
+        <section className={cx('panel', styles.panel)} aria-label="Worker">
+          <h3 className={cx('', styles.panelTitle)}>Worker</h3>
           {runWorkers.length === 0 ? (
-            <p className="empty">{run === null ? '실행 없음' : 'Worker 없음'}</p>
+            <p className={cx('empty', atoms.empty)}>{run === null ? '실행 없음' : 'Worker 없음'}</p>
           ) : (
             runWorkers.map((worker) => (
               <div key={worker.id} className={cx('worker', styles.worker)}>
@@ -230,11 +263,11 @@ export function OrchestrationView(): ReactElement {
                   {worker.id} · {worker.taskId}
                 </span>
                 <span {...stylex.props(styles.wMeta)}>
-                  <span className="pill">{worker.host}</span>
-                  {worker.attention ? <span className="pill attention">주의</span> : null}
-                  <span className="pill">{worker.terminalState}</span>
+                  <span className={pillClassName()}>{worker.host}</span>
+                  {worker.attention ? <span className={pillClassName('attention')}>주의</span> : null}
+                  <span className={pillClassName()}>{worker.terminalState}</span>
                   <span className={pillClass(workerPill(worker.state))}>
-                    <span className="d" />
+                    <span className={pillDotClassName()} />
                     {worker.state}
                   </span>
                 </span>
@@ -243,21 +276,21 @@ export function OrchestrationView(): ReactElement {
           )}
         </section>
 
-        <section className="panel" aria-label="Gate">
-          <h3>Gate</h3>
+        <section className={cx('panel', styles.panel)} aria-label="Gate">
+          <h3 className={cx('', styles.panelTitle)}>Gate</h3>
           {runGates.length === 0 ? (
-            <p className="empty">{run === null ? '실행 없음' : 'Gate 없음'}</p>
+            <p className={cx('empty', atoms.empty)}>{run === null ? '실행 없음' : 'Gate 없음'}</p>
           ) : (
             runGates.map((gate) => (
               <div key={gate.id} className={cx('gate', styles.gate)}>
                 {gate.state === 'passed' ? (
-                  <svg className="chk" viewBox="0 0 16 16" aria-hidden="true">
+                  <svg className={cx('chk', styles.chk)} viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M3 8.5 6.5 12 13 4.5" />
                   </svg>
                 ) : null}
                 <span>{gate.name}</span>
                 <span className={pillClass(gate.state === 'passed' ? 'done' : 'idle')}>
-                  <span className="d" />
+                  <span className={pillDotClassName()} />
                   {gate.state}
                 </span>
               </div>

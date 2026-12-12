@@ -26,6 +26,11 @@ import {
 } from './group-delete.ts';
 import { invokeApi } from './invoke.ts';
 import { readWorktreeChanges, type ChangesState } from './worktree-changes.ts';
+import { pillClassName, pillDotClassName } from '../styles/pill.stylex.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
+import * as stylex from '@stylexjs/stylex';
 
 export const GROUP_DELETE_OFFLINE_MESSAGE = 'Orca 연결이 없어 삭제할 수 없습니다';
 
@@ -39,10 +44,10 @@ const MARK_CLASS: Record<Exclude<RowMark['kind'], 'checking'>, string> = {
 
 function Mark(props: { mark: RowMark }): ReactElement {
   const { mark } = props;
-  if (mark.kind === 'checking') return <span className="muted">{mark.label}</span>;
+  if (mark.kind === 'checking') return <span className={cx('muted', atoms.muted)}>{mark.label}</span>;
   return (
-    <span className={`pill ${MARK_CLASS[mark.kind]}`} title={mark.title}>
-      <span className="d" />
+    <span className={pillClassName(MARK_CLASS[mark.kind])} title={mark.title}>
+      <span className={pillDotClassName()} />
       {mark.label}
     </span>
   );
@@ -82,10 +87,10 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
   if (snapshot === null) {
     return (
       <>
-        <div className="dlg-body">
-          <p className="muted">그룹을 찾을 수 없습니다.</p>
+        <div className={cx('dlg-body', dlg.body)}>
+          <p className={cx('muted', atoms.muted, dlg.text)}>그룹을 찾을 수 없습니다.</p>
         </div>
-        <div className="dlg-actions">
+        <div className={cx('dlg-actions', dlg.actions)}>
           <Button variant="ghost" size="sm" label="닫기" data-initial-focus="" onClick={props.onClose} />
         </div>
       </>
@@ -127,23 +132,23 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
 
   return (
     <>
-      <div className="dlg-body">
-        <p>
+      <div className={cx('dlg-body', dlg.body)}>
+        <p {...stylex.props(dlg.text)}>
           <b>{snapshot.name}</b> 그룹을 삭제할까요?
         </p>
-        <p>이 그룹의 워크트리 {present.length}개가 Orca에서 함께 삭제됩니다. 세션 기록은 히스토리에 남습니다.</p>
+        <p {...stylex.props(dlg.text)}>이 그룹의 워크트리 {present.length}개가 Orca에서 함께 삭제됩니다. 세션 기록은 히스토리에 남습니다.</p>
         {rows.length === 0 ? (
-          <span className="muted">워크트리 없음</span>
+          <span className={cx('muted', atoms.muted)}>워크트리 없음</span>
         ) : (
-          <div className="del-list" id="dlg-gdel-list">
+          <div className={cx('del-list', dlg.delList)} id="dlg-gdel-list">
             {rows.map((row) => {
               const marks = rowMarks(row, changes[row.id], outcomes[row.id]);
               const flagged = marks.some((mark) => mark.kind === 'dirty' || mark.kind === 'unchecked');
               return (
-                <div className="del-item" key={row.id}>
+                <div className={cx('del-item', dlg.delItem)} key={row.id}>
                   <span className={flagged ? 'd dirty' : 'd'} />
                   <b>{row.name}</b>
-                  <span className="mono muted">{row.branch}</span>
+                  <span className={cx('mono muted', atoms.mono, atoms.muted)}>{row.branch}</span>
                   {marks.map((mark) => (
                     <Mark key={mark.kind} mark={mark} />
                   ))}
@@ -152,37 +157,37 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
             })}
           </div>
         )}
-        <div className="stats" id="dlg-gdel-stats">
-          <span className="pill running">
-            <span className="d" />
+        <div className={cx('stats', dlg.stats)} id="dlg-gdel-stats">
+          <span className={pillClassName('running')}>
+            <span className={pillDotClassName()} />
             {sessions === 'checking' ? '실행 중 세션 확인 중' : sessions.kind === 'ok' ? `실행 중 세션 ${sessions.running}개` : '실행 중 세션 확인 못 함'}
           </span>
-          <span className="pill dirty">
-            <span className="d" />
+          <span className={pillClassName('dirty')}>
+            <span className={pillDotClassName()} />
             {summary.checking ? '미커밋 변경 확인 중' : `미커밋 변경 ${summary.dirty.length}개`}
           </span>
-          <span className="pill">
-            <span className="d" />
+          <span className={pillClassName()}>
+            <span className={pillDotClassName()} />
             {sessions === 'checking' ? '세션 확인 중' : sessions.kind === 'ok' ? `세션 ${sessions.total}개` : '세션 확인 못 함'}
           </span>
         </div>
         <div role="status" id="dlg-gdel-status">
-          {summary.checking ? <p className="muted">미커밋 변경을 확인하는 중입니다…</p> : null}
-          {sessions === 'checking' ? <p className="muted">실행 중 세션을 확인하는 중입니다…</p> : null}
-          {dirtyText === null ? null : <div className="warn">{dirtyText}</div>}
-          {uncheckedText === null ? null : <div className="warn">{uncheckedText}</div>}
-          {sessionsText === null ? null : <div className="warn">{sessionsText}</div>}
+          {summary.checking ? <p className={cx('muted', atoms.muted, dlg.text)}>미커밋 변경을 확인하는 중입니다…</p> : null}
+          {sessions === 'checking' ? <p className={cx('muted', atoms.muted, dlg.text)}>실행 중 세션을 확인하는 중입니다…</p> : null}
+          {dirtyText === null ? null : <div className={cx('warn', dlg.warn)}>{dirtyText}</div>}
+          {uncheckedText === null ? null : <div className={cx('warn', dlg.warn)}>{uncheckedText}</div>}
+          {sessionsText === null ? null : <div className={cx('warn', dlg.warn)}>{sessionsText}</div>}
         </div>
         <div id="dlg-gdel-error">
           {error === null ? null : (
-            <div className="warn" role="alert">
+            <div className={cx('warn', dlg.warn)} role="alert">
               {error}
             </div>
           )}
         </div>
       </div>
 
-      <div className="dlg-actions">
+      <div className={cx('dlg-actions', dlg.actions)}>
         <Button variant="ghost" size="sm" label="취소" data-initial-focus="" isDisabled={busy} onClick={props.onClose} />
         <Button
           variant="destructive"

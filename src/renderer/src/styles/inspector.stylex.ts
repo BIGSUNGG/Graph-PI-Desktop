@@ -1,5 +1,5 @@
 /**
- * 인스펙터(4탭) 스타일. 목업 mock.css 의 `.inspector`·`.sup-*`·`.goal-row`·`.list-row`·
+ * 인스펙터(4탭) 스타일. 목업의 `.inspector`·`.sup-*`·`.goal-row`·`.list-row`·
  * `.loop-card`·`.audit-*`·`.todo-*` 규칙을 옮긴 것이며, 색은 전부 Astryx 토큰이다.
  *
  * 마커 클래스(`insp-tabs`, `insp-head`, `g-obj`, `todo-panel`, `insp-body` 등)는 e2e 셀렉터라

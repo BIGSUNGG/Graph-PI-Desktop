@@ -14,6 +14,7 @@ import type { QuestionItem, QuestionRecord } from '../../../shared/contract/inde
 import { useApp } from '../state/hooks.ts';
 import { cx } from '../styles/cx.ts';
 import { readApi } from './MessageStream.tsx';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 /**
  * 목업 `.sup-question`(인스펙터 카드)·`.chat-question`(채팅·방 인라인 카드) 계열 규칙의 모양.
@@ -317,7 +318,7 @@ export function AnswerError(props: { recordId: string }): ReactElement | null {
   const errors = useSyncExternalStore(subscribeCardState, () => cardStateOf(props.recordId).errors);
   const message = Object.values(errors)[0] ?? null;
   return message === null ? null : (
-    <div className="status err" role="alert">
+    <div className={cx('status err', atoms.status, atoms.statusErr)} role="alert">
       {message}
     </div>
   );

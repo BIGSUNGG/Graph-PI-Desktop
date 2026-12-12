@@ -12,16 +12,19 @@ import type { ProjectDeletePreview } from '../../../shared/contract/bots.ts';
 import { useApp } from '../state/hooks.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { REQUEST_FAILED_MESSAGE, baseName, invokeApi } from './invoke.ts';
+import { pillClassName, pillDotClassName } from '../styles/pill.stylex.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 export const CHANGED_ALERT = '삭제 대상이 바뀌었습니다. 새 목록을 확인하고 이름을 다시 입력하세요.';
 export const PREVIEW_FAILED_PREFIX = '삭제 목록을 만들지 못했습니다: ';
 
 function Rows(props: { empty: string; rows: { key: string; node: ReactElement }[] }): ReactElement {
-  if (props.rows.length === 0) return <span className="muted">{props.empty}</span>;
+  if (props.rows.length === 0) return <span className={cx('muted', atoms.muted)}>{props.empty}</span>;
   return (
-    <div className="del-list">
+    <div className={cx('del-list', dlg.delList)}>
       {props.rows.map((row) => (
-        <div className="del-item" key={row.key}>
+        <div className={cx('del-item', dlg.delItem)} key={row.key}>
           {row.node}
         </div>
       ))}
@@ -39,20 +42,20 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
   const { preview } = props;
   return (
     <>
-      <p>
+      <p {...stylex.props(dlg.text)}>
         그룹 {preview.groups}개와 워크트리 {preview.worktrees}개가 Orca에서 함께 삭제되고 봇·허브·세션이 끝납니다.
       </p>
-      <div className="stats">
-        <span className="pill">
-          <span className="d" />
+      <div className={cx('stats', dlg.stats)}>
+        <span className={pillClassName()}>
+          <span className={pillDotClassName()} />
           그룹 {preview.groups}개
         </span>
-        <span className="pill">
-          <span className="d" />
+        <span className={pillClassName()}>
+          <span className={pillDotClassName()} />
           워크트리 {preview.worktrees}개
         </span>
-        <span className="pill running">
-          <span className="d" />
+        <span className={pillClassName('running')}>
+          <span className={pillDotClassName()} />
           실행 중 세션 {preview.runningSessions}개
         </span>
       </div>
@@ -65,11 +68,11 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           key: item.path,
           node: (
             <>
-              <span className="d dirty" />
+              <span className={cx('d dirty', dlg.delDot, dlg.delDotDirty)} />
               <b>{item.name}</b>
-              <span className="mono muted">{item.branch}</span>
-              <span className="pill dirty">
-                <span className="d" />
+              <span className={cx('mono muted', atoms.mono, atoms.muted)}>{item.branch}</span>
+              <span className={pillClassName('dirty')}>
+                <span className={pillDotClassName()} />
                 미커밋
               </span>
             </>
@@ -85,9 +88,9 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           key: `${item.repo}|${item.branch}`,
           node: (
             <>
-              <span className="d dirty" />
+              <span className={cx('d dirty', dlg.delDot, dlg.delDotDirty)} />
               <b>{item.repo}</b>
-              <span className="mono muted">{item.branch}</span>
+              <span className={cx('mono muted', atoms.mono, atoms.muted)}>{item.branch}</span>
             </>
           ),
         }))}
@@ -103,14 +106,14 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
               key: `${item.kind}|${item.path}`,
               node: (
                 <>
-                  <span className="d dirty" />
+                  <span className={cx('d dirty', dlg.delDot, dlg.delDotDirty)} />
                   <b>{item.name}</b>
-                  <span className="mono muted">{item.reason}</span>
+                  <span className={cx('mono muted', atoms.mono, atoms.muted)}>{item.reason}</span>
                 </>
               ),
             }))}
           />
-          <div className="warn">
+          <div className={cx('warn', dlg.warn)}>
             확인하지 못한 항목은 강제로 지우지 않습니다. 변경이 남아 있으면 그 단계에서 멈추고 <b>삭제 실패 · 다시 시도</b>로 보입니다.
           </div>
         </>
@@ -124,9 +127,9 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           key: `${item.kind}|${item.name}`,
           node: (
             <>
-              <span className="d" />
+              <span className={cx('d', dlg.delDot)} />
               <b>{item.name}</b>
-              <span className="mono muted">{item.kind === 'main-worktree' ? '메인 워크트리' : '현재 브랜치'}</span>
+              <span className={cx('mono muted', atoms.mono, atoms.muted)}>{item.kind === 'main-worktree' ? '메인 워크트리' : '현재 브랜치'}</span>
             </>
           ),
         }))}
@@ -140,21 +143,21 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           key: path,
           node: (
             <>
-              <span className="d" />
+              <span className={cx('d', dlg.delDot)} />
               <b>{baseName(path)}</b>
-              <span className="mono muted">{path}</span>
-              {ownerLabel(preview.keptOwners, path) === null ? null : <span className="muted">{ownerLabel(preview.keptOwners, path)}</span>}
+              <span className={cx('mono muted', atoms.mono, atoms.muted)}>{path}</span>
+              {ownerLabel(preview.keptOwners, path) === null ? null : <span className={cx('muted', atoms.muted)}>{ownerLabel(preview.keptOwners, path)}</span>}
             </>
           ),
         }))}
       />
       {preview.dirty.length === 0 ? null : (
-        <div className="warn">미커밋 변경이 있는 워크트리 {preview.dirty.length}개. 삭제하면 변경 내용이 사라집니다.</div>
+        <div className={cx('warn', dlg.warn)}>미커밋 변경이 있는 워크트리 {preview.dirty.length}개. 삭제하면 변경 내용이 사라집니다.</div>
       )}
       {preview.unmerged.length === 0 ? null : (
-        <div className="warn">병합되지 않은 브랜치 {preview.unmerged.length}개가 삭제됩니다. 변경 내용이 사라집니다.</div>
+        <div className={cx('warn', dlg.warn)}>병합되지 않은 브랜치 {preview.unmerged.length}개가 삭제됩니다. 변경 내용이 사라집니다.</div>
       )}
-      <div className="warn">
+      <div className={cx('warn', dlg.warn)}>
         이 삭제는 되돌릴 수 없습니다. 세션 기록(JSONL)·하네스 상태 파일·프로젝트 작업 폴더·워크트리 브랜치가 함께 지워집니다.
       </div>
     </>
@@ -231,10 +234,10 @@ export function ProjectDeleteDialog(props: {
   if (kept !== null) {
     return (
       <>
-        <div className="dlg-body">
-          <div className="warn" role="status" id="dlg-pdel-result">
+        <div className={cx('dlg-body', dlg.body)}>
+          <div className={cx('warn', dlg.warn)} role="status" id="dlg-pdel-result">
             {projectName} 프로젝트를 삭제했습니다. 앱이 만들지 않은 항목은 지우지 않고 남겼습니다:
-            <ul className="mono">
+            <ul className={cx('mono', atoms.mono)}>
               {kept.map((path) => (
                 <li key={path}>
                   {path}
@@ -244,7 +247,7 @@ export function ProjectDeleteDialog(props: {
             </ul>
           </div>
         </div>
-        <div className="dlg-actions">
+        <div className={cx('dlg-actions', dlg.actions)}>
           <Button ref={closeRef} variant="ghost" size="sm" label="닫기" onClick={props.onClose} />
         </div>
       </>
@@ -257,26 +260,26 @@ export function ProjectDeleteDialog(props: {
 
   return (
     <>
-      <div className="dlg-body">
+      <div className={cx('dlg-body', dlg.body)}>
         {changed ? (
-          <div className="warn" role="alert" id="dlg-pdel-changed">
+          <div className={cx('warn', dlg.warn)} role="alert" id="dlg-pdel-changed">
             {CHANGED_ALERT}
           </div>
         ) : null}
         {lastError === null || lastError === error ? null : (
-          <div className="warn" id="dlg-pdel-last">
+          <div className={cx('warn', dlg.warn)} id="dlg-pdel-last">
             {lastError} 남은 항목만 다시 지웁니다.
           </div>
         )}
-        <p>
+        <p {...stylex.props(dlg.text)}>
           <b>{name}</b> 프로젝트를 삭제할까요?
         </p>
         {previewError !== null ? (
-          <div className="warn" role="alert" id="dlg-pdel-preview-error">
+          <div className={cx('warn', dlg.warn)} role="alert" id="dlg-pdel-preview-error">
             {previewError}
           </div>
         ) : preview === null ? (
-          <p className="muted" role="status">
+          <p className={cx('muted', atoms.muted)} role="status">
             삭제 목록을 만드는 중…
           </p>
         ) : (
@@ -285,7 +288,7 @@ export function ProjectDeleteDialog(props: {
         <p className="hintx" id="dlg-pdel-recheck">
           삭제를 누르면 봇·허브·세션을 먼저 멈추고 목록을 다시 확인합니다.
         </p>
-        <div className="field">
+        <div className={cx('field', atoms.field)}>
           <TextInput
             id="dlg-pdel-name"
             label={`삭제하려면 프로젝트 이름 "${name}"을 입력하세요.`}
@@ -298,13 +301,13 @@ export function ProjectDeleteDialog(props: {
           />
         </div>
         {error === null ? null : (
-          <div className="warn" role="alert">
+          <div className={cx('warn', dlg.warn)} role="alert">
             {error}
           </div>
         )}
       </div>
 
-      <div className="dlg-actions">
+      <div className={cx('dlg-actions', dlg.actions)}>
         {/* 파괴 동작이므로 첫 포커스는 `취소` 에 둔다(DialogHost 의 focusInitial). */}
         <Button variant="ghost" size="sm" label="취소" data-initial-focus="" isDisabled={busy} onClick={props.onClose} />
         <Button

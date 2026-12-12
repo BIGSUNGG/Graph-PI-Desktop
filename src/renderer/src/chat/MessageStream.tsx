@@ -42,6 +42,7 @@ import {
 } from './live.ts';
 import { chatStyles } from './chat.stylex.ts';
 import { cx } from '../styles/cx.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 /** 한 번에 읽는 메시지 수 상한. task 계약(pi:messages 의 limit)을 그대로 쓴다. */
 const MESSAGE_LIMIT = 200;
@@ -308,26 +309,26 @@ export function MessageStream(props: {
   const renderBody = (): ReactElement => {
     if (sessionId === null)
       return (
-        <Text as="p" className="empty">
+        <Text as="p" className={cx('empty', atoms.empty)}>
           세션이 없습니다. 새 세션을 시작하세요.
         </Text>
       );
     if (phase === 'loading')
       return (
-        <Text as="p" className="empty">
+        <Text as="p" className={cx('empty', atoms.empty)}>
           메시지를 읽는 중입니다…
         </Text>
       );
     if (phase === 'failed')
       return (
-        <Text as="p" className="empty">
+        <Text as="p" className={cx('empty', atoms.empty)}>
           메시지를 읽지 못했습니다.
         </Text>
       );
     if (turns.length === 0) {
       // 에이전트 메시지만 있어도 빈 상태 문구를 넣지 않는다(받은·보낸 채팅에 동시에 보여야 한다).
       return agentMessages.length === 0 ? (
-        <Text as="p" className="empty">
+        <Text as="p" className={cx('empty', atoms.empty)}>
           저장된 메시지가 없습니다.
         </Text>
       ) : (
@@ -408,7 +409,7 @@ function TurnView(props: { turn: Turn; ids: TurnRowIds; latest: boolean }): Reac
       )}
       {turn.agent.length === 0 ? null : (
         <div
-          className={cx(`msg agent${props.latest ? ' is-new' : ''}`, chatStyles.msg, chatStyles.msgAgent)}
+          className={cx(`msg agent${props.latest ? ' is-new' : ''}`, chatStyles.msg, chatStyles.msgAgent, props.latest && chatStyles.msgNew)}
           data-row-id={props.ids.agent === null ? undefined : piRowId(props.ids.agent)}
         >
           {hasThink ? <ThinkBlock answers={answers} tools={tools} open={props.latest} at={stamp} /> : null}

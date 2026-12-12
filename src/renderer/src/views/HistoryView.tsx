@@ -19,6 +19,7 @@ import { shortModel } from '../board/layout.ts';
 import { onTablistKeyDown } from '../shell/tablist.ts';
 import { useApp, useDispatch } from '../state/hooks.ts';
 import { cx } from '../styles/cx.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 const LIST_LIMIT = 200;
 const HIT_LIMIT = 100;
@@ -27,6 +28,27 @@ const styles = stylex.create({
   history: { display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 980 },
   head: { display: 'flex', gap: 6, alignItems: 'center' },
   searchBox: { flex: 1, minWidth: 0 },
+  tablist: {
+    display: 'flex',
+    gap: 2,
+    padding: 2,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    borderRadius: 9,
+    backgroundColor: 'rgb(255 255 255 / 0.03)',
+  },
+  tab: {
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: colorVars['--color-text-secondary'],
+    borderRadius: 7,
+    paddingBlock: 4,
+    paddingInline: 10,
+    fontSize: '11.5px',
+    cursor: 'pointer',
+  },
+  tabActive: { backgroundColor: colorVars['--color-background-muted'], color: colorVars['--color-text-primary'] },
   list: { display: 'flex', flexDirection: 'column', gap: 6 },
   item: {
     borderWidth: 1,
@@ -35,6 +57,12 @@ const styles = stylex.create({
     borderRadius: 10,
     backgroundColor: colorVars['--color-background-card'],
     overflow: 'hidden',
+  },
+  rowIn: {
+    animationName: stylex.keyframes({ from: { opacity: 0, transform: 'translateY(-3px)' }, to: { opacity: 1, transform: 'none' } }),
+    animationDuration: '0.26s',
+    animationTimingFunction: 'ease-out',
+    animationFillMode: 'both',
   },
   row: {
     display: 'grid',
@@ -215,7 +243,7 @@ export function HistoryView(): ReactElement {
   const renderEntry = (entry: HistoryEntry): ReactElement => (
     <div key={entry.sessionId} className={cx('h-item', styles.item)}>
       <div
-        className={cx('h-row', styles.row)}
+        className={cx('h-row', styles.row, styles.rowIn)}
         role="button"
         tabIndex={0}
         onClick={() => {
@@ -246,7 +274,7 @@ export function HistoryView(): ReactElement {
   const renderHit = (hit: HistorySearchHit): ReactElement => (
     <div key={hit.messageId} className={cx('h-item', styles.item)}>
       <div
-        className={cx('h-row', styles.row)}
+        className={cx('h-row', styles.row, styles.rowIn)}
         role="button"
         tabIndex={0}
         onClick={() => {
@@ -322,7 +350,7 @@ export function HistoryView(): ReactElement {
           isDisabled={busy}
         />
         <div
-          className="tabs"
+          className={cx('tabs', styles.tablist)}
           role="tablist"
           aria-label="기간"
           onKeyDown={(event) => {
@@ -340,7 +368,7 @@ export function HistoryView(): ReactElement {
             aria-controls="history-panel"
             // roving tabindex: Tab 키는 선택된 탭에만 멈춘다.
             tabIndex={includeOlder ? -1 : 0}
-            className={includeOlder ? 'tab' : 'tab is-active'}
+            className={cx(includeOlder ? 'tab' : 'tab is-active', styles.tab, !includeOlder && styles.tabActive)}
             onClick={() => {
               setIncludeOlder(false);
             }}
@@ -355,7 +383,7 @@ export function HistoryView(): ReactElement {
             aria-selected={includeOlder}
             aria-controls="history-panel"
             tabIndex={includeOlder ? 0 : -1}
-            className={includeOlder ? 'tab is-active' : 'tab'}
+            className={cx(includeOlder ? 'tab is-active' : 'tab', styles.tab, includeOlder && styles.tabActive)}
             onClick={() => {
               setIncludeOlder(true);
             }}
@@ -377,10 +405,10 @@ export function HistoryView(): ReactElement {
       ) : null}
 
       {index.state === 'error' && index.error !== null ? (
-        <p className="muted">인덱스 오류: {index.error}</p>
+        <p className={cx('muted', atoms.muted)}>인덱스 오류: {index.error}</p>
       ) : null}
 
-      {error !== null ? <p className="muted">검색 오류: {error}</p> : null}
+      {error !== null ? <p className={cx('muted', atoms.muted)}>검색 오류: {error}</p> : null}
 
       {/* 기간 탭이 바꾸는 내용(목록·검색결과)을 담는 기존 요소가 패널이다. */}
       <div
@@ -391,10 +419,10 @@ export function HistoryView(): ReactElement {
       >
         {hits === null
           ? entries.length === 0
-            ? <p className="empty">조건에 맞는 세션이 없습니다.</p>
+            ? <p className={cx('empty', atoms.empty)}>조건에 맞는 세션이 없습니다.</p>
             : entries.map(renderEntry)
           : hits.length === 0
-            ? <p className="empty">검색 결과가 없습니다.</p>
+            ? <p className={cx('empty', atoms.empty)}>검색 결과가 없습니다.</p>
             : hits.map(renderHit)}
       </div>
     </div>

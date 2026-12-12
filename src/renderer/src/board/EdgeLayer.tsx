@@ -8,7 +8,7 @@ import type { BoardEdge, BoardEdgeKind } from './layout.ts';
 import { cx } from '../styles/cx.ts';
 import { boardStyles } from './board.stylex.ts';
 
-/** 세션 계보선은 `.sess-edge` 클래스가 색·굵기를 정한다(mock.css:183-185). */
+/** 세션 계보선은 `.sess-edge` 클래스가 색·굵기를 정한다. */
 const SESS_CLASS: Partial<Record<BoardEdgeKind, string>> = {
   'group-worktree': 'sess-edge is-hub',
   'parent-session': 'sess-edge',

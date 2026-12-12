@@ -11,6 +11,8 @@ import { useApp, useSessions } from '../state/hooks.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { openGroupDialog } from './DialogHost.tsx';
 import { REQUEST_FAILED_MESSAGE, invokeApi } from './invoke.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 export function GroupEditDialog(props: { groupId: string; onClose: () => void }): ReactElement {
   const { status } = useApp();
@@ -25,10 +27,10 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
   if (group === null) {
     return (
       <>
-        <div className="dlg-body">
-          <p className="muted">그룹을 찾을 수 없습니다.</p>
+        <div className={cx('dlg-body', dlg.body)}>
+          <p className={cx('muted', atoms.muted, dlg.text)}>그룹을 찾을 수 없습니다.</p>
         </div>
-        <div className="dlg-actions">
+        <div className={cx('dlg-actions', dlg.actions)}>
           <Button variant="ghost" size="sm" label="닫기" onClick={props.onClose} />
         </div>
       </>
@@ -54,7 +56,7 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
 
   return (
     <>
-      <div className="dlg-body">
+      <div className={cx('dlg-body', dlg.body)}>
         <TextInput
           id="dlg-gedit"
           label="그룹 이름"
@@ -79,15 +81,15 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
             setNote(value);
           }}
         />
-        <p className="muted">{hub === undefined ? '허브 세션이 없습니다.' : `허브 세션: ${hub.title}`}</p>
+        <p className={cx('muted', atoms.muted, dlg.text)}>{hub === undefined ? '허브 세션이 없습니다.' : `허브 세션: ${hub.title}`}</p>
         {saveError === null ? null : (
-          <div className="warn" role="alert">
+          <div className={cx('warn', dlg.warn)} role="alert">
             {saveError}
           </div>
         )}
       </div>
 
-      <div className="dlg-actions">
+      <div className={cx('dlg-actions', dlg.actions)}>
         <Button
           variant="destructive"
           size="sm"

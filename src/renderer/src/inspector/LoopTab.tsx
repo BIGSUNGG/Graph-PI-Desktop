@@ -5,7 +5,7 @@
  *   `measureCmd` 가 없는 Loop 는 "Audit 승인이 종료 조건" 이라고 표에 명시한다.
  * 수용기준 52: 상한이 남은 Loop 는 "계속 진행 중" 섹션에 남는다.
  *
- * 표는 mock.css 에 표 클래스가 없어 인라인으로 주던 것을 `insp.table/th/td` 로 옮겼다(색은 토큰).
+ * 표는 목업에 표 클래스가 없어 인라인으로 주던 것을 `insp.table/th/td` 로 옮겼다(색은 토큰).
  */
 import type { ReactElement } from 'react';
 import * as stylex from '@stylexjs/stylex';
@@ -13,6 +13,9 @@ import type { HarnessSnapshot, LoopRecord, LoopStatus } from '../../../shared/co
 import { clockOf } from '../board/layout.ts';
 import { insp } from '../styles/inspector.stylex.ts';
 import { LOOP_STATUS_LABELS, loopRows, type LoopRow } from '../state/selectors.ts';
+import { pillClassName, pillDotClassName } from '../styles/pill.stylex.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 export type LoopTabProps = {
   harness: HarnessSnapshot | null;
@@ -22,7 +25,7 @@ export type LoopTabProps = {
   auditRejected?: boolean;
 };
 
-/** 목업 `loopTabHTML` 의 `.loop-card.paused`/`.stopped` 테두리(mock.css:255-256). */
+/** 목업 `loopTabHTML` 의 `.loop-card.paused`/`.stopped` 테두리. */
 function cardTone(status: LoopStatus): stylex.StyleXStyles | null {
   if (status === 'paused') return insp.loopPaused;
   if (status === 'stopped') return insp.loopStopped;
@@ -68,8 +71,8 @@ function LoopTable(props: { rows: readonly LoopRow[] }): ReactElement {
           <tr key={row.id} data-loop-id={row.id} data-loop-audit-only={row.auditOnly ? 'true' : 'false'}>
             <td {...stylex.props(insp.td)}>{row.target}</td>
             <td {...stylex.props(insp.td)}>
-              <span className={`pill ${statusPillClass(row.status)}`}>
-                <span className="d" />
+              <span className={pillClassName(statusPillClass(row.status))}>
+                <span className={pillDotClassName()} />
                 {row.statusLabel}
               </span>
             </td>
@@ -171,8 +174,8 @@ export function LoopTab(props: LoopTabProps): ReactElement {
               <span {...stylex.props(insp.lpTarget)}>
                 {loop.target === '' ? '측정값 없음 · Audit 판정' : loop.target}
               </span>
-              <span className={`pill ${statusPillClass(loop.status)}`}>
-                <span className="d" />
+              <span className={pillClassName(statusPillClass(loop.status))}>
+                <span className={pillDotClassName()} />
                 {LOOP_STATUS_LABELS[loop.status]}
               </span>
             </div>
@@ -183,14 +186,14 @@ export function LoopTab(props: LoopTabProps): ReactElement {
               {loop.iteration}/{loop.maxIterations} 회차 · 현재 {valueText(loop.currentValue)} · 최고{' '}
               {valueText(loop.bestValue)}
               <br />
-              <span className="mono">{loop.measureCmd === '' ? 'measureCmd 없음' : loop.measureCmd}</span>
+              <span className={cx('mono', atoms.mono)}>{loop.measureCmd === '' ? 'measureCmd 없음' : loop.measureCmd}</span>
               <br />
               마지막 측정 {loop.measuredAt === null ? '—' : clockOf(loop.measuredAt)}
             </div>
             {failed ? (
               <div {...stylex.props(insp.gate, insp.gateWait)}>
                 측정 실패 · exit {loop.measureExitCode}
-                {stderr === '' ? ' · stderr 없음' : <span className="mono"> · {stderr}</span>}
+                {stderr === '' ? ' · stderr 없음' : <span className={cx('mono', atoms.mono)}> · {stderr}</span>}
               </div>
             ) : null}
             {loop.history.length === 0 ? null : (

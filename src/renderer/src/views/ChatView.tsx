@@ -17,6 +17,7 @@ import { selectedProjectId } from '../state/projects.ts';
 import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 import { chatStyles } from '../chat/chat.stylex.ts';
 import { cx } from '../styles/cx.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 export function ChatView(): ReactElement {
   const { selection, sessionsByGroup, settings, status, chatRoom } = useApp();
@@ -97,7 +98,7 @@ export function ChatView(): ReactElement {
         <div className="chat-list" role="group" aria-label="세션 목록">
           <RoomListItem active={showRoom} projectName={projectName} pending={pending} onSelect={actions.openRoom} />
           {sessions.length === 0 ? (
-            <div className="hint">세션이 없습니다. 사이드바에서 새 세션을 시작하세요.</div>
+            <div className={cx('hint', atoms.hint)}>세션이 없습니다. 사이드바에서 새 세션을 시작하세요.</div>
           ) : (
             <SessionList sessions={sessions} selectedId={selectedId} />
           )}

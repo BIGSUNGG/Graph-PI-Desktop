@@ -53,6 +53,7 @@ const GOAL_STATUS_LABELS: Record<GoalStatus, string> = {
 
 // 순수 파생 함수는 JSX 모듈 밖에 둔다(렌더러 셀렉터 테스트가 node 에서 로드한다).
 import { listDisplayState, validChildGoals } from '../state/list-state.ts';
+import { pillClassName, pillDotClassName } from '../styles/pill.stylex.ts';
 
 /** 차단 사유. 계약에 `blockedBy` 필드가 없어 유효 하위 Goal 에서 파생한다. */
 function blockedReason(item: ListItemRecord, goals: readonly GoalRecord[]): string | null {
@@ -155,8 +156,8 @@ export function ListTab(props: ListTabProps): ReactElement {
             data-attention={display === 'blocked' ? 'true' : 'false'}
           >
             <div {...stylex.props(insp.gTop)}>
-              <span className={`pill ${displayPillClass(display)}`}>
-                <span className="d" />
+              <span className={pillClassName(displayPillClass(display))}>
+                <span className={pillDotClassName()} />
                 {DISPLAY_LABELS[display]}
               </span>
               <span className={cx('g-obj', insp.gObj)}>{item.title}</span>

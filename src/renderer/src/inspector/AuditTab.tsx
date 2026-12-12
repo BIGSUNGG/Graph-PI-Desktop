@@ -16,6 +16,8 @@ import type {
   HarnessSnapshot,
 } from '../../../shared/contract/index.ts';
 import { insp } from '../styles/inspector.stylex.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 /** 통합 감사 gate 한 행(파생값). `goal-accept` 체크리스트로 그린다. */
 export type GateRow = {
@@ -174,7 +176,7 @@ export function AuditTab(props: AuditTabProps): ReactElement {
   return (
     <>
       <div {...stylex.props(insp.ro)}>읽기 전용 · 소스 수정 불가 · 테스트·측정만 실행</div>
-      <div className="hint">{scopeLine}</div>
+      <div className={cx('hint', atoms.hint)}>{scopeLine}</div>
       {renderGate(scope, props.gate)}
       {scope === 'session' ? null : renderIntegrated(scope, props.audits)}
       {props.audits.length === 0 ? <div {...stylex.props(insp.supEmpty)}>{emptyTextFor(scope)}</div> : null}

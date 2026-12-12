@@ -12,6 +12,17 @@ import type { ReactElement } from 'react';
 import { layout } from '../styles/layout.stylex.ts';
 
 const styles = stylex.create({
+  reset: {
+    paddingBlock: 2,
+    paddingInline: 6,
+    borderWidth: 0,
+    borderRadius: radiusVars['--radius-element'],
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    cursor: 'pointer',
+    opacity: { default: 1, ':disabled': 0.45 },
+  },
   bar: {
     position: 'absolute',
     insetInlineEnd: layout.floatingInset,
@@ -52,7 +63,14 @@ export function ZoomBar({
       <fieldset {...stylex.props(styles.bar)} className="board-zoom" aria-label="보드 배율">
         <span className="board-zoom-pct">{pct}%</span>
         <span aria-hidden="true">·</span>
-        <button type="button" className="btn ghost" aria-label="원래 크기" disabled={!canReset} onClick={onReset}>
+        <button
+          type="button"
+          className="btn ghost"
+          {...stylex.props(styles.reset)}
+          aria-label="원래 크기"
+          disabled={!canReset}
+          onClick={onReset}
+        >
           원래 크기
         </button>
       </fieldset>

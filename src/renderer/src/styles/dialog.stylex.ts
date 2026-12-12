@@ -1,7 +1,7 @@
 import * as stylex from '@stylexjs/stylex';
 
 /**
- * 대화상자 틀(`DialogHost`)과 검색형 선택(`ComboSelect`) 스타일. 목업 `mock.css` 의
+ * 대화상자 틀(`DialogHost`)과 검색형 선택(`ComboSelect`) 스타일. 목업의
  * `.backdrop`·`.dialog`·`.combo*` 규칙을 Astryx 토큰으로 옮긴 것이다.
  * #dialog·.dialog·aria 속성 같은 e2e 계약은 컴포넌트가 클래스로 계속 붙인다.
  */
@@ -83,6 +83,88 @@ export const dlg = stylex.create({
     fontSize: 10,
     color: 'var(--color-text-disabled)',
   },
+  text: { margin: '0 0 12px', fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 },
+  body: { display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 16 },
+  actions: { display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 14 },
+  form: { display: 'flex', flexDirection: 'column', gap: 10 },
+  errTxt: { fontSize: 10, color: 'var(--color-text-error)' },
+  cardTitle: {
+    margin: '0 0 8px',
+    fontSize: 11,
+    fontWeight: 600,
+    color: 'var(--color-text-secondary)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.06em',
+  },
+  wizard: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 160px',
+    gap: 10,
+    alignItems: 'start',
+    '@media (max-width: 760px)': { gridTemplateColumns: '1fr' },
+  },
+  card: { padding: 0 },
+  panel: {
+    padding: 12,
+    border: '1px solid var(--color-border)',
+    borderRadius: 12,
+    backgroundColor: 'var(--color-background-card)',
+    boxShadow: 'var(--shadow-low)',
+    overflow: 'auto',
+  },
+  panelTitle: {
+    margin: '0 0 8px',
+    fontSize: 10,
+    fontWeight: 600,
+    color: 'var(--color-text-disabled)',
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase',
+  },
+  kv: {
+    display: 'grid',
+    gridTemplateColumns: '78px minmax(0, 1fr)',
+    gap: '6px 10px',
+    margin: '14px 0 0',
+    fontSize: 11.5,
+  },
+  kvDt: { color: 'var(--color-text-disabled)' },
+  kvDd: { margin: 0, color: 'var(--color-text-primary)' },
+  hintx: { margin: '8px 0 0', fontSize: 10.5, color: 'var(--color-text-disabled)', lineHeight: 1.55 },
+  warn: {
+    padding: '8px 10px',
+    border: `1px solid ${tint('var(--color-warning)', 30)}`,
+    borderRadius: 8,
+    backgroundColor: tint('var(--color-warning)', 12),
+    color: `color-mix(in srgb, var(--color-warning) 45%, var(--color-text-primary))`,
+    fontSize: 11.5,
+  },
+  delList: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 5,
+    padding: '9px 10px',
+    border: `1px solid ${tint('var(--color-border)', 100)}`,
+    borderRadius: 9,
+    backgroundColor: tint('var(--color-text-primary)', 3),
+  },
+  delItem: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, flexWrap: 'wrap' },
+  stats: { display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0' },
+  grid2: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, '@media (max-width: 760px)': { gridTemplateColumns: '1fr' } },
+  dlgList: { display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 180, overflow: 'auto' },
+  dlgRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    padding: '6px 8px',
+    border: '1px solid var(--color-border)',
+    borderRadius: 8,
+    fontSize: 11,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  delDot: { width: 6, height: 6, borderRadius: '50%', flexShrink: 0, backgroundColor: 'var(--color-text-disabled)' },
+  delDotDirty: { backgroundColor: 'var(--color-warning)' },
+  dialogActions: { display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 14 },
+  label: { fontSize: 10.5, color: 'var(--color-text-disabled)' },
   combo: {
     position: 'relative',
     minWidth: 0,

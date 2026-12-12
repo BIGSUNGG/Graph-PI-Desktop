@@ -29,12 +29,14 @@ import { refMenuKeyAction } from './refMenuKeys.ts';
 
 /**
  * 목업 `.composer`·`#ref-menu`·`.ref-item`·`.hint`·`.status`
- * (mock/index.html:995-1025, styles/mock.css 같은 이름 규칙) 의 모양을 StyleX 로 옮긴 값.
+ * (mock/index.html:995-1025 의 같은 이름 규칙) 의 모양을 StyleX 로 옮긴 값.
  * 표식 클래스(`composer`·`ref-item`·`status`·`pill failed`·`btn primary`)는 e2e 선택자라 그대로 둔다.
  */
 const styles = stylex.create({
   form: {
     position: 'relative',
+    width: '100%',
+    alignSelf: 'stretch',
     paddingBlock: '10px',
     paddingInline: spacingVars['--spacing-3'],
     backgroundColor: colorVars['--color-background-card'],
@@ -84,9 +86,20 @@ const styles = stylex.create({
   itemTitle: { fontSize: '10.5px' },
   itemDetail: { fontSize: '9px', color: colorVars['--color-text-secondary'] },
   textarea: {
+    width: '100%',
+    boxSizing: 'border-box',
+    font: 'inherit',
+    fontSize: '12.5px',
+    color: colorVars['--color-text-primary'],
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-control'],
+    borderRadius: 8,
+    paddingBlock: 6,
+    paddingInline: 9,
+    outline: 'none',
     resize: 'none',
     minHeight: '46px',
-    fontSize: '12.5px',
     backgroundColor: colorVars['--color-overlay-hover'],
   },
   hint: {

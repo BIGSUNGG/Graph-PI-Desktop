@@ -1,5 +1,5 @@
 /**
- * 사이드바 스타일. P12a 에서 `mock.css` 의 사이드바 규칙을 옮겼다.
+ * 사이드바 스타일. P12a 에서 목업의 사이드바 규칙을 옮겼다.
  * 표식 클래스(`sidebar`, `wt-row`, `wt-sess-row`, `grp-head` 등)는 e2e·코드 계약이라 그대로 두고 스타일만 여기서 준다.
  */
 import * as stylex from '@stylexjs/stylex';
@@ -205,6 +205,13 @@ export const sidebarStyles = stylex.create({
     ...transition,
     ':hover': { backgroundColor: colorVars['--color-neutral'], color: colorVars['--color-text-primary'] },
   },
+  sessionAttn: {
+    outlineWidth: 1,
+    outlineStyle: 'solid',
+    outlineColor: `color-mix(in srgb, ${colorVars['--color-warning']} 50%, transparent)`,
+    outlineOffset: 1,
+    borderRadius: 7,
+  },
   sessionRowSelected: { backgroundColor: colorVars['--color-neutral'], color: colorVars['--color-text-primary'] },
   sessionDot: { flexShrink: 0, width: 5, height: 5, borderRadius: '50%', backgroundColor: colorVars['--color-text-disabled'] },
   sessionName: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -272,6 +279,7 @@ export const sidebarStyles = stylex.create({
     top: spacingVars['--spacing-1-5'],
     insetInlineEnd: spacingVars['--spacing-2'],
     zIndex: 1,
-    opacity: 0,
   },
+  deleteButtonShown: { opacity: 1 },
+  deleteButtonHidden: { opacity: 0 },
 });

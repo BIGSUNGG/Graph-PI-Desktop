@@ -14,6 +14,8 @@ import { botPill } from '../state/projects.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { openProjectDialog } from './DialogHost.tsx';
 import { REQUEST_FAILED_MESSAGE, baseName, invokeApi } from './invoke.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
 
 export const NAME_EMPTY_MESSAGE = '프로젝트 이름을 입력하세요.';
 export const REPOS_EMPTY_CREATE_MESSAGE = '저장소를 하나 이상 추가하세요.';
@@ -34,20 +36,20 @@ function RepoList(props: {
 }): ReactElement {
   return (
     <>
-      <h3 className="card-h">저장소 {props.repos.length}개</h3>
+      <h3 className={cx('card-h', dlg.cardTitle)}>저장소 {props.repos.length}개</h3>
       {props.repos.length === 0 ? (
-        <span className="muted">추가한 저장소가 없습니다.</span>
+        <span className={cx('muted', atoms.muted)}>추가한 저장소가 없습니다.</span>
       ) : (
-        <div className="del-list" role="list" aria-label="프로젝트 저장소">
+        <div className={cx('del-list', dlg.delList)} role="list" aria-label="프로젝트 저장소">
           {props.repos.map((path) => {
             const used = props.usage.get(path) ?? 0;
             const unknown = props.usageError !== null && props.saved.has(path);
             return (
-              <div className="del-item" role="listitem" key={path} data-repo={path}>
+              <div className={cx('del-item', dlg.delItem)} role="listitem" key={path} data-repo={path}>
                 <b>{baseName(path)}</b>
-                <span className="mono muted">{path}</span>
-                {used > 0 ? <span className="muted">{usedNote(used)}</span> : null}
-                {unknown ? <span className="muted">{props.usageError}</span> : null}
+                <span className={cx('mono muted', atoms.mono, atoms.muted)}>{path}</span>
+                {used > 0 ? <span className={cx('muted', atoms.muted)}>{usedNote(used)}</span> : null}
+                {unknown ? <span className={cx('muted', atoms.muted)}>{props.usageError}</span> : null}
                 <Button
                   variant="secondary"
                   size="sm"
@@ -110,13 +112,13 @@ export function ProjectDialog(props: Props): ReactElement {
   if (editing && project === null) {
     return (
       <>
-        <div className="dlg-body">
-          <p className="muted">프로젝트를 찾을 수 없습니다.</p>
+        <div className={cx('dlg-body', dlg.body)}>
+          <p className={cx('muted', atoms.muted, dlg.text)}>프로젝트를 찾을 수 없습니다.</p>
         </div>
-        <div className="dlg-actions">
-          <button className="btn ghost" type="button" onClick={props.onClose}>
+        <div className={cx('dlg-actions', dlg.actions)}>
+          <Button className="btn ghost" variant="ghost" size="sm" label="닫기" onClick={props.onClose}>
             닫기
-          </button>
+          </Button>
         </div>
       </>
     );
@@ -184,8 +186,8 @@ export function ProjectDialog(props: Props): ReactElement {
   const previewFolder = `${folderRoot ?? '<작업 폴더 루트>'}\\${slugify(name.trim()) || '<슬러그>'}`;
 
   const form = (
-    <div className="form">
-      <div className="field">
+    <div className={cx('form', dlg.form)}>
+      <div className={cx('field', atoms.field)}>
         <TextInput
           id="dlg-pname"
           label="프로젝트 이름"
@@ -201,13 +203,13 @@ export function ProjectDialog(props: Props): ReactElement {
           }}
         />
         {nameError === null ? null : (
-          <span className="err-txt" role="alert">
+          <span className={cx('err-txt', dlg.errTxt)} role="alert">
             {nameError}
           </span>
         )}
       </div>
-      <div className="field">
-        <label className="lbl" htmlFor="dlg-prepo">
+      <div className={cx('field', atoms.field)}>
+        <label className={cx('lbl', dlg.label)} htmlFor="dlg-prepo">
           저장소 경로
         </label>
         <div {...stylex.props(dlg.addRow)}>
@@ -240,7 +242,7 @@ export function ProjectDialog(props: Props): ReactElement {
           />
         </div>
         {repoError === null ? null : (
-          <span className="err-txt" role="alert">
+          <span className={cx('err-txt', dlg.errTxt)} role="alert">
             {repoError}
           </span>
         )}
@@ -256,7 +258,7 @@ export function ProjectDialog(props: Props): ReactElement {
         }}
       />
       {listError === null ? null : (
-        <span className="err-txt" role="alert">
+        <span className={cx('err-txt', dlg.errTxt)} role="alert">
           {listError}
         </span>
       )}
@@ -265,48 +267,48 @@ export function ProjectDialog(props: Props): ReactElement {
 
   return (
     <>
-      <div className="dlg-body">
+      <div className={cx('dlg-body', dlg.body)}>
         {editing && project !== null ? (
           <>
             {form}
-            <dl className="kv">
-              <dt>작업 폴더</dt>
-              <dd className="mono">{project.folder}</dd>
-              <dt>봇</dt>
-              <dd>{botPill(project).label}</dd>
+            <dl className={cx('kv', dlg.kv)}>
+              <dt className={cx('', dlg.kvDt)}>작업 폴더</dt>
+              <dd className={cx('mono', atoms.mono)}>{project.folder}</dd>
+              <dt className={cx('', dlg.kvDt)}>봇</dt>
+              <dd className={cx('', dlg.kvDd)}>{botPill(project).label}</dd>
             </dl>
-            <p className="hintx">이름을 바꿔도 작업 폴더와 봇은 그대로입니다.</p>
+            <p className={cx('hintx', dlg.hintx)}>이름을 바꿔도 작업 폴더와 봇은 그대로입니다.</p>
           </>
         ) : (
-          <div className="wizard">
-            <section className="card">
-              <h3 className="card-h">프로젝트 정보</h3>
+          <div className={cx('wizard', dlg.wizard)}>
+            <section className={cx('card', dlg.card)}>
+              <h3 className={cx('card-h', dlg.cardTitle)}>프로젝트 정보</h3>
               {form}
             </section>
-            <aside className="panel" aria-label="미리보기">
-              <h3>미리보기</h3>
-              <dl className="kv">
-                <dt>작업 폴더</dt>
-                <dd className="mono" id="dlg-pfolder">
+            <aside className={cx('panel', dlg.panel)} aria-label="미리보기">
+              <h3 className={cx('', dlg.panelTitle)}>미리보기</h3>
+              <dl className={cx('kv', dlg.kv)}>
+                <dt className={cx('', dlg.kvDt)}>작업 폴더</dt>
+                <dd className={cx('mono', atoms.mono)} id="dlg-pfolder">
                   {previewFolder}
                 </dd>
-                <dt>저장소</dt>
-                <dd>{repos.length}개</dd>
-                <dt>시작 상태</dt>
-                <dd>봇 1개</dd>
+                <dt className={cx('', dlg.kvDt)}>저장소</dt>
+                <dd className={cx('', dlg.kvDd)}>{repos.length}개</dd>
+                <dt className={cx('', dlg.kvDt)}>시작 상태</dt>
+                <dd className={cx('', dlg.kvDd)}>봇 1개</dd>
               </dl>
-              <p className="hintx">저장소는 하나씩 추가합니다. 1개 이상 필요합니다. 만들면 봇이 바로 시작합니다.</p>
+              <p className={cx('hintx', dlg.hintx)}>저장소는 하나씩 추가합니다. 1개 이상 필요합니다. 만들면 봇이 바로 시작합니다.</p>
             </aside>
           </div>
         )}
         {formError === null ? null : (
-          <div className="warn" role="alert" id="dlg-pform-error">
+          <div className={cx('warn', dlg.warn)} role="alert" id="dlg-pform-error">
             {formError}
           </div>
         )}
       </div>
 
-      <div className="dlg-actions">
+      <div className={cx('dlg-actions', dlg.actions)}>
         {editing && project !== null ? (
           <Button
             variant="destructive"

@@ -9,6 +9,10 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
 import { REQUEST_FAILED_MESSAGE, invokeApi } from './invoke.ts';
 import { readWorktreeChanges, type ChangesState } from './worktree-changes.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
+import { cx } from '../styles/cx.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
+import * as stylex from '@stylexjs/stylex';
 
 export function DeleteWorktreeDialog(props: {
   worktreeId: string;
@@ -73,43 +77,43 @@ export function DeleteWorktreeDialog(props: {
 
   return (
     <>
-      <div className="dlg-body">
+      <div className={cx('dlg-body', dlg.body)}>
         {worktree === null ? (
-          <p className="muted">삭제할 워크트리를 찾지 못했습니다. 보드나 사이드바에서 다시 선택하세요.</p>
+          <p className={cx('muted', atoms.muted, dlg.text)}>삭제할 워크트리를 찾지 못했습니다. 보드나 사이드바에서 다시 선택하세요.</p>
         ) : (
           <>
-            <p>
+            <p {...stylex.props(dlg.text)}>
               <b>{worktree.name}</b> 워크트리를 삭제합니다. 이 동작은 되돌릴 수 없습니다.
             </p>
-            <p className="muted">
+            <p className={cx('muted', atoms.muted, dlg.text)}>
               {worktree.repo} · {worktree.branch}
             </p>
             <div role="status">
               {changes === 'checking' ? (
-                <p className="muted">미커밋 변경을 확인하는 중입니다…</p>
+                <p className={cx('muted', atoms.muted, dlg.text)}>미커밋 변경을 확인하는 중입니다…</p>
               ) : changes.kind === 'dirty' ? (
-                <div className="warn">
+                <div className={cx('warn', dlg.warn)}>
                   미커밋 변경이 있습니다. 이 상태에서는 삭제가 거부될 수 있으니 먼저 커밋하거나 정리하세요.
                 </div>
               ) : changes.kind === 'unchecked' ? (
-                <div className="warn">
+                <div className={cx('warn', dlg.warn)}>
                   미커밋 변경을 확인하지 못했습니다({changes.reason}). 변경이 있으면 삭제가 거부될 수 있습니다.
                 </div>
               ) : null}
             </div>
-            <div className="warn">
+            <div className={cx('warn', dlg.warn)}>
               Orca 목록에서도 삭제됩니다. 세션 기록은 히스토리에 남습니다.
             </div>
           </>
         )}
         {error === null ? null : (
-          <div className="warn" role="alert">
+          <div className={cx('warn', dlg.warn)} role="alert">
             {error}
           </div>
         )}
       </div>
 
-      <div className="dlg-actions">
+      <div className={cx('dlg-actions', dlg.actions)}>
         {/* 파괴 동작이므로 첫 포커스를 `취소` 에 명시한다(DOM 순서에 기대지 않는다 — DialogHost 의 focusInitial). */}
         {/* e2e 가 `.dialog .btn.ghost` 로 고르므로 표식 클래스는 유지한다(wiki3-plan §4). */}
         <Button

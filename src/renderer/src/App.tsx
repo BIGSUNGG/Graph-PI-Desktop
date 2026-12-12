@@ -3,7 +3,7 @@
  * 레일 상단 헤더(`.titlebar`) → `.workspace`(좌측 레일 + main) → 보드(그래프 + 오른쪽 인스펙터).
  *
  * - 화면 전환은 목업처럼 좌측 레일 내비로 옮겼다(Sidebar 안 `ViewSwitch`).
- * - 인스펙터는 목업처럼 보드 그리드의 오른쪽 고정 폭 열이다(`.board` 2열, mock.css:145).
+ * - 인스펙터는 목업처럼 보드 그리드의 오른쪽 고정 폭 열이다(`.board` 2열).
  *   예전 하단 리사이즈 패널과 `settings.inspectorHeight` 는 더 이상 쓰지 않는다(계약 필드는 유지).
  * 채팅·오케스트레이션·히스토리 본문은 각 view 파일이 맡는다.
  */
@@ -224,7 +224,7 @@ function BoardChat(): ReactElement | null {
   if (session === undefined) return null;
   return (
     <div className={cx('board-chat', boardStyles.boardChat)}>
-      <InlineChat session={session} worktrees={worktrees} />
+      <InlineChat session={session} worktrees={worktrees} variant="board" />
     </div>
   );
 }

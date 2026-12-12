@@ -13,6 +13,7 @@ import { isExternalSession, lineageDepth } from '../state/selectors.ts';
 import { QuestionBadge } from '../shell/Sidebar.tsx';
 import { chatStyles } from './chat.stylex.ts';
 import { cx } from '../styles/cx.ts';
+import { atoms } from '../styles/atoms.stylex.ts';
 
 /** 계보 깊이만큼 왼쪽을 들여쓴다(수용기준 7). 기존 10px + 12px/단계 값. */
 function indentStyle(depth: number): { paddingLeft: number } {
@@ -49,7 +50,7 @@ export function RoomListItem(props: {
         <span className={cx('chat-name', chatStyles.itemName)}>전체</span>
         <QuestionBadge count={props.pending} />
       </button>
-      <div className="hint">{props.projectName ?? '프로젝트 없음'}</div>
+      <div className={cx('hint', atoms.hint)}>{props.projectName ?? '프로젝트 없음'}</div>
     </div>
   );
 }
@@ -84,7 +85,7 @@ export function SessionList(props: { sessions: PiSession[]; selectedId: string |
               ) : null}
               {session.isAudit ? <span className={cx('audit-badge', chatStyles.auditBadge)}>AUDIT</span> : null}
             </button>
-            <div className="hint">
+            <div className={cx('hint', atoms.hint)}>
               {shortModel(session.model)} ·{' '}
               {session.pendingLaunch ? '시작 중' : clockOf(session.lastActivityAt)} · {tokenK(session.usage)} tok
             </div>

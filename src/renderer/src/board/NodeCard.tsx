@@ -5,7 +5,7 @@
  * 수용기준 13: 카드마다 Goal·List·Loop·Audit 슬롯 점 4개를 항상 그리고, 문제가 있으면
  * `data-attention="true"` 와 문제 슬롯 테두리로 강조한다(차단 > 질문대기 > 거부 > 진행).
  * 수용기준 22: pending 질문이 있으면 카드에 `?` 를 붙이고 `data-question="true"` 를 준다.
- * 색은 목업 SVG 와 같은 값(mock.css 토큰 --red/--amber/--green)만 쓴다.
+ * 색은 목업 SVG 와 같은 값(목업 토큰 --red/--amber/--green)만 쓴다.
  */
 import type { ReactElement } from 'react';
 import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
@@ -168,7 +168,7 @@ export function NodeCard(props: { node: BoardNode }): ReactElement {
 
 /**
  * 그룹 경계 박스. 목업 렌더(mock/_evidence/mock-board.png)의 점선 박스 + 그룹 제목 줄을 옮겼다.
- * 점선·글자 색은 클래스(`.board-group-*`)가 정하고 값은 mock.css 끝에만 추가했다.
+ * 점선·글자 색은 클래스(`.board-group-*`)가 정한다.
  * 클릭 대상이 아니므로 `.node` 를 붙이지 않는다(보드 위임 선택과 섞이지 않게).
  */
 function GroupBox(props: { node: BoardGroupNode }): ReactElement {
@@ -328,7 +328,7 @@ function SessionCard(props: { node: BoardSessionNode }): ReactElement {
       data-external={external ? 'true' : 'false'}
     >
       <title>{attentionTitle(session, attention)}</title>
-      {/* 목업 렌더처럼 각 세션 줄을 밝은 테두리 카드로 감싼다(mock.css 끝 `.board-session-card`). */}
+      {/* 목업 렌더처럼 각 세션 줄을 밝은 테두리 카드로 감싼다(`.board-session-card`). */}
       <rect
         className={cx('board-session-card', boardStyles.sessionCard, selected && boardStyles.sessionCardSel)}
         x={node.columnX + 6}

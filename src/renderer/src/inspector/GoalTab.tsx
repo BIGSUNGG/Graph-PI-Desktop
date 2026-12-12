@@ -23,6 +23,7 @@ import { clockOf } from '../board/layout.ts';
 import { cx } from '../styles/cx.ts';
 import { insp } from '../styles/inspector.stylex.ts';
 import { gateRowTone, verdictLabel, type GateRow } from './AuditTab.tsx';
+import { pillClassName, pillDotClassName } from '../styles/pill.stylex.ts';
 
 /** 허브 집계(하위 Goal 수·승인·중단·차단 항목). 목업 `goalTabHTML` 의 `agg` 줄. */
 export type GoalAggregate = {
@@ -88,7 +89,7 @@ function auditProblem(verdict: AuditVerdict | null): Exclude<AuditVerdict, 'appr
   return null;
 }
 
-/** 완료 조건 체크 표시 색. 목업 `goalTabHTML` 의 ""/no/unknown(`.goal-accept li.no`/`.unknown`, mock.css:239-243). */
+/** 완료 조건 체크 표시 색. 목업 `goalTabHTML` 의 ""/no/unknown(`.goal-accept li.no`/`.unknown`). */
 function criterionClass(result: CriterionResult | null, passed: boolean): stylex.StyleXStyles | null {
   if (result === null) return passed ? null : insp.acceptUnknown;
   if (result.result === 'pass') return null;
@@ -177,8 +178,8 @@ export function GoalTab(props: GoalTabProps): ReactElement {
   return (
     <div {...stylex.props(insp.card)} data-goal-status={goal.status} data-audit-verdict={verdict ?? 'none'}>
       <div {...stylex.props(insp.gTop)}>
-        <span className={`pill ${pillClass(goal.status)}`}>
-          <span className="d" />
+        <span className={pillClassName(pillClass(goal.status))}>
+          <span className={pillDotClassName()} />
           {STATUS_LABELS[goal.status]}
         </span>
         <span className={cx('g-obj', insp.gObj)}>{goal.objective}</span>
