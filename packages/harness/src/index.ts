@@ -6,3 +6,5 @@ export * from './records.ts';
 export * from './store.ts';
 export * from './state/index.ts';
 export * from './policy/index.ts';
+export * from './wiki/page.ts';
+export * from './wiki/store.ts';
