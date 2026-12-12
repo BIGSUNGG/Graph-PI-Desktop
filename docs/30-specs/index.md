@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-06
+updated: 2026-12-12
 tags: []
 ---
 
@@ -17,6 +17,7 @@ tags: []
 | [[30-specs/SPEC-hub-orchestration]] | active | 허브 자율 관리·프리셋·Goal/List/Loop/Audit·TODO/대화/질문·채팅 @참조 |
 | [[30-specs/SPEC-mvp-acceptance]] | active | 두 SPEC 완료 조건을 합친 MVP 판정표 64행 |
 | [[30-specs/SPEC-bots]] | active | 프로젝트(저장소 묶음)·봇·`전체` 방·프로젝트 대화상자·역할별 모델: 결정표 1~38(봇·허브 도구 제한 확장, 삭제 확인 재검사, 삭제 시 남겨 둘 항목 포함), 흐름, 오류, 완료 조건 |
+| [[30-specs/SPEC-llm-wiki]] | active | 프로젝트 위키의 페이지 형식·CLI 7명령·쓰기 권한(작성자 목록+가드)·stale 계산·지식 요청(KR)·동기화와 오류 정책 |
 
 ## 작성 규칙
 
