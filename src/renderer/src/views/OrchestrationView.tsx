@@ -3,9 +3,99 @@
  * 목업 `renderOrch`(mock/index.html:2111-2155) 구조를 따르되 쓰기 버튼은 두지 않는다.
  * 스냅샷은 store(`state.orca`)가 `orca:snapshot` 호출과 `evt:push` 로 이미 채운 값을 쓴다.
  */
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { OrcaTask, OrcaWorker } from '../../../shared/contract/index.ts';
 import { useApp } from '../state/hooks.ts';
+import { cx } from '../styles/cx.ts';
+
+const styles = stylex.create({
+  orch: { display: 'flex', flexDirection: 'column', gap: 10, height: '100%' },
+  head: { display: 'flex', alignItems: 'center', gap: 8 },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: '1.25fr 1fr 1.1fr',
+    gap: 10,
+    flex: 1,
+    minHeight: 0,
+  },
+  task: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 9,
+    paddingBlock: 8,
+    paddingInline: 9,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    borderRadius: 9,
+    backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 3%, transparent)',
+    marginBottom: 6,
+  },
+  taskBlocked: {
+    opacity: 0.9,
+    borderColor: 'color-mix(in srgb, var(--color-text-warning) 30%, transparent)',
+  },
+  taskDone: { opacity: 0.7 },
+  tMain: { minWidth: 0 },
+  tTitle: { fontSize: 12 },
+  deps: { marginTop: 3, fontSize: 10, color: colorVars['--color-text-disabled'] },
+  worker: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    paddingBlock: 8,
+    paddingInline: 9,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    borderRadius: 9,
+    backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 3%, transparent)',
+    marginBottom: 6,
+    cursor: 'pointer',
+    fontSize: 11.5,
+    transitionProperty: 'background-color, border-color',
+    transitionDuration: '.12s',
+    ':hover': { backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 6%, transparent)' },
+  },
+  wMeta: {
+    marginLeft: 'auto',
+    display: 'flex',
+    gap: 6,
+    alignItems: 'center',
+    fontSize: 10,
+    color: colorVars['--color-text-disabled'],
+  },
+  gate: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    paddingBlock: 6,
+    paddingInline: 9,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    borderRadius: 8,
+    fontSize: 11.5,
+    marginBottom: 5,
+  },
+  progressRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    fontSize: 10.5,
+    color: colorVars['--color-text-disabled'],
+    marginBottom: 8,
+  },
+  track: {
+    flex: 1,
+    height: 4,
+    borderRadius: 999,
+    backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 8%, transparent)',
+    overflow: 'hidden',
+  },
+});
 
 /** task 상태 → `.pill` 변형(목업 :2136). queued 는 상태색 없이 기본 pill 이다. */
 const TASK_PILL: Record<OrcaTask['state'], string> = {
@@ -58,8 +148,8 @@ export function OrchestrationView(): ReactElement {
   const percent = runTasks.length === 0 ? 0 : Math.round((doneCount / runTasks.length) * 100);
 
   return (
-    <div className="orch">
-      <div className="orch-head">
+    <div className={cx('orch', styles.orch)}>
+      <div className={cx('orch-head', styles.head)}>
         <select
           aria-label="실행 선택"
           value={run === null ? '' : run.id}
@@ -83,32 +173,39 @@ export function OrchestrationView(): ReactElement {
         {orca.stale ? <span className="pill idle">지난 값</span> : null}
       </div>
 
-      <div className="orch-grid">
+      <div {...stylex.props(styles.grid)}>
         <section className="panel" aria-label="Task">
           <h3>Task</h3>
           {runTasks.length === 0 ? (
             <p className="empty">{run === null ? '실행 없음' : 'Task 없음'}</p>
           ) : (
             <>
-              <div className="progress-row">
+              <div className={cx('progress-row', styles.progressRow)}>
                 <span>
                   완료 {doneCount}/{runTasks.length}
                 </span>
-                <div className="track">
+                <div className={cx('track', styles.track)}>
                   <i style={{ width: `${percent}%` }} />
                 </div>
               </div>
               {runTasks.map((task) => (
-                <div key={task.id} className={`task ${task.state}`}>
+                <div
+                  key={task.id}
+                  {...stylex.props(
+                    styles.task,
+                    task.state === 'blocked' && styles.taskBlocked,
+                    task.state === 'done' && styles.taskDone,
+                  )}
+                >
                   <span className={pillClass(TASK_PILL[task.state])}>
                     <span className="d" />
                     {task.state}
                   </span>
-                  <div className="t-main">
-                    <div className="t-title">
+                  <div {...stylex.props(styles.tMain)}>
+                    <div {...stylex.props(styles.tTitle)}>
                       {task.id} · {task.title}
                     </div>
-                    <div className="deps">
+                    <div {...stylex.props(styles.deps)}>
                       {(task.dependsOn ?? []).length === 0
                         ? 'deps 없음'
                         : `deps ${(task.dependsOn ?? []).join(', ')}`}
@@ -126,11 +223,11 @@ export function OrchestrationView(): ReactElement {
             <p className="empty">{run === null ? '실행 없음' : 'Worker 없음'}</p>
           ) : (
             runWorkers.map((worker) => (
-              <div key={worker.id} className="worker">
+              <div key={worker.id} className={cx('worker', styles.worker)}>
                 <span>
                   {worker.id} · {worker.taskId}
                 </span>
-                <span className="w-meta">
+                <span {...stylex.props(styles.wMeta)}>
                   <span className="pill">{worker.host}</span>
                   {worker.attention ? <span className="pill attention">주의</span> : null}
                   <span className="pill">{worker.terminalState}</span>
@@ -150,7 +247,7 @@ export function OrchestrationView(): ReactElement {
             <p className="empty">{run === null ? '실행 없음' : 'Gate 없음'}</p>
           ) : (
             runGates.map((gate) => (
-              <div key={gate.id} className="gate">
+              <div key={gate.id} className={cx('gate', styles.gate)}>
                 {gate.state === 'passed' ? (
                   <svg className="chk" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M3 8.5 6.5 12 13 4.5" />

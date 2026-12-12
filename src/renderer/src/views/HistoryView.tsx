@@ -3,6 +3,9 @@
  * 목업 `renderHistory`·`runSearch`(mock/index.html:2158-2222) 의 화면 구조를 따르되,
  * 목업의 가짜 `setInterval` 진행률 대신 store 의 `state.index`(푸시 `index`)를 그대로 쓴다.
  */
+import { Button, TextInput } from '@astryxdesign/core';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useEffect, useState, type ReactElement } from 'react';
 import type {
   GraphPiApi,
@@ -15,9 +18,77 @@ import type {
 import { shortModel } from '../board/layout.ts';
 import { onTablistKeyDown } from '../shell/tablist.ts';
 import { useApp, useDispatch } from '../state/hooks.ts';
+import { cx } from '../styles/cx.ts';
 
 const LIST_LIMIT = 200;
 const HIT_LIMIT = 100;
+
+const styles = stylex.create({
+  history: { display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 980 },
+  head: { display: 'flex', gap: 6, alignItems: 'center' },
+  searchBox: { flex: 1, minWidth: 0 },
+  list: { display: 'flex', flexDirection: 'column', gap: 6 },
+  item: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    borderRadius: 10,
+    backgroundColor: colorVars['--color-background-card'],
+    overflow: 'hidden',
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '1fr auto',
+    gap: 10,
+    paddingBlock: 10,
+    paddingInline: 12,
+    cursor: 'pointer',
+    transitionProperty: 'background-color',
+    transitionDuration: '.12s',
+    ':hover': { backgroundColor: colorVars['--color-background-muted'] },
+  },
+  title: { fontSize: 12.5 },
+  meta: { marginTop: 3, fontSize: 10.5, color: colorVars['--color-text-disabled'] },
+  side: { display: 'flex', alignItems: 'center', gap: 8 },
+  tok: { fontSize: 10.5, color: colorVars['--color-text-disabled'], whiteSpace: 'nowrap' },
+  kind: { color: colorVars['--color-text-disabled'], fontSize: 10 },
+  kindUser: { color: colorVars['--color-text-info'] },
+  kindAssistant: { color: colorVars['--color-text-success'] },
+  kindTool: { color: colorVars['--color-text-warning'] },
+  hit: {
+    backgroundColor: 'color-mix(in srgb, var(--color-text-warning) 25%, transparent)',
+    color: colorVars['--color-text-warning'],
+    borderRadius: 3,
+    paddingInline: 2,
+  },
+  indexBar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    fontSize: 11,
+    color: colorVars['--color-text-secondary'],
+  },
+  bar: {
+    flex: 1,
+    height: 4,
+    borderRadius: 999,
+    backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 8%, transparent)',
+    overflow: 'hidden',
+  },
+  barFill: {
+    display: 'block',
+    height: '100%',
+    backgroundColor: colorVars['--color-text-info'],
+    transitionProperty: 'width',
+    transitionDuration: '.18s',
+  },
+});
+
+const KIND_STYLE = {
+  user: styles.kindUser,
+  assistant: styles.kindAssistant,
+  tool: styles.kindTool,
+} as const;
 
 /** 기간 탭 순서(표시 순서와 같다). tablist 키보드 이동과 roving tabindex 가 이 순서를 쓴다. */
 const PERIOD_IDS = ['recent', 'all'] as const;
@@ -142,9 +213,9 @@ export function HistoryView(): ReactElement {
   };
 
   const renderEntry = (entry: HistoryEntry): ReactElement => (
-    <div key={entry.sessionId} className="h-item">
+    <div key={entry.sessionId} className={cx('h-item', styles.item)}>
       <div
-        className="h-row"
+        className={cx('h-row', styles.row)}
         role="button"
         tabIndex={0}
         onClick={() => {
@@ -158,24 +229,24 @@ export function HistoryView(): ReactElement {
         }}
       >
         <div>
-          <div className="h-title">{entry.title}</div>
-          <div className="h-meta">
+          <div {...stylex.props(styles.title)}>{entry.title}</div>
+          <div {...stylex.props(styles.meta)}>
             {entry.worktreeName === null ? '그룹 폴더' : entry.worktreeName} · {shortModel(entry.model)} ·{' '}
             {stampOf(entry.startedAt)}–{stampOf(entry.lastActivityAt)}
             {entry.inWindow ? null : ' · 30일 이전'}
           </div>
         </div>
-        <div className="h-side">
-          <span className="h-tok">{entry.messageCount.toLocaleString()} msg</span>
+        <div {...stylex.props(styles.side)}>
+          <span {...stylex.props(styles.tok)}>{entry.messageCount.toLocaleString()} msg</span>
         </div>
       </div>
     </div>
   );
 
   const renderHit = (hit: HistorySearchHit): ReactElement => (
-    <div key={hit.messageId} className="h-item">
+    <div key={hit.messageId} className={cx('h-item', styles.item)}>
       <div
-        className="h-row"
+        className={cx('h-row', styles.row)}
         role="button"
         tabIndex={0}
         onClick={() => {
@@ -189,14 +260,17 @@ export function HistoryView(): ReactElement {
         }}
       >
         <div>
-          <div className="h-title">{titles.get(hit.sessionId) ?? hit.sessionId}</div>
-          <div className="h-meta">
-            <span className={`h-kind ${hit.role}`}>{ROLE_LABEL[hit.role] ?? hit.role}</span> · {stampOf(hit.at)}
+          <div {...stylex.props(styles.title)}>{titles.get(hit.sessionId) ?? hit.sessionId}</div>
+          <div {...stylex.props(styles.meta)}>
+            <span className={cx('h-kind', styles.kind, KIND_STYLE[hit.role as keyof typeof KIND_STYLE])}>
+              {ROLE_LABEL[hit.role] ?? hit.role}
+            </span>{' '}
+            · {stampOf(hit.at)}
           </div>
-          <div className="h-meta">
+          <div {...stylex.props(styles.meta)}>
             {snippetParts(hit.snippet).map((part, partIndex) =>
               part.hit ? (
-                <span key={partIndex} className="hit">
+                <span key={partIndex}  {...stylex.props(styles.hit)}>
                   {part.text}
                 </span>
               ) : (
@@ -205,8 +279,8 @@ export function HistoryView(): ReactElement {
             )}
           </div>
         </div>
-        <div className="h-side">
-          <span className="h-tok">score {hit.score.toFixed(2)}</span>
+        <div {...stylex.props(styles.side)}>
+          <span {...stylex.props(styles.tok)}>score {hit.score.toFixed(2)}</span>
         </div>
       </div>
     </div>
@@ -216,21 +290,23 @@ export function HistoryView(): ReactElement {
   const ratioPercent = Math.round((index.ratio ?? 0) * 100);
 
   return (
-    <div className="history">
+    <div className={cx('history', styles.history)}>
       <form
-        className="history-head"
+         {...stylex.props(styles.head)}
         onSubmit={(event) => {
           event.preventDefault();
           void runSearch(query);
         }}
       >
-        <input
+        <TextInput
           id="history-search"
-          aria-label="히스토리 검색"
-          placeholder="세션 제목·본문 검색"
+          label="히스토리 검색"
+          isLabelHidden
+          size="sm"
           value={query}
-          onChange={(event) => {
-            const next = event.target.value;
+          placeholder="세션 제목·본문 검색"
+          containerXstyle={styles.searchBox}
+          onChange={(next) => {
             setQuery(next);
             if (next.trim() === '') {
               setHits(null);
@@ -238,9 +314,13 @@ export function HistoryView(): ReactElement {
             }
           }}
         />
-        <button className="btn" type="submit" disabled={busy}>
-          {busy ? '검색 중…' : '검색'}
-        </button>
+        <Button
+          variant="secondary"
+          size="sm"
+          type="submit"
+          label={busy ? '검색 중…' : '검색'}
+          isDisabled={busy}
+        />
         <div
           className="tabs"
           role="tablist"
@@ -286,9 +366,9 @@ export function HistoryView(): ReactElement {
       </form>
 
       {indexing ? (
-        <div className="indexbar">
-          <div className="bar">
-            <i style={{ width: `${ratioPercent}%` }} />
+        <div {...stylex.props(styles.indexBar)}>
+          <div className={cx('bar', styles.bar)}>
+            <i {...stylex.props(styles.barFill)} style={{ width: `${ratioPercent}%` }} />
           </div>
           <span>
             색인 중 {ratioPercent}% · {index.indexedSessions}/{index.totalSessions} 세션
@@ -304,7 +384,7 @@ export function HistoryView(): ReactElement {
 
       {/* 기간 탭이 바꾸는 내용(목록·검색결과)을 담는 기존 요소가 패널이다. */}
       <div
-        className="history-list"
+        className={cx('history-list', styles.list)}
         id="history-panel"
         role="tabpanel"
         aria-labelledby={includeOlder ? 'history-tab-all' : 'history-tab-recent'}

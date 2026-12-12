@@ -275,58 +275,19 @@
   .status.ok{color:var(--green)} .status.err{color:var(--red)}
 
   /* ---------- orchestration ---------- */
-  .orch{display:flex;flex-direction:column;gap:10px;height:100%}
-  .orch-head{display:flex;align-items:center;gap:8px}
   .orch-head select{width:auto;min-width:280px}
   .readonly{color:#9fe8c8;border-color:rgb(16 185 129 / .35);background:rgb(16 185 129 / .12)}
-  .orch-grid{display:grid;grid-template-columns:1.25fr 1fr 1.1fr;gap:10px;flex:1;min-height:0}
   .panel{border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--shadow-sm);padding:12px;overflow:auto}
   .panel h3{margin:0 0 8px;font-size:10px;font-weight:600;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
   .panel h3.mt{margin-top:14px}
-  .task{display:flex;align-items:flex-start;gap:9px;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:rgb(255 255 255 / .03);margin-bottom:6px}
-  .task .t-main{min-width:0}
-  .task .t-title{font-size:12px}
-  .task .deps{margin-top:3px;font-size:10px;color:var(--dim)}
-  .task.blocked{opacity:.9;border-color:rgb(212 163 0 / .3)}
-  .task.done{opacity:.7}
-  .worker{display:flex;align-items:center;gap:8px;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:rgb(255 255 255 / .03);margin-bottom:6px;cursor:pointer;font-size:11.5px;transition:background .12s ease,border-color .12s ease}
-  .worker:hover{background:rgb(255 255 255 / .06)}
-  .worker.is-active{border-color:rgb(81 162 255 / .4);background:rgb(81 162 255 / .08)}
-  .worker .w-meta{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:10px;color:var(--dim)}
   .attention{color:#ffb3b4;border-color:rgb(255 101 104 / .35);background:rgb(255 101 104 / .12)}
   pre.out{margin:0;padding:10px;border:1px solid var(--line);border-radius:9px;background:#111;color:var(--muted);font:11px/1.6 'SF Mono',SFMono-Regular,ui-monospace,'Cascadia Code',Consolas,monospace;white-space:pre-wrap;min-height:150px}
-  .gate{display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:11.5px;margin-bottom:5px}
 
   /* ---------- history ---------- */
-  .history{display:flex;flex-direction:column;gap:10px;max-width:980px}
-  .history-head{display:flex;gap:6px;align-items:center}
-  .history-head input{flex:1;height:30px}
   .tabs{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:9px;background:rgb(255 255 255 / .03)}
   .tab{border:0;background:transparent;color:var(--muted);border-radius:7px;padding:4px 10px;font-size:11.5px;cursor:pointer;transition:background .12s ease}
   .tab:hover{background:rgb(255 255 255 / .06);color:var(--text)}
   .tab.is-active{background:var(--panel-2);color:var(--text)}
-  .indexbar{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--muted)}
-  .indexbar .bar{flex:1;height:4px;border-radius:999px;background:rgb(255 255 255 / .08);overflow:hidden}
-  .indexbar .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .18s ease}
-  .history-list{display:flex;flex-direction:column;gap:6px}
-  .h-item{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
-  .h-row{display:grid;grid-template-columns:1fr auto;gap:10px;padding:10px 12px;cursor:pointer;transition:background .12s ease}
-  .h-row:hover{background:#1c1c1c}
-  .h-side{display:flex;align-items:center;gap:8px}
-  .h-toggle{width:22px;height:22px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);font-size:11px;line-height:1;cursor:pointer;padding:0}
-  .h-toggle:hover{border-color:rgb(255 255 255 / .22);color:var(--text)}
-  .h-detail{border-top:1px solid var(--line);padding:9px 12px 11px;max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:6px}
-  .h-ev{display:grid;grid-template-columns:36px 54px minmax(0,1fr);gap:8px;font-size:11px;line-height:1.55}
-  .h-at{color:var(--dim);font-size:10px;font-variant-numeric:tabular-nums}
-  .h-kind{color:var(--dim);font-size:10px}
-  .h-kind.user{color:var(--accent)}
-  .h-kind.assistant{color:var(--green)}
-  .h-kind.tool{color:var(--amber)}
-  .h-text{color:var(--muted);white-space:pre-wrap;word-break:break-word}
-  .h-row .h-title{font-size:12.5px}
-  .h-row .h-meta{margin-top:3px;font-size:10.5px;color:var(--dim)}
-  .h-row .h-tok{font-size:10.5px;color:var(--dim);white-space:nowrap}
-  .hit{background:rgb(212 163 0 / .25);color:#f6e2b4;border-radius:3px;padding:0 2px}
 
   /* ---------- dialog / toast (Orca floating surface) ---------- */
   /* 배경 페이드인은 키프레임과 한 곳에 둔다(stylex 키프레임이 타입에서 막혀 남긴 규칙). */
@@ -442,8 +403,6 @@
   .msg.is-new .body{animation:msg-flash .9s ease-out both}
 
   /* 오케스트레이션: 진행률 / 워커 상태 점 / 게이트 체크 */
-  .progress-row{display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--dim);margin-bottom:8px}
-  .progress-row .track{flex:1;height:4px;border-radius:999px;background:rgb(255 255 255 / .08);overflow:hidden}
   .progress-row .track i{display:block;height:100%;background:var(--accent);border-radius:999px;animation:bar-in .7s ease-out both}
   .worker .pill.running .d{animation:soft-pulse 1.4s ease-in-out infinite}
   .gate .chk{width:13px;height:13px;flex:0 0 auto;stroke:var(--green);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:16;animation:chk-draw .6s ease-out both}
@@ -455,7 +414,6 @@
   .history-list .h-row:nth-child(4){animation-delay:.12s}
   .history-list .h-row:nth-child(5){animation-delay:.16s}
   .history-list .h-row:nth-child(6){animation-delay:.2s}
-  .h-row.skel{height:52px;border-style:dashed;background:linear-gradient(90deg,#ffffff08 0%,#ffffff18 45%,#ffffff08 85%);background-size:260px 100%;animation:shimmer 1.2s linear infinite}
 
   /* 화면 전환 · 토스트 · 다이얼로그 */
   .view:not(.hidden){animation:view-in .22s ease-out both}
@@ -466,7 +424,6 @@
     .msg.is-new .body,.msg.typing .body i,.progress-row .track i,.worker .pill .d,.gate .chk,
     .h-row,.view,.toast,.backdrop,.dialog{animation:none !important}
     .wt-col:hover .wt-card{transform:none}
-    .h-row.skel{background:#ffffff0d}
   }
 
   /* ---------- 보드 그룹 경계 · 세션 카드 (mock/index.html 보드 SVG 에 없는 목업 렌더 요소) ----------
