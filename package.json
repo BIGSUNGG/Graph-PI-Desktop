@@ -25,6 +25,7 @@
     "smoke:resume": "node scripts/smoke-resume.mjs",
     "scenario:audit-order": "node scripts/scenario-audit-order.mjs",
     "scenario:bots": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-bots.mjs",
+    "scenario:wiki": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-wiki.mjs",
     "check:scenario-project": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-scenario-project.mjs"
   },
   "dependencies": {
