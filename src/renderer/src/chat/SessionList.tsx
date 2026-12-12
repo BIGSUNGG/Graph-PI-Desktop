@@ -3,12 +3,18 @@
  * 좌측 칸이 212px 라서(mock/index.html:342) 제목 줄 아래에 모델·마지막 활동·토큰 합계를 한 줄 더 둔다.
  * 목록 맨 위 `전체` 는 예전 Bots 화면 — 프로젝트 방을 본다(결정 2·3).
  */
+import * as stylex from '@stylexjs/stylex';
 import type { ReactElement } from 'react';
 import type { PiSession } from '../../../shared/contract/index.ts';
 import { clockOf, shortModel, tokenK } from '../board/layout.ts';
 import { useDispatch, useVisibleWorktrees } from '../state/hooks.ts';
 import { isExternalSession, lineageDepth } from '../state/selectors.ts';
 import { QuestionBadge } from '../shell/Sidebar.tsx';
+
+/** 계보 깊이만큼 왼쪽을 들여쓴다(수용기준 7). 기존 10px + 12px/단계 값을 그대로 StyleX 로 옮겼다. */
+const styles = stylex.create({
+  indent: (depth: number) => ({ paddingLeft: 10 + 12 * depth }),
+});
 
 /**
  * `전체` 한 줄. 방을 보고 있으면 이 항목이 선택된 것이다(`is-active` + `aria-current`).
@@ -48,14 +54,15 @@ export function SessionList(props: { sessions: PiSession[]; selectedId: string |
     <>
       {props.sessions.map((session) => {
         const active = props.selectedId !== null && props.selectedId === session.id;
+        const indent = stylex.props(styles.indent(depth.get(session.id) ?? 0));
         return (
           <div key={session.id}>
             <button
               type="button"
-              className={`chat-item ${session.state}${active ? ' is-active' : ''}`}
+              {...indent}
+              className={`chat-item ${session.state}${active ? ' is-active' : ''}${indent.className === undefined ? '' : ` ${indent.className}`}`}
               title={session.title}
               data-depth={String(depth.get(session.id) ?? 0)}
-              style={{ paddingLeft: 10 + 12 * (depth.get(session.id) ?? 0) }}
               onClick={() => {
                 actions.select({ kind: 'session', sessionId: session.id });
               }}

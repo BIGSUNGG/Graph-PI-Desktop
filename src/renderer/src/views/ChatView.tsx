@@ -3,6 +3,7 @@
  * 메시지·전송·질문 응답은 chat/* 컴포넌트가 맡고, 여기서는 선택과 재조회 트리거만 관리한다.
  * `전체` 는 예전 Bots 화면이다(결정 1·5). 세션을 고르면 세션 대화, `전체` 를 고르면 프로젝트 방을 보여 준다.
  */
+import { Badge, Text } from '@astryxdesign/core';
 import { useEffect, useState, type ReactElement } from 'react';
 import { clockOf, shortModel } from '../board/layout.ts';
 import { Composer } from '../chat/Composer.tsx';
@@ -48,16 +49,20 @@ export function ChatView(): ReactElement {
   });
   useEffect(() => {
     setLastShown((previous) => {
-      const next =
-        resolvedId !== null
-          ? { groupId, sessionId: resolvedId }
-          : keepShownSession({
-              sameGroup: previous.groupId === groupId,
-              sessionsKnown,
-              sessionCount: sessions.length,
-            })
-            ? previous
-            : { groupId, sessionId: null };
+      const nextShown = (): { groupId: string | null; sessionId: string | null } => {
+        if (resolvedId !== null) return { groupId, sessionId: resolvedId };
+        if (
+          keepShownSession({
+            sameGroup: previous.groupId === groupId,
+            sessionsKnown,
+            sessionCount: sessions.length,
+          })
+        ) {
+          return previous;
+        }
+        return { groupId, sessionId: null };
+      };
+      const next = nextShown();
       // 값이 같으면 같은 객체를 돌려줘 다시 그리지 않는다.
       if (previous.groupId === next.groupId && previous.sessionId === next.sessionId) return previous;
       return next;
@@ -82,8 +87,12 @@ export function ChatView(): ReactElement {
     <div className="chat">
       {/* 목업 구조: .chat-side(목록 패널) + .chat-main(mock/index.html:643-656). */}
       <div className="chat-side">
-        <div className="side-head">세션</div>
-        <div className="chat-list" aria-label="세션 목록">
+        <div className="side-head">
+          <Text type="label" color="secondary">
+            세션
+          </Text>
+        </div>
+        <div className="chat-list" role="group" aria-label="세션 목록">
           <RoomListItem active={showRoom} projectName={projectName} pending={pending} onSelect={actions.openRoom} />
           {sessions.length === 0 ? (
             <div className="hint">세션이 없습니다. 사이드바에서 새 세션을 시작하세요.</div>
@@ -97,17 +106,25 @@ export function ChatView(): ReactElement {
       ) : (
         <div className="chat-main">
           <div className="chat-head">
-            <span className="who">{current === null ? '세션 없음' : current.title}</span>
+            <span className="who">
+              <Text type="body" weight="semibold">
+                {current === null ? '세션 없음' : current.title}
+              </Text>
+            </span>
             {current === null ? null : (
-              <span className={`pill ${current.state}`}>
-                <span className="d" />
-                {SESSION_STATE_LABEL[current.state]}
-              </span>
+              <Badge
+                className={`pill ${current.state}`}
+                variant={stateVariant(current.state)}
+                label={SESSION_STATE_LABEL[current.state]}
+                icon={<span className="d" />}
+              />
             )}
             <span className="meta">
-              {current === null
-                ? ''
-                : `${shortModel(current.model)} · ${clockOf(current.startedAt)}–${clockOf(current.lastActivityAt)} · ${String(current.usage.input + current.usage.output)} tok`}
+              <Text type="supporting">
+                {current === null
+                  ? ''
+                  : `${shortModel(current.model)} · ${clockOf(current.startedAt)}–${clockOf(current.lastActivityAt)} · ${String(current.usage.input + current.usage.output)} tok`}
+              </Text>
             </span>
           </div>
           <MessageStream
@@ -126,4 +143,11 @@ export function ChatView(): ReactElement {
       )}
     </div>
   );
+}
+
+function stateVariant(state: keyof typeof SESSION_STATE_LABEL): 'warning' | 'success' | 'neutral' | 'error' {
+  if (state === 'running') return 'warning';
+  if (state === 'done') return 'success';
+  if (state === 'failed') return 'error';
+  return 'neutral';
 }

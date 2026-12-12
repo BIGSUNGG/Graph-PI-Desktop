@@ -3,6 +3,7 @@
  * (mock/index.html:2030-2083) 을 JSX 로 옮겼다.
  * 메시지는 `pi:messages` 로 읽고, 세션 파일 경고는 로그 위 1줄로 표시한다(acceptance 21행).
  */
+import { Text } from '@astryxdesign/core';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type {
   AgentMessageRecord,
@@ -302,12 +303,33 @@ export function MessageStream(props: {
   const agentRowIds = uniqueRowKeys(agentMessages.map((message) => message.id));
 
   const renderBody = (): ReactElement => {
-    if (sessionId === null) return <p className="empty">세션이 없습니다. 새 세션을 시작하세요.</p>;
-    if (phase === 'loading') return <p className="empty">메시지를 읽는 중입니다…</p>;
-    if (phase === 'failed') return <p className="empty">메시지를 읽지 못했습니다.</p>;
+    if (sessionId === null)
+      return (
+        <Text as="p" className="empty">
+          세션이 없습니다. 새 세션을 시작하세요.
+        </Text>
+      );
+    if (phase === 'loading')
+      return (
+        <Text as="p" className="empty">
+          메시지를 읽는 중입니다…
+        </Text>
+      );
+    if (phase === 'failed')
+      return (
+        <Text as="p" className="empty">
+          메시지를 읽지 못했습니다.
+        </Text>
+      );
     if (turns.length === 0) {
       // 에이전트 메시지만 있어도 빈 상태 문구를 넣지 않는다(받은·보낸 채팅에 동시에 보여야 한다).
-      return agentMessages.length === 0 ? <p className="empty">저장된 메시지가 없습니다.</p> : <></>;
+      return agentMessages.length === 0 ? (
+        <Text as="p" className="empty">
+          저장된 메시지가 없습니다.
+        </Text>
+      ) : (
+        <></>
+      );
     }
     return (
       <>
