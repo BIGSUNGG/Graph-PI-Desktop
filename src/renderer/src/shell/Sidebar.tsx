@@ -33,8 +33,11 @@ import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 import { SlotBadges } from '../state/slot-badges.tsx';
 import { DIALOG_EVENT, openDialog, openGroupDialog, openProjectDialog } from '../dialogs/DialogHost.tsx';
 import { buildProjectTree, projectFlag, type ProjectTreeNode } from '../state/project-tree.ts';
+import * as stylex from '@stylexjs/stylex';
 import { selectedProjectId } from '../state/projects.ts';
+import { cx } from '../styles/cx.ts';
 import { HISTORY_SEARCH_ID, shouldOpenHistorySearch, summarizeTarget } from './shortcuts.ts';
+import { sidebarStyles as s } from './sidebar.stylex.ts';
 import { ViewSwitch } from './ViewSwitch.tsx';
 
 /** 워크트리 점 색은 소속 세션 상태 집계에서 나온다(mock/index.html:1065-1067). */
@@ -84,36 +87,38 @@ export function Sidebar(): ReactElement {
     const selected = selection.kind === 'worktree' && selection.worktreeId === worktree.id;
     const dot = worktreeDot(rows);
     return (
-      <div className="wt-item" key={worktree.id}>
+      <div className={cx('wt-item', s.worktreeItem)} key={worktree.id}>
         {/* UX-08: 행에 실제 펼침·접힘이 없으므로 aria-expanded 를 두지 않는다(선택은 aria-current). */}
         <button
-          className={selected ? 'wt-row is-sel' : 'wt-row'}
+          className={cx(selected ? 'wt-row is-sel' : 'wt-row', s.worktreeRow, selected && s.worktreeRowSelected)}
           type="button"
           aria-current={selected ? 'true' : undefined}
           onClick={() => {
             actions.select({ kind: 'worktree', worktreeId: worktree.id });
           }}
         >
-          <span className={`d ${dot}`} />
+          <span className={cx(`d ${dot}`, s.worktreeDot, dot === 'running' && s.dotRunning, dot === 'done' && s.dotDone, dot === 'failed' && s.dotFailed)} />
           {/* 세션이 없는 워크트리는 집계 상태가 없다(worktreeDot 은 'done' 을 돌려준다) — 문구도 붙이지 않는다. */}
           {rows.length === 0 ? null : (
             <span className="visually-hidden">{SESSION_STATE_LABEL[dot]}</span>
           )}
-          <span className="wt-name">
+          <span className={cx('wt-name', s.worktreeName)}>
             {worktree.repo} · {worktree.branch}
           </span>
-          {worktree.dirty ? <span className="wt-dirty">미커밋</span> : null}
+          {worktree.dirty ? <span className={cx('wt-dirty', s.worktreeDirty)}>미커밋</span> : null}
           {/* UX-08: 장식 글자는 이름에 넣지 않는다(화면은 그대로). */}
-          <span className="wt-chev" aria-hidden="true">
+          <span className={cx('wt-chev', s.worktreeChevron)} aria-hidden="true">
             ▾
           </span>
         </button>
         <IconButton
           className="wt-del"
+          xstyle={s.deleteButton}
           label={`${worktree.repo} · ${worktree.branch} 워크트리 삭제`}
           icon={<span aria-hidden="true">×</span>}
           variant="ghost"
-          size="sm"
+          size="sm"
+
           onClick={() => {
             // 삭제는 반드시 확인 다이얼로그를 거친다(SPEC G2, graph-pi-ade 198).
             window.dispatchEvent(
@@ -121,9 +126,9 @@ export function Sidebar(): ReactElement {
             );
           }}
         />
-        <div className="wt-sess">
+        <div className={cx('wt-sess', s.sessions)}>
           {rows.length === 0 ? (
-            <div className="wt-sess-empty">세션 없음</div>
+            <div className={cx('wt-sess-empty', s.sessionEmpty)}>세션 없음</div>
           ) : (
             rows.map((row) => renderSession(row.session, row.guide, row.cross))
           )}
@@ -145,7 +150,11 @@ export function Sidebar(): ReactElement {
     return (
       <button
         key={session.id}
-        className={`wt-sess-row${selected ? ' is-sel' : ''}${attention ? ' session-attn' : ''}`}
+        className={cx(
+          `wt-sess-row${selected ? ' is-sel' : ''}${attention ? ' session-attn' : ''}`,
+          s.sessionRow,
+          selected && s.sessionRowSelected,
+        )}
         type="button"
         data-session={session.id}
         data-attention={attention ? 'true' : 'false'}
@@ -156,24 +165,23 @@ export function Sidebar(): ReactElement {
           actions.select({ kind: 'session', sessionId: session.id });
         }}
       >
-        {guide === '' ? null : <span className="sess-guide">{guide}</span>}
-        <span className={`d ${session.state}`} />
+        {guide === '' ? null : <span className={cx('sess-guide', s.sessionGuide)}>{guide}</span>}
+        <span className={cx(`d ${session.state}`, s.sessionDot, session.state === 'running' && s.dotRunning, session.state === 'done' && s.dotDone, session.state === 'failed' && s.dotFailed)} />
         <span className="visually-hidden">{SESSION_STATE_LABEL[session.state]}</span>
-        <span className="wt-sess-name">{session.title}</span>
+        <span className={cx('wt-sess-name', s.sessionName)}>{session.title}</span>
         {isExternalSession(session, worktrees) ? (
           <span className="badge external muted">외부</span>
         ) : null}
-        {session.isAudit ? <span className="audit-badge">AUDIT</span> : null}
+        {session.isAudit ? <span className={cx('audit-badge', s.auditBadge)}>AUDIT</span> : null}
         {cross === null ? null : (
-          <span className="sess-parent-mark" title={`상위: ${cross.title}`}>
+          <span className={cx('sess-parent-mark', s.parentMark)} title={`상위: ${cross.title}`}>
             ↖
           </span>
         )}
         {waiting ? (
           <>
             <span
-              className="wt-sess-time"
-              style={{ color: 'var(--amber)' }}
+              className={cx('wt-sess-time', s.sessionTime, s.sessionTimeQuestion)}
               title="질문 대기"
               data-question-mark="true"
               aria-hidden="true"
@@ -184,7 +192,7 @@ export function Sidebar(): ReactElement {
             <span className="visually-hidden">질문 대기</span>
           </>
         ) : null}
-        <span className="wt-sess-time">
+        <span className={cx('wt-sess-time', s.sessionTime)}>
           {session.pendingLaunch ? '시작 중' : clockOf(session.lastActivityAt)}
         </span>
         <SlotBadges slots={states} kinds={kinds} />
@@ -211,12 +219,12 @@ export function Sidebar(): ReactElement {
     return (
       <div
         key={group.id}
-        className={`grp${isClosed ? ' is-closed' : ''}${isActive ? ' is-active' : ''} has-edit`}
+        className={cx(`grp${isClosed ? ' is-closed' : ''}${isActive ? ' is-active' : ''} has-edit`, s.group)}
         data-group={group.id}
         data-attention={groupAttention ? 'true' : 'false'}
       >
         <button
-          className="grp-head"
+          className={cx('grp-head', s.groupHead, isActive && s.groupHeadActive)}
           type="button"
           // UX-08: 이 버튼이 목록 펼침·접힘을 바꾼다. 실제 상태(.grp.is-closed)를 그대로 알린다.
           aria-expanded={isClosed ? 'false' : 'true'}
@@ -238,11 +246,11 @@ export function Sidebar(): ReactElement {
           }}
         >
           {/* UX-08: `▾` 는 장식이다. 이름에 넣지 않는다(화면은 그대로). */}
-          <span className="chev" aria-hidden="true">
+          <span className={cx('chev', s.chevron, isClosed && s.chevronClosed)} aria-hidden="true">
             ▾
           </span>
-          <span className="grp-name">{group.name}</span>
-          <em>{group.note}</em>
+          <span className={cx('grp-name', s.groupName)}>{group.name}</span>
+          <em className={cx('', s.groupNote)}>{group.note}</em>
           {isActive && hub !== null ? (
             <SlotBadges slots={aggregate.slots} kinds={sessionSlotKinds(hub, harness)} />
           ) : (
@@ -251,35 +259,37 @@ export function Sidebar(): ReactElement {
           <QuestionBadge count={pendingQuestions.byGroup[group.id] ?? 0} />
           {/* UX-08: 선택하지 않은 그룹은 워크트리 목록을 읽지 않고, Orca 미연결(reachable=false)
               이면 활성 그룹도 읽지 못한다. 모르는 수(0)는 그리지 않는다. */}
-          {isActive && orca.reachable ? <b>{groupWorktrees.length}</b> : null}
+          {isActive && orca.reachable ? <b className={cx('', s.groupCount)}>{groupWorktrees.length}</b> : null}
         </button>
         {/* 머리 버튼 안에 버튼을 넣을 수 없어 형제로 둔다(위치는 CSS 가 머리 오른쪽 끝에 얹는다). */}
         <IconButton
           className="grp-more grp-edit"
+          xstyle={s.editButton}
           label={`${group.name} 그룹 편집`}
           icon={<span aria-hidden="true">⋯</span>}
           variant="ghost"
-          size="sm"
+          size="sm"
+
           onClick={() => {
             openGroupDialog('group-edit', group.id);
           }}
         />
-        <div className="grp-body">
+        <div className={cx('grp-body', s.groupBody, isClosed && s.hidden)}>
           {groupWorktrees.length === 0 ? (
-            <div className="wt-sess-empty">
+            <div className={cx('wt-sess-empty', s.sessionEmpty)}>
               {isActive ? '워크트리 없음' : '그룹을 선택하면 워크트리를 읽습니다'}
             </div>
           ) : (
             <>
               {groupWorktrees.map(renderWorktree)}
               {looseOf(groupWorktrees).length === 0 ? null : (
-                <div className="wt-item" key="loose">
+                <div className={cx('wt-item', s.worktreeItem)} key="loose">
                   {/* 수용기준 11: 워크트리에 속하지 않는 세션도 목록에 남는다(외부 라벨). */}
-                  <div className="wt-row">
-                    <span className="d done" />
-                    <span className="wt-name">미분류</span>
+                  <div className={cx('wt-row', s.worktreeRow)}>
+                    <span className={cx('d done', s.worktreeDot, s.dotDone)} />
+                    <span className={cx('wt-name', s.worktreeName)}>미분류</span>
                   </div>
-                  <div className="wt-sess">
+                  <div className={cx('wt-sess', s.sessions)}>
                     {looseOf(groupWorktrees).map((session) => renderSession(session, '', null))}
                   </div>
                 </div>
@@ -296,10 +306,10 @@ export function Sidebar(): ReactElement {
     const selected = project.id === selectedProject;
     const flag = projectFlag(project);
     return (
-      <div className={`proj${selected ? ' is-active' : ''}`} key={project.id} data-proj={project.id}>
+      <div className={cx('proj', s.project)} key={project.id} data-proj={project.id}>
         {/* 선택은 aria-pressed: aria-current 는 사이드바에서 선택된 그룹·워크트리·세션 한 곳만 갖는다(UX-08). */}
         <button
-          className="proj-head"
+          className={cx('proj-head', s.projectHead, selected && s.projectHeadActive)}
           type="button"
           data-proj={project.id}
           aria-pressed={selected}
@@ -307,29 +317,31 @@ export function Sidebar(): ReactElement {
             actions.selectProject(project.id);
           }}
         >
-          <span className="proj-name">{project.name}</span>
+          <span className={cx('proj-name', s.projectName)}>{project.name}</span>
           {flag === null ? null : (
-            <span className="proj-flag" role="img" title={flag.title} aria-label={flag.title}>
+            <span className={cx('proj-flag', s.projectFlag)} role="img" title={flag.title} aria-label={flag.title}>
               !
             </span>
           )}
           <QuestionBadge count={pendingQuestions.byProject[project.id] ?? 0} />
-          <b>{node.groups.length}</b>
+          <b className={cx('', s.projectCount)}>{node.groups.length}</b>
         </button>
         <IconButton
           className="grp-more proj-edit"
+          xstyle={s.editButton}
           label={`${project.name} 편집`}
           icon={<span aria-hidden="true">⋯</span>}
           variant="ghost"
-          size="sm"
+          size="sm"
+
           onClick={() => {
             openProjectDialog('project-edit', project.id);
           }}
         />
-        <div className="proj-body">
+        <div className={cx('proj-body', s.projectBody)}>
           {project.deleting === null ? null : (
             <button
-              className="proj-retry"
+              className={cx('proj-retry', s.projectRetry)}
               type="button"
               title={project.deleting.lastError ?? '삭제하는 중입니다.'}
               onClick={() => {
@@ -340,7 +352,7 @@ export function Sidebar(): ReactElement {
             </button>
           )}
           {node.groups.length === 0 ? (
-            <div className="wt-sess-empty">그룹 없음</div>
+            <div className={cx('wt-sess-empty', s.sessionEmpty)}>그룹 없음</div>
           ) : (
             node.groups.map((summary) => renderGroup({ id: summary.id, name: summary.name, note: summary.note }))
           )}
@@ -389,9 +401,10 @@ export function Sidebar(): ReactElement {
   }, []);
 
   return (
-    <aside className="sidebar" ref={asideRef}>
-      <button className="nav-search" type="button" aria-keyshortcuts="Control+K Meta+K" onClick={openHistorySearch}>
+    <aside className={cx('sidebar', s.sidebar)} ref={asideRef}>
+      <button className={cx('nav-search', s.navSearch)} type="button" aria-keyshortcuts="Control+K Meta+K" onClick={openHistorySearch}>
         <svg
+          {...stylex.props(s.navSearchIcon)}
           width={16}
           height={16}
           viewBox="0 0 24 24"
@@ -405,16 +418,16 @@ export function Sidebar(): ReactElement {
           <path d="m20 20-3.5-3.5" />
         </svg>
         검색
-        <span className="kbd">
-          <i>Ctrl</i>
-          <i>K</i>
+        <span className={cx('kbd', s.kbd)}>
+          <i {...stylex.props(s.kbdKey)}>Ctrl</i>
+          <i {...stylex.props(s.kbdKey)}>K</i>
         </span>
       </button>
 
       {/* 목업 순서: 검색 → 내비 5개(개수 배지) → 프로젝트 트리 → 하단(mock/index.html:607-618). */}
       <ViewSwitch />
 
-      <div className="side-sec">
+      <div className={cx('side-sec', s.sideSec)}>
         <div className="side-head">
           프로젝트<span>{projects.length}</span>
           <IconButton
@@ -423,7 +436,8 @@ export function Sidebar(): ReactElement {
             label="새 프로젝트"
             icon={<span aria-hidden="true">+</span>}
             variant="ghost"
-            size="sm"
+            size="sm"
+
             onClick={() => {
               openDialog('project-create');
             }}
@@ -435,7 +449,7 @@ export function Sidebar(): ReactElement {
         </div>
       </div>
 
-      <div className="side-foot">
+      <div className={cx('side-foot', s.sideFoot)}>
         <div className="field">
           <Selector
             label="워크스페이스"

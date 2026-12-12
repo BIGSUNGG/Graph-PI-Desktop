@@ -9,4 +9,9 @@ export const layout = stylex.defineConsts({
   sidebarWidth: '280px',
   floatingInset: '10px',
   markSize: '14px',
+  /** 사이드바 머리 오른쪽의 ⋯ 편집 버튼 자리. */
+  sidebarEditInset: '36px',
+  sidebarRowHeight: '28px',
+  sidebarSessionRowHeight: '24px',
+  monoFont: "'SF Mono', SFMono-Regular, ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace",
 });
