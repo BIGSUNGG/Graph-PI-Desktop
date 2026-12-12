@@ -29,6 +29,7 @@ tags: []
 | [[20-decisions/ADR-0014-groups-require-project]] | active | 모든 그룹은 프로젝트에 속하고, `프로젝트 없음` 그룹은 시작 시 확인 없이 자동 삭제하며 그룹 이동을 없앤다(ADR-0011 결정 4의 `프로젝트 없음` 문장을 대체) |
 | [[20-decisions/ADR-0015-astryx-ui]] | active (P1~P12 완료) | 화면 요소는 Astryx, 레이아웃·색은 StyleX·토큰으로. 목업 DOM·표식 클래스 유지, 옮긴 `mock.css` 규칙은 같은 단계에서 삭제(ADR-0007 제약 1·ADR-0008 목업 CSS 재사용 부분을 대체) |
 | [[20-decisions/ADR-0016-llm-wiki]] | active | 프로젝트 단위 위키를 앱 데이터 폴더에 두고 지식 관리자(역할 슬롯+가드)만 쓰며, stale 은 저장하지 않고 읽을 때 git 으로 계산한다 |
+| [[20-decisions/ADR-0017-hub-router]] | active | 허브는 List 항목마다 경로(단순·일반·복잡)를 `route` 레코드로 판정하고, 그 경로의 역할만 세션으로 만들며, 감사 거부는 원인에 따라 재시도·승격·차단으로 다시 정한다 |
 
 ## 작성 규칙
 

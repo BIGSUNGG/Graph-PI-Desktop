@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-12-06
+updated: 2026-12-12
 tags: [adr, launch, pi, orca, terminal]
 ---
 
@@ -34,7 +34,7 @@ tags: [adr, launch, pi, orca, terminal]
 - 지시문·첫 프롬프트는 `<dataDir>/launch/<sessionId>/`에 파일로 쓰고 경로만 인자로 준다(길이·특수문자 문제를 피한다).
 - 시작 전에 작업 폴더가 Orca 작업공간이어야 한다. 등록되지 않은 폴더는 `orca terminal create`도 `orca agent launch`도 `selector_not_found`로 거부했다. 프로젝트 폴더와 그룹 폴더는 시작 전에 `orca repo add --path <폴더> --kind folder`로 등록한다.
 - 같은 `--session-id`로 같은 폴더에서 다시 시작하면 같은 세션 파일을 이어 쓴다(재개). 앱이 세션 id를 안다.
-- 앱이 기록한 모든 역할 세션(봇·허브·기획자·구현자·리뷰어)의 재개는 `launchRoleSession({ resume: true, prompt })` 한 곳을 지난다: 같은 `--session-id`, 같은 제한·모델 인자, 시스템 프롬프트 파일을 다시 주고, 이어 보낼 프롬프트는 `@<launch/<세션 id>/resume-<n>.md>`로 준다. `orca agent launch`로 재개하면 제한·모델이 사라진다. 역할이 없는 수동 세션만 `launchPi`를 쓴다.
+- 앱이 기록한 모든 역할 세션(봇·허브·기획자·구현자·리뷰어)의 재개는 `launchRoleSession({ resume: true, prompt })` 한 곳을 지난다: 같은 `--session-id`, 같은 제한·모델 인자, 시스템 프롬프트 파일을 다시 주고, 이어 보낼 프롬프트는 `@<launch/<세션 id>/resume-<n>.md>`로 준다. `orca agent launch`로 재개하면 제한·모델이 사라진다. 역할이 없는 수동 세션만 `launchPi`를 쓴다. 감사 세션도 이 방식으로 시작한다(같은 `launchRoleSession`·터미널, [[20-decisions/ADR-0017-hub-router]]).
 - 파일 경로·세션 표시 이름은 앱이 저장한 별칭(`sessionNames`)과 역할(`sessionRoles`)로 이어진다.
 
 ## 대안 (Alternatives)

@@ -1,7 +1,7 @@
 ---
 type: spec
 status: active
-updated: 2026-12-10
+updated: 2026-12-12
 tags: [hub, preset, harness, chat, goal, list, loop, audit]
 ---
 
@@ -124,6 +124,18 @@ Manual에는 프리셋 지시가 없다. 허브의 판단이 곧 그룹 구조�
 - 이 표의 '삭제'는 워크트리·세션 삭제를 뜻한다. 허브는 미커밋 변경이 있는 워크트리도 스스로 판단해 삭제할 수 있고 사용자 확인은 없다([[30-specs/SPEC-bots]] 결정 23). 병합·push는 포함하지 않는다: 병합은 사용자가 요청할 때만 하고([[30-specs/SPEC-bots]] 결정 6) push는 하지 않는다.
 - 기존 ADE의 사용자 수동 워크트리·세션 생성·삭제 경로는 이번 명세에서 제거하지 않는다. 허브와 사용자가 같은 그룹을 동시에 관리할 때의 우선순위는 미정이다.
 - 프로젝트 안의 그룹에서 허브는 역할 세션을 `create-session` 명령으로 만든다. 앱이 저장소 검증·워크트리 생성·표시 이름의 번호 확정·세션 시작을 한다([[30-specs/SPEC-bots]], [[20-decisions/ADR-0013-project-scope-harness-channel]]).
+- 허브는 List 항목마다 **경로**를 판정하고 `route` 레코드로 남긴 뒤 그 경로의 역할만 세션으로 만든다([[20-decisions/ADR-0017-hub-router]]). 판정 전에 `wiki search` 로 기존 지식을 확인하고, 판정 사유를 한 줄로 적는다.
+
+| 경로 | 쓰는 역할 | 감사 모델 슬롯 |
+| --- | --- | --- |
+| `simple` | 구현자 | 리뷰어 |
+| `normal` | 설계자, 구현자, 리뷰어 | 리뷰어 |
+| `complex` | 기획자, 설계자, 구현자, 리뷰어 | 감사자 |
+
+- 경로는 `simple`·`normal`·`complex` 3종이다. `auth`·`payment`·`concurrency`·`db-migration`·`architecture`·`core-feature` 위험이 하나라도 있으면 `complex` 여야 하고, 낮은 경로에 위험을 붙이면 CLI 가 종료 코드 2 로 거부한다.
+- 4번째 구현 시도는 구현자 대신 시니어 구현자를 쓴다. 지식 관리자는 모든 경로에서 허용한다. 역할의 쓰기 권한은 [[20-decisions/ADR-0017-hub-router]] D9 를 따른다.
+- `create-session --item <List 항목 id>` 를 주면 그 항목의 최신 경로 roles 와 `knowledge` 밖의 역할을 거부한다. `--item` 이 없으면 기존 Loop·Manual 흐름처럼 검사하지 않는다.
+- 세션 산출물은 `<dataDir>/groups/<groupId>/artifacts/<listItemId>/` 에 두고, 허브는 파일을 읽지 않는다. 허브는 산출물 폴더 경로만 `--prompt` 로 전달한다.
 - 허브가 만든·바꾼·지운 결과는 보드, 사이드바, 인스펙터에 반영된다.
 - 허브는 그룹의 모든 워크트리와 세션을 대상으로 관리할 수 있다.
 - 허브의 Goal은 직접 구현이 아니라 하위 세션의 Goal을 오케스트레이션해 완료한다. 허브 List 항목은 여러 하위 Goal로 fan-out할 수 있고, 유효 하위 Goal이 모두 승인되어야 다음 항목으로 넘어간다.
@@ -227,6 +239,9 @@ Goal·List·Loop·Audit은 세션의 작업을 결과 단위로 관리하고, �
 - 허브 Goal은 그룹의 List 전체를 소유하는 최상위 Goal이다. 허브 List 항목은 Goal이 아니며, 허브 Goal의 완료 조건은 "모든 항목 완료 + 통합 기록 존재 + 원래 목표의 요구가 하위 결과에 매핑됨"이다. 모든 항목이 완료되고 통합 기록이 남으면 허브 에이전트가 허브 Goal의 완료를 주장한다.
 - 완료 조건이 없으면 Goal을 만들 수 없고, 완료를 주장할 수 없다.
 - 완료를 주장하면 Goal이 `auditing`이 되고 자식이 없으면 세션 Audit, 자식이 있으면 상위 세션 Audit이 만들어진다. 감사 중에는 소유 세션이 새 작업을 시작하지 않는다. Audit 승인 → `complete`; 거부 → `active`로 돌아가고 실패한 완료 조건을 표시; 불가능 → `aborted`; 감사 인프라 오류 → verdict가 아니며 `paused`와 오류를 표시한다. 오류 재시도 정책은 미정이다.
+- 허브·세션은 `goal submit --id <goalId>` 로 완료를 주장한다. 이 명령은 감사 레코드를 만들지 않고 Goal 만 `auditing` 으로 옮기며, 앱이 검증과 감사 세션 시작을 맡는다. `audit start` 로 감사 레코드를 먼저 만드는 옛 경로는 남아 있지만 새 흐름은 `goal submit` 이다.
+- Goal 은 선택적 자동 검증 명령(`goal --verify "<명령>"`)을 가진다. 앱은 감사 세션을 띄우기 전에 그 명령을 대상 워크트리에서 실행하고(제한 600초), 실패하면 감사 모델을 부르지 않고 `rejected`·원인 `impl` 감사 레코드를 남긴다. 검증 출력은 감사 레코드에 남기고 통과해도 감사 증거로 쓴다.
+- 경로 시도 횟수는 항목당 4회까지다. 4회째 구현 시도는 시니어 구현자이고, 5회째부터 다음 경로로 승격한다. 전체 경로 시도(재시도 포함)는 8회를 넘으면 차단(`paused`, 사유 `blocked`)이다. 상한 값은 [[20-decisions/ADR-0017-hub-router]] U3 이며 설정 화면에 노출하지 않는다.
 - Audit 거부 후 다시 완료를 주장하려면 이전 Audit 이후 최소 1회의 작업과 증거 갱신이 있어야 한다. Goal당 Audit 시도 횟수 상한은 설정값이며 기본값은 미정이다.
 - 질문 대기 중에는 Goal이 `paused`이고 앱은 `질문 대기` 플래그를 함께 표시한다. 답변 후 `active`로 돌아간다. `paused`에는 사유(`user`, `agent`, `audit_error`, `question`, `loop_bounds`, `dependency`, `standby`)를 남긴다.
 - 완료 조건이 바뀌면 revision을 올리고, 이전 revision의 Audit 승인은 현재 Goal에 유효하지 않다.
@@ -279,6 +294,10 @@ Goal·List·Loop·Audit은 세션의 작업을 결과 단위로 관리하고, �
 - 세션 Audit은 해당 세션 인스펙터의 Audit 탭에, 상위 세션 Audit은 그 세션의 Audit 탭에, 그룹 Audit은 허브 인스펙터의 Audit 탭에 표시한다. 보드·사이드바에 독립 Audit 카드나 임시 카드를 만들지 않는다. 계보에 속한 감사 세션은 `Audit` 배지가 붙은 자식 세션 노드로 표시한다.
 - Audit 이력은 최신 verdict와 이전 이력을 모두 보관한다. 각 항목은 verdict, 완료 조건별 통과/실패, 증거 요약, 실패 항목, 시각, 소요 시간, 모델을 보여준다. 감사 세션의 채팅·증거는 아카이브에서 다시 열 수 있다.
 - 상위 세션·그룹 Audit은 대상 하위 Goal의 verdict를 증거로 사용한다. 완료 조건에 필수 하위 Goal의 승인이 포함돼 있으면, 하나라도 미승인일 때 부모 Goal을 승인하지 않는다.
+- 감사는 허브 폴더가 아니라 그 Goal 소유 세션의 워크트리에서 실행한다(그룹 레코드 `sessionWorktrees` 로 찾고, 없으면 허브 폴더). 감사 시작 시 그 폴더의 HEAD 와 `git status --porcelain --untracked-files=all` 을 고정해 감사 중 변경을 감지한다.
+- 감사 모델은 항목의 최신 경로가 `complex` 면 감사자 슬롯, 아니면 리뷰어 슬롯의 모델·사고 수준을 쓴다. 감사 레코드의 `model` 에 실제 슬롯 모델 id 를 남기고, 설정이 비면 `null` 이다. 허브 모델을 쓰지 않는다.
+- 감사가 거부되면 원인(`impl`·`design`·`requirement`·`wiki`·`env`)에 따라 같은 경로 재시도, 경로 승격, 차단 중 하나를 `route` 레코드로 남긴다. 승인·불가능·오류에는 새 경로를 만들지 않는다. 구현 실패는 3회까지 재시도, 4회째 시니어, 그다음 승격이고 `complex` 에서 4회 실패하거나 전체 8회를 넘으면 차단이다. `env` 는 같은 경로 차단, `requirement` 는 `complex` 승격, `design` 은 `normal` 이상 승격, `wiki` 는 같은 경로에 지식 관리자 역할을 더하고 프로젝트 위키에 KR 을 만든다. 차단되면 Goal 은 `paused`(`blocked`)이고 허브 List 에 보완 항목이 있으면 그 항목에 이어서 남긴다.
+- 감사 거부 시 보완 항목이 만들어지면 List 항목 id 는 기존 `complementItemFor` 규칙을 쓴다. 보완 항목이 없으면 재라우팅 기록만 남기고 List 는 그대로 둔다.
 
 #### 10.5 앱 표시
 
@@ -638,6 +657,9 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 - [x] [보장] 오케스트레이션 Run의 `goal`은 화면에서 `목적`으로 표시된다. — 근거: src/renderer/src/views/OrchestrationView.tsx(목적: …), [[2026-11-25]]
 - [x] [시나리오] Feature 그룹의 하위 Goal이 각각 세션 Audit을 거치고, 자식이 있는 세션은 상위 세션 Audit을 거친 뒤 그룹 Audit이 통합 결과를 감사하거나 생략한다. — 근거: scripts/scenario-audit-chain.mjs(승인/거부/불가능 체인 PASS)·packages/harness/src/policy/audit-gate.test.ts, [[2026-11-25]]
 - [x] [시나리오] Loop 그룹의 6개 하위 Goal이 생성되고, 허브가 현재 항목의 유효 하위 Goal 승인 후 다음 항목을 배정한다. — 근거: 관찰 실행 `graph-pi-loop-SO4K5q`(하위 Goal 20건·주기 audit 6건·다음 주기 배정 질문 1건), `scripts/scenario-loop.mjs`, [[2026-11-25]]
+- [ ] [보장] 허브 List 항목마다 `route` 레코드가 남고, List 탭이 최신 경로·시도·사유를 한 줄로 보여준다. 경로 밖 역할의 `create-session --item` 은 거부된다. — R1·R2·R5 구현 후 채운다.
+- [ ] [보장] `goal submit` 은 감사 레코드를 만들지 않고 Goal 을 `auditing` 으로 옮기며, 앱이 검증 명령을 먼저 실행해 실패하면 `rejected`·원인 `impl` 로 재라우팅한다. — R2·R3 구현 후 채운다.
+- [ ] [보장] 감사는 대상 워크트리에서 경로별 슬롯 모델로 실행되고, 거부 시 원인에 따라 재시도·승격·차단 route 가 남는다. — R2·R3 구현 후 채운다.
 
 ## 관련 문서
 
