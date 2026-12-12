@@ -3,6 +3,7 @@
  * 색·점선은 종류별로 여기서 고른다(좌표는 layout.ts 가 계산).
  */
 import type { ReactElement } from 'react';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import type { BoardEdge, BoardEdgeKind } from './layout.ts';
 
 /** 세션 계보선은 `.sess-edge` 클래스가 색·굵기를 정한다(mock.css:183-185). */
@@ -26,7 +27,7 @@ export function EdgeLayer(props: { edges: BoardEdge[] }): ReactElement {
           markerHeight={6}
           orient="auto-start-reverse"
         >
-          <path d="M0 0 L10 5 L0 10 z" fill="#51a2ff" />
+          <path d="M0 0 L10 5 L0 10 z" style={{ fill: colorVars['--color-info'] }} />
         </marker>
         <marker
           id="arwl"
@@ -37,7 +38,7 @@ export function EdgeLayer(props: { edges: BoardEdge[] }): ReactElement {
           markerHeight={5}
           orient="auto-start-reverse"
         >
-          <path d="M0 0 L10 5 L0 10 z" fill="#d4a300" />
+          <path d="M0 0 L10 5 L0 10 z" style={{ fill: colorVars['--color-warning'] }} />
         </marker>
         <marker
           id="sess-arw"
@@ -48,7 +49,7 @@ export function EdgeLayer(props: { edges: BoardEdge[] }): ReactElement {
           markerHeight={5}
           orient="auto"
         >
-          <path d="M0 0 L10 5 L0 10 z" fill="#a78bfa" fillOpacity={0.7} />
+          <path d="M0 0 L10 5 L0 10 z" style={{ fill: colorVars['--color-border-purple'] }} fillOpacity={0.7} />
         </marker>
       </defs>
       {props.edges.map((edge) => (
@@ -67,7 +68,7 @@ function EdgePath(props: { edge: BoardEdge }): ReactElement {
         id={edge.id}
         d={edge.path}
         fill="none"
-        stroke="#d4a300"
+        style={{ stroke: colorVars['--color-warning'] }}
         strokeWidth={1.6}
         className={edge.active ? 'edge-flow' : 'edge-dash'}
         markerEnd="url(#arwl)"

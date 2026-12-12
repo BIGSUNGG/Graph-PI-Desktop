@@ -8,6 +8,7 @@
  * 색은 목업 SVG 와 같은 값(mock.css 토큰 --red/--amber/--green)만 쓴다.
  */
 import type { ReactElement } from 'react';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import type { HarnessSnapshot, PiSession, SessionState } from '../../../shared/contract/index.ts';
 import type {
   BoardGroupNode,
@@ -34,19 +35,29 @@ import {
 } from '../state/selectors.ts';
 import { SLOT_LEVEL_COLOR } from '../state/slot-badges.tsx';
 
+/** SVG 는 표현 속성에 `var()` 를 못 쓰므로 색은 `style` 로 넣는다(값은 Astryx 토큰). */
+const C = {
+  card: colorVars['--color-background-card'],
+  text: colorVars['--color-text-primary'],
+  dim: colorVars['--color-text-secondary'],
+  idle: colorVars['--color-icon-secondary'],
+  border: colorVars['--color-border'],
+  warning: colorVars['--color-warning'],
+} as const;
+
 /** 상태별 원 채움/테두리(mock/index.html:1437-1438). */
 const STATE_FILL = {
-  failed: '#ff656826',
-  running: '#d4a30026',
-  idle: '#73737326',
-  done: '#10b98126',
+  failed: colorVars['--color-error-muted'],
+  running: colorVars['--color-warning-muted'],
+  idle: colorVars['--color-neutral'],
+  done: colorVars['--color-success-muted'],
 } satisfies Record<SessionState, string>;
 
 const STATE_STROKE = {
-  failed: '#ff6568',
-  running: '#d4a300',
-  idle: '#a3a3a3',
-  done: '#51a2ff',
+  failed: colorVars['--color-error'],
+  running: colorVars['--color-warning'],
+  idle: C.idle,
+  done: colorVars['--color-info'],
 } satisfies Record<SessionState, string>;
 
 const SLOT_NAMES = ['goal', 'list', 'loop', 'audit'] as const;
@@ -96,7 +107,7 @@ function SlotDots(props: {
             cx={props.rightX - index * props.spacing}
             cy={props.cy}
             r={props.radius}
-            fill={SLOT_COLORS[kind]}
+            style={{ fill: SLOT_COLORS[kind] }}
           />
         );
       })}
@@ -126,13 +137,13 @@ function AttentionRing(props: {
           height={props.radius * 2 + 6}
           rx={4.5}
           fill="none"
-          stroke={SLOT_LEVEL_COLOR[top.level]}
+          style={{ stroke: SLOT_LEVEL_COLOR[top.level] }}
           strokeWidth={0.9}
           opacity={0.9}
         />
       ) : null}
       {props.attention.waiting ? (
-        <text x={left - 6} y={props.cy + 3} fill="#d4a300" fontSize={9} fontWeight={700}>
+        <text x={left - 6} y={props.cy + 3} style={{ fill: C.warning }} fontSize={9} fontWeight={700}>
           ?
         </text>
       ) : null}
@@ -208,17 +219,16 @@ function HubCard(props: { node: BoardHubNode }): ReactElement {
         width={node.width}
         height={node.height}
         rx={10}
-        fill="#171717"
-        stroke="#ffffff1f"
+        style={{ fill: C.card, stroke: C.border }}
       />
-      <circle cx={node.x + 18} cy={node.y + 19} r={4} fill="#d4a300" />
-      <text x={node.x + 30} y={node.y + 23} fill="#f0f0f0" fontSize={12} fontWeight={600}>
+      <circle cx={node.x + 18} cy={node.y + 19} r={4} style={{ fill: C.warning }} />
+      <text x={node.x + 30} y={node.y + 23} style={{ fill: C.text }} fontSize={12} fontWeight={600}>
         {node.session.title}
       </text>
       <text
         x={node.x + node.width - 14}
         y={node.y + 23}
-        fill="#737373"
+        style={{ fill: C.dim }}
         fontSize={9.5}
         textAnchor="end"
       >
@@ -226,7 +236,7 @@ function HubCard(props: { node: BoardHubNode }): ReactElement {
       </text>
       <SlotDots attention={attention} rightX={dotX} cy={node.y + 37} spacing={8} radius={2.3} />
       <AttentionRing attention={attention} rightX={dotX} cy={node.y + 37} spacing={8} radius={2.3} />
-      <text x={node.x + 18} y={node.y + 41} fill="#737373" fontSize={9.5}>
+      <text x={node.x + 18} y={node.y + 41} style={{ fill: C.dim }} fontSize={9.5}>
         {shortModel(node.session.model)}
         {' · '}
         {clockOf(node.session.startedAt)}
@@ -251,8 +261,7 @@ function WorktreeCard(props: { node: BoardWorktreeNode }): ReactElement {
         width={node.width}
         height={node.height}
         rx={10}
-        fill="#171717"
-        stroke="#ffffff12"
+        style={{ fill: C.card, stroke: C.border }}
       />
       {worktree.dirty ? (
         <circle
@@ -260,19 +269,19 @@ function WorktreeCard(props: { node: BoardWorktreeNode }): ReactElement {
           cx={node.x + node.width - 9}
           cy={node.y + 12}
           r={2.5}
-          fill="#d4a300"
+          style={{ fill: C.warning }}
         />
       ) : null}
-      <text x={node.x + 12} y={node.y + 17} fill="#737373" fontSize={10}>
+      <text x={node.x + 12} y={node.y + 17} style={{ fill: C.dim }} fontSize={10}>
         {worktree.repo}
       </text>
-      <text x={node.x + 12} y={node.y + 33} fill="#f0f0f0" fontSize={12} fontWeight={600}>
+      <text x={node.x + 12} y={node.y + 33} style={{ fill: C.text }} fontSize={12} fontWeight={600}>
         {worktree.branch}
       </text>
       <text
         x={node.x + node.width - 12}
         y={node.y + 33}
-        fill="#737373"
+        style={{ fill: C.dim }}
         fontSize={9.5}
         textAnchor="end"
       >
@@ -282,7 +291,7 @@ function WorktreeCard(props: { node: BoardWorktreeNode }): ReactElement {
         <text
           x={node.x + node.width / 2}
           y={node.y + BOARD_METRICS.head + 16}
-          fill="#737373"
+          style={{ fill: C.dim }}
           fontSize={10.5}
           textAnchor="middle"
         >
@@ -341,18 +350,18 @@ function SessionCard(props: { node: BoardSessionNode }): ReactElement {
         cx={node.x}
         cy={node.y}
         r={5}
-        fill={STATE_FILL[session.state]}
+        style={{ fill: STATE_FILL[session.state] }}
         stroke={stroke}
         strokeWidth={1.4}
       />
-      <text x={node.x + 12} y={node.y + 4} fill="#f0f0f0" fontSize={11}>
+      <text x={node.x + 12} y={node.y + 4} style={{ fill: C.text }} fontSize={11}>
         {clipText(session.title, session.isAudit ? 13 : 19)}
       </text>
-      <text x={node.x + 12} y={node.y + 17} fill="#737373" fontSize={9}>
+      <text x={node.x + 12} y={node.y + 17} style={{ fill: C.dim }} fontSize={9}>
         {meta}
       </text>
       {external ? (
-        <text className="badge external" x={node.x + 12} y={node.y + 29} fill="#a3a3a3" fontSize={8.5}>
+        <text className="badge external" x={node.x + 12} y={node.y + 29} style={{ fill: C.idle }} fontSize={8.5}>
           외부
         </text>
       ) : null}

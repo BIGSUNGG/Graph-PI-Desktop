@@ -3,6 +3,7 @@
  * 렌더러가 관측한 값(설정·세션 푸시·하네스 스냅샷)에서 파생한다.
  */
 import { useContext, useMemo } from 'react';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import type {
   AuditRecord,
   GoalRecord,
@@ -153,11 +154,11 @@ export function sessionSlotKinds(
 }
 
 export const SLOT_COLORS: Record<SlotKind, string> = {
-  good: '#10b981',
-  active: '#51a2ff',
-  wait: '#d4a300',
-  bad: '#ff6568',
-  none: '#404040',
+  good: colorVars['--color-success'],
+  active: colorVars['--color-info'],
+  wait: colorVars['--color-warning'],
+  bad: colorVars['--color-error'],
+  none: colorVars['--color-border-emphasized'],
 };
 
 function latestGoal(goals: GoalRecord[]): GoalRecord | null {

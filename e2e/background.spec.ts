@@ -86,7 +86,8 @@ test('배경 토글이 보드 캔버스에만 적용되고 노드 카드는 불�
     .locator('#view-board .board-session-card')
     .first()
     .evaluate((el) => getComputedStyle(el).fill)
-  expect(cardBg).toBe('rgb(23, 23, 23)')
+  // has-bg 일 때도 세션 카드는 `--color-background-surface`(#262626)로 불투명하게 남는다.
+  expect(cardBg).toBe('rgb(38, 38, 38)')
   expect(await wrap.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('radial-gradient')
 
   await toggle.click()

@@ -6,15 +6,16 @@
  * mock.css 에 "문제 슬롯" 강조 클래스가 없어 테두리만 인라인으로 준다.
  */
 import type { ReactElement } from 'react';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import type { SlotKind as SlotTone } from '../board/layout.ts';
 import { SLOT_KIND_LABELS, type SlotLevel, type SlotState } from './selectors.ts';
 
-/** SVG(보드 카드)는 CSS 변수를 못 쓰므로 mock.css 토큰 값을 그대로 쓴다(mock.css:10). */
+/** SVG(보드 카드)용 색. 표현 속성에는 `var()` 가 안 먹어 `style` 로 넣는다. */
 export const SLOT_LEVEL_COLOR: Record<SlotLevel, string> = {
-  ok: '#10b981',
-  wait: '#d4a300',
-  issue: '#ff6568',
-  block: '#ff6568',
+  ok: colorVars['--color-success'],
+  wait: colorVars['--color-warning'],
+  issue: colorVars['--color-error'],
+  block: colorVars['--color-error'],
 };
 
 /** HTML 강조용 CSS 변수 이름. */

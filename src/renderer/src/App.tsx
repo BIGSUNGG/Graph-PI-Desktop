@@ -11,6 +11,8 @@ import * as stylex from '@stylexjs/stylex';
 import { Button, Heading, Text } from '@astryxdesign/core';
 import {
   colorVars,
+  radiusVars,
+  shadowVars,
   spacingVars,
   textSizeVars,
 } from '@astryxdesign/core/theme/tokens.stylex';
@@ -27,6 +29,7 @@ import { ChatView } from './views/ChatView.tsx';
 import { HistoryView } from './views/HistoryView.tsx';
 import { InspectorView } from './views/InspectorView.tsx';
 import { OrchestrationView } from './views/OrchestrationView.tsx';
+import { cx } from './styles/cx.ts';
 import { layout } from './styles/layout.stylex.ts';
 
 const styles = stylex.create({
@@ -50,6 +53,24 @@ const styles = stylex.create({
     minWidth: 0,
     overflow: 'hidden',
     backgroundColor: colorVars['--color-background-body'],
+  },
+  /** 보드 그래프 상자. 배경 토글이 켜지면 `graphWrapBg` 를 더한다(ADR-0010). */
+  graphWrap: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    borderRadius: radiusVars['--radius-container'],
+    backgroundColor: colorVars['--color-background-card'],
+    boxShadow: shadowVars['--shadow-low'],
+  },
+  /** 딤은 레이어 알파로 넣어 오버레이 DOM 없이 처리한다(목업과 같은 방식). */
+  graphWrapBg: {
+    backgroundImage: `radial-gradient(1100px 520px at 8% -14%, color-mix(in srgb, ${colorVars['--color-info']} 20%, transparent), transparent 62%), radial-gradient(820px 460px at 94% 114%, color-mix(in srgb, ${colorVars['--color-icon-purple']} 14%, transparent), transparent 64%), linear-gradient(180deg, color-mix(in srgb, ${colorVars['--color-background-surface']} 96%, ${colorVars['--color-info']}), ${colorVars['--color-background-body']} 72%)`,
   },
   topbar: {
     display: 'flex',
@@ -229,7 +250,7 @@ function BoardView(): ReactElement {
         <span className="pri">강조: 감사 문제 &gt; 차단·정지 &gt; 질문 &gt; 진행 &gt; 완료</span>
       </div>
       <div className="board">
-        <div className={settings.background ? 'graph-wrap has-bg' : 'graph-wrap'}>
+        <div className={cx(settings.background ? 'graph-wrap has-bg' : 'graph-wrap', styles.graphWrap, settings.background && styles.graphWrapBg)}>
           <GraphCanvas />
           <BoardChat />
         </div>

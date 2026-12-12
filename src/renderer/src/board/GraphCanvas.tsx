@@ -11,6 +11,7 @@ import { MarkerLayer } from './MarkerLayer.tsx';
 import { NodeCard } from './NodeCard.tsx';
 import { useBoardPanZoom } from './useBoardPanZoom.ts';
 import { useDispatch, useSelectedGroup, useSessions, useVisibleWorktrees } from '../state/hooks.ts';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 
 /** 접힘 상태는 사이드바 로컬 UI 라 보드 레이아웃에는 넘기지 않는다. */
 const NO_COLLAPSED: Record<string, boolean> = {};
@@ -73,7 +74,7 @@ export function GraphCanvas(): ReactElement {
           <EdgeLayer edges={layout.edges} />
           <MarkerLayer markers={layout.markers} />
           {hasWorktree ? null : (
-            <text x={24} y={hintY} fill="#737373" fontSize={12}>
+            <text x={24} y={hintY} style={{ fill: colorVars['--color-text-secondary'] }} fontSize={12}>
               빈 그룹 — 워크트리를 추가하세요.
             </text>
           )}
