@@ -20,6 +20,7 @@ export type CommandHelp = {
 export const COMMANDS = [
   'goal',
   'list',
+  'route',
   'loop',
   'todo',
   'audit',
@@ -55,7 +56,7 @@ export const COMMON_FLAGS: readonly (readonly [string, string])[] = [
  * 사용법(usage)과 검증이 같은 목록을 본다 — 목록을 두 곳에 적지 않는다.
  */
 export const SUBCOMMANDS: Partial<Record<CommandName, readonly string[]>> = {
-  goal: ['complete', 'abort'],
+  goal: ['complete', 'abort', 'submit'],
   list: ['freeze'],
   loop: ['measure'],
   audit: ['start', 'finish', 'skip'],
@@ -74,6 +75,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       `goal --group <id> --objective "<목적>" --check "<완료 조건>" [--check ...]`,
       `goal complete --group <id> --id <goalId> [--summary "<요약>"]`,
       `goal abort --group <id> --id <goalId> [--reason "<사유>"]`,
+      `goal submit --group <id> --id <goalId>`,
       `goal --group <id> --id <goalId> --revision-bump "<사유>"`,
     ],
     flags: [
@@ -85,6 +87,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
         'user | agent | audit_error | question | loop_bounds | dependency | standby | blocked',
       ],
       ['--loop <loopId>', '연결할 Loop id'],
+      ['--verify <cmd>', '완료 주장 전에 앱이 실행할 자동 검증 명령 (생성·--revision-bump 시)'],
       ['--parent-list-item <id>', '이 Goal 을 배정한 List 항목 id'],
       ['--parent-goal <goalId>', '부모 Goal id'],
       [
@@ -106,6 +109,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       `goal --group g1 --writer s1 --id goal_1 --objective "로그인 API 완성" --check "npm test"`,
       `goal complete --group g1 --id goal_1 --summary "테스트 통과"`,
       `goal abort --group g1 --id goal_1 --reason "범위 변경"`,
+      `goal submit --group g1 --id goal_1`,
       `goal --group g1 --id goal_1 --revision-bump "완료 조건 변경"`,
     ],
   },
@@ -133,6 +137,26 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       `list --group g1 --writer hub --title "로그인 API" --state queued`,
       `list --group g1 --title "로그인 API" --child-goal goal_1 --child-goal goal_2`,
       `list freeze --group g1 --goal-id goal_1 --goal-id goal_2`,
+    ],
+  },
+  route: {
+    summary: 'List 항목의 경로 판정 기록(라우터) — select-session 의 --item 검사와 감사 모델 선택이 이 기록을 본다',
+    usage: [
+      `route --group <id> --item <listItemId> --path simple|normal|complex --reason "<사유>" [--risk <위험> ...] [--kr <KR-id>]`,
+    ],
+    flags: [
+      ['--item <listItemId>', '판정할 List 항목 id (필수)'],
+      ['--path <path>', 'simple | normal | complex (필수) — 위험이 하나라도 있으면 complex 만 쓸 수 있다'],
+      [
+        '--risk <위험>',
+        'auth | payment | concurrency | db-migration | architecture | core-feature (반복 지정, 하나라도 있으면 complex)',
+      ],
+      ['--reason <text>', '판정 사유 (필수, 감사·이력의 근거가 된다)'],
+      ['--kr <KR-id>', '판정에 참고한 지식 요청 id (선택, 여러 개면 첫 값만 남는다)'],
+    ],
+    examples: [
+      `route --group g1 --item item-1 --path complex --risk auth --reason "인증 토큰 검증 변경"`,
+      `route --group g1 --item item-2 --path simple --reason "오타 수정"`,
     ],
   },
   loop: {
@@ -204,6 +228,10 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       ['--commit <hash>', '감사 기록에 고정할 커밋 해시 (감사 중 변경 판정 기준)'],
       ['--cwd <path>', '워크트리 상태를 비교할 경로 (기본 현재 디렉터리)'],
       ['--report <text>', '상세 보고'],
+      [
+        '--cause <원인>',
+        'rejected 의 실패 원인: impl | design | requirement | wiki | env (기본 impl). 재라우팅 규칙이 이 값으로 갈린다',
+      ],
       ['--model <name>', '감사에 쓴 모델'],
       ['--reason <text>', 'skip 사유 (skip 에서 필수)'],
       ['--by <id>', 'skip 을 결정한 주체 (기본은 --writer 값)'],
@@ -270,7 +298,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       ['--value <text>', 'rename 일 때 새 이름, create-group 은 그룹 이름, create-session 은 세션 표시 이름'],
       ['--preset <kind>', 'create-group 의 프리셋: feature | loop | manual (필수)'],
       ['--prompt <text>', 'create-group 은 그룹 허브의 첫 프롬프트, create-session 은 세션에 줄 지시 (필수)'],
-      ['--role <role>', 'create-session 의 역할: planner | implementer | reviewer | knowledge (필수)'],
+      ['--role <role>', 'create-session 의 역할: planner | architect | implementer | senior | reviewer | knowledge (필수)'],
       ['--repo <path>', 'create-session 이 일할 프로젝트 저장소 경로 (필수)'],
     ],
     examples: [
@@ -288,7 +316,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     flags: [
       [
         '--type <종류>',
-        'goal | list_item | loop | audit | todo | question | message | command — 그 종류의 레코드만. 필터(--type·--status·--id)를 하나라도 주면 스냅샷 대신 맞는 레코드의 JSON 배열만 내고, 없으면 []',
+        'goal | list_item | route | loop | audit | todo | question | message | command — 그 종류의 레코드만. 필터(--type·--status·--id)를 하나라도 주면 스냅샷 대신 맞는 레코드의 JSON 배열만 내고, 없으면 []',
       ],
       [
         '--status <상태>',

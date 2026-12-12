@@ -149,3 +149,18 @@ export async function projectView(input: {
     },
   };
 }
+
+/**
+ * 그룹이 속한 프로젝트 id — 위키 요청(KR)을 만들 때 감사 정산이 쓴다(D10).
+ * groups.json 이 없거나 형식이 다르면 null. 호출부는 경고만 남기고 감사 기록을 계속한다.
+ */
+export async function projectIdOfGroup(dataDir: string, groupId: string): Promise<string | null> {
+  const loaded = await readJson(join(dataDir, 'groups.json'), '그룹 정의');
+  if (!loaded.ok) return null;
+  const groups = isRecord(loaded.value) && Array.isArray(loaded.value['groups']) ? loaded.value['groups'] : [];
+  for (const entry of groups) {
+    if (!isRecord(entry) || entry['id'] !== groupId) continue;
+    return text(entry['projectId']);
+  }
+  return null;
+}

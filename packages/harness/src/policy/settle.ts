@@ -106,6 +106,7 @@ export function settleAudit(
       }),
       listItemId: goal.parentListItemId ?? '',
       ...route,
+      krId: null,
     };
     records.push(record);
 

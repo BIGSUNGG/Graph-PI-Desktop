@@ -198,6 +198,8 @@ export type RouteRecord = GroupEnvelope & {
   cause: FailureCause | null;
   previousRouteId: string | null;
   failedAuditId: string | null;
+  /** `cause: 'wiki'` 재라우팅에서 만든 KR id(원 설계 D10). 위키 원인이 아니면 null. `route --kr` 로 붙인 값도 여기 들어간다. */
+  krId: string | null;
   reason: string;
 };
 

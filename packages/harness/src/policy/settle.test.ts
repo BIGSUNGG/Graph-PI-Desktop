@@ -93,6 +93,7 @@ function routeFixture(overrides: Partial<RouteRecord> = {}): RouteRecord {
     cause: null,
     previousRouteId: null,
     failedAuditId: null,
+    krId: null,
     reason: '처음 판정',
     ...overrides,
   };

@@ -48,6 +48,7 @@ function routeFixture(id: string, seq: number, overrides: Partial<RouteRecord> =
     cause: null,
     previousRouteId: null,
     failedAuditId: null,
+    krId: null,
     reason: '처음 판정',
     ...overrides,
   };

@@ -30,6 +30,9 @@ import type {
   PauseReason,
   ProjectEnvelope,
   QuestionRecord,
+  RoutePath,
+  RouteRecord,
+  RouteRisk,
   TodoRecord,
   TodoScope,
 } from '../../../src/shared/contract/harness.ts';
@@ -38,11 +41,16 @@ import type { SessionRole } from '../../../src/shared/contract/bots.ts';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { COMMAND_HELP, COMMON_FLAGS, COMMANDS, SUBCOMMANDS, invocationFor, renderHelp, suggest } from './cli-help.ts';
+import {
+  FAILURE_CAUSES as CONTRACT_FAILURE_CAUSES,
+  ROUTE_PATHS as CONTRACT_ROUTE_PATHS,
+  ROUTE_RISKS as CONTRACT_ROUTE_RISKS,
+} from '../../../src/shared/contract/harness.ts';
 import type { CommandName } from './cli-help.ts';
 import { ANY_STATUS_VALUES, GOAL_STATUSES, LOOP_STATUSES, TODO_STATUSES, contractValues, statusValuesOf } from './contract-values.ts';
 import { makeEnvelope } from './envelope.ts';
 import { dataDir } from './paths.ts';
-import { projectView } from './project-view.ts';
+import { projectIdOfGroup, projectView } from './project-view.ts';
 import { createHarnessStore } from './store.ts';
 import type { HarnessStore } from './store.ts';
 import { validatePagePath } from './wiki/page.ts';
@@ -63,20 +71,20 @@ import { finishAudit } from './state/audit.ts';
 import {
   auditMayStart,
   auditVerdict,
-  applyAuditVerdict,
-  complementItemFor,
-  needsComplement,
+
   pinCommit,
   requiresGroupAudit,
 } from './policy/audit-policy.ts';
 import { bumpGoalRevision, canCompleteGoal } from './policy/goal-policy.ts';
+import { initialRoute, latestRouteFor, riskyPathError, rolesForPath } from './policy/route-policy.ts';
+import { settleAudit } from './policy/settle.ts';
 import { freezeChildGoals } from './policy/list-policy.ts';
 import { advanceAfterGoal } from './policy/list-run.ts';
 import { loopBoundReached, loopOutcome, onLoopOutcome } from './policy/loop-policy.ts';
 
 type Args = { command: string; flags: Map<string, string[]>; positionals: string[] };
 
-type Ctx = { args: Args; store: HarnessStore; groupId: string; writer: string };
+type Ctx = { args: Args; store: HarnessStore; dataDir: string; groupId: string; writer: string };
 
 /**
  * 입력·사용법 오류. 상태 오류(exit 1)와 섞이지 않게 별도 타입으로 구분한다 — 최상위 catch 가 2 로 매핑하므로
@@ -133,7 +141,9 @@ const LOOP_DIRECTIONS = contractValues<LoopDirection>()(['min', 'max'] as const)
 const TODO_SCOPES = contractValues<TodoScope>()(['session', 'group'] as const);
 const AUDIT_VERDICTS = contractValues<AuditVerdict>()(['approved', 'rejected', 'impossible', 'error'] as const);
 const AUDIT_SCOPES = contractValues<AuditScope>()(['session', 'parent', 'group'] as const);
-const FAILURE_CAUSES = contractValues<FailureCause>()(['impl', 'design', 'requirement', 'wiki', 'env'] as const);
+const FAILURE_CAUSES = contractValues<FailureCause>()([...CONTRACT_FAILURE_CAUSES] as const);
+const ROUTE_PATHS = contractValues<RoutePath>()([...CONTRACT_ROUTE_PATHS] as const);
+const ROUTE_RISKS = contractValues<RouteRisk>()([...CONTRACT_ROUTE_RISKS] as const);
 const RECORD_TYPES = contractValues<HarnessRecordType>()([
   'goal',
   'list_item',
@@ -165,6 +175,10 @@ const VALUE_RULES: Partial<Record<CommandName, readonly (readonly [string, reado
     ['verdict', AUDIT_VERDICTS],
     ['scope', AUDIT_SCOPES],
     ['gate', AUDIT_GATES],
+  ],
+  route: [
+    ['path', ROUTE_PATHS],
+    ['risk', ROUTE_RISKS],
   ],
   command: [
     ['action', COMMAND_ACTIONS],
@@ -202,8 +216,10 @@ const REQUIRED_FLAGS: Partial<Record<CommandName, readonly FlagRequirement[]>> =
     { sub: null, flags: [['id', 'goal-id']], onlyWith: 'revision-bump' },
     { sub: 'complete', flags: [['id', 'goal-id']] },
     { sub: 'abort', flags: [['id', 'goal-id']] },
+    { sub: 'submit', flags: [['id', 'goal-id']] },
   ],
   list: [{ sub: null, flags: [['title']] }],
+  route: [{ sub: null, flags: [['item'], ['path'], ['reason']] }],
   loop: [
     { sub: null, flags: [['goal'], ['target'], ['measure']] },
     {
@@ -981,6 +997,7 @@ function filterSnapshot(snapshot: HarnessSnapshot, filter: ShowFilter): HarnessR
   const all: HarnessRecord[] = [
     ...snapshot.goals,
     ...snapshot.listItems,
+    ...snapshot.routes,
     ...snapshot.loops,
     ...snapshot.audits,
     ...snapshot.todos,
@@ -1324,6 +1341,7 @@ async function auditFinish(ctx: Ctx): Promise<number> {
     verdict,
     summary,
     gates,
+    cause: enumFlag(ctx.args, 'cause', FAILURE_CAUSES),
     at: new Date().toISOString(),
   });
   if (!finished.ok) return fail(finished.error);
@@ -1335,46 +1353,131 @@ async function auditFinish(ctx: Ctx): Promise<number> {
   return await applyAuditVerdictToGoal(ctx, finished.record);
 }
 
+/** `route` — List 항목의 경로 판정을 남긴다(ADR-0017 D1·D2·D3). 위험 태그가 있으면 complex 만 허용한다. */
+async function routeCommand(ctx: Ctx): Promise<number> {
+  const itemId = required(ctx.args, 'item');
+  const snapshot = await ctx.store.snapshot(ctx.groupId);
+  const item = snapshot.listItems.find((candidate) => candidate.id === itemId);
+  if (item === undefined) return fail(`List 항목을 찾을 수 없습니다: ${itemId}`);
+
+  const path = enumFlag(ctx.args, 'path', ROUTE_PATHS);
+  // validateUsage 가 이미 막지만, 여기서 null 이면 상태 오류(1)가 아니라 사용법 오류(2)로 남긴다.
+  if (path === null) return usageFail([`--path 값이 필요합니다. 허용 값: ${ROUTE_PATHS.join('|')}`, helpLine('route')]);
+  const risks = (ctx.args.flags.get('risk') ?? []) as RouteRisk[];
+  const risky = riskyPathError(path, risks);
+  if (risky !== null) return usageFail([risky, helpLine('route')]);
+
+  const draft = initialRoute({
+    path,
+    risks,
+    previous: latestRouteFor(snapshot, itemId),
+    reason: required(ctx.args, 'reason'),
+  });
+  const seq = await ctx.store.nextSeqFor(ctx.groupId);
+  const record: RouteRecord = {
+    ...makeEnvelope({
+      groupId: ctx.groupId,
+      seq,
+      type: 'route',
+      at: new Date().toISOString(),
+      writer: ctx.writer,
+      id: one(ctx.args, 'id') ?? `route-${Date.now().toString(36)}`,
+    }),
+    listItemId: itemId,
+    ...draft,
+    krId: one(ctx.args, 'kr'),
+  };
+  await ctx.store.append(ctx.groupId, record);
+  process.stdout.write(
+    `ok route ${record.id} seq=${seq} item=${itemId} path=${record.path} roles=${record.roles.join(',')} trigger=${record.trigger} attempt=${record.attempt}${record.krId === null ? '' : ` kr=${record.krId}`}\n`,
+  );
+  return 0;
+}
+
+/** `goal submit` — 완료 주장을 접수해 Goal 을 auditing 으로 넘긴다. Audit 레코드는 audit start 가 만든다. */
+async function goalSubmit(ctx: Ctx): Promise<number> {
+  const id = goalIdFlag(ctx.args);
+  if (id === null) throw new UsageError('goal', '--id 또는 --goal-id 값이 필요합니다');
+
+  const snapshot = await ctx.store.snapshot(ctx.groupId);
+  const goal = snapshot.goals.find((candidate) => candidate.id === id);
+  if (goal === undefined) return fail(`Goal 을 찾을 수 없습니다: ${id}`);
+  if (goal.status !== 'active') return fail(`완료 주장은 active Goal 만 할 수 있습니다: ${goal.status}`);
+  if (goal.acceptanceCriteria.length === 0) {
+    return fail('Goal 을 완료하려면 완료 조건이 하나 이상 필요합니다.');
+  }
+
+  const seq = await appendNext(ctx.store, ctx.groupId, {
+    ...goal,
+    status: 'auditing',
+    updatedAt: new Date().toISOString(),
+  });
+  process.stdout.write(`ok goal ${goal.id} seq=${seq} status=auditing submit=1\n`);
+  return 0;
+}
+
 /**
  * Audit verdict 로 Goal 상태를 옮겨 새 레코드로 덧붙인다(§52, §53).
  * 승인·거부·불가능·오류 외의 기록(진행 중·판정 없음)은 Goal 을 건드리지 않는다.
  */
 async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<number> {
-  const auditVerdictValue = audit.verdict;
-  if (audit.state !== 'finished' || auditVerdictValue === null) return 0;
+  if (audit.state !== 'finished' || audit.verdict === null) return 0;
 
   const snapshot = await ctx.store.snapshot(ctx.groupId);
   const goal = snapshot.goals.find((candidate) => candidate.id === audit.goalId);
   // 감사 대상 Goal 이 아카이브/외부 정리로 사라졌으면 상태를 옮길 대상이 없다.
   if (goal === undefined) return 0;
 
-  const failedCriteria = audit.criteriaResults
-    .filter((result) => result.result === 'fail')
-    .map((result) => result.criterion);
-  const next = applyAuditVerdict(goal, auditVerdictValue, new Date().toISOString(), {
-    auditId: audit.id,
-    failedCriteria,
+  const at = new Date().toISOString();
+  const settled = settleAudit(snapshot, audit, at, {
+    routeId: `route-${Date.now().toString(36)}`,
+    complementItemId: `item-${Date.now().toString(36)}`,
   });
-  // 적용할 전이가 없으면(완료·중단된 Goal) 같은 레코드를 다시 쓰지 않는다.
-  if (next === goal) return 0;
+  if (settled.records.length === 0) return 0;
 
-  const seq = await appendNext(ctx.store, ctx.groupId, next);
-  process.stdout.write(
-    `ok goal ${next.id} seq=${seq} status=${next.status} pause=${next.pauseReason ?? 'none'} verdict=${auditVerdictValue}\n`,
-  );
+  // 위키 원인 재라우팅은 KR 을 먼저 만든다(D10). 프로젝트를 못 찾으면 krId 없이 기록하고 경고만 남긴다.
+  let krId: string | null = null;
+  if (settled.needsKr) {
+    const projectId = await projectIdOfGroup(ctx.dataDir, ctx.groupId);
+    if (projectId === null) {
+      process.stderr.write(`경고: 그룹의 프로젝트를 찾을 수 없어 KR 을 만들지 않았습니다: ${ctx.groupId}
+`);
+    } else {
+      const request = await addRequest(ctx.dataDir, projectId, {
+        requestedBy: audit.writer,
+        question: audit.evidenceSummary ?? audit.report ?? '',
+        reason: `감사 실패 원인: 위키 공백 (${audit.goalId})`,
+        scope: [],
+      });
+      krId = request.id;
+      process.stdout.write(`ok request ${request.id}
+`);
+    }
+  }
 
-  // 거부는 다음 작업 대상이 남는다는 뜻이다 — 원 항목은 그대로 두고 보완 항목을 대기로 넣는다(§10.4, 611행).
-  if (!needsComplement(audit)) return 0;
   const owner =
     snapshot.listItems.find((item) => item.id === goal.parentListItemId) ??
     snapshot.listItems.find((item) => item.childGoalIds.includes(goal.id)) ??
     null;
-  if (owner === null) return 0;
-  const complement = complementItemFor(owner, audit.evidenceSummary ?? audit.report ?? '', new Date().toISOString(), {
-    id: `item-${Date.now().toString(36)}`,
-  });
-  const itemSeq = await appendNext(ctx.store, ctx.groupId, complement);
-  process.stdout.write(`ok list ${complement.id} seq=${itemSeq} state=${complement.state} complement=${owner.id}\n`);
+
+  for (const draft of settled.records) {
+    const record = draft.type === 'route' && krId !== null ? { ...draft, krId } : draft;
+    const seq = await appendNext(ctx.store, ctx.groupId, record);
+    if (record.type === 'goal') {
+      process.stdout.write(
+        `ok goal ${record.id} seq=${seq} status=${record.status} pause=${record.pauseReason ?? 'none'} verdict=${audit.verdict}
+`,
+      );
+    } else if (record.type === 'list_item') {
+      process.stdout.write(`ok list ${record.id} seq=${seq} state=${record.state} complement=${owner?.id ?? ''}
+`);
+    } else if (record.type === 'route') {
+      process.stdout.write(
+        `ok route ${record.id} seq=${seq} item=${record.listItemId} path=${record.path} roles=${record.roles.join(',')} trigger=${record.trigger}${record.krId === null ? '' : ` kr=${record.krId}`}
+`,
+      );
+    }
+  }
   return 0;
 }
 
@@ -1701,7 +1804,7 @@ async function run(argv: string[]): Promise<number> {
     return 0;
   }
 
-  const ctx: Ctx = { args, store, groupId, writer: writerFor(args) };
+  const ctx: Ctx = { args, store, dataDir: dir, groupId, writer: writerFor(args) };
 
   // 감사 중에는 소유 세션의 쓰기를 거부한다(§10.4 읽기 전용 감사).
   const refusal = await refuseWritesWhileAuditing(ctx);
@@ -1709,6 +1812,10 @@ async function run(argv: string[]): Promise<number> {
   if (args.command === 'goal' && sub === 'abort') return await goalAbort(ctx);
   if (args.command === 'archive') return await archiveReport(ctx);
   if (args.command === 'goal' && sub === 'complete') return await goalComplete(ctx);
+  // 완료 주장은 감사 전 단계다 — active Goal 만 auditing 으로 넘기고 감사 레코드는 만들지 않는다(ADR-0017).
+  if (args.command === 'goal' && sub === 'submit') return await goalSubmit(ctx);
+  // 경로 판정은 List 항목 단위 기록이다(ADR-0017 D1). 위험 태그·허용 경로 검사는 routeCommand 가 한다.
+  if (args.command === 'route') return await routeCommand(ctx);
   if (args.command === 'goal' && args.flags.has('revision-bump')) return await goalRevisionBump(ctx);
   if (args.command === 'list' && sub === 'freeze') return await listFreeze(ctx);
   if (args.command === 'audit' && sub === 'finish') return await auditFinish(ctx);
