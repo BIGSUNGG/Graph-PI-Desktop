@@ -58,6 +58,7 @@ function goalFixture(id: string, overrides: Partial<GoalRecord> = {}): GoalRecor
     auditAttemptCount: 0,
     revision: 1,
     loopId: null,
+    verifyCmd: null,
     latestAuditId: null,
     createdAt: AT,
     updatedAt: AT,
@@ -85,6 +86,7 @@ function auditFixture(id: string, seq: number, overrides: Partial<AuditRecord> =
     skippedBy: null,
     skippedAt: null,
     verdict: 'approved',
+    cause: null,
     commitHash: 'abc123',
     worktreeState: null,
     criteriaResults: [],
@@ -304,6 +306,7 @@ test('고정 이후 revision 이 바뀐 Goal 에는 이전 커밋의 승인을 �
   const audit = auditFixture('audit_1', 2, {
     goalId: 'goal_1',
     revision: Number(pinned.revision),
+    cause: null,
     commitHash: pinned.commit,
   });
 

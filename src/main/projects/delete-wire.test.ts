@@ -42,7 +42,7 @@ function makeRepo(): Env {
 }
 
 function emptyHarness(commands: AgentCommandRecord[] = []): HarnessSnapshot {
-  return { availability: 'ok', groupId: 'g', schemaVersion: 1, goals: [], listItems: [], loops: [], audits: [], todos: [], questions: [], messages: [], commands, warnings: [] };
+  return { availability: 'ok', groupId: 'g', schemaVersion: 1, goals: [], listItems: [], routes: [], loops: [], audits: [], todos: [], questions: [], messages: [], commands, warnings: [] };
 }
 
 test('실제 git: 미커밋 변경 워크트리·병합되지 않은 브랜치를 미리보기에 담고, 브랜치 삭제는 멱등이다', async () => {

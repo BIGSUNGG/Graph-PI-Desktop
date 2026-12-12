@@ -26,9 +26,12 @@ const ROLE_LABELS: Record<RoleSlot, string> = {
   bot: '봇',
   hub: '허브',
   planner: '기획자',
+  architect: '설계자',
   implementer: '구현자',
+  senior: '시니어 구현자',
   reviewer: '리뷰어',
   knowledge: '지식 관리자',
+  auditor: '감사자',
 };
 
 /** 저장소 객체를 건드리지 않게 열 때 한 번 복사한다(draft 는 저장을 눌러야 반영된다). */

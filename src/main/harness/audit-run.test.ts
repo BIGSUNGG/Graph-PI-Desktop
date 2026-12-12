@@ -38,6 +38,7 @@ function auditingGoal(id = 'goal-1'): GoalRecord {
     auditAttemptCount: 0,
     revision: 1,
     loopId: null,
+    verifyCmd: null,
     latestAuditId: null,
     createdAt: AT,
     updatedAt: AT,

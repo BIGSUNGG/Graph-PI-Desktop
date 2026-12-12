@@ -340,6 +340,7 @@ export function auditRecordFor(input: AuditRecordInput): AuditRecordDraft {
     skippedBy: null,
     skippedAt: null,
     verdict: input.report.verdict,
+    cause: null,
     commitHash: input.commit,
     worktreeState: null,
     criteriaResults,

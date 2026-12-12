@@ -61,6 +61,7 @@ export function startGoal(input: StartGoalInput): GoalResult {
     auditAttemptCount: 0,
     revision: 1,
     loopId: null,
+    verifyCmd: null,
     latestAuditId: null,
     createdAt: at,
     updatedAt: at,

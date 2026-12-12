@@ -12,6 +12,7 @@ import type {
   ListItemRecord,
   LoopRecord,
   QuestionRecord,
+  RouteRecord,
   TodoRecord,
 } from '../../../src/shared/contract/harness.ts';
 import { HARNESS_SCHEMA_VERSION } from '../../../src/shared/contract/harness.ts';
@@ -30,6 +31,10 @@ export function listItemRecord(
   envelope: EnvelopeInput,
 ): ListItemRecord {
   return { ...makeEnvelope({ ...envelope, type: 'list_item' }), ...payload };
+}
+
+export function routeRecord(payload: RecordPayload<RouteRecord>, envelope: EnvelopeInput): RouteRecord {
+  return { ...makeEnvelope({ ...envelope, type: 'route' }), ...payload };
 }
 
 export function loopRecord(payload: RecordPayload<LoopRecord>, envelope: EnvelopeInput): LoopRecord {
@@ -96,6 +101,7 @@ export function applyRecords(records: HarnessRecord[]): HarnessSnapshot {
     schemaVersion: versionSeen,
     goals: ordered.filter((record): record is GoalRecord => record.type === 'goal'),
     listItems: ordered.filter((record): record is ListItemRecord => record.type === 'list_item'),
+    routes: ordered.filter((record): record is RouteRecord => record.type === 'route'),
     loops: ordered.filter((record): record is LoopRecord => record.type === 'loop'),
     audits: ordered.filter((record): record is AuditRecord => record.type === 'audit'),
     todos: ordered.filter((record): record is TodoRecord => record.type === 'todo'),

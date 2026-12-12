@@ -47,6 +47,7 @@ const GOAL: GoalRecord = {
   auditAttemptCount: 1,
   revision: 3,
   loopId: null,
+  verifyCmd: null,
   latestAuditId: null,
   createdAt: AT,
   updatedAt: AT,

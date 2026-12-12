@@ -21,7 +21,7 @@ test('파일이 없으면 기본값이고 roleModels 는 6칸 모두 pi 기본�
     const settings = createSettingsStore(file).get();
     assert.equal(settings.view, DEFAULT_SETTINGS.view);
     assert.deepEqual(settings.roleModels, emptyRoleModels());
-    assert.deepEqual(Object.keys(settings.roleModels), ['bot', 'hub', 'planner', 'implementer', 'reviewer', 'knowledge']);
+    assert.deepEqual(Object.keys(settings.roleModels), ['bot', 'hub', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'auditor']);
   });
 });
 
@@ -69,9 +69,12 @@ test('roleModels sanitize: 알 수 없는 값은 null, 올바른 값은 유지, 
       bot: { model: 'openai/gpt-x:free', thinking: 'high' },
       hub: { model: null, thinking: null },
       planner: { model: null, thinking: null },
+      architect: { model: null, thinking: null },
       implementer: { model: null, thinking: null },
+      senior: { model: null, thinking: null },
       reviewer: { model: 'anthropic/claude-haiku-5-5', thinking: 'max' },
       knowledge: { model: null, thinking: null },
+      auditor: { model: null, thinking: null },
     });
     assert.ok(!('stranger' in settings.roleModels));
   });
@@ -130,7 +133,7 @@ test('set: 실행 인자로 못 쓰는 모델 문자열(" 제어 문자)은 null
     const store = createSettingsStore(file);
     const roleModels = emptyRoleModels();
     roleModels.bot.model = 'a/b"c';
-    roleModels.hub.model = 'a/b' + String.fromCharCode(10) + 'c';
+    roleModels.hub.model = `a/b${String.fromCharCode(10)}c`;
     roleModels.planner.model = 'openrouter/vendor/model:free';
     const saved = store.set({ roleModels });
     assert.equal(saved.roleModels.bot.model, null);

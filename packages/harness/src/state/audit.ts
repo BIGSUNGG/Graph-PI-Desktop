@@ -6,6 +6,7 @@ import type {
   AuditRecord,
   AuditScope,
   AuditVerdict,
+  FailureCause,
 } from '../../../../src/shared/contract/harness.ts';
 import type { EnvelopeInput } from '../envelope.ts';
 import type { RecordPayload } from '../records.ts';
@@ -26,6 +27,8 @@ export type FinishAuditInput = {
   verdict: AuditVerdict;
   summary: string;
   gates: AuditGate[];
+  /** 거부 원인(ADR-0017 D7). 거부가 아니면 무시한다. */
+  cause?: FailureCause | null;
   at: string;
 };
 
@@ -45,6 +48,7 @@ export function startAudit(input: StartAuditInput): AuditResult {
     skippedBy: null,
     skippedAt: null,
     verdict: null,
+    cause: null,
     commitHash: null,
     worktreeState: null,
     criteriaResults: [],
@@ -94,6 +98,7 @@ export function finishAudit(audit: AuditRecord, input: FinishAuditInput): AuditR
       ...audit,
       state: 'finished',
       verdict: input.verdict,
+      cause: input.verdict === 'rejected' ? (input.cause ?? null) : null,
       evidenceSummary: summary,
       finishedAt: input.at,
       durationMs,

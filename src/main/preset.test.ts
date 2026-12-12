@@ -170,7 +170,7 @@ test('허브 지시문에는 orca worktree create 가 없고 create-session 안�
     assert.ok(prompt.includes('--action create-session'), `${kind}: create-session 안내 누락`);
   }
   const text = hubSystemPrompt(makeContext());
-  for (const part of ['--role planner|implementer|reviewer', '--repo', '--target', '--prompt', 'session=<id> name=<표시 이름> worktree=<id>']) {
+  for (const part of ['--role planner|architect|implementer|senior|reviewer|knowledge', '--repo', '--target', '--prompt', 'session=<id> name=<표시 이름> worktree=<id>']) {
     assert.ok(text.includes(part), `create-session 항목 누락: ${part}`);
   }
   for (const repo of ['C:/repos/web', 'C:/repos/api']) assert.ok(text.includes(repo), `프로젝트 저장소 목록 누락: ${repo}`);

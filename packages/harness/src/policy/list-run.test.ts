@@ -54,6 +54,7 @@ function goal(patch: Partial<GoalRecord>): GoalRecord {
     auditAttemptCount: 1,
     revision: 1,
     loopId: null,
+    verifyCmd: null,
     latestAuditId: 'audit_1',
     createdAt: AT,
     updatedAt: AT,

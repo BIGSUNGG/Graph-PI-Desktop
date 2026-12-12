@@ -10,6 +10,7 @@ import type {
   ListItemRecord,
   LoopRecord,
   QuestionRecord,
+  RouteRecord,
   TodoRecord,
 } from '../../shared/contract/harness.ts';
 import { EMPTY_HARNESS_SNAPSHOT, HARNESS_SCHEMA_VERSION } from '../../shared/contract/harness.ts';
@@ -80,6 +81,7 @@ async function replaySnapshot(
     schemaVersion: versionSeen,
     goals: byType('goal') as GoalRecord[],
     listItems: byType('list_item') as ListItemRecord[],
+    routes: byType('route') as RouteRecord[],
     loops: byType('loop') as LoopRecord[],
     audits: byType('audit') as AuditRecord[],
     todos: byType('todo') as TodoRecord[],

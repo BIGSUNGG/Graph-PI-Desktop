@@ -218,8 +218,8 @@ export function hubSystemPrompt(ctx: HubContext): string {
     helpLine(cli),
     '',
     '## 세션 생성',
-    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|implementer|reviewer --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
-    '- role 은 planner(기획자)·implementer(구현자)·reviewer(리뷰어) 중 하나다.',
+    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|architect|implementer|senior|reviewer|knowledge --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
+    '- role 은 planner(기획자)·architect(설계자)·implementer(구현자)·senior(시니어 구현자)·reviewer(리뷰어)·knowledge(지식 관리자) 중 하나다.',
     '- 표시 이름은 사용자가 알아볼 이름이다(예: 로그인 구현). 같은 이름이 있으면 앱이 번호를 붙인다(구현자2). Bot·사용자·허브와 / " 줄바꿈은 쓸 수 없다.',
     `- --repo 는 이 프로젝트의 저장소 중 하나다: ${repos}`,
     '- --target 은 이 그룹의 기존 워크트리를 다시 쓸 때만 쓴다. 쓰지 않으면 새 워크트리를 만든다. 메인 체크아웃은 쓸 수 없다.',
@@ -315,7 +315,9 @@ export function botFirstPrompt(ctx: BotContext): string {
 
 const ROLE_LABEL: Record<SessionRole, string> = {
   planner: '기획자',
+  architect: '설계자',
   implementer: '구현자',
+  senior: '시니어 구현자',
   reviewer: '리뷰어',
   knowledge: '지식 관리자',
 };

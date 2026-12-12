@@ -39,6 +39,7 @@ function maxSeq(snapshot: HarnessSnapshot): number {
   let seq = 0;
   for (const goal of snapshot.goals) seq = Math.max(seq, goal.seq);
   for (const item of snapshot.listItems) seq = Math.max(seq, item.seq);
+  for (const route of snapshot.routes) seq = Math.max(seq, route.seq);
   for (const loop of snapshot.loops) seq = Math.max(seq, loop.seq);
   for (const audit of snapshot.audits) seq = Math.max(seq, audit.seq);
   for (const todo of snapshot.todos) seq = Math.max(seq, todo.seq);
@@ -101,6 +102,7 @@ export async function runPendingAudits(
       skippedBy: null,
       skippedAt: null,
       verdict: null,
+      cause: null,
       commitHash: commit,
       worktreeState: null,
       criteriaResults: [],

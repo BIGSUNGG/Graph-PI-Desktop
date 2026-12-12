@@ -4,13 +4,21 @@
  */
 import type { QuestionRecord } from './harness.ts';
 
-/** 허브가 `create-session` 으로 만드는 역할 세션. 4종으로 고정이다(결정 3). */
-export type SessionRole = 'planner' | 'implementer' | 'reviewer' | 'knowledge';
+/** 허브가 `create-session` 으로 만드는 역할 세션. 6종으로 고정이다(ADR-0017 D4). */
+export type SessionRole =
+  | 'planner'
+  | 'architect'
+  | 'implementer'
+  | 'senior'
+  | 'reviewer'
+  | 'knowledge';
 
 /** 역할 라벨. 표시 이름이 없는 세션의 방 이름 대체값이다(Q-A20). */
 export const SESSION_ROLE_LABELS: Record<SessionRole, string> = {
   planner: '기획자',
+  architect: '설계자',
   implementer: '구현자',
+  senior: '시니어 구현자',
   reviewer: '리뷰어',
   knowledge: '지식 관리자',
 };
@@ -20,10 +28,24 @@ export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhi
 
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-/** 앱 설정의 역할별 모델 슬롯 6개(결정 12). */
-export type RoleSlot = 'bot' | 'hub' | SessionRole;
+/** 앱 설정의 역할별 모델 슬롯. 세션 역할 6종과 봇·허브, 그리고 감사자 슬롯이다(ADR-0017 D8). 감사자는 세션 역할이 아니다. */
+export type RoleSlot =
+  | 'bot'
+  | 'hub'
+  | SessionRole
+  | 'auditor';
 
-export const ROLE_SLOTS: readonly RoleSlot[] = ['bot', 'hub', 'planner', 'implementer', 'reviewer', 'knowledge'];
+export const ROLE_SLOTS: readonly RoleSlot[] = [
+  'bot',
+  'hub',
+  'planner',
+  'architect',
+  'implementer',
+  'senior',
+  'reviewer',
+  'knowledge',
+  'auditor',
+];
 
 /** 둘 다 `null` 이면 pi 기본값을 쓴다(인자를 만들지 않는다). */
 export type RoleModelSetting = { model: string | null; thinking: ThinkingLevel | null };
@@ -36,9 +58,12 @@ export function emptyRoleModels(): RoleModels {
     bot: { model: null, thinking: null },
     hub: { model: null, thinking: null },
     planner: { model: null, thinking: null },
+    architect: { model: null, thinking: null },
     implementer: { model: null, thinking: null },
+    senior: { model: null, thinking: null },
     reviewer: { model: null, thinking: null },
     knowledge: { model: null, thinking: null },
+    auditor: { model: null, thinking: null },
   };
 }
 

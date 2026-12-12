@@ -21,6 +21,7 @@ import type {
   HarnessRecord,
   HarnessRecordType,
   HarnessSnapshot,
+  FailureCause,
   ListItemRecord,
   ListItemState,
   LoopDirection,
@@ -102,7 +103,7 @@ const COMMAND_ACTIONS = contractValues<AgentCommandAction>()([
 ] as const);
 
 const PRESETS = contractValues<PresetKind>()(['feature', 'loop', 'manual'] as const);
-const SESSION_ROLES = contractValues<SessionRole>()(['planner', 'implementer', 'reviewer', 'knowledge'] as const);
+const SESSION_ROLES = contractValues<SessionRole>()(['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'] as const);
 
 /** 허브가 요청하는 보드 조작 이름을 계약 값으로 좁힌다(오타를 조용히 저장하지 않는다). */
 function commandAction(value: string): AgentCommandAction {
@@ -132,9 +133,11 @@ const LOOP_DIRECTIONS = contractValues<LoopDirection>()(['min', 'max'] as const)
 const TODO_SCOPES = contractValues<TodoScope>()(['session', 'group'] as const);
 const AUDIT_VERDICTS = contractValues<AuditVerdict>()(['approved', 'rejected', 'impossible', 'error'] as const);
 const AUDIT_SCOPES = contractValues<AuditScope>()(['session', 'parent', 'group'] as const);
+const FAILURE_CAUSES = contractValues<FailureCause>()(['impl', 'design', 'requirement', 'wiki', 'env'] as const);
 const RECORD_TYPES = contractValues<HarnessRecordType>()([
   'goal',
   'list_item',
+  'route',
   'loop',
   'audit',
   'todo',
@@ -842,6 +845,7 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
         auditAttemptCount: 0,
         revision: 1,
         loopId: one(args, 'loop'),
+        verifyCmd: one(args, 'verify'),
         latestAuditId: null,
         createdAt: now,
         updatedAt: now,
@@ -926,6 +930,7 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
         skippedBy: stamp.state === 'skipped' ? (one(args, 'by') ?? envelope.writer) : null,
         skippedAt: stamp.state === 'skipped' ? now : null,
         verdict: stamp.verdict,
+        cause: enumFlag(args, 'cause', FAILURE_CAUSES),
         commitHash: stamp.commitHash,
         worktreeState:
           stamp.state === 'running'

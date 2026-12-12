@@ -274,7 +274,7 @@ function roleMap(value: unknown): Record<string, SessionRole> {
   const out: Record<string, SessionRole> = {};
   if (typeof value !== 'object' || value === null) return out;
   for (const [id, role] of Object.entries(value)) {
-    if (role === 'planner' || role === 'implementer' || role === 'reviewer' || role === 'knowledge') out[id] = role;
+    if (role === 'planner' || role === 'architect' || role === 'implementer' || role === 'senior' || role === 'reviewer' || role === 'knowledge') out[id] = role;
   }
   return out;
 }

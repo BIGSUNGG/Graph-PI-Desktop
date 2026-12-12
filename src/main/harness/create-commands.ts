@@ -32,7 +32,7 @@ export const PROMPT_REQUIRED_MESSAGE = '지시가 비어 있습니다.';
 export const NO_HUB_MESSAGE = '이 그룹에는 허브 세션이 없습니다.';
 export const NOT_PROJECT_GROUP_MESSAGE = '프로젝트에 속한 그룹이 아닙니다.';
 
-const SESSION_ROLE_LIST: readonly SessionRole[] = ['planner', 'implementer', 'reviewer', 'knowledge'];
+const SESSION_ROLE_LIST: readonly SessionRole[] = ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'];
 
 export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId'>;
 export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId'>;

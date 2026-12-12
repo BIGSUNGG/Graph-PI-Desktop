@@ -259,7 +259,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     usage: [
       `command --group <id> --action <action> --target <id> [--value "<새 이름>"]`,
       `command --project <id> --action create-group --value "<그룹 이름>" --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
-      `command --group <id> --action create-session --role planner|implementer|reviewer|knowledge --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
+      `command --group <id> --action create-session --role planner|architect|implementer|senior|reviewer|knowledge --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
     ],
     flags: [
       [

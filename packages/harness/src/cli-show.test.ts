@@ -219,7 +219,7 @@ test('사용법 오류: 모르는 --type 은 허용 값을 알리고 exit 2, 아
   const bad = run(data, ['show', '--group', 'g1', '--type', 'bogus']);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /--type 값 'bogus' 는 쓸 수 없습니다/u);
-  assert.match(bad.stderr, /goal\|list_item\|loop\|audit\|todo\|question\|message\|command/u);
+  assert.match(bad.stderr, /goal\|list_item\|route\|loop\|audit\|todo\|question\|message\|command/u);
   assert.equal(bad.stdout, '');
   assert.deepEqual(readdirSync(data), []);
 });

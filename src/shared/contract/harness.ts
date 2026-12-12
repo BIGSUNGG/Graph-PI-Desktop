@@ -12,6 +12,7 @@ export const HARNESS_SCHEMA_VERSION = 1;
 export type HarnessRecordType =
   | 'goal'
   | 'list_item'
+  | 'route'
   | 'loop'
   | 'audit'
   | 'todo'
@@ -59,6 +60,51 @@ export type PauseReason =
 
 export type AuditVerdict = 'approved' | 'rejected' | 'impossible' | 'error';
 
+/** 경로 3종(ADR-0017 D3). 허브는 List 항목마다 하나를 고른다. */
+export type RoutePath = 'simple' | 'normal' | 'complex';
+
+/** 경로를 정할 때 확인한 위험. 하나라도 있으면 `complex` 여야 한다(D1). */
+export type RouteRisk =
+  | 'auth'
+  | 'payment'
+  | 'concurrency'
+  | 'db-migration'
+  | 'architecture'
+  | 'core-feature';
+
+/** `route` 를 왜 만들었는지. `route` 명령은 `initial`, 감사 정산은 나머지 넷을 쓴다(D7). */
+export type RouteTrigger = 'initial' | 'retry' | 'promote' | 'knowledge' | 'blocked';
+
+/** 감사 거부 원인(D7). 원인마다 다음 경로가 다르다. */
+export type FailureCause = 'impl' | 'design' | 'requirement' | 'wiki' | 'env';
+
+export const ROUTE_PATHS: readonly RoutePath[] = ['simple', 'normal', 'complex'];
+
+export const ROUTE_RISKS: readonly RouteRisk[] = [
+  'auth',
+  'payment',
+  'concurrency',
+  'db-migration',
+  'architecture',
+  'core-feature',
+];
+
+export const ROUTE_TRIGGERS: readonly RouteTrigger[] = [
+  'initial',
+  'retry',
+  'promote',
+  'knowledge',
+  'blocked',
+];
+
+export const FAILURE_CAUSES: readonly FailureCause[] = [
+  'impl',
+  'design',
+  'requirement',
+  'wiki',
+  'env',
+];
+
 export type AcceptanceCriterion = {
   id: string;
   desc: string;
@@ -79,6 +125,8 @@ export type GoalRecord = GroupEnvelope & {
   auditAttemptCount: number;
   revision: number;
   loopId: string | null;
+  /** 자동 검증 명령(SPEC §10.1). 감사 전에 앱이 대상 워크트리에서 실행한다. 없으면 `null`. */
+  verifyCmd: string | null;
   latestAuditId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -132,6 +180,27 @@ export type LoopHistoryEntry = {
   improved: boolean;
 };
 
+/**
+ * 항목 경로 판정 기록(ADR-0017 D3). 같은 항목의 레코드 중 `seq` 가 가장 큰 것이 현재 경로다.
+ * `roles` 는 이 경로에서 허브가 만들 수 있는 세션 역할이다(지식 관리자는 모두에게 더한다).
+ */
+export type RouteRecord = GroupEnvelope & {
+  type: 'route';
+  listItemId: string;
+  path: RoutePath;
+  risks: RouteRisk[];
+  roles: SessionRole[];
+  /** 그룹 안에서 이 항목에 남긴 경로 판정 횟수(1부터). 감사 정산의 재시도 상한 계산에 쓴다. */
+  attempt: number;
+  /** 같은 경로 안에서 몇 번째 시도인지(1부터). 4번째 구현 시도는 시니어 구현자다(D5). */
+  pathAttempt: number;
+  trigger: RouteTrigger;
+  cause: FailureCause | null;
+  previousRouteId: string | null;
+  failedAuditId: string | null;
+  reason: string;
+};
+
 export type LoopRecord = GroupEnvelope & {
   type: 'loop';
   goalId: string;
@@ -177,6 +246,8 @@ export type AuditRecord = GroupEnvelope & {
   skippedBy: string | null;
   skippedAt: string | null;
   verdict: AuditVerdict | null;
+  /** 거부 원인(D7). `rejected` 일 때만 채워진다. */
+  cause: FailureCause | null;
   commitHash: string | null;
   worktreeState: string | null;
   criteriaResults: CriterionResult[];
@@ -300,6 +371,7 @@ export type AgentCommandRecord = HarnessEnvelope & {
 export type HarnessRecord =
   | GoalRecord
   | ListItemRecord
+  | RouteRecord
   | LoopRecord
   | AuditRecord
   | TodoRecord
@@ -317,6 +389,7 @@ export type HarnessSnapshot = {
   schemaVersion: number;
   goals: GoalRecord[];
   listItems: ListItemRecord[];
+  routes: RouteRecord[];
   loops: LoopRecord[];
   audits: AuditRecord[];
   todos: TodoRecord[];
@@ -332,6 +405,7 @@ export const EMPTY_HARNESS_SNAPSHOT: HarnessSnapshot = {
   schemaVersion: 0,
   goals: [],
   listItems: [],
+  routes: [],
   loops: [],
   audits: [],
   todos: [],
