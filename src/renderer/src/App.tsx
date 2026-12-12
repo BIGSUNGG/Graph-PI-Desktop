@@ -31,6 +31,7 @@ import { InspectorView } from './views/InspectorView.tsx';
 import { OrchestrationView } from './views/OrchestrationView.tsx';
 import { cx } from './styles/cx.ts';
 import { layout } from './styles/layout.stylex.ts';
+import { boardStyles } from './board/board.stylex.ts';
 
 const styles = stylex.create({
   app: {
@@ -181,22 +182,22 @@ function Shell(): ReactElement {
           </header>
           <div {...viewsSx} className={`views ${viewsSx.className ?? ''}`}>
             {settings.view === 'board' ? (
-              <section {...viewSx} className={`view ${viewSx.className ?? ''}`} id="view-board" aria-label="상태 보드">
+              <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-board" aria-label="상태 보드">
                 <BoardView />
               </section>
             ) : null}
             {settings.view === 'chat' ? (
-              <section {...viewSx} className={`view ${viewSx.className ?? ''}`} id="view-chat" aria-label="대화">
+              <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-chat" aria-label="대화">
                 <ChatView />
               </section>
             ) : null}
             {settings.view === 'orchestration' ? (
-              <section {...viewSx} className={`view ${viewSx.className ?? ''}`} id="view-orch" aria-label="오케스트레이션">
+              <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-orch" aria-label="오케스트레이션">
                 <OrchestrationView />
               </section>
             ) : null}
             {settings.view === 'history' ? (
-              <section {...viewSx} className={`view ${viewSx.className ?? ''}`} id="view-history" aria-label="히스토리">
+              <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-history" aria-label="히스토리">
                 <HistoryView />
               </section>
             ) : null}
@@ -222,7 +223,7 @@ function BoardChat(): ReactElement | null {
   const session = sessions.find((item) => item.id === selection.sessionId);
   if (session === undefined) return null;
   return (
-    <div className="board-chat">
+    <div className={cx('board-chat', boardStyles.boardChat)}>
       <InlineChat session={session} worktrees={worktrees} />
     </div>
   );
@@ -233,23 +234,23 @@ function BoardView(): ReactElement {
   const { settings } = useApp();
   return (
     <>
-      <div className="slot-legend">
-        <b>배지</b>
+      <div className={cx('slot-legend', boardStyles.legend)}>
+        <b className={cx('', boardStyles.legendTitle)}>배지</b>
         <span>
-          <i className="slot good" /> Goal
+          <i className={cx('slot good', boardStyles.slot, boardStyles.slotGood)} /> Goal
         </span>
         <span>
-          <i className="slot active" /> List
+          <i className={cx('slot active', boardStyles.slot, boardStyles.slotActive)} /> List
         </span>
         <span>
-          <i className="slot wait" /> Loop
+          <i className={cx('slot wait', boardStyles.slot, boardStyles.slotWait)} /> Loop
         </span>
         <span>
-          <i className="slot bad" /> Audit
+          <i className={cx('slot bad', boardStyles.slot, boardStyles.slotBad)} /> Audit
         </span>
-        <span className="pri">강조: 감사 문제 &gt; 차단·정지 &gt; 질문 &gt; 진행 &gt; 완료</span>
+        <span className={cx('', boardStyles.legendPri)}>강조: 감사 문제 &gt; 차단·정지 &gt; 질문 &gt; 진행 &gt; 완료</span>
       </div>
-      <div className="board">
+      <div className={cx('board', boardStyles.board)}>
         <div className={cx(settings.background ? 'graph-wrap has-bg' : 'graph-wrap', styles.graphWrap, settings.background && styles.graphWrapBg)}>
           <GraphCanvas />
           <BoardChat />

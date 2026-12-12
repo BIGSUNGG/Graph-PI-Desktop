@@ -19,6 +19,8 @@ import type {
   SlotKind,
 } from './layout.ts';
 import { BOARD_METRICS, clipText, clockOf, shortModel, tokenK } from './layout.ts';
+import { boardStyles } from './board.stylex.ts';
+import { cx } from '../styles/cx.ts';
 import {
   SLOT_COLORS,
   sessionSlotKinds,
@@ -177,18 +179,18 @@ function GroupBox(props: { node: BoardGroupNode }): ReactElement {
         {node.title} · 세션 {node.sessionCount} · 워크트리 {node.worktreeCount}
       </title>
       <rect
-        className="board-group-box"
+        className={cx('board-group-box', boardStyles.groupBox)}
         x={node.x}
         y={node.y}
         width={node.width}
         height={node.height}
         rx={12}
       />
-      <text className="board-group-title" x={node.x + 13} y={node.y + 20}>
+      <text className={cx('board-group-title', boardStyles.groupTitle)} x={node.x + 13} y={node.y + 20}>
         {node.title}
       </text>
       <text
-        className="board-group-meta"
+        className={cx('board-group-meta', boardStyles.groupMeta)}
         x={node.x + node.width - 13}
         y={node.y + 20}
         textAnchor="end"
@@ -207,7 +209,7 @@ function HubCard(props: { node: BoardHubNode }): ReactElement {
 
   return (
     <g
-      className="node"
+      className={cx('node', boardStyles.node)}
       data-session={node.session.id}
       data-attention={attention.attention ? 'true' : 'false'}
       data-question={attention.waiting ? 'true' : 'false'}
@@ -255,7 +257,7 @@ function WorktreeCard(props: { node: BoardWorktreeNode }): ReactElement {
   return (
     <g className="wt-col" data-wt={worktree.id}>
       <rect
-        className={selected ? 'wt-card is-sel' : 'wt-card'}
+        className={cx(selected ? 'wt-card is-sel' : 'wt-card', boardStyles.wtCard, selected && boardStyles.wtCardSel)}
         x={node.x}
         y={node.y}
         width={node.width}
@@ -265,7 +267,7 @@ function WorktreeCard(props: { node: BoardWorktreeNode }): ReactElement {
       />
       {worktree.dirty ? (
         <circle
-          className="dirty-dot"
+          className={cx('dirty-dot', boardStyles.dirtyDot)}
           cx={node.x + node.width - 9}
           cy={node.y + 12}
           r={2.5}
@@ -319,7 +321,7 @@ function SessionCard(props: { node: BoardSessionNode }): ReactElement {
 
   return (
     <g
-      className={selected ? 'node is-sel' : 'node'}
+      className={cx(selected ? 'node is-sel' : 'node', boardStyles.node)}
       data-session={session.id}
       data-attention={attention.attention ? 'true' : 'false'}
       data-question={attention.waiting ? 'true' : 'false'}
@@ -328,7 +330,7 @@ function SessionCard(props: { node: BoardSessionNode }): ReactElement {
       <title>{attentionTitle(session, attention)}</title>
       {/* 목업 렌더처럼 각 세션 줄을 밝은 테두리 카드로 감싼다(mock.css 끝 `.board-session-card`). */}
       <rect
-        className="board-session-card"
+        className={cx('board-session-card', boardStyles.sessionCard, selected && boardStyles.sessionCardSel)}
         x={node.columnX + 6}
         y={node.y - 9}
         width={node.columnWidth - 12}
@@ -337,7 +339,7 @@ function SessionCard(props: { node: BoardSessionNode }): ReactElement {
       />
       {session.state === 'running' ? (
         <circle
-          className="node-ring"
+          className={cx('node-ring', boardStyles.nodeRing)}
           cx={node.x}
           cy={node.y}
           r={5}
@@ -361,7 +363,7 @@ function SessionCard(props: { node: BoardSessionNode }): ReactElement {
         {meta}
       </text>
       {external ? (
-        <text className="badge external" x={node.x + 12} y={node.y + 29} style={{ fill: C.idle }} fontSize={8.5}>
+        <text className={cx('badge external', boardStyles.externalText)} x={node.x + 12} y={node.y + 29} style={{ fill: C.idle }} fontSize={8.5}>
           외부
         </text>
       ) : null}

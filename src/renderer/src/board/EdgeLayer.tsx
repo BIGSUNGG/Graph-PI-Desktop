@@ -5,6 +5,8 @@
 import type { ReactElement } from 'react';
 import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import type { BoardEdge, BoardEdgeKind } from './layout.ts';
+import { cx } from '../styles/cx.ts';
+import { boardStyles } from './board.stylex.ts';
 
 /** 세션 계보선은 `.sess-edge` 클래스가 색·굵기를 정한다(mock.css:183-185). */
 const SESS_CLASS: Partial<Record<BoardEdgeKind, string>> = {
@@ -70,17 +72,19 @@ function EdgePath(props: { edge: BoardEdge }): ReactElement {
         fill="none"
         style={{ stroke: colorVars['--color-warning'] }}
         strokeWidth={1.6}
-        className={edge.active ? 'edge-flow' : 'edge-dash'}
+        className={cx(edge.active ? 'edge-flow' : 'edge-dash', edge.active ? boardStyles.edgeFlow : boardStyles.edgeDash)}
         markerEnd="url(#arwl)"
       />
     );
   }
   const className = SESS_CLASS[edge.kind] ?? 'sess-edge';
+  const sessStyle =
+    edge.kind === 'group-worktree' ? boardStyles.sessEdgeHub : edge.kind === 'cross' ? boardStyles.sessEdgeCross : null;
   return (
     <path
       id={edge.id}
       d={edge.path}
-      className={className}
+      className={cx(className, boardStyles.sessEdge, sessStyle)}
       markerEnd="url(#sess-arw)"
       style={edge.active && edge.kind !== 'group-worktree' ? { strokeOpacity: 0.92 } : undefined}
     />

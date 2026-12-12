@@ -18,6 +18,22 @@ export const SLOT_LEVEL_COLOR: Record<SlotLevel, string> = {
   block: colorVars['--color-error'],
 };
 
+/** HTML 점 배경색. `.slot*` CSS 를 지웠으므로 인라인으로 준다. */
+const TONE_BG: Record<string, string> = {
+  good: 'var(--color-success)',
+  active: 'var(--color-icon-blue)',
+  wait: 'var(--color-warning)',
+  bad: 'var(--color-error)',
+};
+const SLOT_BASE = {
+  width: 5,
+  height: 5,
+  borderRadius: '50%',
+  background: 'rgb(255 255 255 / 0.16)',
+  display: 'inline-block',
+  flex: 'none',
+} as const;
+
 /** HTML 강조용 CSS 변수 이름. */
 const LEVEL_VAR: Record<SlotLevel, string> = {
   ok: 'var(--green)',
@@ -46,11 +62,15 @@ export function SlotBadges(props: {
 }): ReactElement {
   const kinds = props.kinds ?? null;
   return (
-    <span className="slot-badges" data-slots={props.slots.length} title="Goal · List · Loop · Audit">
+    <span
+      className="slot-badges"
+      data-slots={props.slots.length}
+      style={{ display: 'inline-flex', gap: 2, marginInlineStart: 'auto', flex: 'none' }} title="Goal · List · Loop · Audit">
       {props.slots.map((slot, index) => {
         const attention = slot.level !== 'ok';
         const kind = kinds === null ? undefined : kinds[index];
         const label = `${SLOT_KIND_LABELS[slot.kind]} · ${slot.label}`;
+        const tone = kind === undefined ? (slot.level === 'wait' ? 'wait' : slot.level === 'ok' ? null : 'bad') : kind === 'none' ? null : kind;
         return (
           <i
             key={slot.kind}
@@ -62,9 +82,11 @@ export function SlotBadges(props: {
             title={label}
             aria-label={label}
             style={
-              attention
-                ? { outline: `1px solid ${LEVEL_VAR[slot.level]}`, outlineOffset: '1px' }
-                : undefined
+              {
+                ...SLOT_BASE,
+                ...(tone === null ? null : { background: TONE_BG[tone] ?? SLOT_BASE.background }),
+                ...(attention ? { outline: `1px solid ${LEVEL_VAR[slot.level]}`, outlineOffset: '1px' } : null),
+              }
             }
           />
         );

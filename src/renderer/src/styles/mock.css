@@ -67,36 +67,9 @@
   .sub{margin:3px 0 0;font-size:11px;color:var(--dim)}
 
   /* ---------- board ---------- */
-  .board{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:10px;align-content:stretch;min-height:300px;height:calc(100% - 24px)}
   /* 보드 그래프 상자는 App.tsx 가 stylex 로 그린다(`.graph-wrap`·`.has-bg` 는 e2e 표식). */
 
-  .graph-area{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:none;user-select:none}
-  #graph{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
-  .graph-area.is-panning #graph,.graph-area.is-panning #graph .node{cursor:grabbing}
-  #graph .node{cursor:pointer}
-  #graph text{font-family:'Geist',-apple-system,'Segoe UI',sans-serif}
   /* 배율 막대는 ZoomBar.tsx 가 stylex 로 그린다. */
-  .edge-flow{stroke-dasharray:7 5;animation:edge-dash .9s linear infinite}
-  .edge-dash{stroke-dasharray:6 5}
-  @keyframes ring-out{0%{r:5;opacity:.85}70%{r:11;opacity:0}100%{r:11;opacity:0}}
-  .node-ring{animation:ring-out 2s ease-out infinite}
-  @keyframes loop-turn{to{stroke-dashoffset:-22}}
-  .loop-ring{animation:loop-turn 1s linear infinite}
-  .edge-dot{pointer-events:none}
-  .sess-edge{fill:none;stroke:var(--color-border-purple);stroke-width:1.2;stroke-opacity:.62;pointer-events:none}
-  .sess-edge.is-hub{stroke-width:1;stroke-opacity:.28;stroke-dasharray:2 3}
-  .sess-edge.is-cross{stroke-opacity:.4;stroke-dasharray:4 3}
-  @keyframes edge-dash{to{stroke-dashoffset:-12}}
-  @media (prefers-reduced-motion: reduce){
-    .edge-flow{animation:none;stroke-dasharray:none}
-    .edge-dot{display:none}
-    .node-ring{display:none}
-    .loop-ring{animation:none}
-  }
-  .node{cursor:pointer}
-  .node circle{transition:filter .15s ease}
-  .node:hover circle{filter:brightness(1.3)}
-  .node.is-sel circle{stroke:var(--color-text-primary);stroke-width:2}
 
   .pill{
     display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:500;line-height:16px;
@@ -115,12 +88,6 @@
   .insp-chat-n{margin-left:auto;font-size:10px;font-weight:400;color:var(--dim)}
   /* ---------- goal / list / loop / audit supervision ---------- */
   .sup{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
-  .slot-badges{display:inline-flex;gap:2px;margin-left:auto;flex:none}
-  .slot{width:5px;height:5px;border-radius:50%;background:rgb(255 255 255 / .16)}
-  .slot.good{background:var(--green)} .slot.active{background:var(--accent)} .slot.wait{background:var(--amber)} .slot.bad{background:var(--red)}
-  .slot-legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px;padding:0 2px;font-size:9.5px;color:var(--dim)}
-  .slot-legend b{font-weight:500;color:var(--muted)}
-  .slot-legend .pri{margin-left:auto;color:var(--muted)}
   .hub-actions{margin-top:7px;padding-top:6px;border-top:1px solid var(--line)}
   .hub-action{display:flex;align-items:baseline;gap:6px;padding:3px 0;font-size:10px;color:var(--muted)}
   .hub-action .ha-a{color:var(--text)} .hub-action .ha-x{color:var(--dim);font-family:var(--mono);font-size:9px} .hub-action .ha-t{margin-left:auto;color:var(--amber);font-size:9px}
@@ -243,8 +210,6 @@
   @keyframes row-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
   @keyframes bar-sweep{from{transform:scaleY(0)}to{transform:scaleY(1)}}
   @keyframes grp-flash{0%{color:#51a2ff}100%{color:var(--text)}}
-  @keyframes card-sel{0%,100%{stroke:#51a2ff5c}50%{stroke:#51a2ffcc}}
-  @keyframes dirty-blink{0%,100%{opacity:.45}50%{opacity:1}}
   @keyframes field-in{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
   @keyframes msg-flash{0%{background:rgb(81 162 255 / .2)}100%{background:rgb(255 255 255 / .06)}}
   @keyframes typing{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-2px)}}
@@ -264,12 +229,6 @@
   .grp.is-open-anim .wt-item:nth-child(4) .wt-row{animation-delay:.12s}
   .wt-row.is-sel::before{content:"";position:absolute;left:0;top:5px;bottom:5px;width:2px;border-radius:2px;background:var(--accent);transform-origin:top;animation:bar-sweep .4s ease-out both}
   .grp.is-flash .grp-head > span:nth-child(2){animation:grp-flash .7s ease-out both}
-
-  /* 워크트리 카드: 선택 맥동 / 호버 리프트 / dirty 점멸 */
-  .wt-card{transition:transform .18s ease,stroke .18s ease}
-  .wt-col:hover .wt-card{transform:translateY(-2px);stroke:var(--color-border-emphasized)}
-  .wt-card.is-sel{animation:card-sel 2s ease-in-out infinite}
-  .dirty-dot{animation:dirty-blink 1.8s ease-in-out infinite}
 
   /* 인스펙터: 필드 순차 등장 */
   .kv > *{animation:field-in .26s ease-out both}
@@ -301,25 +260,8 @@
   .history-list .h-row:nth-child(6){animation-delay:.2s}
 
   /* 화면 전환 · 토스트 · 다이얼로그 */
-  .view:not(.hidden){animation:view-in .22s ease-out both}
   .toast{animation:toast-in .28s ease-out both}
 
-  @media (prefers-reduced-motion: reduce){
-    .grp .wt-row,.wt-row.is-sel::before,.grp-head.is-flash > span,.wt-card.is-sel,.dirty-dot,.kv > *,
-    .msg.is-new .body,.msg.typing .body i,.progress-row .track i,.worker .pill .d,.gate .chk,
-    .h-row,.view,.toast,.backdrop,.dialog{animation:none !important}
-    .wt-col:hover .wt-card{transform:none}
-  }
-
-  /* ---------- 보드 그룹 경계 · 세션 카드 (mock/index.html 보드 SVG 에 없는 목업 렌더 요소) ----------
-     mock/_evidence/mock-board.png 의 점선 그룹 박스와 밝은 테두리 세션 카드를 SVG 로 옮긴 최소 규칙.
-     새 토큰 없이 목업 변수만 쓴다. */
-  .board-group-box{fill:none;stroke:var(--color-border);stroke-width:1;stroke-dasharray:4 4}
-  .board-group-title{fill:var(--color-text-primary);font-size:11.5px;font-weight:600;letter-spacing:-.01em}
-  .board-group-meta{fill:var(--color-text-secondary);font-size:9.5px}
-  .board-session-card{fill:var(--color-background-surface);stroke:var(--color-border);stroke-width:1;pointer-events:none}
-  .node:hover .board-session-card{stroke:var(--color-text-secondary)}
-  .node.is-sel .board-session-card{fill:color-mix(in srgb,var(--color-text-primary) 5%,transparent);stroke:var(--color-text-primary)}
 
 /* 사이드바 워크트리 삭제 트리거(SPEC G2, graph-pi-ade 198). 확인 없이는 지우지 않는다. */
 .wt-del{position:absolute;top:6px;right:8px;z-index:1;opacity:0}
@@ -334,10 +276,6 @@
   border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px;
 }
 .insp-chat .warn { width: 100%; }
-
-/* 보드 인라인 대화(수용기준 9) — 그래프 아래 한 줄 */
-.board-chat { border-top: 1px solid var(--line); }
-.board-chat .insp-chat { padding: 8px 12px; }
 
 .dialog-actions,.dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 

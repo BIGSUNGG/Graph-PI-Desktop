@@ -12,6 +12,8 @@ import { NodeCard } from './NodeCard.tsx';
 import { useBoardPanZoom } from './useBoardPanZoom.ts';
 import { useDispatch, useSelectedGroup, useSessions, useVisibleWorktrees } from '../state/hooks.ts';
 import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
+import { cx } from '../styles/cx.ts';
+import { boardStyles } from './board.stylex.ts';
 
 /** 접힘 상태는 사이드바 로컬 UI 라 보드 레이아웃에는 넘기지 않는다. */
 const NO_COLLAPSED: Record<string, boolean> = {};
@@ -58,12 +60,12 @@ export function GraphCanvas(): ReactElement {
 
   return (
     <div
-      className={panZoom.panning ? 'graph-area is-panning' : 'graph-area'}
+      className={cx('graph-area', boardStyles.graphArea, panZoom.panning && boardStyles.graphAreaPanning)}
       ref={panZoom.areaRef}
       onPointerDown={panZoom.onPointerDown}
       onClickCapture={panZoom.onClickCapture}
     >
-      <svg id="graph" role="img" aria-label="세션 그래프" onClick={handleClick}>
+      <svg id="graph" className={cx('', boardStyles.graph, boardStyles.svgText, panZoom.panning && boardStyles.graphPanning)} role="img" aria-label="세션 그래프" onClick={handleClick}>
         <g
           className="board-viewport"
           transform={`translate(${panZoom.transform.tx} ${panZoom.transform.ty}) scale(${panZoom.transform.s})`}
