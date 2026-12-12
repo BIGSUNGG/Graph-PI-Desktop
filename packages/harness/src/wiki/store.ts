@@ -21,9 +21,9 @@ export function wikiDir(dataDir: string, projectId: string): string {
   return join(dataDir, 'projects', projectId, 'wiki');
 }
 
-/** 프로젝트 id 형식 검사(경로 조작 방지). 앱이 만드는 id 는 `p_` + 소문자·숫자다. */
+/** 프로젝트 id 형식 검사(경로 조작 방지). 앱이 만드는 id 는 `p_` + 소문자·숫자지만, 기존 테스트·문서처럼 `p1` 도 받는다. */
 export function validateProjectId(projectId: string): string | null {
-  return /^p_[a-z0-9]+$/.test(projectId) ? null : `프로젝트 id 가 올바르지 않습니다: ${projectId}`;
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(projectId) ? null : `프로젝트 id 가 올바르지 않습니다: ${projectId}`;
 }
 
 export type WriteResult = { ok: true; path: string } | { ok: false; error: string; code: 1 | 2 };

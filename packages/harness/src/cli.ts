@@ -35,6 +35,7 @@ import type {
 import type { PresetKind } from '../../../src/shared/contract/app.ts';
 import type { SessionRole } from '../../../src/shared/contract/bots.ts';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { COMMAND_HELP, COMMON_FLAGS, COMMANDS, SUBCOMMANDS, invocationFor, renderHelp, suggest } from './cli-help.ts';
 import type { CommandName } from './cli-help.ts';
 import { ANY_STATUS_VALUES, GOAL_STATUSES, LOOP_STATUSES, TODO_STATUSES, contractValues, statusValuesOf } from './contract-values.ts';
@@ -43,6 +44,17 @@ import { dataDir } from './paths.ts';
 import { projectView } from './project-view.ts';
 import { createHarnessStore } from './store.ts';
 import type { HarnessStore } from './store.ts';
+import { validatePagePath } from './wiki/page.ts';
+import type { WikiLevel, WikiStatus } from './wiki/page.ts';
+import {
+  addRequest,
+  listRequests,
+  readPage,
+  resolveRequest,
+  searchPages,
+  stalePages,
+  writePage,
+} from './wiki/store.ts';
 import { cancelGoal, completeGoal } from './state/goal.ts';
 import type { LoopResult } from './state/loop.ts';
 import { recordMeasurement, stopLoop } from './state/loop.ts';
@@ -156,6 +168,7 @@ const VALUE_RULES: Partial<Record<CommandName, readonly (readonly [string, reado
     ['preset', PRESETS],
     ['role', SESSION_ROLES],
   ],
+  wiki: [],
 };
 
 /**
@@ -213,6 +226,13 @@ const REQUIRED_FLAGS: Partial<Record<CommandName, readonly FlagRequirement[]>> =
   say: [{ sub: null, flags: [['text']] }],
   // 나머지 필수 플래그(--target·--value·--preset 등)는 action 마다 다르므로 commandFlagLines 가 본다.
   command: [{ sub: null, flags: [['action']] }],
+  wiki: [
+    { sub: 'search', flags: [['query']] },
+    { sub: 'read', flags: [['page']] },
+    { sub: 'write', flags: [['page'], ['title'], ['module'], ['body-file']] },
+    { sub: 'request', flags: [['question'], ['reason']] },
+    { sub: 'resolve', flags: [['id'], ['page']] },
+  ],
 };
 
 /** `ask` 에 비어 있지 않은 --option 이 없을 때의 오류 — 선택지가 없는 질문은 사용자가 답할 수 없고 질문한 에이전트는 계속 기다린다. */
@@ -229,10 +249,21 @@ const NUMBER_FLAGS: Partial<Record<CommandName, readonly string[]>> = {
   loop: ['value', 'iteration', 'max', 'time-limit', 'token-limit', 'tokens-used', 'exit-code'],
   audit: ['revision'],
   ask: ['sequence'],
+  wiki: ['limit'],
 };
 
 /** 반복 지정이 정상인 플래그 — 값이 여러 개여도 따옴표 누락으로 보지 않는다. */
-const REPEATABLE_FLAGS: ReadonlySet<string> = new Set(['check', 'gate', 'option', 'child-goal', 'goal-id']);
+const REPEATABLE_FLAGS: ReadonlySet<string> = new Set([
+  'check',
+  'gate',
+  'option',
+  'child-goal',
+  'goal-id',
+  'source',
+  'related',
+  'scope',
+  'unknown',
+]);
 
 /** 검증을 통과한 유니언 값을 계약 타입으로 좁힌다 — 목록 밖 값은 null(호출부가 기본값을 쓴다). */
 function enumFlag<T extends string>(args: Args, name: string, values: readonly T[]): T | null {
@@ -275,6 +306,9 @@ function validateUsage(args: Args): string[] | null {
   return (
     unknownFlagLines(command, args) ??
     multiWordFlagLines(command, args) ??
+    wikiScopeLines(command, args) ??
+    wikiSubLines(command, args) ??
+    wikiValueLines(command, args) ??
     refusedVerdictLines(command, sub, args) ??
     contractValueLines(command, args) ??
     showFilterLines(command, args) ??
@@ -335,6 +369,55 @@ function refusedVerdictLines(command: CommandName, sub: string | null, args: Arg
   for (const name of ['verdict', 'gate']) {
     if ((args.flags.get(name) ?? []).length === 0) continue;
     return [`audit ${sub} 에서는 --${name} 를 받지 않습니다 — 판정은 audit finish 에서 남깁니다`, helpLine(command)];
+  }
+  return null;
+}
+
+/**
+ * wiki 는 프로젝트 범위 전용이다(ADR-0016) — 그룹 상태를 쓰지 않으므로 `--group` 으로는 부르지 않는다.
+ * 하위 명령이 없으면 할 일이 없으므로 바로 사용법 오류다.
+ */
+function wikiScopeLines(command: CommandName, args: Args): string[] | null {
+  if (command !== 'wiki') return null;
+  if (args.flags.has('group')) return ['wiki 는 --project 범위 전용입니다', helpLine(command)];
+  if (blank(one(args, 'project'))) return ['wiki 는 --project 범위 전용입니다', helpLine(command)];
+  return null;
+}
+
+function wikiSubLines(command: CommandName, args: Args): string[] | null {
+  if (command !== 'wiki' || args.positionals.length > 0) return null;
+  return [`wiki 하위 명령이 필요합니다 (${(SUBCOMMANDS.wiki ?? []).join(', ')})`, helpLine(command)];
+}
+
+/**
+ * wiki 값 검증 — 페이지 경로·level·status·본문 파일. 모두 argv·파일만으로 판정되므로 저장소를 열기 전에(exit 2)
+ * 거부한다. `--body-file` 이 없거나 읽을 수 없으면 아무것도 쓰지 않는다.
+ */
+function wikiValueLines(command: CommandName, args: Args): string[] | null {
+  if (command !== 'wiki') return null;
+  const sub = args.positionals[0] ?? null;
+  const page = one(args, 'page');
+  if (page !== null) {
+    const invalid = validatePagePath(page);
+    if (invalid !== null) return [invalid, helpLine(command)];
+  }
+  const level = one(args, 'level');
+  if (level !== null && level !== '1' && level !== '2' && level !== '3') {
+    return ['--level 은 1|2|3 중 하나여야 합니다', helpLine(command)];
+  }
+  if (sub === 'write') {
+    const status = one(args, 'status');
+    if (status !== null && status !== 'verified' && status !== 'draft') {
+      return ['--status 는 verified|draft 중 하나여야 합니다', helpLine(command)];
+    }
+    const bodyFile = one(args, 'body-file');
+    if (bodyFile !== null) {
+      try {
+        readFileSync(bodyFile);
+      } catch {
+        return [`${bodyFile} 를 읽을 수 없습니다`, helpLine(command)];
+      }
+    }
   }
   return null;
 }
@@ -418,7 +501,7 @@ function blank(value: string | null): boolean {
 }
 
 /** 프로젝트 범위(`--project`)에서 쓸 수 있는 명령. 나머지는 그룹 상태를 쓰므로 `--group` 이 필요하다(ADR-0013). */
-const PROJECT_SCOPE_COMMANDS: readonly CommandName[] = ['command', 'say', 'ask', 'show'];
+const PROJECT_SCOPE_COMMANDS: readonly CommandName[] = ['command', 'say', 'ask', 'show', 'wiki'];
 
 type Scope = { kind: 'group' | 'project'; id: string };
 
@@ -1415,6 +1498,121 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
  * 도움말 요청 판정은 파싱 결과로 한다 — `-h` 가 플래그 값으로 쓰인 `say --text -h` 는 도움말이 아니다.
  * `--help` 는 `--` 로 시작해 값이 될 수 없으므로 플래그 키 존재만 본다.
  */
+/**
+ * `wiki` 하위 명령(ADR-0016). 페이지 파일·색인·요청은 wiki/store.ts 가 쓰고, 이 함수는 CLI 입력을 계약 값으로
+ * 좁히고 결과를 정해진 출력으로 옮긴다. 쓰기권한 거부는 exit 1(상태 오류), 경로·값 오류는 이미 validateUsage 가
+ * exit 2 로 걸렀다.
+ */
+async function wikiCommand(dir: string, projectId: string, args: Args, writer: string): Promise<number> {
+  const sub = args.positionals[0] ?? '';
+  const page = one(args, 'page') ?? '';
+  switch (sub) {
+    case 'search': {
+      const hits = await searchPages(dir, projectId, required(args, 'query'), num(args, 'limit', 10));
+      if (hits.length === 0) {
+        process.stdout.write('ok search hits=0\n');
+        return 0;
+      }
+      for (const hit of hits) {
+        process.stdout.write(`${hit.path}\t${hit.status}\t${hit.title}\t${hit.snippet}\n`);
+      }
+      return 0;
+    }
+    case 'read': {
+      const result = await readPage(dir, projectId, page);
+      if (!result.ok) return fail(result.error);
+      const lines = [`page: ${page}`, `status: ${result.status}`];
+      if (result.staleReason !== null) lines.push(`reason: ${result.staleReason}`);
+      lines.push('---', result.page.body, '');
+      process.stdout.write(lines.join('\n'));
+      return 0;
+    }
+    case 'write': {
+      const status = (one(args, 'status') ?? 'draft') as WikiStatus;
+      const body = readFileSync(required(args, 'body-file'), 'utf8');
+      const result = await writePage(
+        dir,
+        projectId,
+        writer,
+        page,
+        {
+          title: required(args, 'title'),
+          module: required(args, 'module'),
+          level: Number(one(args, 'level') ?? '2') as WikiLevel,
+          status,
+          repo: one(args, 'repo'),
+          verifiedCommit: status === 'verified' ? wikiCommit(args) : one(args, 'commit'),
+          sourceFiles: args.flags.get('source') ?? [],
+          relatedPages: args.flags.get('related') ?? [],
+        },
+        body,
+      );
+      if (!result.ok) return result.code === 2 ? usageFail([result.error, helpLine(sub)]) : fail(result.error);
+      process.stdout.write(`ok wiki ${result.path}\n`);
+      return 0;
+    }
+    case 'request': {
+      const request = await addRequest(dir, projectId, {
+        requestedBy: writer,
+        question: required(args, 'question'),
+        reason: required(args, 'reason'),
+        scope: args.flags.get('scope') ?? [],
+      });
+      process.stdout.write(`ok request ${request.id}\n`);
+      return 0;
+    }
+    case 'requests': {
+      const status = one(args, 'status');
+      const id = one(args, 'id');
+      const listed = (await listRequests(dir, projectId)).filter(
+        (request) => (status === null || request.status === status) && (id === null || request.id === id),
+      );
+      for (const request of listed) {
+        process.stdout.write(
+          `${request.id}\t${request.status}\t${request.page ?? '-'}\t${request.requestedBy}\t${request.question}\n`,
+        );
+      }
+      return 0;
+    }
+    case 'resolve': {
+      const result = await resolveRequest(
+        dir,
+        projectId,
+        writer,
+        required(args, 'id'),
+        page,
+        args.flags.get('unknown') ?? [],
+      );
+      if (!result.ok) return fail(result.error);
+      process.stdout.write(`ok resolve ${required(args, 'id')} page=${result.path}\n`);
+      return 0;
+    }
+    case 'sync': {
+      const stale = await stalePages(dir, projectId);
+      if (stale.length === 0) {
+        process.stdout.write('ok sync stale=0\n');
+        return 0;
+      }
+      for (const entry of stale) process.stdout.write(`${entry.path}\t${entry.reason}\n`);
+      return 0;
+    }
+    default:
+      return usageFail([`알 수 없는 하위 명령: ${sub}`, helpLine('wiki')]);
+  }
+}
+
+/** `--commit` 생략 시 --repo 의 현재 HEAD — 위키를 쓰는 순간이 곧 검증 시점이다. */
+function wikiCommit(args: Args): string | null {
+  const repo = one(args, 'repo');
+  const explicit = one(args, 'commit');
+  if (explicit !== null || repo === null) return explicit;
+  try {
+    return execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    throw new UsageError('wiki', `--repo 의 커밋을 확인할 수 없습니다: ${repo}`);
+  }
+}
+
 function helpRequested(args: Args): boolean {
   return args.flags.has('help') || args.positionals.includes('-h');
 }
@@ -1474,6 +1672,7 @@ async function run(argv: string[]): Promise<number> {
 
   if (scope.kind === 'project') {
     const projectStore = createHarnessStore({ dataDir: dir, scope: 'project' });
+    if (args.command === 'wiki') return await wikiCommand(dir, scope.id, args, writerFor(args));
     if (args.command === 'show') {
       const view = await projectView({ dataDir: dir, projectId: scope.id, projectStore });
       if (!view.ok) return fail(view.error);

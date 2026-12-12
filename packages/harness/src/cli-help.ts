@@ -28,6 +28,7 @@ export const COMMANDS = [
   'command',
   'show',
   'archive',
+  'wiki',
 ] as const;
 
 export type CommandName = (typeof COMMANDS)[number];
@@ -43,7 +44,7 @@ export function invocationFor(scriptPath: string): string {
 
 export const COMMON_FLAGS: readonly (readonly [string, string])[] = [
   ['--group <id>', '그룹 범위 id (--project 와 둘 중 정확히 하나 필수)'],
-  ['--project <id>', '프로젝트 범위 id — command(create-group)·say·ask·show 만 (--group 과 함께 쓰지 않는다)'],
+  ['--project <id>', '프로젝트 범위 id — command(create-group)·say·ask·show·wiki 만 (--group 과 함께 쓰지 않는다)'],
   ['--writer <id>', '기록자 세션 id (기본 PI_SESSION_ID, 그것도 없으면 cli)'],
   ['--session <id>', '기록할 세션 id (기본은 --writer 값)'],
   ['--id <id>', '레코드 id — 같은 id 로 다시 쓰면 마지막 레코드가 이긴다'],
@@ -58,6 +59,7 @@ export const SUBCOMMANDS: Partial<Record<CommandName, readonly string[]>> = {
   list: ['freeze'],
   loop: ['measure'],
   audit: ['start', 'finish', 'skip'],
+  wiki: ['search', 'read', 'write', 'request', 'requests', 'resolve', 'sync'],
 };
 
 const ENV_VARS: readonly (readonly [string, string])[] = [
@@ -306,6 +308,45 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     usage: [`archive --group <id>`],
     flags: [],
     examples: [`archive --group g1`],
+  },
+  wiki: {
+    summary: '프로젝트 위키 페이지 검색·읽기·쓰기와 지식 요청(KR)',
+    usage: [
+      `wiki search --project <id> --query "<단어…>" [--limit 10]`,
+      `wiki read --project <id> --page <경로>`,
+      `wiki write --project <id> --page <경로> --title "<제목>" --module <모듈> [--level 1|2|3] [--status verified|draft] [--repo <저장소>] [--commit <sha>] [--source <경로> ...] [--related <경로> ...] --body-file <경로>`,
+      `wiki request --project <id> --question "<질문>" --reason "<이유>" [--scope "<파일·모듈>" ...]`,
+      `wiki requests --project <id> [--status open|resolved] [--id <KR-id>]`,
+      `wiki resolve --project <id> --id <KR-id> --page <경로> [--unknown "<모르는 점>" ...]`,
+      `wiki sync --project <id>`,
+    ],
+    flags: [
+      ['--page <경로>', '위키 페이지 경로 (예: architecture/auth.md) — read·write·resolve 에서 필수'],
+      ['--title <text>', '페이지 제목 (write 에서 필수)'],
+      ['--module <text>', '페이지가 다루는 모듈 이름 (write 에서 필수)'],
+      ['--level <1|2|3>', '상세도 (기본 2)'],
+      ['--status <status>', 'write 의 저장 status: verified | draft (기본 draft). requests 의 필터: open | resolved'],
+      ['--repo <path>', '페이지가 설명하는 저장소 경로 (verified 에서 필수)'],
+      ['--commit <sha>', '기준 커밋 40자 (verified 에서 필수, 생략하면 --repo 의 현재 HEAD)'],
+      ['--source <path>', '저장소 기준 소스 경로 (verified 에서 하나 이상, 반복 지정)'],
+      ['--related <path>', '관련 위키 페이지 경로 (반복 지정)'],
+      ['--body-file <path>', '본문을 읽을 파일 (write 에서 필수)'],
+      ['--query <text>', '검색어 (search 에서 필수)'],
+      ['--limit <n>', '검색 결과 최대 개수 (기본 10)'],
+      ['--question <text>', '지식 요청 질문 (request 에서 필수)'],
+      ['--reason <text>', '지식 요청 이유 (request 에서 필수)'],
+      ['--scope <text>', '지식 요청 범위: 파일·모듈 (반복 지정)'],
+      ['--unknown <text>', '해결하며 밝힌 모르는 점 (resolve, 반복 지정)'],
+    ],
+    examples: [
+      `wiki search --project p1 --query "토큰 갱신"`,
+      `wiki read --project p1 --page architecture/auth.md`,
+      `wiki write --project p1 --writer km --page architecture/auth.md --title "인증 흐름" --module auth --level 2 --status verified --repo "C:/work/app" --source src/auth.ts --body-file "C:/tmp/body.md"`,
+      `wiki request --project p1 --writer impl --question "토큰 만료는 어디서 처리하나?" --reason "소스에서 못 찾음" --scope src/auth.ts`,
+      `wiki requests --project p1 --status open`,
+      `wiki resolve --project p1 --writer km --id KR-001 --page architecture/auth.md`,
+      `wiki sync --project p1`,
+    ],
   },
 };
 
