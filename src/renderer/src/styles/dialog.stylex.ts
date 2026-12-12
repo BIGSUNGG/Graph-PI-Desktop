@@ -13,6 +13,9 @@ import * as stylex from '@stylexjs/stylex';
  */
 const tint = (color: string, percent: number): string => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 
+/** P8 이 mock.css 에 남긴 `.backdrop` 페이드인. */
+const fadeIn = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
+
 export const dlg = stylex.create({
   backdrop: {
     position: 'fixed',
@@ -23,6 +26,10 @@ export const dlg = stylex.create({
     zIndex: 20,
     backgroundColor: 'var(--color-overlay)',
     backdropFilter: 'blur(2px)',
+    animationName: fadeIn,
+    animationDuration: '0.18s',
+    animationTimingFunction: 'ease-out',
+    animationFillMode: 'both',
   },
   dialog: {
     width: 'min(420px, 92vw)',
