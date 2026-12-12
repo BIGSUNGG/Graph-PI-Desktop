@@ -7,6 +7,8 @@
  *   예전 하단 리사이즈 패널과 `settings.inspectorHeight` 는 더 이상 쓰지 않는다(계약 필드는 유지).
  * 채팅·오케스트레이션·히스토리 본문은 각 view 파일이 맡는다.
  */
+import * as stylex from '@stylexjs/stylex';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import type { ReactElement } from 'react';
 import type { ViewId } from '../../shared/contract/index.ts';
 import { AppProvider } from './state/app-store.tsx';
@@ -20,6 +22,13 @@ import { ChatView } from './views/ChatView.tsx';
 import { HistoryView } from './views/HistoryView.tsx';
 import { InspectorView } from './views/InspectorView.tsx';
 import { OrchestrationView } from './views/OrchestrationView.tsx';
+
+const styles = stylex.create({
+  app: {
+    backgroundColor: colorVars['--color-background-body'],
+    color: colorVars['--color-text-primary'],
+  },
+});
 
 const VIEW_META: Record<ViewId, { title: string; sub: string }> = {
   board: { title: '상태 보드', sub: '그룹 안 레포·워크트리와 관리 세션, 머지·루프 관계' },
@@ -39,13 +48,14 @@ export default function App(): ReactElement {
 function Shell(): ReactElement {
   const { settings, status } = useApp();
   const meta = VIEW_META[settings.view];
+  const appSx = stylex.props(styles.app);
   // Orca 연결이 없으면 세션·워크트리 생성은 막는다(수용기준 2). 로딩 중(status null)에는 막지 않는다.
   const canLaunch = status === null || status.orca === 'ok';
   const launchHint = canLaunch ? undefined : 'Orca CLI 응답이 없어 실행할 수 없습니다';
   // 다이얼로그는 DialogHost 하나만 열고 닫는다. 레일·상단 액션은 이벤트만 던진다.
 
   return (
-    <div className="app">
+    <div {...appSx} className={`app ${appSx.className ?? ''}`}>
       <RailHeader />
       <div className="workspace">
         <Sidebar />
