@@ -7,7 +7,7 @@
  * - 목록을 못 읽어도 이미 저장한 모델 값은 선택지에 남겨 저장 때 지워지지 않게 한다. 실패 사유는 `role="alert"` 로 알린다.
  * - 비워 두면(`pi 기본값`·`기본값`) 그 슬롯은 null 이고 pi 가 기본 모델을 쓴다. 저장은 5칸을 통째로 보낸다.
  */
-import { Button } from '@astryxdesign/core';
+import { Button, Selector } from '@astryxdesign/core';
 import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import {
@@ -137,36 +137,36 @@ function RoleRow(props: {
   return (
     <>
       <span>{props.label}</span>
-      <select
+      <Selector
         id={`dlg-role-${props.slot}-model`}
-        aria-label={`${props.label} 모델`}
+        label={`${props.label} 모델`}
+        isLabelHidden
+        size="sm"
+        width="100%"
         value={props.model ?? ''}
-        onChange={(event) => {
-          props.onModel(event.target.value);
+        onChange={(next) => {
+          props.onModel(next ?? '');
         }}
-      >
-        <option value="">pi 기본값</option>
-        {props.options.map((id) => (
-          <option key={id} value={id}>
-            {id}
-          </option>
-        ))}
-      </select>
-      <select
+        options={[
+          { value: '', label: 'pi 기본값' },
+          ...props.options.map((id) => ({ value: id, label: id })),
+        ]}
+      />
+      <Selector
         id={`dlg-role-${props.slot}-thinking`}
-        aria-label={`${props.label} 사고 수준`}
+        label={`${props.label} 사고 수준`}
+        isLabelHidden
+        size="sm"
+        width="100%"
         value={props.thinking ?? ''}
-        onChange={(event) => {
-          props.onThinking(event.target.value);
+        onChange={(next) => {
+          props.onThinking(next ?? '');
         }}
-      >
-        <option value="">기본값</option>
-        {THINKING_LEVELS.map((level) => (
-          <option key={level} value={level}>
-            {level}
-          </option>
-        ))}
-      </select>
+        options={[
+          { value: '', label: '기본값' },
+          ...THINKING_LEVELS.map((level) => ({ value: level, label: level })),
+        ]}
+      />
     </>
   );
 }

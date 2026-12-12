@@ -3,6 +3,7 @@
  * 목업 `renderOrch`(mock/index.html:2111-2155) 구조를 따르되 쓰기 버튼은 두지 않는다.
  * 스냅샷은 store(`state.orca`)가 `orca:snapshot` 호출과 `evt:push` 로 이미 채운 값을 쓴다.
  */
+import { Selector } from '@astryxdesign/core';
 import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
@@ -150,20 +151,21 @@ export function OrchestrationView(): ReactElement {
   return (
     <div className={cx('orch', styles.orch)}>
       <div className={cx('orch-head', styles.head)}>
-        <select
-          aria-label="실행 선택"
+        <Selector
+          label="실행 선택"
+          isLabelHidden
+          size="sm"
+          width={280}
           value={run === null ? '' : run.id}
-          onChange={(event) => {
-            setRunId(event.target.value === '' ? null : event.target.value);
+          onChange={(next) => {
+            setRunId(next === null || next === '' ? null : next);
           }}
-        >
-          {runs.length === 0 ? <option value="">실행 없음</option> : null}
-          {runs.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.id} — 목적: {entry.goal}
-            </option>
-          ))}
-        </select>
+          options={
+            runs.length === 0
+              ? [{ value: '', label: '실행 없음' }]
+              : runs.map((entry) => ({ value: entry.id, label: `${entry.id} — 목적: ${entry.goal}` }))
+          }
+        />
         <span className="pill readonly">읽기 전용</span>
         <span className="muted">
           {run === null

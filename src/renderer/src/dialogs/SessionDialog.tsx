@@ -3,7 +3,7 @@
  * 제목·모델·첫 프롬프트(선택) → `pi:start`. 대상이 허브(그룹 폴더)면 `worktreeId: null` 이다.
  * 대상 워크트리는 현재 선택에서 온다 — 워크트리가 선택돼 있으면 그 워크트리, 아니면 허브 세션.
  */
-import { Button, TextArea, TextInput } from '@astryxdesign/core';
+import { Button, Selector, TextArea, TextInput } from '@astryxdesign/core';
 import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../shared/contract/index.ts';
@@ -111,26 +111,21 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
           </div>
 
           <div className="field">
-            <label className="lbl" htmlFor="dlg-s-model">
-              모델
-            </label>
-            <select
+            <Selector
               id="dlg-s-model"
+              label="모델"
+              size="sm"
+              width="100%"
               aria-describedby="dlg-s-models-status dlg-s-models-error"
               value={model}
-              onChange={(event) => {
-                setModel(event.target.value);
+              onChange={(next) => {
+                setModel(next ?? '');
               }}
-            >
-              <option value="">pi 기본값</option>
-              {models.kind === 'ready'
-                ? models.ids.map((id) => (
-                    <option key={id} value={id}>
-                      {id}
-                    </option>
-                  ))
-                : null}
-            </select>
+              options={[
+                { value: '', label: 'pi 기본값' },
+                ...(models.kind === 'ready' ? models.ids.map((id) => ({ value: id, label: id })) : []),
+              ]}
+            />
             {/* 읽는 중 안내(role="status")는 자리를 항상 두고 문구만 바꾼다 — 나중에 끼워 넣은 라이브 영역은 스크린리더가 놓칠 수 있다. */}
             <p className="hintx" id="dlg-s-models-status" role="status">
               {models.kind === 'loading' ? '모델 목록을 읽는 중입니다…' : ''}

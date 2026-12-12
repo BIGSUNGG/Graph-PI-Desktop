@@ -6,7 +6,7 @@
  *               문제가 있는 슬롯은 `data-attention="true"` 로 강조한다.
  * 수용기준 22: pending 질문이 있는 세션 행은 `session-attn` + `?` + `data-question="true"` 로 강조한다.
  */
-import { IconButton } from '@astryxdesign/core';
+import { IconButton, Selector } from '@astryxdesign/core';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { flushSync } from 'react-dom';
 import type { PiSession, WorktreeView } from '../../../shared/contract/index.ts';
@@ -436,23 +436,22 @@ export function Sidebar(): ReactElement {
       </div>
 
       <div className="side-foot">
-        <label className="field">
-          워크스페이스
-          <select
+        <div className="field">
+          <Selector
+            label="워크스페이스"
+            size="sm"
+            width="100%"
             value={activeGroup === null ? '' : activeGroup.id}
-            onChange={(event) => {
-              const next = event.target.value;
-              if (next !== '') actions.select({ kind: 'group', groupId: next });
+            onChange={(next) => {
+              if (next !== null && next !== '') actions.select({ kind: 'group', groupId: next });
             }}
-          >
-            {groups.length === 0 ? <option value="">그룹 없음</option> : null}
-            {groups.map((group) => (
-              <option key={group.id} value={group.id}>
-                {group.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={
+              groups.length === 0
+                ? [{ value: '', label: '그룹 없음' }]
+                : groups.map((group) => ({ value: group.id, label: group.name }))
+            }
+          />
+        </div>
         <button
           className="btn ghost"
           type="button"

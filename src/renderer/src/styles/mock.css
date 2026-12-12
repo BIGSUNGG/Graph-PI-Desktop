@@ -275,7 +275,6 @@
   .status.ok{color:var(--green)} .status.err{color:var(--red)}
 
   /* ---------- orchestration ---------- */
-  .orch-head select{width:auto;min-width:280px}
   .readonly{color:#9fe8c8;border-color:rgb(16 185 129 / .35);background:rgb(16 185 129 / .12)}
   .panel{border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--shadow-sm);padding:12px;overflow:auto}
   .panel h3{margin:0 0 8px;font-size:10px;font-weight:600;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}

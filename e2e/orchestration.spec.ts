@@ -92,8 +92,9 @@ test('Run 의 goal 은 목적으로 보이고 화면은 조회 전용이다', as
     await expect(orch).toContainText('목적: 로그인 API 를 완성한다')
     await expect(orch).toContainText('엔드포인트 구현')
 
-    // 조회 전용: 버튼은 실행 선택(select) 외에 없고, run 상태를 바꾸는 조작이 없다.
-    await expect(orch.locator('button')).toHaveCount(0)
+    // 조회 전용: 조작은 실행 선택(Selector) 하나뿐이고, run 상태를 바꾸는 버튼이 없다.
+    await expect(orch.getByRole('combobox', { name: '실행 선택' })).toHaveCount(1)
+    await expect(orch.getByRole('button')).toHaveCount(0)
   } finally {
     await app.close()
   }
