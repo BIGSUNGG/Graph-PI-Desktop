@@ -56,6 +56,8 @@ export type RoleContext = {
   cliPath: string;
   /** 역할 세션이 산출물 파일을 쓰고 읽는 폴더. 없으면 지시에 넣지 않는다(구호출 호환). */
   artifactDir?: string;
+  /** 지식 관리자가 위키 본문 임시 파일을 쓰는 폴더. 없으면 지시에 넣지 않는다. */
+  scratchDir?: string;
 };
 
 const LF = String.fromCharCode(10);
@@ -211,13 +213,25 @@ export function hubSystemPrompt(ctx: HubContext): string {
     `  ${cli} <command> --group ${ctx.groupId} --writer ${writer} ...`,
     '',
     '## 사용 가능한 명령',
-    'goal: 목표 생성은 --objective "<목표>" [--check "<완료 조건>" ...], 완료 주장은 "goal complete --id <goalId> [--summary "<요약>"]" 로 한다.',
+    'goal: 목표 생성은 --objective "<목표>" [--check "<완료 조건>" ...], 세션이 끝났다고 보고하면 완료 주장은 "goal submit --id <goalId> [--summary "<요약>"]" 로 한다.',
+    'route: List 항목의 경로 판정은 --item <항목 id> --path simple|normal|complex --reason "<사유>" [--risk auth|payment|concurrency|db-migration|architecture|core-feature ...] 로 기록한다.',
     'ask: 사용자 질문은 --session <sessionId> --header "<제목>" --question "<질문>" --option "<선택지>" ... [--multi].',
     'show: 현재 하네스 상태를 JSON 으로 출력한다. --type <종류> --status <상태> --id <id> 를 주면 맞는 레코드 배열만 출력한다.',
     'say: 세션 사이 메시지는 --from <sessionId> --to <sessionId> --text "<내용>" (그룹 범위의 --to 는 세션 id). 사용자에게는 --to 사용자.',
     'list / loop / todo / audit: 각각 생성 명령이다 (list --title, loop --goal --target --measure, todo --text, audit --goal --verdict).',
     'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session --target <id> [--value "<새 이름>"].',
     helpLine(cli),
+    '',
+    '## 경로 판정(Router)',
+    '1. 첫 요청과 새 일은 list --title 로 항목을 만들고, 세션을 만들기 전에 항목마다 경로를 판정해 기록한다.',
+    `  ${cli} list --group ${ctx.groupId} --writer ${writer} --title "<항목 이름>"`,
+    `  ${cli} route --group ${ctx.groupId} --writer ${writer} --item <항목 id> --path simple|normal|complex --reason "<사유>" [--risk <위험> ...]`,
+    '2. 판정 기준: 단순은 오타·작은 UI·명확한 단순 수정, 일반은 CRUD·API 추가·일반 버그·리팩터링, 복잡은 설계·다중 모듈·큰 변경이다. 위험 태그가 하나라도 있으면 복잡이다. 정보가 부족하거나 위키에 근거가 없으면 한 단계 위로 잡는다.',
+    '3. 세션은 그 항목의 최신 route 가 정한 roles 중에서만 create-session --item 으로 만든다. 산출물 폴더 경로를 --prompt 에 적는다.',
+    '- 단순: implementer / 일반: architect, implementer, reviewer / 복잡: planner, architect, implementer, reviewer. 지식 관리자는 경로와 무관하게 만들 수 있다.',
+    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|architect|implementer|senior|reviewer|knowledge --item <항목 id> --value "<표시 이름>" --repo "<저장소>" --prompt "<지시>"`,
+    '4. 하위 Goal 은 goal --session <세션 id> --parent-list-item <항목 id> --objective ... --check ... --verify "<검증 명령>" 로 만들고, 세션이 끝났다고 보고하면 goal submit --id <goalId> 로 완료를 주장한다.',
+    '5. 감사 판정은 허브가 기록하지 않는다. 결과는 show --type route 로 보고, trigger 가 retry 면 같은 역할로 다시, promote 면 새 roles 로 세션을 만들고, knowledge 면 krId 를 지식 관리자에게 전하고, blocked 면 ask 로 사용자에게 묻는다.',
     '',
     '## 세션 생성',
     `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|architect|implementer|senior|reviewer|knowledge --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
@@ -350,7 +364,8 @@ function knowledgeWikiLines(cli: string, ctx: RoleContext): string[] {
     '## 지식 관리자',
     '너는 이 프로젝트 위키의 유일한 작성자다. 허브의 지시와 지식 요청(KR)에 따라 페이지를 쓴다.',
     '1) 요청을 읽고 프로젝트 저장소의 소스를 직접 조사한다. 소스 코드는 고치지 않는다.',
-    '2) 본문을 워크트리 안 임시 파일(예: wiki-body.md)에 쓴다. 위키 폴더를 직접 고치지 않는다.',
+    '2) 본문을 scratch 폴더의 임시 파일에 쓴다. 위키 폴더를 직접 고치지 않는다.',
+    ...(ctx.scratchDir === undefined ? [] : [`  본문 파일: ${ctx.scratchDir}/${ctx.sessionId}-wiki-body.md`]),
     '3) 페이지를 쓴다. 소스로 확인한 내용만 --status verified, 확인하지 못한 내용은 --status draft 로 쓴다.',
     `  ${cli} wiki write --project ${ctx.projectId} --writer ${ctx.sessionId} --page <폴더>/<이름>.md --title "<제목>" --module "<모듈>" --level 1|2|3 --status verified|draft --repo "<저장소 경로>" [--commit <커밋>] --source "<저장소 기준 경로>" [--related "<페이지 경로>"] --body-file <본문 파일>`,
     'verified 는 --repo·--commit·--source 가 모두 필요하다. --commit 을 빼면 --repo 의 현재 HEAD 를 쓴다.',
@@ -361,7 +376,23 @@ function knowledgeWikiLines(cli: string, ctx: RoleContext): string[] {
   ];
 }
 
-/** 기획자·구현자·리뷰어 세션의 시스템 지시(결정 5·6). 도구 제한은 없다 — 허브 지시를 수행하고 결과를 허브에 보고한다. */
+/** 역할별 하는 일과 앱이 막는 도구(D9). 구현자·시니어는 추가 제한이 없다. */
+const ROLE_DUTY: Partial<Record<SessionRole, string>> = {
+  planner: 'PRD.md 를 산출물 폴더에 쓰고 소스는 고치지 않는다. 다음 설계자가 읽을 수 있게 요구·수용기준·범위를 적는다.',
+  architect: 'DESIGN.md·TASKS.md 를 산출물 폴더에 쓰고 소스는 고치지 않는다. 구현 순서와 검증 명령을 TASKS.md 에 적는다.',
+  senior: '구현자와 같은 일을 한다. 먼저 이전 실패 감사 요약과 산출물을 읽고 같은 실수를 반복하지 않는다.',
+  reviewer: '읽기·테스트만 한다. 리뷰 결과는 REVIEW.md 파일이 아니라 say 로 허브에 적는다.',
+  knowledge: '위키 본문은 scratch 폴더의 임시 파일에 쓰고 wiki write 의 --body-file 로 넘긴다.',
+};
+
+const ROLE_TOOL_LIMIT: Partial<Record<SessionRole, string>> = {
+  planner: '앱이 막는 도구: 산출물 폴더 밖의 write·edit.',
+  architect: '앱이 막는 도구: 산출물 폴더 밖의 write·edit.',
+  reviewer: '앱이 막는 도구: edit·write.',
+  knowledge: '앱이 막는 도구: scratch 폴더 밖의 write·edit.',
+};
+
+/** 기획자·구현자·리뷰어 세션의 시스템 지시(결정 5·6). 역할별 도구 제한은 launch.ts 가 실행 인자로 건다. */
 export function roleSystemPrompt(ctx: RoleContext): string {
   const cli = `node "${ctx.cliPath}"`;
   const hub = hubName(ctx.groupName);
@@ -370,6 +401,8 @@ export function roleSystemPrompt(ctx: RoleContext): string {
     ...(ctx.artifactDir === undefined
       ? []
       : [`산출물 폴더: ${ctx.artifactDir}. PRD·DESIGN·TASKS 같은 문서는 이 폴더에 파일로 쓰고, 다음 역할에는 경로만 넘긴다.`]),
+    ...(ROLE_DUTY[ctx.role] === undefined ? [] : [ROLE_DUTY[ctx.role]]),
+    ...(ROLE_TOOL_LIMIT[ctx.role] === undefined ? [] : [ROLE_TOOL_LIMIT[ctx.role]]),
     '',
     ...(ctx.role === 'knowledge' ? knowledgeWikiLines(cli, ctx) : memberWikiLines(cli, ctx)),
     '',

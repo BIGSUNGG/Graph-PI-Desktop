@@ -85,6 +85,7 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
 
   // 하네스 상태: 일시정지 Goal + 완료 조건, List 항목, Loop, Audit, TODO 3상태.
   cli(data, ['list', '--id', 'item-1', '--goal', 'goal-paused', '--title', '인스펙터 탭 정리', '--state', 'active', '--session', 'insp-hub'])
+  cli(data, ['route', '--id', 'route-1', '--item', 'item-1', '--path', 'complex', '--risk', 'auth', '--reason', '인증 토큰 검증 변경', '--session', 'insp-hub'])
   cli(data, ['loop', '--id', 'loop-1', '--goal', 'goal-paused', '--target', '번들 크기', '--measure', 'echo 100', '--value', '100', '--iteration', '1', '--max', '5', '--session', 'insp-hub'])
   // Audit 은 대상 Goal 의 상태를 바꾸므로(승인 전이는 정책이 수행) 별도 Goal 로 심는다.
   cli(data, ['goal', '--id', 'goal-audited', '--objective', '감사 승인 경로 확인', '--check', '근거 확인', '--session', 'insp-hub'])
@@ -141,6 +142,14 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
   await expect(page.locator('[data-group-aggregate="true"]')).toContainText('세션')
   await expect(page.locator('.todo-panel')).toHaveAttribute('data-todo-scope', 'group')
   await expect(page.getByText('대기 작업')).toBeVisible()
+
+  // R5: List 탭 항목 줄에 최신 경로가 사유와 함께 보인다(ADR-0017 D3).
+  await page.locator('.insp-tabs').getByRole('tab', { name: /^List/ }).click()
+  const routeLine = page.locator('.route-line[data-route-path="complex"]')
+  await expect(routeLine).toContainText('경로 복잡')
+  await expect(routeLine).toContainText('시도 1')
+  await expect(routeLine).toContainText('최초')
+  await expect(routeLine).toContainText('인증 토큰 검증 변경')
 
   await app.close()
 })

@@ -2,6 +2,7 @@
  * `create-group`·`create-session` 실행에 필요한 실제 연결(파일·Orca·pi). 순서와 판정은 `create-commands.ts` 에 있고
  * 여기에는 판단이 없다(단위 테스트는 create-commands.test.ts 가 가짜 deps 로 한다).
  */
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { addWikiWriter } from '../../../packages/harness/src/wiki/store.ts';
 import { artifactDirOf } from './artifact-paths.ts';
@@ -63,6 +64,7 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     newSessionId: () => randomUUID(),
     addWikiWriter: (projectId, sessionId) => addWikiWriter(dataDir(), projectId, sessionId),
     artifactDir: (groupId, listItemId) => artifactDirOf(dataDir(), groupId, listItemId),
+    scratchDir: () => join(dataDir(), 'scratch'),
   };
 }
 

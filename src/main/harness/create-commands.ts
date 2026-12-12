@@ -263,6 +263,8 @@ export type CreateExecDeps = {
   addWikiWriter(projectId: string, sessionId: string): Promise<void>;
   /** 역할 세션이 산출물을 쓰는 폴더. `--item` 이 없으면 그룹 산출물 루트. */
   artifactDir(groupId: string, listItemId: string | null): string;
+  /** 지식 관리자가 위키 본문 임시 파일을 쓰는 scratch 폴더. 없으면 지시에 넣지 않는다. */
+  scratchDir?(sessionId: string): string;
 };
 
 /** 새 워크트리가 기준으로 삼는 브랜치를 모를 때의 값. 기존 워크트리 만들기 대화상자의 기본값과 같다. */
@@ -422,6 +424,7 @@ export async function executeCreateSession(
           sessionId: id,
           cliPath: deps.cliPath(),
           artifactDir: deps.artifactDir(group.id, plan.item ?? null),
+          ...(deps.scratchDir === undefined ? {} : { scratchDir: deps.scratchDir(id) }),
         }),
       firstPrompt: roleFirstPrompt(plan.prompt),
     });

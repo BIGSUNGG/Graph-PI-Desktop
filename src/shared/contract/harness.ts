@@ -97,6 +97,22 @@ export const ROUTE_TRIGGERS: readonly RouteTrigger[] = [
   'blocked',
 ];
 
+/** 화면·CLI 공용 경로 라벨. */
+export const ROUTE_PATH_LABELS: Record<RoutePath, string> = {
+  simple: '단순',
+  normal: '일반',
+  complex: '복잡',
+};
+
+/** 화면 공용 재라우팅 사유 라벨. */
+export const ROUTE_TRIGGER_LABELS: Record<RouteTrigger, string> = {
+  initial: '최초',
+  retry: '재시도',
+  promote: '경로 승격',
+  knowledge: '지식 요청',
+  blocked: '차단',
+};
+
 export const FAILURE_CAUSES: readonly FailureCause[] = [
   'impl',
   'design',

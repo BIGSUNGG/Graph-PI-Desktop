@@ -243,6 +243,45 @@ test('Feature·Loop 허브 첫 입력에는 프리셋 흐름이 승인 범위라
   assert.ok(!scope.test(hubFirstPrompt(manual)) && !scope.test(hubInput(manual)), 'Manual 에 승인 범위 문장이 있다');
 });
 
+test('허브 지시문은 Router 절에서 경로를 먼저 기록하고 그 roles 로만 세션을 만들게 한다', () => {
+  const text = hubSystemPrompt(makeContext());
+  for (const part of [
+    '## 경로 판정(Router)',
+    'route --group g_alpha1',
+    '--item <항목 id> --path simple|normal|complex',
+    'create-session --role planner|architect|implementer|senior|reviewer|knowledge --item <항목 id>',
+    'goal --session <세션 id> --parent-list-item <항목 id>',
+    'goal submit --id <goalId>',
+    'show --type route',
+    'retry',
+    'promote',
+    'blocked',
+  ]) {
+    assert.ok(text.includes(part), `Router 절 누락: ${part}`);
+  }
+  assert.ok(!text.includes('goal complete --id'), '허브가 완료를 직접 확정하는 옛 안내가 남았다');
+  assert.ok(text.includes('복잡: planner, architect, implementer, reviewer'), '복잡 경로 역할 목록 누락');
+});
+
+test('설계자·시니어·리뷰어 지시문에는 하는 일과 앱이 막는 도구가 있다', () => {
+  const architect = roleSystemPrompt(makeRole({ role: 'architect', artifactDir: 'C:/data/groups/g_alpha1/artifacts/item-1' }));
+  assert.ok(architect.includes('DESIGN.md·TASKS.md'), '설계자 산출물 안내 누락');
+  assert.ok(architect.includes('앱이 막는 도구: 산출물 폴더 밖의 write·edit.'), '설계자 도구 제한 안내 누락');
+  const senior = roleSystemPrompt(makeRole({ role: 'senior' }));
+  assert.ok(senior.includes('이전 실패 감사 요약'), '시니어가 이전 실패를 읽는 안내 누락');
+  const reviewer = roleSystemPrompt(makeRole({ role: 'reviewer' }));
+  assert.ok(reviewer.includes('say 로 허브에 적는다'), '리뷰어 say 보고 안내 누락');
+  assert.ok(reviewer.includes('앱이 막는 도구: edit·write.'), '리뷰어 도구 제한 안내 누락');
+  const planner = roleSystemPrompt(makeRole({ role: 'planner' }));
+  assert.ok(planner.includes('PRD.md'), '기획자 PRD 안내 누락');
+});
+
+test('지식 관리자 지시문은 scratch 폴더의 본문 파일을 쓴다', () => {
+  const text = roleSystemPrompt(makeRole({ role: 'knowledge', scratchDir: 'C:/data/scratch' }));
+  assert.ok(text.includes('C:/data/scratch/role-session-1-wiki-body.md'), 'scratch 본문 파일 경로 누락');
+  assert.ok(text.includes('앱이 막는 도구: scratch 폴더 밖의 write·edit.'), '지식 관리자 도구 제한 안내 누락');
+});
+
 test('허브의 프리셋 지시는 create-session 으로 세션을 만든다', () => {
   for (const kind of ['feature', 'loop'] as const) {
     const lines = presetInstruction(kind).join('\n');

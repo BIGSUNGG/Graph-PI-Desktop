@@ -11,7 +11,9 @@ import type {
   ListDisplayState,
   ListFilter,
   ListItemRecord,
+  RouteRecord,
 } from '../../../shared/contract/index.ts';
+import { ROUTE_PATH_LABELS, ROUTE_TRIGGER_LABELS } from '../../../shared/contract/index.ts';
 import * as stylex from '@stylexjs/stylex';
 import { clockOf, clipText } from '../board/layout.ts';
 import { cx } from '../styles/cx.ts';
@@ -68,6 +70,15 @@ function matchesFilter(state: ListDisplayState, filter: ListFilter): boolean {
   if (filter === 'all') return true;
   if (filter === 'done') return state === 'complete';
   return state === filter;
+}
+
+/** 항목의 현재 경로 = 그 항목 route 레코드 중 seq 가 가장 큰 것(ADR-0017 D3). */
+function latestRouteOf(routes: readonly RouteRecord[], itemId: string): RouteRecord | null {
+  let latest: RouteRecord | null = null;
+  for (const route of routes) {
+    if (route.listItemId === itemId && (latest === null || route.seq > latest.seq)) latest = route;
+  }
+  return latest;
 }
 
 function displayPillClass(state: ListDisplayState): string {
@@ -147,6 +158,7 @@ export function ListTab(props: ListTabProps): ReactElement {
         const display = listDisplayState(item, props.goals);
         const children = validChildGoals(item, props.goals);
         const reason = blockedReason(item, props.goals);
+        const route = latestRouteOf(harness.routes, item.id);
         return (
           <div
             {...stylex.props(insp.card, display === 'blocked' && insp.listBlocked)}
@@ -167,6 +179,11 @@ export function ListTab(props: ListTabProps): ReactElement {
               {item.parentGoalId === null ? '' : ` · 부모 ${item.parentGoalId}`}
               {item.integrationNote === null ? '' : ` · ${item.integrationNote}`}
             </div>
+            {route === null ? null : (
+              <div className={cx('route-line', insp.gMeta)} data-route-path={route.path}>
+                {`경로 ${ROUTE_PATH_LABELS[route.path]} · 시도 ${String(route.attempt)} · ${ROUTE_TRIGGER_LABELS[route.trigger]} · ${route.reason}`}
+              </div>
+            )}
             <div {...stylex.props(insp.children)}>
               {item.childGoalsFrozen ? (
                 <span {...stylex.props(insp.child)}>
