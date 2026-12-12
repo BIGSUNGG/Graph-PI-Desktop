@@ -8,14 +8,132 @@
  * 그대로 두고 `aria-activedescendant` 로 활성 후보를 가리킨다. 어떤 키를 가로채고 무엇을 할지는
  * 순수 함수 `refMenuKeyAction`(`refMenuKeys.ts`)이 정하고, 여기서는 그 결과만 적용한다.
  */
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { Button } from '@astryxdesign/core';
+import {
+  borderVars,
+  colorVars,
+  radiusVars,
+  spacingVars,
+  textSizeVars,
+} from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from '../../../shared/contract/index.ts';
 import { tokenAtCursor, tokenizeRefs } from '../../../shared/refs/tokenize.ts';
 import { useSelectedGroup, useSessions, useVisibleWorktrees } from '../state/hooks.ts';
 import { isExternalSession } from '../state/selectors.ts';
 import { readApi } from './MessageStream.tsx';
+import { cx } from '../styles/cx.ts';
 import { chatSendStatus, useSendStatus } from './send-status.ts';
 import { refMenuKeyAction } from './refMenuKeys.ts';
+
+/**
+ * 목업 `.composer`·`#ref-menu`·`.ref-item`·`.hint`·`.status`
+ * (mock/index.html:995-1025, styles/mock.css 같은 이름 규칙) 의 모양을 StyleX 로 옮긴 값.
+ * 표식 클래스(`composer`·`ref-item`·`status`·`pill failed`·`btn primary`)는 e2e 선택자라 그대로 둔다.
+ */
+const styles = stylex.create({
+  form: {
+    position: 'relative',
+    paddingBlock: '10px',
+    paddingInline: spacingVars['--spacing-3'],
+    backgroundColor: colorVars['--color-background-card'],
+    borderTopWidth: borderVars['--border-width'],
+    borderTopStyle: 'solid',
+    borderTopColor: colorVars['--color-border'],
+  },
+  menu: {
+    position: 'absolute',
+    left: spacingVars['--spacing-2'],
+    right: spacingVars['--spacing-2'],
+    bottom: '100%',
+    marginBottom: spacingVars['--spacing-1-5'],
+    maxHeight: '220px',
+    overflow: 'auto',
+    padding: spacingVars['--spacing-1'],
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-control'],
+    borderRadius: radiusVars['--radius-element'],
+    backgroundColor: colorVars['--color-background-popover'],
+    zIndex: 20,
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  menuClosed: { display: 'none' },
+  item: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1px',
+    width: '100%',
+    paddingBlock: spacingVars['--spacing-1'],
+    paddingInline: '7px',
+    borderWidth: 0,
+    borderRadius: radiusVars['--radius-inner'],
+    textAlign: 'left',
+    font: 'inherit',
+    cursor: 'pointer',
+    color: colorVars['--color-text-primary'],
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': colorVars['--color-overlay-hover'],
+    },
+  },
+  itemActive: { backgroundColor: colorVars['--color-overlay-pressed'] },
+  itemOff: { cursor: 'default', opacity: 0.65 },
+  itemTitle: { fontSize: '10.5px' },
+  itemDetail: { fontSize: '9px', color: colorVars['--color-text-secondary'] },
+  textarea: {
+    resize: 'none',
+    minHeight: '46px',
+    fontSize: '12.5px',
+    backgroundColor: colorVars['--color-overlay-hover'],
+  },
+  hint: {
+    margin: 0,
+    paddingInline: spacingVars['--spacing-1'],
+    fontSize: textSizeVars['--font-size-xs'],
+    lineHeight: 1.45,
+    color: colorVars['--color-text-secondary'],
+  },
+  refTag: { color: colorVars['--color-text-accent'] },
+  /** 해석하지 못한 참조 배지 — `pill failed` 는 e2e 표식이라 클래스로 남기고 모양만 StyleX 로 준다. */
+  badge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '5px',
+    paddingInline: '7px',
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-error'],
+    borderRadius: radiusVars['--radius-full'],
+    backgroundColor: colorVars['--color-error-muted'],
+    color: colorVars['--color-text-error'],
+    fontSize: textSizeVars['--font-size-xs'],
+    lineHeight: '16px',
+    whiteSpace: 'nowrap',
+  },
+  badgeDot: {
+    width: '6px',
+    height: '6px',
+    borderRadius: '50%',
+    backgroundColor: colorVars['--color-error'],
+  },
+  foot: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-2'],
+    marginTop: spacingVars['--spacing-2'],
+  },
+});
+
+/**
+ * 전송 상태 문구의 모양. e2e 가 `toHaveClass('status ok')` 처럼 클래스 문자열을 그대로 비교하므로
+ * 색·크기는 클래스가 아니라 style 로 얹는다(클래스는 `status`·`status ok`·`status err` 뿐).
+ */
+const STATUS_STYLE: CSSProperties = { marginLeft: 'auto', fontSize: '11px', color: colorVars['--color-text-secondary'] };
+const STATUS_STYLE_OK: CSSProperties = { ...STATUS_STYLE, color: colorVars['--color-text-green'] };
+const STATUS_STYLE_ERR: CSSProperties = { ...STATUS_STYLE, color: colorVars['--color-text-error'] };
 
 /** 참조 종류의 한국어 표기. 목업 메뉴의 `프로젝트`·`브랜치`·`파일 참조` 어휘를 따른다. */
 const KIND_LABEL: Record<RefKind, string> = {
@@ -364,20 +482,25 @@ export function Composer(props: {
 
   return (
     <form
-      className="composer"
+      className={cx('composer', styles.form)}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <div id="ref-menu" role="listbox" aria-label="참조 후보" className={menuOpen ? '' : 'hidden'}>
+      <div
+        id="ref-menu"
+        role="listbox"
+        aria-label="참조 후보"
+        {...stylex.props(styles.menu, !menuOpen && styles.menuClosed)}
+      >
         {menuToken === null ? null : (
           <>
             {candidates.length === 0 && creatable === null ? (
               // 고를 수 없는 안내 행 — listbox 안에 두되 `aria-disabled` 로 표시하고 키보드 이동에서 뺐다.
-              <div className="ref-item" role="option" aria-disabled="true" id="ref-menu-empty">
-                <span className="ri-t">일치하는 참조 없음</span>
-                <span className="ri-d">@{menuToken.head}</span>
+              <div className={cx('ref-item', styles.item, styles.itemOff)} role="option" aria-disabled="true" id="ref-menu-empty">
+                <span {...stylex.props(styles.itemTitle)}>일치하는 참조 없음</span>
+                <span {...stylex.props(styles.itemDetail)}>@{menuToken.head}</span>
               </div>
             ) : null}
             {candidates.map((candidate, index) => (
@@ -388,7 +511,7 @@ export function Composer(props: {
                 id={optionId(index)}
                 aria-selected={index === activeChoice}
                 tabIndex={-1}
-                className="ref-item"
+                className={cx('ref-item', styles.item, index === activeChoice && styles.itemActive)}
                 // 클릭 전에 textarea 포커스를 잃으면 메뉴가 먼저 닫힌다. mousedown 기본 동작을 막는다.
                 onMouseDown={(event) => {
                   event.preventDefault();
@@ -400,10 +523,10 @@ export function Composer(props: {
                   insertHandle(candidate.handle);
                 }}
               >
-                <span className="ri-t">
+                <span {...stylex.props(styles.itemTitle)}>
                   {candidate.label} · {KIND_LABEL[candidate.kind]}
                 </span>
-                <span className="ri-d">
+                <span {...stylex.props(styles.itemDetail)}>
                   @{candidate.handle}
                   {candidate.detail === '' ? '' : ` · ${candidate.detail}`}
                 </span>
@@ -416,7 +539,7 @@ export function Composer(props: {
                 id={optionId(candidates.length)}
                 aria-selected={activeChoice === candidates.length}
                 tabIndex={-1}
-                className="ref-item"
+                className={cx('ref-item', styles.item, activeChoice === candidates.length && styles.itemActive, creating && styles.itemOff)}
                 // 만드는 중에도 ARIA 트리에서 빼지 않는다(`aria-activedescendant` 대상이므로). 실행만 막는다.
                 aria-disabled={creating}
                 // 후보 항목과 같은 이유로 mousedown 을 막는다 — 클릭 전에 메뉴가 닫히면 안 된다.
@@ -428,10 +551,10 @@ export function Composer(props: {
                   void createWorktree(menuToken);
                 }}
               >
-                <span className="ri-t">
+                <span {...stylex.props(styles.itemTitle)}>
                   {creating ? '워크트리 생성 중…' : `워크트리 생성 · 확인 (@${creatable})`}
                 </span>
-                <span className="ri-d">
+                <span {...stylex.props(styles.itemDetail)}>
                   {creating
                     ? '브랜치와 워크트리를 만드는 중입니다.'
                     : '이 브랜치의 워크트리가 없습니다. 확인하면 브랜치와 워크트리를 만들고 참조를 넣습니다(세션은 만들지 않습니다).'}
@@ -448,6 +571,7 @@ export function Composer(props: {
         value={text}
         disabled={disabled}
         placeholder={placeholder}
+        {...stylex.props(styles.textarea)}
         // WAI-ARIA APG Combobox — 포커스는 여기 두고 활성 후보만 `aria-activedescendant` 로 가리킨다.
         role="combobox"
         aria-autocomplete="list"
@@ -521,10 +645,10 @@ export function Composer(props: {
       />
 
       {tokens.length === 0 ? null : (
-        <div className="hint">
+        <div {...stylex.props(styles.hint)}>
           참조 미리보기{' '}
           {tokens.map((token) => (
-            <span className="ref-tag mono" key={`ref-${token.start}-${token.raw}`}>
+            <span className={cx('mono', styles.refTag)} key={`ref-${token.start}-${token.raw}`}>
               @{token.raw}{' '}
             </span>
           ))}
@@ -532,24 +656,27 @@ export function Composer(props: {
       )}
 
       {unresolved.length === 0 ? null : (
-        <div className="hint">
+        <div {...stylex.props(styles.hint)}>
           {unresolved.map((token) => (
-            <span className="pill failed" key={`unresolved-${token.start}-${token.raw}`}>
-              <span className="d" />@{token.raw}{' '}
+            <span className={cx('pill failed', styles.badge)} key={`unresolved-${token.start}-${token.raw}`}>
+              <span className={cx('d', styles.badgeDot)} />@{token.raw}{' '}
             </span>
           ))}
         </div>
       )}
 
-      {external ? <div className="hint">외부 세션에는 보낼 수 없습니다</div> : null}
+      {external ? <div {...stylex.props(styles.hint)}>외부 세션에는 보낼 수 없습니다</div> : null}
 
-      <div className="composer-foot">
-        <span className={sendStatus.kind === '' ? 'status' : `status ${sendStatus.kind}`} role="status">
+      <div className={cx('composer-foot', styles.foot)}>
+        <span
+          className={sendStatus.kind === '' ? 'status' : `status ${sendStatus.kind}`}
+          style={sendStatus.kind === 'ok' ? STATUS_STYLE_OK : sendStatus.kind === 'err' ? STATUS_STYLE_ERR : STATUS_STYLE}
+          data-status={sendStatus.kind}
+          role="status"
+        >
           {sendStatus.text}
         </span>
-        <button className="btn primary" type="submit" disabled={disabled || body === '' || sending}>
-          전송
-        </button>
+        <Button className="btn primary" type="submit" variant="primary" label="전송" isDisabled={disabled || body === '' || sending} />
       </div>
     </form>
   );

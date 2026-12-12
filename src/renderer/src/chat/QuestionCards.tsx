@@ -6,10 +6,66 @@
  * (b) 채팅 인라인(`variant="inline"`, 목업 `.chat-question`)에 동시에 보여야 한다.
  * 두 변형은 목업 `questionHTML(q, compact)`(mock/index.html:1560-1571)의 두 갈래와 같다.
  */
+import { borderVars, colorVars, radiusVars, textSizeVars } from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { Button } from '@astryxdesign/core';
 import type { QuestionItem, QuestionRecord } from '../../../shared/contract/index.ts';
 import { useApp } from '../state/hooks.ts';
+import { cx } from '../styles/cx.ts';
 import { readApi } from './MessageStream.tsx';
+
+/**
+ * 목업 `.sup-question`(인스펙터 카드)·`.chat-question`(채팅·방 인라인 카드) 계열 규칙의 모양.
+ * 카드·`.q-opt`·`.q-submit` 등은 표식 클래스 대신 StyleX 로 옮겼고, 질문 카드 컨테이너 클래스
+ * (`sup-question`·`chat-question`)만 e2e 선택자라 남긴다.
+ */
+const styles = stylex.create({
+  panel: {
+    paddingBlock: '9px',
+    paddingInline: '10px',
+    marginBottom: '10px',
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-warning'],
+    borderRadius: radiusVars['--radius-element'],
+    backgroundColor: colorVars['--color-warning-muted'],
+  },
+  inline: {
+    marginBlock: '7px',
+    paddingBlock: '8px',
+    paddingInline: '9px',
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-warning'],
+    borderRadius: radiusVars['--radius-element'],
+    backgroundColor: colorVars['--color-warning-muted'],
+  },
+  headingPanel: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    marginBottom: '4px',
+    fontSize: '10.5px',
+    color: colorVars['--color-text-warning'],
+  },
+  headingInline: { marginBottom: '3px', fontSize: '9px', color: colorVars['--color-text-warning'] },
+  question: { marginBottom: '7px', fontSize: '11.5px', lineHeight: 1.45 },
+  questionInline: { marginBottom: '6px', fontSize: '11px', lineHeight: 1.4 },
+  options: { display: 'flex', flexDirection: 'column', gap: '5px' },
+  optionsInline: { display: 'flex', flexWrap: 'wrap', gap: '4px' },
+  option: {
+    justifyContent: 'flex-start',
+    width: '100%',
+    maxWidth: '100%',
+    height: 'auto',
+    textAlign: 'left',
+    whiteSpace: 'normal',
+  },
+  box: { marginRight: '3px', color: colorVars['--color-text-warning'] },
+  submit: { alignSelf: 'flex-start', marginTop: '6px' },
+  error: { fontSize: textSizeVars['--font-size-xs'], color: colorVars['--color-text-error'] },
+});
 
 /**
  * 질문 카드의 고른 선택지·보내는 중 잠금·보내기 오류. 목업 `state.askSel`(mock/index.html:1790·1810)처럼 카드 컴포넌트가 아니라
@@ -177,7 +233,7 @@ export function QuestionCardBody(props: {
   };
   return (
     <div
-      className={panel ? 'sup-question' : 'chat-question'}
+      className={cx(panel ? 'sup-question' : 'chat-question', panel ? styles.panel : styles.inline)}
       data-question-id={record.id}
       data-question-session={record.sessionId}
       data-question-variant={panel ? 'panel' : 'inline'}
@@ -189,56 +245,63 @@ export function QuestionCardBody(props: {
         const count = multi ? item.options.filter((_option, optionIndex) => isPicked(index, optionIndex)).length : 0;
         return (
           <div key={`${record.id}-${index}`}>
-            <div className={panel ? 'q-h' : 'cq-h'}>? 에이전트 질문 · {item.header}</div>
-            <div className={panel ? 'q-t' : 'cq-q'}>
+            <div {...stylex.props(panel ? styles.headingPanel : styles.headingInline)}>? 에이전트 질문 · {item.header}</div>
+            <div {...stylex.props(panel ? styles.question : styles.questionInline)}>
               {item.question}
               {multi ? ' (여러 개 선택)' : null}
             </div>
-            <div className="q-opts">
+            <div {...stylex.props(panel ? styles.options : styles.optionsInline)}>
               {item.options.map((option, optionIndex) => {
                 const on = multi && isPicked(index, optionIndex);
+                // 상태 파일은 봉투만 검증해 description 가 없는 옛 레코드·손으로 고친 줄도 올 수 있다.
+                const description =
+                  typeof option.description === 'string' && option.description.trim() !== '' ? option.description : '';
+                // 접근 가능한 이름은 화면에 보이는 문구 그대로다(e2e 가 `web — 프런트엔드` 로 집는다).
+                const name = description === '' ? option.label : `${option.label} — ${description}`;
                 return (
-                  <button
+                  <Button
                     key={`${record.id}-${index}-${option.label}`}
-                    type="button"
-                    className="q-opt"
+                    variant="secondary"
+                    size="sm"
+                    xstyle={styles.option}
+                    label={name}
                     aria-pressed={multi ? on : undefined}
-                    disabled={sending}
+                    isDisabled={sending}
                     onClick={() => {
                       if (multi) toggle(index, optionIndex);
                       else void answerOne(item, index, option.label);
                     }}
                   >
                     {multi ? (
-                      <span className="q-box" aria-hidden="true">
+                      <span aria-hidden="true" {...stylex.props(styles.box)}>
                         {on ? '☑' : '☐'}
                       </span>
                     ) : null}
                     <b>{option.label}</b>
-                    {/* 상태 파일은 봉투만 검증해 description 가 없는 옛 레코드·손으로 고친 줄도 올 수 있다. */}
-                    {typeof option.description === 'string' && option.description.trim() !== '' ? ` — ${option.description}` : null}
-                  </button>
+                    {description === '' ? null : ` — ${description}`}
+                  </Button>
                 );
               })}
             </div>
             {multi ? (
-              <button
+              <Button
                 ref={(element) => {
                   submitButtons.current[index] = element;
                 }}
                 type="button"
-                className="btn primary q-submit"
-                disabled={sending || count === 0}
+                variant="primary"
+                size="sm"
+                xstyle={styles.submit}
+                label={count === 0 ? '답하기' : `답하기 (${count})`}
+                isDisabled={sending || count === 0}
                 onClick={() => void submit(item, index)}
-              >
-                답하기{count === 0 ? '' : ` (${count})`}
-              </button>
+              />
             ) : null}
           </div>
         );
       })}
       {Object.entries(state.errors).map(([itemIndex, message]) => (
-        <div key={itemIndex} className="status err" role="alert">
+        <div key={itemIndex} className={cx('status err', styles.error)} role="alert">
           {message}
         </div>
       ))}

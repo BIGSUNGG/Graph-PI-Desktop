@@ -4,10 +4,43 @@
  *
  * 외부 세션(그룹 워크트리 밖 cwd)은 보낼 수 없다 — 채팅 화면과 같은 규칙을 따른다.
  */
+import { Button } from '@astryxdesign/core';
+import { borderVars, colorVars, radiusVars, textSizeVars } from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { PiSession, WorktreeView } from '../../../shared/contract/index.ts';
 import { isExternalSession } from '../state/selectors.ts';
+import { cx } from '../styles/cx.ts';
 import { readApi } from './MessageStream.tsx';
+
+/** 목업 `.insp-chat`·`.insp-chat-input`·`.insp-chat .warn` (styles/mock.css) 의 모양. */
+const styles = stylex.create({
+  row: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'flex-end',
+    paddingInline: '12px',
+    paddingBottom: '10px',
+  },
+  input: {
+    flex: 1,
+    minHeight: '40px',
+    maxHeight: '96px',
+    resize: 'vertical',
+    boxSizing: 'border-box',
+    paddingBlock: '6px',
+    paddingInline: '8px',
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-control'],
+    borderRadius: radiusVars['--radius-element'],
+    backgroundColor: colorVars['--color-background-muted'],
+    color: colorVars['--color-text-primary'],
+    font: 'inherit',
+    fontSize: textSizeVars['--font-size-sm'],
+  },
+  warn: { width: '100%', fontSize: '10.5px', color: colorVars['--color-text-error'] },
+});
 
 export type InlineChatProps = {
   session: PiSession;
@@ -38,9 +71,9 @@ export function InlineChat(props: InlineChatProps): ReactElement {
   };
 
   return (
-    <div className="insp-chat" data-session={props.session.id}>
+    <div className={cx('insp-chat', styles.row)} data-session={props.session.id}>
       <textarea
-        className="insp-chat-input"
+        className={cx('insp-chat-input', styles.input)}
         rows={2}
         value={text}
         placeholder={external ? '외부 세션에는 보낼 수 없습니다.' : '이 세션에 바로 보내기'}
@@ -54,16 +87,17 @@ export function InlineChat(props: InlineChatProps): ReactElement {
           }
         }}
       />
-      <button
+      <Button
         className="btn primary small"
         type="button"
-        disabled={external || busy || text.trim() === ''}
+        variant="primary"
+        size="sm"
+        label={busy ? '보내는 중…' : '보내기'}
+        isDisabled={external || busy || text.trim() === ''}
         onClick={() => void send()}
-      >
-        {busy ? '보내는 중…' : '보내기'}
-      </button>
+      />
       {error === null ? null : (
-        <div className="warn" role="alert">
+        <div className={cx('warn', styles.warn)} role="alert">
           {error}
         </div>
       )}

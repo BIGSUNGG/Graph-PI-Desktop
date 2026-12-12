@@ -6,6 +6,9 @@
  * - `@` 자동완성은 채팅 입력창과 같은 키보드 규칙(`refMenuKeyAction`)을 쓴다. 후보 판정은 `../views/bots-input.ts`.
  * - 프로젝트 선택은 사이드바(프로젝트 머리·그룹·워크트리·세션)가 정한다. 이 화면에는 프로젝트를 고르는 곳이 없다(결정 4).
  */
+import { Button } from '@astryxdesign/core';
+import { borderVars, colorVars, radiusVars, spacingVars, textSizeVars } from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { DELIVERY_UNKNOWN_REASON, deliveryFailedMessage } from '../../../shared/bots/delivery.ts';
 import { ROOM_USER } from '../../../shared/bots/names.ts';
@@ -18,7 +21,112 @@ import { roomSendStatus, useSendStatus } from './send-status.ts';
 import { openDialog } from '../dialogs/DialogHost.tsx';
 import { useApp } from '../state/hooks.ts';
 import { botBanner, botPill, composerPlaceholder, roleSessionCount, selectedProjectId } from '../state/projects.ts';
+import { cx } from '../styles/cx.ts';
 import { insertMention, keepsDraft, mentionCandidates, mentionToken, participantKindLabel, replaceLeadingMention } from '../views/bots-input.ts';
+
+/**
+ * 목업 방 규칙(`.room-log`·`.room-line`·`.rl-*`·`.room-q`·`#room-parts`·`#room-menu`·`.chat-question.is-answered`)의 모양.
+ * 방 줄은 세션 대화와 같은 말풍선 클래스(`.msg.*`)를 쓰므로 그 규칙은 여기서 옮기지 않는다.
+ */
+const styles = stylex.create({
+  log: { gap: spacingVars['--spacing-1-5'] },
+  /** 방 줄 하나의 머리 — `.room-line` 의 flex·크기. */
+  line: {
+    minWidth: 0,
+    paddingBlock: '5px',
+    paddingInline: '9px',
+    fontSize: textSizeVars['--font-size-sm'],
+    lineHeight: 1.65,
+  },
+  time: {
+    flexShrink: 0,
+    color: colorVars['--color-text-secondary'],
+    fontSize: textSizeVars['--font-size-xs'],
+    fontVariantNumeric: 'tabular-nums',
+  },
+  from: { fontWeight: 600 },
+  to: { color: colorVars['--color-text-accent'] },
+  lineError: { display: 'block', marginTop: '2px', color: colorVars['--color-text-red'], fontSize: '10.5px' },
+  /** 머리·본문 글 — 목업 `.rl-body` 의 넘침 방지와 줄바꿈 유지. */
+  lineBody: { minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', color: colorVars['--color-text-primary'] },
+  question: { paddingLeft: '9px' },
+  /** 답변함으로 바뀐 질문 카드 — 대기 카드와 달라진 톤(중립)으로 보여 준다. */
+  answered: {
+    borderColor: colorVars['--color-border'],
+    backgroundColor: 'rgb(255 255 255 / .03)',
+  },
+  answeredHeading: { marginBottom: '3px', fontSize: '9px', color: colorVars['--color-text-warning'] },
+  answeredQuestion: { marginBottom: '6px', fontSize: textSizeVars['--font-size-xs'], lineHeight: 1.4 },
+  answeredText: { fontSize: '10.5px', color: colorVars['--color-text-secondary'] },
+  parts: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '6px',
+    paddingBlock: spacingVars['--spacing-2'],
+    paddingInline: spacingVars['--spacing-3'],
+    borderTopWidth: borderVars['--border-width'],
+    borderTopStyle: 'solid',
+    borderTopColor: colorVars['--color-border'],
+    backgroundColor: colorVars['--color-background-card'],
+  },
+  /** 참가자 칩 — `.chat-item` 기본 모양 위에 얹는 알약 모양. */
+  part: {
+    flexShrink: 0,
+    justifyContent: 'flex-start',
+    width: 'auto',
+    height: 'auto',
+    paddingBlock: '3px',
+    paddingInline: spacingVars['--spacing-2'],
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-control'],
+    borderRadius: radiusVars['--radius-full'],
+    fontSize: '11px',
+    whiteSpace: 'nowrap',
+  },
+  partDot: {
+    flexShrink: 0,
+    width: '6px',
+    height: '6px',
+    marginTop: '4px',
+    borderRadius: '50%',
+    backgroundColor: colorVars['--color-text-accent'],
+  },
+  partName: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  menu: {
+    position: 'absolute',
+    left: spacingVars['--spacing-2'],
+    right: spacingVars['--spacing-2'],
+    bottom: '100%',
+    marginBottom: spacingVars['--spacing-1-5'],
+    maxHeight: '220px',
+    overflow: 'auto',
+    padding: spacingVars['--spacing-1'],
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border-control'],
+    borderRadius: radiusVars['--radius-element'],
+    backgroundColor: colorVars['--color-background-popover'],
+    zIndex: 20,
+  },
+  menuClosed: { display: 'none' },
+  menuItem: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: '1px',
+    width: '100%',
+    height: 'auto',
+    paddingBlock: '5px',
+    paddingInline: '7px',
+    borderRadius: radiusVars['--radius-inner'],
+    fontSize: textSizeVars['--font-size-sm'],
+    whiteSpace: 'nowrap',
+  },
+  menuItemActive: { backgroundColor: colorVars['--color-overlay-pressed'] },
+  menuItemOff: { cursor: 'default', opacity: 0.65 },
+  menuItemTitle: { fontSize: '10.5px' },
+  menuItemDetail: { fontSize: '9px', color: colorVars['--color-text-secondary'] },
+});
 
 export function ProjectRoom(): ReactElement {
   const { status, settings, rooms } = useApp();
@@ -190,7 +298,7 @@ export function ProjectRoom(): ReactElement {
           )}
         </div>
       )}
-      <div className="chat-log room-log" id="room-log" role="log" aria-label="전체 대화" ref={logRef}>
+      <div className={cx('chat-log room-log', styles.log)} id="room-log" role="log" aria-label="전체 대화" ref={logRef}>
         {project === null ? (
           <p className="empty">
             프로젝트가 없습니다. 프로젝트를 만들면 봇이 시작됩니다.
@@ -212,23 +320,28 @@ export function ProjectRoom(): ReactElement {
           room.entries.map((entry) => <RoomLine key={entry.id} entry={entry} onAnswer={(item, labels) => answer(entry, item, labels)} />)
         )}
       </div>
-      <div id="room-parts" role="group" aria-label="참가자">
+      <div id="room-parts" role="group" aria-label="참가자" {...stylex.props(styles.parts)}>
         {participants
           .filter((participant) => participant.kind !== 'user')
           .map((participant) => (
-            <button
-              type="button"
-              className="chat-item"
+            <Button
               key={participant.id}
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="chat-item"
+              xstyle={styles.part}
               data-part={participant.name}
-              title={participantKindLabel(participant.kind)}
+              label={`${participant.name} · ${participantKindLabel(participant.kind)}`}
               onClick={() => {
                 pickParticipant(participant.name);
               }}
             >
-              <span className="d" />
-              <span className="chat-name">{participant.name}</span>
-            </button>
+              <span className={cx('d', styles.partDot)} />
+              <span className={cx('chat-name', styles.partName)}>
+                {participant.name}
+              </span>
+            </Button>
           ))}
       </div>
       <form
@@ -239,22 +352,37 @@ export function ProjectRoom(): ReactElement {
           void submit();
         }}
       >
-        <div id="room-menu" role="listbox" aria-label="참가자 후보" className={menuOpen ? '' : 'hidden'}>
+        <div
+          id="room-menu"
+          role="listbox"
+          aria-label="참가자 후보"
+          {...stylex.props(styles.menu, !menuOpen && styles.menuClosed)}
+        >
           {candidates.length === 0 ? (
-            <div className="ref-item" role="option" aria-disabled="true" aria-selected="false" id="room-opt-empty">
-              <span className="ri-t">일치하는 참가자가 없습니다</span>
+            <div
+              className="ref-item"
+              role="option"
+              aria-disabled="true"
+              aria-selected="false"
+              id="room-opt-empty"
+              {...stylex.props(styles.menuItem, styles.menuItemOff)}
+            >
+              <span {...stylex.props(styles.menuItemTitle)}>일치하는 참가자가 없습니다</span>
             </div>
           ) : (
             candidates.map((candidate, index) => (
-              <button
+              <Button
                 key={candidate.id}
                 type="button"
+                variant="ghost"
+                size="sm"
                 role="option"
-                className="ref-item"
                 id={optionId(index)}
                 data-name={candidate.name}
                 aria-selected={index === active}
                 tabIndex={-1}
+                xstyle={index === active ? [styles.menuItem, styles.menuItemActive] : styles.menuItem}
+                label={`@${candidate.name} · ${participantKindLabel(candidate.kind)}`}
                 // 클릭 전에 입력창이 포커스를 잃으면 메뉴가 먼저 닫힌다.
                 onMouseDown={(event) => {
                   event.preventDefault();
@@ -263,9 +391,9 @@ export function ProjectRoom(): ReactElement {
                   pick(candidate.name);
                 }}
               >
-                <span className="ri-t">@{candidate.name}</span>
-                <span className="ri-d">{participantKindLabel(candidate.kind)}</span>
-              </button>
+                <span {...stylex.props(styles.menuItemTitle)}>@{candidate.name}</span>
+                <span {...stylex.props(styles.menuItemDetail)}>{participantKindLabel(candidate.kind)}</span>
+              </Button>
             ))
           )}
         </div>
@@ -333,9 +461,7 @@ export function ProjectRoom(): ReactElement {
           <span className={sendStatus.kind === '' ? 'status' : `status ${sendStatus.kind}`} id="room-status" role="status">
             {sendStatus.text}
           </span>
-          <button className="btn primary" type="submit" id="room-send" disabled={readOnly || sending || text.trim() === ''}>
-            전송
-          </button>
+          <Button className="btn primary" type="submit" id="room-send" variant="primary" label="전송" isDisabled={readOnly || sending || text.trim() === ''} />
         </div>
       </form>
     </div>
@@ -349,20 +475,20 @@ function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labe
     const record = entry.question;
     const first = record.questions[0];
     return (
-      <div className="room-q" data-question-id={record.id}>
-        <div className="room-line to-user">
-          <span className="rl-t">{clockOf(entry.at)}</span>
-          <span className="rl-body">
-            <span className="rl-from">{entry.from}</span> : <span className="rl-to">@사용자</span>
+      <div className={cx('room-q', styles.question)}>
+        <div className={cx('room-line to-user', styles.line)}>
+          <span {...stylex.props(styles.time)}>{clockOf(entry.at)}</span>
+          <span {...stylex.props(styles.lineBody)}>
+            <span {...stylex.props(styles.from)}>{entry.from}</span> : <span {...stylex.props(styles.to)}>@사용자</span>
           </span>
         </div>
         {record.status === 'pending' ? (
           <QuestionCardBody record={record} panel={false} onAnswer={props.onAnswer} />
         ) : (
-          <div className="chat-question is-answered">
-            <div className="cq-h">? 에이전트 질문 · {first === undefined ? '' : first.header} · 답변함</div>
-            <div className="cq-q">{first === undefined ? '' : first.question}</div>
-            <div className="cq-a">
+          <div className={cx('chat-question is-answered', styles.answered)}>
+            <div {...stylex.props(styles.answeredHeading)}>? 에이전트 질문 · {first === undefined ? '' : first.header} · 답변함</div>
+            <div {...stylex.props(styles.answeredQuestion)}>{first === undefined ? '' : first.question}</div>
+            <div {...stylex.props(styles.answeredText)}>
               답: {answerText(record.answer)}
               {record.answeredAt === null ? '' : ` · ${clockOf(record.answeredAt)}`}
             </div>
@@ -377,35 +503,32 @@ function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labe
   const className = ['msg', fromUser ? 'user' : 'agent-msg', 'room-line', !fromUser && entry.to === ROOM_USER ? 'to-user' : '', fromUser ? 'from-user' : '', entry.status === 'failed' ? 'failed' : '']
     .filter((name) => name !== '')
     .join(' ');
+  const answerError = entry.status === 'failed' ? deliveryFailedMessage(entry.failureReason ?? DELIVERY_UNKNOWN_REASON) : null;
   const head = (
     <div className="head">
-      <span className="rl-from">{entry.from}</span> : <span className="rl-to">@{entry.to}</span>
-      <span className="rl-t">{clockOf(entry.at)}</span>
+      <span {...stylex.props(styles.from)}>{entry.from}</span> : <span {...stylex.props(styles.to)}>@{entry.to}</span>
+      <span {...stylex.props(styles.time)}>{clockOf(entry.at)}</span>
     </div>
   );
   if (fromUser) {
     return (
-      <div className={className} data-via={entry.via}>
+      <div className={cx(className, styles.line)} data-via={entry.via}>
         <div className="head">
-          <span className="rl-t">{clockOf(entry.at)}</span>
+          <span {...stylex.props(styles.time)}>{clockOf(entry.at)}</span>
         </div>
         {/* 보낸이는 사용자뿐이라 머리에는 시각만 두고 본문 앞에 받는이를 붙인다(목업과 같은 모양). */}
         <div className="bubble">
-          <span className="rl-to">@{entry.to}</span> {entry.body}
+          <span {...stylex.props(styles.to)}>@{entry.to}</span> {entry.body}
         </div>
-        {entry.status === 'failed' ? (
-          <span className="msg-error rl-err">{deliveryFailedMessage(entry.failureReason ?? DELIVERY_UNKNOWN_REASON)}</span>
-        ) : null}
+        {answerError === null ? null : <span className={cx('msg-error rl-err', styles.lineError)}>{answerError}</span>}
       </div>
     );
   }
   return (
-    <div className={className} data-via={entry.via}>
+    <div className={cx(className, styles.line)} data-via={entry.via}>
       {head}
       <div className="bubble">{entry.body}</div>
-      {entry.status === 'failed' ? (
-        <span className="msg-error rl-err">{deliveryFailedMessage(entry.failureReason ?? DELIVERY_UNKNOWN_REASON)}</span>
-      ) : null}
+      {answerError === null ? null : <span className={cx('msg-error rl-err', styles.lineError)}>{answerError}</span>}
     </div>
   );
 }
