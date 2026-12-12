@@ -657,9 +657,9 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 - [x] [보장] 오케스트레이션 Run의 `goal`은 화면에서 `목적`으로 표시된다. — 근거: src/renderer/src/views/OrchestrationView.tsx(목적: …), [[2026-11-25]]
 - [x] [시나리오] Feature 그룹의 하위 Goal이 각각 세션 Audit을 거치고, 자식이 있는 세션은 상위 세션 Audit을 거친 뒤 그룹 Audit이 통합 결과를 감사하거나 생략한다. — 근거: scripts/scenario-audit-chain.mjs(승인/거부/불가능 체인 PASS)·packages/harness/src/policy/audit-gate.test.ts, [[2026-11-25]]
 - [x] [시나리오] Loop 그룹의 6개 하위 Goal이 생성되고, 허브가 현재 항목의 유효 하위 Goal 승인 후 다음 항목을 배정한다. — 근거: 관찰 실행 `graph-pi-loop-SO4K5q`(하위 Goal 20건·주기 audit 6건·다음 주기 배정 질문 1건), `scripts/scenario-loop.mjs`, [[2026-11-25]]
-- [ ] [보장] 허브 List 항목마다 `route` 레코드가 남고, List 탭이 최신 경로·시도·사유를 한 줄로 보여준다. 경로 밖 역할의 `create-session --item` 은 거부된다. — R1·R2·R5 구현 후 채운다.
-- [ ] [보장] `goal submit` 은 감사 레코드를 만들지 않고 Goal 을 `auditing` 으로 옮기며, 앱이 검증 명령을 먼저 실행해 실패하면 `rejected`·원인 `impl` 로 재라우팅한다. — R2·R3 구현 후 채운다.
-- [ ] [보장] 감사는 대상 워크트리에서 경로별 슬롯 모델로 실행되고, 거부 시 원인에 따라 재시도·승격·차단 route 가 남는다. — R2·R3 구현 후 채운다.
+- [x] [보장] 허브 List 항목마다 `route` 레코드가 남고, List 탭이 최신 경로·시도·사유를 한 줄로 보여준다. 경로 밖 역할의 `create-session --item` 은 거부된다. — 근거: packages/harness/src/cli.ts:1359(`routeCommand`)·:1383(`route` 레코드), src/renderer/src/inspector/ListTab.tsx:183-184(경로 줄), src/main/harness/create-commands.ts:167-172(`--item` 최신 경로 역할 검사), 테스트 packages/harness/src/cli-route.test.ts:51·src/main/harness/create-commands.test.ts:838·e2e/inspector.spec.ts:146-152, [[2026-12-12]]
+- [x] [보장] `goal submit` 은 감사 레코드를 만들지 않고 Goal 을 `auditing` 으로 옮기며, 앱이 검증 명령을 먼저 실행해 실패하면 `rejected`·원인 `impl` 로 재라우팅한다. — 근거: packages/harness/src/cli.ts:1400-1417(`goalSubmit` 은 상태 전이만 append), src/main/harness/audit-run.ts:175(감사 전 `deps.verify`)·:120-147(`verifierAudit` rejected·cause impl), 테스트 packages/harness/src/cli-route.test.ts:97·src/main/harness/audit-run.test.ts(자동 검증이 실패하면 감사 세션 없이 거부·재라우팅·허브 보고를 남긴다), [[2026-12-12]]
+- [x] [보장] 감사는 대상 워크트리에서 경로별 슬롯 모델로 실행되고, 거부 시 원인에 따라 재시도·승격·차단 route 가 남는다. — 근거: src/main/harness/audit-run.ts:63-67(`auditCwdFor` 세션→워크트리)·:173-174(경로→슬롯), packages/harness/src/policy/route-policy.ts:42(`auditSlotFor`)·:158-235(`nextRoute` 재시도·승격·차단), packages/harness/src/policy/settle.ts:84-85(정산이 경로 생성), 테스트 src/main/harness/audit-run.test.ts(세션→워크트리 매핑이 있으면 감사 cwd·변경 검사가 과업 워크트리다 / complex 경로의 Goal 은 auditor 슬롯 모델로 감사한다)·packages/harness/src/policy/route-policy.test.ts:128-184, [[2026-12-12]]
 
 ## 관련 문서
 

@@ -1,7 +1,7 @@
 ---
 type: guide
 status: active
-updated: 2026-12-08
+updated: 2026-12-13
 tags: [guide, harness, scenario, acceptance]
 ---
 
@@ -84,6 +84,23 @@ grep scenario scenario-bots.log     # 단계마다 `scenario phaseN=ok|fail …`
 - 통과하면 임시 폴더를 지운다. 실패하면 마지막 줄에 임시 폴더 경로를 남기므로 거기서 `groups/<gid>/state.jsonl`·`projects/<pid>/state.jsonl`을 읽고 원인을 찾는다. 8단계(삭제)는 앞 단계가 실패해도 `finally`에서 돈다.
 - Orca 에는 `repo rm`이 없어서 만든 폴더·임시 저장소 등록은 `hiddenAt`이 있는 채로 남는다. 워크트리·터미널은 남지 않는다(끝난 뒤 `orca worktree list --json`으로 확인한다).
 - 시나리오 모델이 1·3단계에서 `ask`로 질문하면 스크립트가 첫 선택지를 `answered`로 덧붙이고 같은 `--session-id`로 이어 실행한다. 모델이 명령을 기록하지 않으면 최대 2회까지 다시 돌린다(재시도는 1·3·5단계만).
+
+## 라우터 시나리오 (`scenario:router`)
+
+Router 전환([[10-architecture/hub-router]])의 경로 판정 → `create-session --item` → 검증 실패 재라우팅 → 단순·복잡 경로 감사를 실제 모델로 한 번에 밟는다. Orca 는 필요 없고(앱과 같은 `launchRoleSession` 을 가짜 터미널로 불러 명령만 캐치한다) 모델 호출만 한다.
+
+```bash
+npm run scenario:router -- --model <모델 id> --timeout-sec 600
+```
+
+| 인자 | 뜻 |
+| --- | --- |
+| `--model <id>` | 필수. 허브·리뷰어·감사자 세션이 모두 이 모델을 쓴다(리뷰어 `low`·감사자 `high` 사고 수준으로 슬롯 구분을 본다). 없으면 종료 2. |
+| `--timeout-sec <n>` | 에이전트 1회 제한(기본 600). 전체 감시 시간은 3× 이 값이다. |
+
+- 출력은 `PASS step=…`/`FAIL step=…` 줄과 마지막 `RESULT PASS (n/n)` 이다. 실패면 `RESULT FAIL (n/7) root=…` 와 종료 1 이고, 단계는 route 2건 → `create-session --item` → 검증 실패 재라우팅(`trigger=retry`) → 단순·복잡 감사 → 토큰 집계다.
+- 임시 폴더(`graph-pi-router-*`)에 저장소 둘·워크트리 둘·`groups.json`/`projects.json` 최소본을 만들고 자식 pi 에 `GRAPH_PI_DATA_DIR`·`PI_CODING_AGENT_SESSION_DIR`·`GRAPH_PI_ROLE` 을 준다. 통과하면 임시 폴더를 지우고 실패하면 `root=` 경로를 남긴다.
+- 실패하면 모델 대답이 아니라 판정 근거를 본다: `state.jsonl` 의 `route` 레코드(`path`·`attempt`·`trigger`·`reason`)와 감사 레코드(`verdict`·`cause`·`commitHash`).
 
 ## 함정
 
