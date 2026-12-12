@@ -891,10 +891,11 @@ test('대화 화면의 `전체` 방도 보내는 중과 결과를 role=status �
     const input = page.locator('#room-input')
     const status = page.locator('#room-status')
     const send = page.locator('#room-send')
-    await expect(status).toHaveAttribute('role', 'status')
 
     // 시작 선택이 세션이면 대화 화면은 그 세션을 보인다 — 방은 `전체` 로 연다(결정 11).
     await page.locator('#chat-all').click()
+    // 방은 세션 목록이 읽히기 전에만 잠깐 그려지므로, `전체` 를 연 뒤에 검사한다.
+    await expect(status).toHaveAttribute('role', 'status')
     await input.fill('@Bot 진행 상황 알려줘')
     await send.click()
     await expect(status).toHaveText('보내는 중…')
