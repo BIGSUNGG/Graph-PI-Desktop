@@ -4,6 +4,7 @@
  * 배경 클릭·Esc·취소로 닫히면 아무것도 지우지 않는다. 성공했을 때만 스스로 닫힌다.
  * 열릴 때 main 에 그 워크트리의 미커밋 변경을 묻고(`worktree:changes`, UX-12), 답이 올 때까지 `삭제` 를 막는다.
  */
+import { Button } from '@astryxdesign/core';
 import { useEffect, useState, type ReactElement } from 'react';
 import { useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
 import { REQUEST_FAILED_MESSAGE, invokeApi } from './invoke.ts';
@@ -110,25 +111,26 @@ export function DeleteWorktreeDialog(props: {
 
       <div className="dlg-actions">
         {/* 파괴 동작이므로 첫 포커스를 `취소` 에 명시한다(DOM 순서에 기대지 않는다 — DialogHost 의 focusInitial). */}
-        <button
+        {/* e2e 가 `.dialog .btn.ghost` 로 고르므로 표식 클래스는 유지한다(wiki3-plan §4). */}
+        <Button
+          variant="ghost"
+          size="sm"
+          label="취소"
           className="btn ghost"
-          type="button"
           data-initial-focus=""
-          disabled={busy}
+          isDisabled={busy}
           onClick={props.onClose}
-        >
-          취소
-        </button>
-        <button
+        />
+        <Button
+          variant="destructive"
+          size="sm"
+          label={busy ? '삭제 중…' : '삭제'}
           className="btn danger"
-          type="button"
-          disabled={busy || changes === 'checking' || groupId === null || worktree === null}
+          isDisabled={busy || changes === 'checking' || groupId === null || worktree === null}
           onClick={() => {
             void confirmDelete();
           }}
-        >
-          {busy ? '삭제 중…' : '삭제'}
-        </button>
+        />
       </div>
     </>
   );

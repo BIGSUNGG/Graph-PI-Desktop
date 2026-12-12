@@ -329,9 +329,8 @@
   .hit{background:rgb(212 163 0 / .25);color:#f6e2b4;border-radius:3px;padding:0 2px}
 
   /* ---------- dialog / toast (Orca floating surface) ---------- */
-  .backdrop{position:fixed;inset:0;background:rgb(0 0 0 / .55);display:flex;align-items:center;justify-content:center;z-index:20;backdrop-filter:blur(2px)}
-  .dialog{width:min(420px,92vw);border:1px solid rgb(255 255 255 / .1);border-radius:14px;background:rgb(23 23 23 / .97);padding:18px;box-shadow:var(--shadow-pop)}
-  .dialog h2{margin:0 0 10px;font-size:14px;font-weight:600}
+  /* 배경 페이드인은 키프레임과 한 곳에 둔다(stylex 키프레임이 타입에서 막혀 남긴 규칙). */
+  .backdrop{animation:fade-in .18s ease-out both}
   .dialog p{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.6}
   .dialog .dlg-body{display:flex;flex-direction:column;gap:9px;margin-bottom:16px}
   .dialog label{display:flex;flex-direction:column;gap:5px;font-size:10.5px;color:var(--dim)}
@@ -349,8 +348,6 @@
   .dlg-row .btn{height:24px;padding:0 8px;font-size:11px}
   .dlg-row.is-off{opacity:.45}
   .dlg-actions{display:flex;justify-content:flex-end;gap:6px}
-  #dialog .dialog-wide{width:min(560px,94vw);max-height:82vh;overflow:auto}
-  #dialog .dialog-xl{width:min(980px,96vw);max-height:90vh;overflow:auto}
   #dialog .wizard{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
   #dialog .wizard .card{border:0;background:transparent;padding:0}
   #dialog .card-h{margin:0 0 8px;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
@@ -468,8 +465,6 @@
   /* 화면 전환 · 토스트 · 다이얼로그 */
   .view:not(.hidden){animation:view-in .22s ease-out both}
   .toast{animation:toast-in .28s ease-out both}
-  .backdrop{animation:fade-in .18s ease-out both}
-  .dialog{animation:dialog-in .2s ease-out both}
 
   @media (prefers-reduced-motion: reduce){
     .grp .wt-row,.wt-row.is-sel::before,.grp-head.is-flash > span,.wt-card.is-sel,.dirty-dot,.kv > *,
@@ -508,20 +503,6 @@
 .board-chat { border-top: 1px solid var(--line); }
 .board-chat .insp-chat { padding: 8px 12px; }
 
-/* ── 검색형 선택(ComboSelect) — 목업 #dialog 필드 톤 유지 ───────────── */
-.combo{position:relative;min-width:0}
-.combo-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 9px;border:1px solid var(--input-line);border-radius:8px;background:rgb(255 255 255 / .03);color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer;min-width:0}
-.combo-btn:hover,.combo-btn.on{border-color:var(--accent)}
-.combo-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.combo-caret{color:var(--dim);font-size:9px;flex:none}
-.combo-pop{position:absolute;z-index:40;top:calc(100% + 4px);left:0;right:0;display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:var(--shadow-pop)}
-.combo-input{width:100%;padding:5px 8px;border:1px solid var(--input-line);border-radius:7px;background:rgb(0 0 0 / .25);color:var(--text);font:inherit;font-size:12px;outline:none}
-.combo-input:focus{border-color:var(--accent)}
-.combo-list{display:flex;flex-direction:column;gap:2px;max-height:210px;overflow:auto}
-.combo-item{padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.combo-item.on{background:rgb(81 162 255 / .16);color:#cfe3ff}
-.combo-item[aria-selected="true"]{color:var(--accent)}
-.combo-empty{padding:5px 8px;font-size:11px;color:var(--dim)}
 .dialog-actions,.dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
 /* 접근성(UX-08): 화면에는 보이지 않고 스크린리더에만 읽히는 텍스트. 표준 visually-hidden 규칙. */

@@ -4,6 +4,8 @@
  * 키보드: ↑↓ 이동, Enter 선택, Esc 는 **팝업만** 닫는다.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { cx } from '../styles/cx.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
 import type { SelectOption } from '../../../shared/contract/index.ts';
 
 export function ComboSelect(props: {
@@ -70,7 +72,7 @@ export function ComboSelect(props: {
 
   return (
     <div
-      className="combo"
+      className={cx('combo', dlg.combo)}
       ref={wrap}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !open) return;
@@ -84,7 +86,7 @@ export function ComboSelect(props: {
       <button
         type="button"
         ref={button}
-        className={open ? 'combo-btn on' : 'combo-btn'}
+        className={cx('combo-btn', dlg.comboButton, open && dlg.comboButtonOpen)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={props.label}
@@ -93,17 +95,17 @@ export function ComboSelect(props: {
           setOpen((was) => !was);
         }}
       >
-        <span className="combo-val">{current?.label ?? props.placeholder ?? '선택'}</span>
-        <span className="combo-caret" aria-hidden="true">
+        <span className={cx('combo-val', dlg.comboValue)}>{current?.label ?? props.placeholder ?? '선택'}</span>
+        <span className={cx('combo-caret', dlg.comboCaret)} aria-hidden="true">
           ▾
         </span>
       </button>
 
       {open ? (
-        <div className="combo-pop" role="listbox" aria-label={props.label}>
+        <div className={cx('combo-pop', dlg.comboPopover)} role="listbox" aria-label={props.label}>
           <input
             ref={input}
-            className="combo-input"
+            className={cx('combo-input', dlg.comboInput)}
             // 목록 검색 입력의 접근 가능한 이름(placeholder 는 이름이 아니다).
             aria-label={`${props.label} 검색`}
             value={query}
@@ -128,15 +130,15 @@ export function ComboSelect(props: {
               }
             }}
           />
-          <div className="combo-list">
-            {items.length === 0 ? <div className="combo-empty">일치하는 항목이 없습니다</div> : null}
+          <div className={cx('combo-list', dlg.comboList)}>
+            {items.length === 0 ? <div className={cx('combo-empty', dlg.comboEmpty)}>일치하는 항목이 없습니다</div> : null}
             {items.map((option, index) => (
               <button
                 key={`${option.value}|${option.label}`}
                 type="button"
                 role="option"
                 aria-selected={option.value === props.value}
-                className={index === active ? 'combo-item on' : 'combo-item'}
+                className={cx('combo-item', dlg.comboItem, index === active && dlg.comboItemActive, option.value === props.value && dlg.comboItemSelected)}
                 onMouseEnter={() => {
                   setActive(index);
                 }}

@@ -3,6 +3,7 @@
  * 이름과 메모만 고치고, `그룹 삭제` 로 삭제 확인 대화상자를 연다. 그룹은 프로젝트를 옮기지 않는다(ADR-0014).
  * 이름 오류는 고르는 즉시 role=alert 로 보이고 저장을 막는다: 이름은 같은 프로젝트 안에서 겹치지 않아야 한다(`validateGroupName`).
  */
+import { Button, TextInput } from '@astryxdesign/core';
 import { useState, type ReactElement } from 'react';
 import { validateGroupName } from '../../../shared/bots/names.ts';
 import { useApp, useSessions } from '../state/hooks.ts';
@@ -26,9 +27,7 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
           <p className="muted">그룹을 찾을 수 없습니다.</p>
         </div>
         <div className="dlg-actions">
-          <button className="btn ghost" type="button" onClick={props.onClose}>
-            닫기
-          </button>
+          <Button variant="ghost" size="sm" label="닫기" onClick={props.onClose} />
         </div>
       </>
     );
@@ -54,33 +53,30 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
   return (
     <>
       <div className="dlg-body">
-        <label className="field">
-          <span className="lbl">그룹 이름</span>
-          <input
-            id="dlg-gedit"
-            value={name}
-            autoComplete="off"
-            aria-invalid={nameError === null ? undefined : true}
-            aria-describedby="dlg-gname-err"
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-          />
-        </label>
+        <TextInput
+          id="dlg-gedit"
+          label="그룹 이름"
+          size="sm"
+          value={name}
+          autoComplete="off"
+          status={nameError === null ? undefined : { type: 'error' }}
+          onChange={(value) => {
+            setName(value);
+          }}
+        />
         <p className="move-err" id="dlg-gname-err" role="alert">
           {nameError ?? ''}
         </p>
-        <label className="field">
-          <span className="lbl">메모</span>
-          <input
-            id="dlg-gnote"
-            value={note}
-            autoComplete="off"
-            onChange={(event) => {
-              setNote(event.target.value);
-            }}
-          />
-        </label>
+        <TextInput
+          id="dlg-gnote"
+          label="메모"
+          size="sm"
+          value={note}
+          autoComplete="off"
+          onChange={(value) => {
+            setNote(value);
+          }}
+        />
         <p className="muted">{hub === undefined ? '허브 세션이 없습니다.' : `허브 세션: ${hub.title}`}</p>
         {saveError === null ? null : (
           <div className="warn" role="alert">
@@ -90,31 +86,27 @@ export function GroupEditDialog(props: { groupId: string; onClose: () => void })
       </div>
 
       <div className="dlg-actions">
-        <button
-          className="btn danger"
-          type="button"
+        <Button
+          variant="destructive"
+          size="sm"
+          label="그룹 삭제"
           id="dlg-gedit-delete"
-          disabled={busy}
+          isDisabled={busy}
           onClick={() => {
             openGroupDialog('group-delete', group.id);
           }}
-        >
-          그룹 삭제
-        </button>
-        <button className="btn ghost" type="button" disabled={busy} onClick={props.onClose}>
-          취소
-        </button>
-        <button
-          className="btn primary"
-          type="button"
+        />
+        <Button variant="ghost" size="sm" label="취소" isDisabled={busy} onClick={props.onClose} />
+        <Button
+          variant="primary"
+          size="sm"
           id="dlg-ok"
-          disabled={busy || nameError !== null || name.trim() === ''}
+          label={busy ? '저장 중…' : '저장'}
+          isDisabled={busy || nameError !== null || name.trim() === ''}
           onClick={() => {
             void save();
           }}
-        >
-          {busy ? '저장 중…' : '저장'}
-        </button>
+        />
       </div>
     </>
   );

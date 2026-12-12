@@ -7,6 +7,7 @@
  * 확인이 끝나기 전에는 `삭제` 를 막는다(세션 수를 읽지 못하면 확인 못 함으로 보이고 막지 않는다). 첫 실패에서 멈추고 지운 것·남은 것을 알리며, 다시 누르면 남은 것부터 이어서 지운다.
  * 허브가 시킨 삭제는 이 확인을 건너뛴다(결정 23). 규칙은 `group-delete.ts` 에 있다.
  */
+import { Button } from '@astryxdesign/core';
 import { useEffect, useState, type ReactElement } from 'react';
 import { useApp } from '../state/hooks.ts';
 import {
@@ -85,9 +86,7 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
           <p className="muted">그룹을 찾을 수 없습니다.</p>
         </div>
         <div className="dlg-actions">
-          <button className="btn ghost" type="button" data-initial-focus="" onClick={props.onClose}>
-            닫기
-          </button>
+          <Button variant="ghost" size="sm" label="닫기" data-initial-focus="" onClick={props.onClose} />
         </div>
       </>
     );
@@ -184,20 +183,17 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
       </div>
 
       <div className="dlg-actions">
-        <button className="btn ghost" type="button" data-initial-focus="" disabled={busy} onClick={props.onClose}>
-          취소
-        </button>
-        <button
-          className="btn danger"
-          type="button"
+        <Button variant="ghost" size="sm" label="취소" data-initial-focus="" isDisabled={busy} onClick={props.onClose} />
+        <Button
+          variant="destructive"
+          size="sm"
           id="dlg-ok"
-          disabled={busy || checking}
+          label={busy ? '삭제 중…' : '삭제'}
+          isDisabled={busy || checking}
           onClick={() => {
             void confirmDelete();
           }}
-        >
-          {busy ? '삭제 중…' : '삭제'}
-        </button>
+        />
       </div>
     </>
   );

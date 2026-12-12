@@ -92,6 +92,22 @@ function sidebar(): { list: FakeEl; row: FakeEl; del: FakeEl; name: FakeEl; next
   return { list, row, del, name, next }
 }
 
+/**
+ * Astryx `isDisabled`/`isLoading` 은 네이티브 disabled 대신 aria-disabled 를 쓴다.
+ * Tab 순환·포커스 복귀 목록에서 그런 요소를 건너뛰려면 선택자가 두 표시를 모두 걸러야 한다
+ * (실제 DOM 판정은 `e2e/dialog-focus.spec.ts` 가 본다).
+ */
+test('FOCUSABLE_SELECTOR 는 aria-disabled 요소를 Tab 순서에서 뺀다', () => {
+  const clause = FOCUSABLE_SELECTOR.split(', ')
+  for (const tag of ['button', 'input', 'select', 'textarea']) {
+    const rules = clause.filter((rule) => rule.startsWith(`${tag}:`))
+    assert.equal(rules.length, 1, `${tag} 규칙은 하나여야 한다`)
+    const rule = rules[0]
+    assert.ok(rule !== undefined && rule.includes(':not([aria-disabled="true"])'), `${tag} 규칙이 aria-disabled 를 걸러야 한다`)
+    assert.ok(rule !== undefined && rule.includes(':not([disabled])'), `${tag} 규칙이 disabled 를 걸러야 한다`)
+  }
+})
+
 test('opener 가 아직 연결돼 있으면 opener 로 복귀한다', () => {
   const { del } = sidebar()
   assert.equal(pickReturnFocus(openerChain(del)), del)

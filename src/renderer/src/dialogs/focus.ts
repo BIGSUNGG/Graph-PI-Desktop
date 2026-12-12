@@ -15,11 +15,11 @@
  */
 
 /**
- * Tab 순서에 드는 요소만 고른다(disabled·tabindex=-1 제외).
+ * Tab 순서에 드는 요소만 고른다(disabled·aria-disabled·tabindex=-1 제외).
  * `DialogHost` 의 Tab 순환도 같은 목록을 쓴다(한 곳에서 정의해야 두 규칙이 갈라지지 않는다).
  */
 export const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]):not([aria-disabled="true"]):not([type="hidden"]), select:not([disabled]):not([aria-disabled="true"]), textarea:not([disabled]):not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * 포커스 복귀 판단에 필요한 요소 표면만 담는다.

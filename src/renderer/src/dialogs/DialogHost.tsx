@@ -34,6 +34,9 @@
  * 다시 고른다(`returnFocusWatch.ts`). 관찰은 재선택·타임아웃·다음 열림 중 먼저 온 하나에서 끊긴다.
  */
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import { cx } from '../styles/cx.ts';
+import { dlg } from '../styles/dialog.stylex.ts';
 import { FOCUSABLE_SELECTOR, isRendered, openerChain, pickReturnFocus, type FocusNode } from './focus.ts';
 import { watchDetachedTarget } from './returnFocusWatch.ts';
 import { DeleteWorktreeDialog } from './DeleteWorktreeDialog.tsx';
@@ -348,7 +351,7 @@ export function DialogHost(): ReactElement {
   return (
     <div
       id="dialog"
-      className="backdrop"
+      className={cx('backdrop', dlg.backdrop)}
       ref={backdropRef}
       onClick={(event) => {
         // 배경(카드 바깥) 클릭만 닫는다.
@@ -357,7 +360,7 @@ export function DialogHost(): ReactElement {
     >
       <div
         ref={cardRef}
-        className={`dialog ${meta.size}`.trim()}
+        className={cx('dialog', meta.size === 'dialog-wide' && dlg.dialogWide, meta.size === 'dialog-xl' && dlg.dialogXl, dlg.dialog)}
         role="dialog"
         aria-modal="true"
         aria-labelledby={TITLE_ID}
@@ -365,7 +368,9 @@ export function DialogHost(): ReactElement {
         tabIndex={-1}
         onKeyDown={onCardKeyDown}
       >
-        <h2 id={TITLE_ID}>{titleOverride ?? meta.title}</h2>
+        <h2 id={TITLE_ID} {...stylex.props(dlg.title)}>
+          {titleOverride ?? meta.title}
+        </h2>
         {open.kind === 'worktree' ? <WorktreeDialog onClose={close} /> : null}
         {open.kind === 'project-create' ? <ProjectDialog mode="create" onClose={close} /> : null}
         {open.kind === 'project-edit' ? <ProjectDialog mode="edit" projectId={open.projectId} onClose={close} /> : null}
