@@ -8,6 +8,15 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: http: https:"
     />
+    <style>
+      /* 문서 바탕만 둔다. 컴포넌트 스타일은 StyleX·Astryx 가 맡는다(P12). */
+      html, body { height: 100%; }
+      body { margin: 0; background: var(--color-background-body); -webkit-font-smoothing: antialiased; }
+      ::-webkit-scrollbar { width: 8px; height: 8px; }
+      ::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.12); border-radius: 999px; }
+      ::-webkit-scrollbar-thumb:hover { background: rgb(255 255 255 / 0.2); }
+      ::-webkit-scrollbar-track { background: transparent; }
+    </style>
   </head>
   <body>
     <div id="root"></div>
