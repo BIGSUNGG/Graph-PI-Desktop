@@ -67,9 +67,10 @@ test('설정에서 역할별 모델·사고 수준을 고르고 저장하면 다
   const dialog = page.locator('#dialog .dialog')
   await expect(dialog.getByRole('heading', { name: '앱 설정' })).toBeVisible()
   await expect(dialog.getByRole('heading', { name: '역할별 모델' })).toBeVisible()
-  // 6역할 × (모델 + 사고 수준) = 12칸. 목록을 읽는 동안에도 열려 있고 막히지 않는다.
-  await expect(page.locator('#dialog [role="combobox"]')).toHaveCount(12)
+  // 9역할 × (모델 + 사고 수준) = 18칸. 목록을 읽는 동안에도 열려 있고 막히지 않는다.
+  await expect(page.locator('#dialog [role="combobox"]')).toHaveCount(18)
   await expect(page.getByRole('combobox', { name: '지식 관리자 모델' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: '감사자 모델' })).toBeVisible()
   await expect(page.locator('#dlg-models-loading')).toHaveText('모델 목록을 읽는 중입니다…')
   expect(await selectorOptions(page, page.locator('#dlg-role-bot-model'))).toEqual(['pi 기본값'])
   await expect(dialog.getByText('비워 두면 pi 기본 모델을 씁니다. 변경은 새로 시작하는 세션부터 적용됩니다.')).toBeVisible()
@@ -95,8 +96,8 @@ test('설정에서 역할별 모델·사고 수준을 고르고 저장하면 다
 
   await chooseOption(page.getByRole('combobox', { name: '봇 모델' }), 'tokenharbor/deepseek-v4-flash:free')
   await chooseOption(page.getByRole('combobox', { name: '봇 사고 수준' }), 'high')
-  await chooseOption(page.getByRole('combobox', { name: '구현자 모델' }), 'opencode-go/deepseek-v4.1-flash')
-  await chooseOption(page.getByRole('combobox', { name: '구현자 사고 수준' }), 'max')
+  await chooseOption(page.getByRole('combobox', { name: '구현자 모델', exact: true }), 'opencode-go/deepseek-v4.1-flash')
+  await chooseOption(page.getByRole('combobox', { name: '구현자 사고 수준', exact: true }), 'max')
   await chooseOption(page.getByRole('combobox', { name: '리뷰어 사고 수준' }), 'low')
   await dialog.getByRole('button', { name: '저장' }).click()
   await expect(page.locator('#dialog')).toHaveCount(0)
@@ -105,9 +106,12 @@ test('설정에서 역할별 모델·사고 수준을 고르고 저장하면 다
     bot: { model: 'tokenharbor/deepseek-v4-flash:free', thinking: 'high' },
     hub: { model: null, thinking: null },
     planner: { model: null, thinking: null },
+    architect: { model: null, thinking: null },
     implementer: { model: 'opencode-go/deepseek-v4.1-flash', thinking: 'max' },
+    senior: { model: null, thinking: null },
     reviewer: { model: null, thinking: 'low' },
     knowledge: { model: null, thinking: null },
+    auditor: { model: null, thinking: null },
   }
   await expect.poll(() => savedRoleModels(fx)).toEqual(expected)
 
@@ -128,7 +132,7 @@ test('설정에서 역할별 모델·사고 수준을 고르고 저장하면 다
   const again = await launch(fx, fx.fakeCli)
   await again.page.locator('#settings-open').click()
   await expect(again.page.getByRole('combobox', { name: '봇 사고 수준' })).toHaveText('high')
-  await expect(again.page.getByRole('combobox', { name: '구현자 사고 수준' })).toHaveText('max')
+  await expect(again.page.getByRole('combobox', { name: '구현자 사고 수준', exact: true })).toHaveText('max')
   await expect(again.page.getByRole('combobox', { name: '봇 모델' })).toHaveText('tokenharbor/deepseek-v4-flash:free')
   await again.app.close()
 })
@@ -164,9 +168,12 @@ test('모델 목록을 못 읽어도 저장한 값은 남고 실패 사유가 �
       bot: { model: 'saved/model:free', thinking: 'high' },
       hub: { model: null, thinking: null },
       planner: { model: null, thinking: null },
+      architect: { model: null, thinking: null },
       implementer: { model: null, thinking: null },
+      senior: { model: null, thinking: null },
       reviewer: { model: null, thinking: 'low' },
       knowledge: { model: null, thinking: null },
+      auditor: { model: null, thinking: null },
     })
 
   await app.close()
@@ -181,7 +188,7 @@ test('설정 파일을 쓸 수 없으면 대화상자를 닫지 않고 오류를
 
   await page.locator('#settings-open').click()
   await expect(page.locator('#dlg-models-loading')).toHaveCount(0, { timeout: 15_000 })
-  await chooseOption(page.getByRole('combobox', { name: '구현자 모델' }), 'opencode-go/deepseek-v4.1-flash')
+  await chooseOption(page.getByRole('combobox', { name: '구현자 모델', exact: true }), 'opencode-go/deepseek-v4.1-flash')
   await page.locator('#dialog').getByRole('button', { name: '저장' }).click()
 
   const error = page.locator('#dlg-settings-save-error')
@@ -189,15 +196,15 @@ test('설정 파일을 쓸 수 없으면 대화상자를 닫지 않고 오류를
   await expect(error).toContainText('설정을 저장하지 못했습니다: ')
   await expect(error).toHaveAttribute('role', 'alert')
   // 닫히지 않고 고른 값도 그대로이며 저장 버튼을 다시 누를 수 있다.
-  await expect(page.locator('#dialog [role="combobox"]')).toHaveCount(12)
-  await expect(page.getByRole('combobox', { name: '구현자 모델' })).toHaveText('opencode-go/deepseek-v4.1-flash')
+  await expect(page.locator('#dialog [role="combobox"]')).toHaveCount(18)
+  await expect(page.getByRole('combobox', { name: '구현자 모델', exact: true })).toHaveText('opencode-go/deepseek-v4.1-flash')
   await expect(page.locator('#dialog').getByRole('button', { name: '저장' })).toBeEnabled()
 
   // 화면의 설정 값도 바뀌지 않았다: 취소하고 다시 열면 비어 있다.
   await page.locator('#dialog').getByRole('button', { name: '취소' }).click()
   await page.locator('#settings-open').click()
-  await expect(page.getByRole('combobox', { name: '구현자 모델' })).toHaveText('pi 기본값')
-  await chooseOption(page.getByRole('combobox', { name: '구현자 모델' }), 'opencode-go/deepseek-v4.1-flash')
+  await expect(page.getByRole('combobox', { name: '구현자 모델', exact: true })).toHaveText('pi 기본값')
+  await chooseOption(page.getByRole('combobox', { name: '구현자 모델', exact: true }), 'opencode-go/deepseek-v4.1-flash')
 
   // 쓸 수 있게 되면(폴더를 치우면) 같은 대화상자에서 다시 저장되고 닫힌다.
   rmSync(settingsFile, { recursive: true })
