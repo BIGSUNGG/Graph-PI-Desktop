@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-07
+updated: 2026-12-12
 tags: [architecture, electron, harness]
 ---
 
@@ -19,7 +19,7 @@ tags: [architecture, electron, harness]
 | 메인 어댑터 | `src/main/orca/`, `src/main/pi/`, `src/main/harness/`, `src/main/db/` | 외부 세계(CLI·파일·SQLite)를 계약 타입으로 정규화 | 렌더러 코드 참조 |
 | 메인 조립 | `src/main/index.ts`, `src/main/ipc.ts`, `src/main/state/` | 서비스 생성·수명, IPC 22채널, 앱 설정/그룹 저장 | 화면 그리기 |
 | 프리로드 | `src/preload/index.ts` | `window.api.invoke/subscribe` 만 노출 | 도메인 로직 |
-| 렌더러 | `src/renderer/src/` | 목업과 같은 DOM 구조·CSS 로 그리기, 로컬 UI 상태 | `ipcRenderer` 직접 접근, 파일 접근 |
+| 렌더러 | `src/renderer/src/` | 목업의 DOM 골격·표식 클래스 유지, 스타일은 Astryx 컴포넌트·StyleX 토큰, 로컬 UI 상태 | `ipcRenderer` 직접 접근, 파일 접근 |
 | 하네스 패키지 | `packages/harness/src/` | 레코드 봉투·빌더·재생·JSONL 저장·에이전트 CLI | Electron import |
 
 의존 방향은 한쪽이다: 렌더러 → 계약 ← 메인 → 외부. 하네스도 계약만 import 한다.
@@ -61,7 +61,15 @@ index.sqlite(FTS5) ──(세션/메시지 인덱스)──> src/main/db ──�
 | `board/{viewport,useBoardPanZoom,ZoomBar}` | 배율·이동 계산(순수), 포인터·휠·키 입력과 그룹별 보기 기억, 배율 막대 |
 | `views/InspectorView.tsx` | 4탭(Goal/List/Loop/Audit) + 그룹/세션 스코프 |
 | `views/ChatView.tsx` + `chat/*` | 세션 목록·메시지·컴포저·질문 카드·`@` 참조 |
-| `dialogs/DialogHost.tsx` | `#dialog` 백드롭 하나로 3종 다이얼로그 관리(로컬 상태) |
+| `dialogs/DialogHost.tsx` | `#dialog` 백드롭 하나로 대화상자 관리(로컬 상태) |
+
+### 스타일
+
+스타일 기준은 [[20-decisions/ADR-0015-astryx-ui]] 다. 컴포넌트는 Astryx(`@astryxdesign/core`), 레이아웃·색은 `styles/<area>.stylex.ts` 의 StyleX + Astryx 토큰을 쓴다. 고정 치수는 `styles/layout.stylex.ts`, 표식 클래스와 StyleX 클래스의 결합은 `styles/cx.ts` 를 쓴다.
+
+`main.tsx` 는 Astryx CSS 4종(`reset.css`, `astryx.css`, `fonts.css`, `theme.css`)만 import 하고 `<Theme theme={neutralTheme} mode="dark">` 로 감싼다. 문서 바탕(`html`·`body`·스크롤바)은 `src/renderer/index.html` 의 `<style>` 에 있다. 빌드 플러그인은 `electron.vite.config.ts` 의 `stylex.vite({ useCSSLayers: true })` 다. StyleX 는 `@layer priority1` 로 들어간다.
+
+`styles/mock.css` 는 P12 에서 삭제됐다(ADR-0015). 화면별 스타일은 영역별 `*.stylex.ts`, 공용 유틸리티는 `styles/atoms.stylex.ts`·`styles/pill.stylex.ts`, 고정 치수는 `styles/layout.stylex.ts` 에 모은다. `stylex` 를 import 하면 안 되는 모듈은 `node --test` 가 직접 import 하는 순수 모듈 10개다(ADR-0015).
 
 ## 관련 문서
 

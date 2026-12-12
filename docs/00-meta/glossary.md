@@ -1,7 +1,7 @@
 ---
 type: meta
 status: active
-updated: 2026-12-08
+updated: 2026-12-12
 tags: []
 ---
 
@@ -25,6 +25,7 @@ tags: []
 
 | 용어 | 정의 | 관련 문서 |
 | --- | --- | --- |
+| 표식 클래스 | e2e·코드가 클래스나 id 로 고르는 DOM 계약용 클래스. StyleX 로 모양을 옮겨도 `btn`·`pill`·`card` 같은 클래스는 남긴다. | [[20-decisions/ADR-0015-astryx-ui]] |
 | ADE | Agent Development Environment. 프로세스로 돌아가는 에이전트 세션을 한 화면에서 관찰·제어하는 개발 환경 앱. 이 저장소에서는 Pi 전용 데스크톱 앱을 가리킨다. | [[SPEC-graph-pi-ade]] |
 | MVP | Minimum Viable Product. 이 프로젝트에서는 [[SPEC-graph-pi-ade]]의 포함·제외 범위와 완료 조건 체크리스트로 판정하는 첫 단계. | [[ADR-0004-orca-removal-then-pi-runtime-fork]] |
 | Pi 세션 | Pi 에이전트가 한 번의 대화 흐름을 기록한 JSONL 파일. `~/.pi/agent/sessions/` 아래에 프로젝트 슬러그 폴더로 나뉘어 저장된다. | [[orca-cli-and-pi-sessions]] |

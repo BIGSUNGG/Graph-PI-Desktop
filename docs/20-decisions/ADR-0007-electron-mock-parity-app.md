@@ -1,13 +1,14 @@
 ---
 type: decision
 status: accepted
-updated: 2026-11-24
+updated: 2026-12-12
 tags: [adr, app-structure, contract, harness]
 ---
 
 # ADR-0007 Electron 단일 앱 + 목업 충실 재구현 + 하네스 CLI
 
 - 한 줄 요약: MVP 는 Electron 단일 앱(루트)과 `packages/harness` 로 나누고, 두 진영이 같은 계약(`src/shared/contract/`)과 같은 데이터 디렉터리를 공유한다. Pi 에이전트는 하네스 상태를 CLI 로만 바꾼다.
+- 관련: [[20-decisions/ADR-0015-astryx-ui]] 가 이 ADR 의 CSS/목업 CSS 재사용 부분을 일부 대체한다(화면 구조·문구·e2e 계약은 유지).
 
 ## 맥락
 

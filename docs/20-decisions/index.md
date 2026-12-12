@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-08
+updated: 2026-12-12
 tags: []
 ---
 
@@ -19,14 +19,15 @@ tags: []
 | [[20-decisions/ADR-0004-orca-removal-then-pi-runtime-fork]] | active | MVP는 SPEC-graph-pi-ade 범위, 이후 Orca 전면 제거, 그 다음 업스트림 Pi 런타임 포크(어댑터 도입 확정, 포크는 업데이트를 계속 받는 형태) |
 | [[20-decisions/ADR-0005-mvp-scope-both-specs-and-remote-access]] | active | MVP 범위를 두 SPEC 전체(목업 47장면)로 넓히고, 원격 접속은 MVP에서 구현하지 않고 구조만 열어둔다. ADR-0004의 MVP 범위 문장만 대체 |
 | [[20-decisions/ADR-0006-electron-vite-single-app-with-contract]] | active | electron-vite 단일 앱. 데이터 접근은 main 어댑터, 렌더러는 preload 계약만. 원격은 계약 뒤 transport 교체 |
-| [[20-decisions/ADR-0007-electron-mock-parity-app]] | accepted | Electron 단일 앱(루트) + `packages/harness`. 계약·데이터 디렉터리 공유, 에이전트 쓰기는 CLI 하나 |
-| [[20-decisions/ADR-0008-mock-first-design]] | active | 디자인 기준은 `mock/index.html` 단일 소스. SPEC 과 충돌하면 목업을 따르고, 목업에 없는 UI 만 Orca 디자인 언어로 설계 |
+| [[20-decisions/ADR-0007-electron-mock-parity-app]] | accepted (제약 1 일부 대체: ADR-0015) | Electron 단일 앱(루트) + `packages/harness`. 계약·데이터 디렉터리 공유, 에이전트 쓰기는 CLI 하나 |
+| [[20-decisions/ADR-0008-mock-first-design]] | active (목업 CSS 재사용 부분 일부 대체: ADR-0015) | 디자인 기준은 `mock/index.html` 단일 소스. SPEC 과 충돌하면 목업을 따르고, 목업에 없는 UI 만 Orca 디자인 언어로 설계 |
 | [[20-decisions/ADR-0009-hub-command-channel]] | active | 허브의 보드 조작(삭제·이름 변경)을 하네스 command 레코드로 전달하고 앱이 실행 |
 | [[20-decisions/ADR-0010-board-background-gradient]] | active | 보드 배경은 CSS 그라디언트로 칠하고 `.graph-wrap` 에만 적용, 설정 토글로 켜고 끈다 |
 | [[20-decisions/ADR-0011-project-and-bot-coordinator]] | active | 프로젝트(저장소 묶음) ⊃ 그룹 구조와 프로젝트당 봇 코디네이터, 그룹은 봇이 만들고 사용자 그룹 생성 경로는 없앤다 |
 | [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]] | active | 봇·허브·역할 세션을 `orca agent launch` 가 아니라 `orca terminal create --command pi …` 로 띄워 도구 제한(`--exclude-tools`·`--no-extensions --no-mcp`)·세션 id·지시문을 인자로 준다 |
 | [[20-decisions/ADR-0013-project-scope-harness-channel]] | active | 하네스에 프로젝트 범위(`--project`)와 `create-group`·`create-session` 명령을 더해 봇↔허브↔세션 메시지와 생성 요청을 같은 채널로 처리한다 |
 | [[20-decisions/ADR-0014-groups-require-project]] | active | 모든 그룹은 프로젝트에 속하고, `프로젝트 없음` 그룹은 시작 시 확인 없이 자동 삭제하며 그룹 이동을 없앤다(ADR-0011 결정 4의 `프로젝트 없음` 문장을 대체) |
+| [[20-decisions/ADR-0015-astryx-ui]] | active (P1~P12 완료) | 화면 요소는 Astryx, 레이아웃·색은 StyleX·토큰으로. 목업 DOM·표식 클래스 유지, 옮긴 `mock.css` 규칙은 같은 단계에서 삭제(ADR-0007 제약 1·ADR-0008 목업 CSS 재사용 부분을 대체) |
 
 ## 작성 규칙
 

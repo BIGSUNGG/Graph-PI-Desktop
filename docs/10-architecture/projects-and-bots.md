@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-09
+updated: 2026-12-12
 tags: [architecture, project, bot, hub, room, harness, launch]
 ---
 
@@ -671,7 +671,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - 진입점은 상단 헤더 오른쪽 `설정` 버튼(`#settings-open`, `btn ghost`)이다. 기존 `배경` 토글은 그대로 두고 그 뒤에 둔다(목업에는 `배경` 토글이 없다). `DialogHost`에 종류 `settings`(제목 `앱 설정`, `dialog-wide`)를 더했다.
 - `SettingsDialog`는 목업과 같은 네이티브 `<select>` 10칸(`#dlg-role-<slot>-model`/`-thinking`, `aria-label` `<라벨> 모델`·`<라벨> 사고 수준`)과 `취소`·`저장`이다. 열 때 `models:pi`를 부른다(메인이 첫 성공을 캐시하므로 다시 열면 바로 나온다). 읽는 동안 `모델 목록을 읽는 중입니다…`(`role="status"`), 실패하면 `모델 목록을 불러오지 못했습니다: <사유>`(`role="alert"`)를 보이고, 이미 저장한 모델 값은 선택지에 남긴다. 대화상자는 로딩 중에도 막히지 않는다.
 - `저장`은 `AppActions.setRoleModels(models)`로 5칸을 통째로 보낸다(`app:settings:set`). 화면의 `settings` 상태는 즉시 바뀐다. 취소는 초안(draft)을 버린다.
-- 목업과 다른 점: (1) 목업의 데모 버튼(`목록 읽는 중 예시`·`목록 실패 예시`)은 화면에 상태를 보여 주려는 장치라 실제 앱에 없다. (2) 목업의 저장 토스트 `역할별 모델 저장 — 새로 시작하는 세션부터 적용됩니다`는 실제 앱에 토스트 구성요소가 없어 넣지 않았다(저장하면 대화상자가 닫히고, 적용 시점은 대화상자 안내 문구가 알린다). 토스트는 띄우지 않는 것으로 결정 25가 확정했다. (3) `.role-grid`·`.rg-h`·`.move-err` CSS를 목업에서 `src/renderer/src/styles/mock.css`로 옮겼다.
+- 목업과 다른 점: (1) 목업의 데모 버튼(`목록 읽는 중 예시`·`목록 실패 예시`)은 화면에 상태를 보여 주려는 장치라 실제 앱에 없다. (2) 목업의 저장 토스트 `역할별 모델 저장 — 새로 시작하는 세션부터 적용됩니다`는 실제 앱에 토스트 구성요소가 없어 넣지 않았다(저장하면 대화상자가 닫히고, 적용 시점은 대화상자 안내 문구가 알린다). 토스트는 띄우지 않는 것으로 결정 25가 확정했다. (3) `.role-grid`·`.rg-h`·`.move-err` 모양은 `src/renderer/src/styles/dialog.stylex.ts` 로 옮겼다(P12 에서 `mock.css` 삭제).
 - e2e `e2e/role-models.spec.ts`는 `GP_PI_BIN`이 가짜 `cli.js`(2초 뒤 표 출력)를 가리켜 pi 없이 돌린다. 실패 시나리오는 없는 파일 + 빈 `APPDATA`로 경로를 못 찾게 한다.
 - e2e 는 진짜 pi 를 부르지 않는다: Playwright 전역 준비 `e2e/global-setup.ts` 가 가짜 pi 를 둔다(상세는 그 파일 주석).
 
@@ -1031,7 +1031,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `src/main/projects/service.ts` | `checkRepo({path, repos})`(경로 다듬기·`validateRepoAdd`·git 최상위 확인 → 정규화한 경로)와 `repoUsage(projectId)`(저장소 경로별 사용 워크트리 수) 추가 |
 | `src/main/projects/group-edit.ts`·`ipc.ts` | `GroupMoveRequest.dryRun`(검사만 하고 저장하지 않는다), `GroupEditor.remove(groupId)`, `group:delete`가 `remove`를 부른다 |
 | `src/shared/contract/*` | `GroupSummary`에 `worktreeIds`·`parentRepo`·`hubCwd`·`hubRepoId`, 채널 `project:check-repo`·`project:repo-usage`, `ProjectCheckRepo*`·`ProjectRepoUsage*` 타입 |
-| `styles/mock.css` | 목업의 `.proj*`, 대화상자 `.addrow`·`.del-sub`·`.del-item .btn` 규칙과 `⋯` 편집 버튼 위치 |
+| `styles/dialog.stylex.ts`·`styles/layout.stylex.ts` | 목업의 `.proj*`, 대화상자 `.addrow`·`.del-sub`·`.del-item .btn` 규칙과 `⋯` 편집 버튼 위치를 StyleX 로 옮겼다(P12 에서 `mock.css` 삭제) |
 | e2e | `e2e/project-fixture.ts`(공용 시드: 임시 진짜 git 저장소·격리 폴더·Orca 픽스처, `GP_ORCA_BIN`은 없는 파일), `bots-project-dialogs.spec.ts`(8건, 포커스·Tab·Esc 복귀 포함), `bots-project-sidebar.spec.ts`(5건). `bots-room.spec.ts`는 프로젝트 전환을 사이드바로, 빈 상태는 `새 프로젝트` 버튼으로 고쳤고 `sidebar-a11y.spec.ts`는 `⋯`가 머리 안이 아니라 형제 버튼이 된 것을 반영했다 |
 
 #### 목업·설계와 다르게 한 것, 해석한 것

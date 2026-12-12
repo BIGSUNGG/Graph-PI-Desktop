@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-11-24
+updated: 2026-12-12
 tags: [adr, design, mock, ui]
 ---
 
@@ -10,6 +10,7 @@ tags: [adr, design, mock, ui]
 - 한 줄 요약: `mock/index.html` 을 디자인 단일 소스로 삼아 SPEC 문구와 충돌하면 목업을 따르고, 목업에 없는 화면만 Orca 디자인 언어(중성 배경·얇은 구분선·낮은 채도·명확한 상태색)로 설계한다.
 - 상태: active
 - 날짜: 2026-11-24
+- 관련: [[20-decisions/ADR-0015-astryx-ui]] 가 이 ADR 의 CSS/목업 CSS 재사용 부분을 일부 대체한다(화면 구조·문구·e2e 계약은 유지).
 
 ## 맥락
 
