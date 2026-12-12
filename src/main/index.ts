@@ -38,7 +38,7 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     // 창 최소화·최대화·닫기 버튼은 OS 가 titleBarOverlay 로 그린다(UX-01). 예전 `frame: false` 는 버튼을 없앴다.
-    // 색·높이는 mock.css 의 .titlebar 토큰(--card/--text/--tb)과 같은 값이어야 한다 — 한곳에서 온다.
+    // 색·높이는 Astryx 다크 테마의 surface/text 토큰과 layout.stylex.ts 의 타이틀바 높이에서 온다 — 한곳에서 온다.
     titleBarStyle: 'hidden',
     titleBarOverlay: { ...TITLEBAR },
     backgroundColor: '#0b0d12',

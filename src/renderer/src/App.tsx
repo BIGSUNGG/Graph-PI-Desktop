@@ -8,7 +8,12 @@
  * 채팅·오케스트레이션·히스토리 본문은 각 view 파일이 맡는다.
  */
 import * as stylex from '@stylexjs/stylex';
-import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
+import { Button, Heading, Text } from '@astryxdesign/core';
+import {
+  colorVars,
+  spacingVars,
+  textSizeVars,
+} from '@astryxdesign/core/theme/tokens.stylex';
 import type { ReactElement } from 'react';
 import type { ViewId } from '../../shared/contract/index.ts';
 import { AppProvider } from './state/app-store.tsx';
@@ -22,11 +27,60 @@ import { ChatView } from './views/ChatView.tsx';
 import { HistoryView } from './views/HistoryView.tsx';
 import { InspectorView } from './views/InspectorView.tsx';
 import { OrchestrationView } from './views/OrchestrationView.tsx';
+import { layout } from './styles/layout.stylex.ts';
 
 const styles = stylex.create({
   app: {
+    display: 'grid',
+    gridTemplateRows: `${layout.titlebarHeight} minmax(0, 1fr)`,
+    height: '100vh',
+    overflow: 'hidden',
     backgroundColor: colorVars['--color-background-body'],
     color: colorVars['--color-text-primary'],
+  },
+  workspace: {
+    display: 'grid',
+    gridTemplateColumns: `${layout.sidebarWidth} minmax(0, 1fr)`,
+    minHeight: 0,
+    overflow: 'hidden',
+  },
+  main: {
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    overflow: 'hidden',
+    backgroundColor: colorVars['--color-background-body'],
+  },
+  topbar: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: spacingVars['--spacing-4'],
+    padding: spacingVars['--spacing-4'],
+    paddingBottom: layout.floatingInset,
+  },
+  title: {
+    margin: 0,
+    fontSize: textSizeVars['--font-size-base'],
+    letterSpacing: '-0.01em',
+  },
+  sub: {
+    marginTop: spacingVars['--spacing-0-5'],
+  },
+  actions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-1-5'],
+  },
+  views: {
+    flex: 1,
+    minHeight: 0,
+    paddingInline: spacingVars['--spacing-4'],
+    paddingBottom: spacingVars['--spacing-4'],
+    overflow: 'auto',
+  },
+  view: {
+    height: '100%',
   },
 });
 
@@ -49,6 +103,12 @@ function Shell(): ReactElement {
   const { settings, status } = useApp();
   const meta = VIEW_META[settings.view];
   const appSx = stylex.props(styles.app);
+  const workspaceSx = stylex.props(styles.workspace);
+  const mainSx = stylex.props(styles.main);
+  const topbarSx = stylex.props(styles.topbar);
+  const actionsSx = stylex.props(styles.actions);
+  const viewsSx = stylex.props(styles.views);
+  const viewSx = stylex.props(styles.view);
   // Orca 연결이 없으면 세션·워크트리 생성은 막는다(수용기준 2). 로딩 중(status null)에는 막지 않는다.
   const canLaunch = status === null || status.orca === 'ok';
   const launchHint = canLaunch ? undefined : 'Orca CLI 응답이 없어 실행할 수 없습니다';
@@ -57,64 +117,65 @@ function Shell(): ReactElement {
   return (
     <div {...appSx} className={`app ${appSx.className ?? ''}`}>
       <RailHeader />
-      <div className="workspace">
+      <div {...workspaceSx} className={`workspace ${workspaceSx.className ?? ''}`}>
         <Sidebar />
         {/* 화면 전환 탭(`ViewSwitch`)의 `aria-controls` 대상. 랜드마크 role(=main)을 덮어쓰지 않고 id 만 준다. */}
-        <main className="main" id="view-panel">
+        <main {...mainSx} className={`main ${mainSx.className ?? ''}`} id="view-panel">
           <AppBanner />
           {/* 목업 `header.topbar`(mock/index.html:633-636): 제목 + 설명 + 오른쪽 액션. */}
-          <header className="topbar">
+          <header {...topbarSx} className={`topbar ${topbarSx.className ?? ''}`}>
             <div>
-              <h1>{meta.title}</h1>
-              <p className="sub">{meta.sub}</p>
+              <Heading level={1} weight="semibold" xstyle={styles.title}>
+                {meta.title}
+              </Heading>
+              <Text as="p" type="supporting" xstyle={styles.sub}>
+                {meta.sub}
+              </Text>
             </div>
-            <div className="actions">
+            <div {...actionsSx} className={`actions ${actionsSx.className ?? ''}`}>
               {settings.view === 'board' ? (
                 <>
-                  <button
-                    className="btn"
-                    type="button"
-                    disabled={!canLaunch}
-                    title={launchHint}
+                  <Button
+                    label="워크트리"
+                    size="sm"
+                    isDisabled={!canLaunch}
+                    tooltip={launchHint}
                     onClick={() => {
                       openDialog('worktree');
                     }}
-                  >
-                    워크트리
-                  </button>
-                  <button
-                    className="btn primary"
-                    type="button"
-                    disabled={!canLaunch}
-                    title={launchHint}
+                  />
+                  <Button
+                    label="새 세션"
+                    variant="primary"
+                    size="sm"
+                    isDisabled={!canLaunch}
+                    tooltip={launchHint}
                     onClick={() => {
                       openDialog('session');
                     }}
-                  >
-                    새 세션
-                  </button>
+                  />
                 </>
               ) : null}
             </div>
           </header>
-          <div className="views">
+          <div {...viewsSx} className={`views ${viewsSx.className ?? ''}`}>
             {settings.view === 'board' ? (
-              <section className="view" id="view-board" aria-label="상태 보드">
+              <section {...viewSx} className={`view ${viewSx.className ?? ''}`} id="view-board" aria-label="상태 보드">
                 <BoardView />
               </section>
             ) : null}
             {settings.view === 'chat' ? (
-              <section className="view" id="view-chat" aria-label="대화">
+              <section {...viewSx} className={`view ${viewSx.className ?? ''}`} id="view-chat" aria-label="대화">
                 <ChatView />
               </section>
             ) : null}
             {settings.view === 'orchestration' ? (
-              <section className="view" id="view-orch" aria-label="오케스트레이션">
+              <section {...viewSx} className={`view ${viewSx.className ?? ''}`} id="view-orch" aria-label="오케스트레이션">
                 <OrchestrationView />
               </section>
             ) : null}
             {settings.view === 'history' ? (
-              <section className="view" id="view-history" aria-label="히스토리">
+              <section {...viewSx} className={`view ${viewSx.className ?? ''}`} id="view-history" aria-label="히스토리">
                 <HistoryView />
               </section>
             ) : null}

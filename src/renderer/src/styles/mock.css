@@ -27,34 +27,7 @@
   ::-webkit-scrollbar-thumb:hover{background:rgb(255 255 255 / .2)}
   ::-webkit-scrollbar-track{background:transparent}
 
-  .app{display:grid;grid-template-rows:var(--tb) minmax(0,1fr);height:100vh;overflow:hidden}
-  .workspace{display:grid;grid-template-columns:var(--sb) minmax(0,1fr);min-height:0;overflow:hidden}
-
-  /* ---------- titlebar (Orca: 36px, card surface, drag region) ---------- */
-  .titlebar{
-    display:flex;align-items:center;gap:10px;height:var(--tb);min-height:var(--tb);
-    /* 창 버튼 자리를 비운다(UX-01). titleBarOverlay 가 켠 Window Controls Overlay 환경 변수를 읽고,
-       변수가 없는 브라우저·목업에서는 폴백(0px / 100vw) 때문에 기존 10px 패딩과 같아진다. */
-    padding:0 calc(10px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))
-            0 calc(10px + env(titlebar-area-x, 0px));
-    background:var(--card);border-bottom:1px solid var(--line);
-    -webkit-app-region:drag;user-select:none;
-  }
-  .titlebar button,.titlebar input{-webkit-app-region:no-drag}
-  .tb-left{display:flex;align-items:center;gap:8px;min-width:0}
-  .mark{width:14px;height:14px;border-radius:4px;background:linear-gradient(135deg,var(--accent),var(--purple));flex:0 0 auto}
-  .tb-name{font-size:12.5px;font-weight:600;letter-spacing:-.01em}
-  .tb-tag{font-size:10px;font-weight:500;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:0 6px;line-height:16px}
-  .tb-mid{flex:1;min-width:0}
-  .tb-right{display:flex;align-items:center;gap:8px}
-  .tb-bg{
-    display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;
-    border:1px solid var(--line);border-radius:999px;background:transparent;
-    color:var(--dim);font:inherit;font-size:10px;font-weight:500;cursor:pointer;
-    transition:background .12s ease,color .12s ease,border-color .12s ease;
-  }
-  .tb-bg:hover{background:rgb(255 255 255 / .08);color:var(--text)}
-  .tb-bg[aria-pressed="true"]{background:rgb(81 162 255 / .16);border-color:rgb(81 162 255 / .45);color:var(--text)}
+  /* ---------- titlebar (Astryx: RailHeader.tsx) ---------- */
 
   /* ---------- sidebar (Orca worktree sidebar: #2a2a2a) ---------- */
   .sidebar{display:flex;flex-direction:column;gap:6px;min-height:0;padding:8px;background:var(--sidebar);border-right:1px solid var(--line);overflow:hidden}
@@ -67,17 +40,6 @@
   .nav-search svg{flex:0 0 auto;color:rgb(240 240 240 / .3)}
   .nav-search .kbd{margin-left:auto;display:flex;gap:4px;font-size:9px;color:rgb(240 240 240 / .45)}
   .nav-search .kbd i{font-style:normal;border:1px solid rgb(255 255 255 / .12);border-radius:4px;padding:0 4px;line-height:14px}
-  .nav{display:flex;flex-direction:column;gap:2px}
-  .nav-item{
-    display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:8px;
-    background:transparent;color:rgb(240 240 240 / .6);font-size:13px;font-weight:500;letter-spacing:-.01em;
-    text-align:left;cursor:pointer;transition:background .12s ease,color .12s ease;
-  }
-  .nav-item svg{flex:0 0 auto;color:rgb(240 240 240 / .3);transition:color .12s ease}
-  .nav-item:hover{background:rgb(255 255 255 / .08);color:var(--text)}
-  .nav-item.is-active{background:var(--sidebar-accent);color:var(--text)}
-  .nav-item.is-active svg{color:var(--text)}
-  .nav-item b{margin-left:auto;font-size:10px;font-weight:500;color:rgb(240 240 240 / .45);font-variant-numeric:tabular-nums}
   .side-sec{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-height:0;margin-top:2px;padding-top:6px;border-top:1px solid var(--line);overflow:auto}
   .side-head{display:flex;align-items:center;gap:6px;padding:4px 8px;font-size:11px;font-weight:500;color:rgb(240 240 240 / .45)}
   .side-head span{margin-left:auto;font-variant-numeric:tabular-nums}
@@ -140,18 +102,11 @@
   .btn[disabled]{opacity:.5;cursor:not-allowed}
 
   /* ---------- main ---------- */
-  .main{display:flex;flex-direction:column;min-width:0;overflow:hidden;background:var(--bg)}
   .banner{display:flex;align-items:center;gap:8px;padding:7px 16px;font-size:11.5px;background:rgb(212 163 0 / .12);border-bottom:1px solid rgb(212 163 0 / .3);color:#f0d9a3}
   .banner .dot{width:6px;height:6px;border-radius:50%;background:var(--amber)}
   .banner button{margin-left:auto;height:24px;font-size:11.5px;padding:0 8px}
 
-  .topbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:16px 16px 10px}
-  .topbar h1{margin:0;font-size:14px;font-weight:600;letter-spacing:-.01em}
   .sub{margin:3px 0 0;font-size:11px;color:var(--dim)}
-  .actions{display:flex;gap:6px}
-
-  .views{flex:1;min-height:0;padding:0 16px 16px;overflow:auto}
-  .view{height:100%}
 
   /* ---------- board ---------- */
   .board{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:10px;align-content:stretch;min-height:300px;height:calc(100% - 24px)}
@@ -190,14 +145,7 @@
   .graph-area.is-panning #graph,.graph-area.is-panning #graph .node{cursor:grabbing}
   #graph .node{cursor:pointer}
   #graph text{font-family:'Geist',-apple-system,'Segoe UI',sans-serif}
-  /* 배율 막대(UX-04): 목업과 같은 떠 있는 바. 버튼은 기존 `.btn ghost` 를 쓴다. */
-  .board-zoom{
-    position:absolute;right:10px;bottom:10px;z-index:2;display:flex;align-items:center;gap:6px;
-    padding:2px 3px 2px 9px;border:1px solid var(--line);border-radius:9px;
-    background:var(--card);background:color-mix(in srgb,var(--card) 84%,transparent);
-    color:var(--muted);font-size:10.5px;font-variant-numeric:tabular-nums;
-  }
-  .board-zoom .btn{height:22px;padding:0 7px;font-size:10.5px;color:var(--muted)}
+  /* 배율 막대는 ZoomBar.tsx 가 stylex 로 그린다. */
   .edge-flow{stroke-dasharray:7 5;animation:edge-dash .9s linear infinite}
   .edge-dash{stroke-dasharray:6 5}
   @keyframes ring-out{0%{r:5;opacity:.85}70%{r:11;opacity:0}100%{r:11;opacity:0}}

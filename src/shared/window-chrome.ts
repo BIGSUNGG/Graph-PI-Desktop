@@ -8,10 +8,10 @@ export const OVERLAY_ZOOM_CHANNEL = 'win:titlebar-overlay-zoom';
 
 /**
  * `.titlebar` 띠와 맞춘 OS 창 버튼 오버레이 값. BrowserWindow 옵션은 CSS 변수를 읽지 못해
- * hex/px 로 고정되므로, `src/renderer/src/styles/mock.css` 의 --card·--text·--tb 와 같아야 한다.
+ * hex/px 로 고정되므로, Astryx 다크 테마의 surface/text 토큰과 layout.stylex.ts 의 타이틀바 높이와 같아야 한다.
  * 갈라지면 `window-chrome.test.ts` 가 실패한다.
  */
-export const TITLEBAR = { color: '#171717', symbolColor: '#f0f0f0', height: 36 } as const;
+export const TITLEBAR = { color: '#262626', symbolColor: '#ffffff', height: 36 } as const;
 
 /**
  * 오버레이 높이(DIP) = 타이틀바 높이(CSS px) × 확대율. `.titlebar` 는 확대되지만 오버레이는 DIP 고정이라

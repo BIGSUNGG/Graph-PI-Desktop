@@ -4,59 +4,126 @@
  *
  * 창은 `titleBarStyle: 'hidden'` + `titleBarOverlay`(src/main/index.ts) 라 프레임이 없고 창 버튼은 OS 가
  * 타이틀바 위에 겹쳐 그린다(UX-01). 그래서 헤더는 목업과 같이 전체 폭 `.titlebar` 로 두고 드래그 영역을 주되,
- * 오른쪽은 WCO 환경 변수만큼 CSS 가 비워 창 버튼과 겹치지 않게 한다(mock.css `.titlebar`).
+ * 오른쪽은 WCO 환경 변수만큼 CSS 가 비워 창 버튼과 겹치지 않게 한다.
  * 왼쪽 로고 블록이 좌측 레일 위에 놓여 레일 헤더처럼 보이게 한다.
  * 화면 전환 탭은 목업처럼 레일 내비(Sidebar 안 `nav.nav`)로 옮겼다 — 여기에는 두지 않는다.
  */
+import { Badge, Icon, IconButton } from '@astryxdesign/core';
+import {
+  borderVars,
+  colorVars,
+  fontWeightVars,
+  radiusVars,
+  spacingVars,
+  textSizeVars,
+} from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
 import type { CSSProperties, ReactElement } from 'react';
 import type { AppStatus } from '../../../shared/contract/index.ts';
 import { openDialog } from '../dialogs/DialogHost.tsx';
+import { BackgroundIcon } from '../icons.tsx';
 import { useApp, useDispatch, useSelectedGroup } from '../state/hooks.ts';
+import { layout } from '../styles/layout.stylex.ts';
 
-// SAFETY: -webkit-app-region 은 표준 CSS 속성이 아니라 CSSProperties 에 없다. 값은 문자열 리터럴 하나뿐이다.
+// SAFETY: -webkit-app-region 은 표준 CSS 속성도 CSSProperties 키도 아니다. 값은 'drag'/'no-drag' 리터럴뿐이다.
 const DRAG_REGION = { WebkitAppRegion: 'drag' } as unknown as CSSProperties;
+// SAFETY: 위와 같은 이유로 CSSProperties 에 없는 비표준 키를 문자열 리터럴로만 넣는다.
+const NO_DRAG = { WebkitAppRegion: 'no-drag' } as unknown as CSSProperties;
+
+const styles = stylex.create({
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: layout.floatingInset,
+    height: layout.titlebarHeight,
+    minHeight: layout.titlebarHeight,
+    boxSizing: 'border-box',
+    paddingBlock: 0,
+    paddingInlineStart: `calc(${layout.floatingInset} + env(titlebar-area-x, 0px))`,
+    paddingInlineEnd: `calc(${layout.floatingInset} + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))`,
+    backgroundColor: colorVars['--color-background-surface'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+    userSelect: 'none',
+  },
+  left: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-2'],
+    minWidth: 0,
+  },
+  mark: {
+    width: layout.markSize,
+    height: layout.markSize,
+    borderRadius: radiusVars['--radius-inner'],
+    flexShrink: 0,
+    backgroundImage: `linear-gradient(135deg, ${colorVars['--color-accent']}, ${colorVars['--color-icon-purple']})`,
+  },
+  name: {
+    fontSize: textSizeVars['--font-size-sm'],
+    fontWeight: fontWeightVars['--font-weight-semibold'],
+    letterSpacing: '-0.01em',
+  },
+  mid: {
+    flex: 1,
+    minWidth: 0,
+  },
+  right: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-2'],
+  },
+});
 
 export function RailHeader(): ReactElement {
   const { status, settings } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
   const orca = status === null ? 'unknown' : status.orca;
+  const headerSx = stylex.props(styles.header);
+  const leftSx = stylex.props(styles.left);
+  const markSx = stylex.props(styles.mark);
+  const rightSx = stylex.props(styles.right);
 
   return (
-    <header className="titlebar" style={DRAG_REGION}>
-      <div className="tb-left">
-        <span className="mark" />
-        <span className="tb-name">Graph PI</span>
-        <span className="tb-tag">{group === null ? '그룹 없음' : group.name}</span>
+    <header {...headerSx} className={`titlebar ${headerSx.className ?? ''}`} style={DRAG_REGION}>
+      <div {...leftSx} className={`tb-left ${leftSx.className ?? ''}`}>
+        <span {...markSx} className={`mark ${markSx.className ?? ''}`} />
+        <span {...stylex.props(styles.name)}>Graph PI</span>
+        <Badge className="tb-tag" label={group === null ? '그룹 없음' : group.name} />
       </div>
-      <div className="tb-mid" />
-      <div className="tb-right">
-        <button
+      <div className="tb-mid" {...stylex.props(styles.mid)} />
+      <div {...rightSx} className={`tb-right ${rightSx.className ?? ''}`} style={NO_DRAG}>
+        <IconButton
           className="tb-bg"
-          type="button"
+          label="보드 배경 그라디언트"
+          icon={<Icon icon={BackgroundIcon} />}
+          variant={settings.background ? 'secondary' : 'ghost'}
+          size="sm"
+          tooltip="보드 배경 그라디언트"
           aria-pressed={settings.background}
-          title="보드 배경 그라디언트"
           onClick={() => {
             actions.setBackground(!settings.background);
           }}
-        >
-          배경
-        </button>
-        <button
-          className="btn ghost"
+        />
+        <IconButton
           id="settings-open"
-          type="button"
-          title="앱 설정"
+          label="앱 설정"
+          icon={<Icon icon="wrench" />}
+          variant="ghost"
+          size="sm"
+          tooltip="앱 설정"
           onClick={() => {
             openDialog('settings');
           }}
-        >
-          설정
-        </button>
-        <span className={pillClass(orca)} title={status === null ? undefined : status.orcaBin}>
-          <span className="d" />
-          {orcaLabel(orca)}
-        </span>
+        />
+        <Badge
+          className={pillClass(orca)}
+          variant={badgeVariant(orca)}
+          label={orcaLabel(orca)}
+          icon={<span className="d" />}
+        />
       </div>
     </header>
   );
@@ -109,6 +176,12 @@ function pillClass(orca: AppStatus['orca']): string {
   if (orca === 'ok') return 'pill';
   if (orca === 'offline') return 'pill failed';
   return 'pill idle';
+}
+
+function badgeVariant(orca: AppStatus['orca']): 'success' | 'error' | 'neutral' {
+  if (orca === 'ok') return 'success';
+  if (orca === 'offline') return 'error';
+  return 'neutral';
 }
 
 function orcaLabel(orca: AppStatus['orca']): string {
