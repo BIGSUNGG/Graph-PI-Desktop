@@ -201,6 +201,8 @@ test('하네스 배너를 닫아도 Orca 가 끊기면 Orca 배너가 뜬다', a
     setFixture(fixture, false, repo)
     await expect(banner).toContainText('Orca CLI 응답 없음', { timeout: 15_000 })
     await expect(banner).toHaveCount(1)
+    // 알약도 같은 판정(2회 연속 실패)을 따른다 — 끊김 배너가 뜰 때 `연결 없음` 이다.
+    await expect(window.locator('.tb-right .pill', { hasText: 'Orca 연결 없음' })).toBeVisible()
 
     // 다시 연결되면 Orca 배너는 사라지고, 닫았던 하네스 배너는 돌아오지 않는다.
     setFixture(fixture, true, repo)

@@ -86,6 +86,7 @@ import {
 } from './state/pump-targets.ts';
 import type { PiService } from './pi/index.ts';
 import type { OrcaService } from './orca/index.ts';
+import { createOrcaHealth } from './orca/health.ts';
 import type { IndexService } from './db/index.ts';
 import type { SettingsStore } from './state/store.ts';
 
@@ -296,10 +297,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return snapshot.availability;
   };
 
-  const orcaState = (snapshot: OrcaSnapshot): AppStatus['orca'] => {
-    if (snapshot.reachable) return 'ok';
-    return snapshot.stale ? 'unknown' : 'offline';
-  };
+  // Orca 연결 판정(후속-배너깜박임 D1~D5). 발행된 스냅샷의 도달 여부를 세고, 배너·pill·실행 버튼이 이 판정 하나를 따른다.
+  const orcaHealth = createOrcaHealth();
 
   /**
    * 수용기준 18: 허브가 남긴 command 레코드를 실행한다.
@@ -386,10 +385,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const selectedGroupId = settings.get().lastGroupId;
     const harnessState = await availability(selectedGroupId);
     harnessWatch.record(selectedGroupId, harnessState);
-    // Orca 는 읽기가 끝난 뒤에 본다. 먼저 읽어 두면 그 사이에 끊긴 연결을 옛 값으로 되돌려 미는 상태가 나올 수 있다.
-    const snapshot = orca.get();
+    // Orca 판정은 마지막으로 관찰한 연결 판정을 쓴다(후속-배너깜박임 D1~D5). 데이터는 폴러가 마지막 성공 값을 유지한다.
+    const orcaStatus = orcaHealth.current();
     return {
-      orca: orcaState(snapshot),
+      orca: orcaStatus,
       groups: liveGroups().map((group) => ({
         id: group.id,
         name: group.name,
@@ -406,7 +405,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       pendingQuestions: questionCounts.snapshot(liveGroups(), projects.list()),
       orcaBin: orcaBin(),
       banner: banners.pick({
-        orcaReachable: snapshot.reachable,
+        orcaReachable: orcaStatus !== 'offline',
         selectedGroupId,
         groupIds: liveGroups().map((group) => group.id),
         harness: harnessState,
@@ -1075,8 +1074,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     () => clearInterval(sync),
     orca.onChange((snapshot: OrcaSnapshot) => {
       push({ type: 'orca', snapshot });
-      // 배너와 Orca 알약은 상태(`status`)에서 그린다. 연결 상태가 바뀔 때만 상태를 다시 밀어 실행 중에도 따라가게 한다.
-      const next = orcaState(snapshot);
+      // 배너와 Orca 알약은 상태(`status`)에서 그린다. 연결 판정이 바뀔 때만 상태를 다시 밀어 실행 중에도 따라가게 한다.
+      const next = orcaHealth.observe(snapshot.reachable);
       if (next === pushedOrcaState) return;
       pushedOrcaState = next;
       void pushStatusIf(true).catch((error: unknown) => {
