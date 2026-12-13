@@ -51,6 +51,11 @@ export type AppState = {
   settings: Settings;
   /** 저장된 설정을 읽어 온 뒤 true. 그 전의 `settings` 는 기본값이라 선택을 판단하는 데 쓰지 않는다. */
   settingsLoaded: boolean;
+  /**
+   * 시작할 때 상태·설정 읽기가 끝났는지. 읽기에 실패해도 끝으로 본다(기본 설정으로 그린다).
+   * 그 전에는 화면 본문과 상단 제목·버튼을 그리지 않는다 — 기본 화면(보드)이 잠깐 보였다가 바뀌는 깜박임을 막는다.
+   */
+  startupLoaded: boolean;
   orca: OrcaSnapshot;
   /** 선택된 그룹 워크트리의 미커밋 표시(푸시 `worktree-changes`, 후속-미커밋표시). 그룹별 전체 맵이다. */
   worktreeChanges: Record<string, WorktreeChangesMap>;
@@ -97,6 +102,7 @@ export type AppActions = {
 type Action =
   | { type: 'status'; status: AppStatus }
   | { type: 'settings'; settings: Settings }
+  | { type: 'startupLoaded' }
   | { type: 'patchSettings'; patch: Partial<Settings> }
   | { type: 'groupGone' }
   | { type: 'groupFollowed'; groupId: string }
@@ -115,6 +121,7 @@ const INITIAL_STATE: AppState = {
   status: null,
   settings: DEFAULT_SETTINGS,
   settingsLoaded: false,
+  startupLoaded: false,
   orca: EMPTY_ORCA_SNAPSHOT,
   worktreeChanges: {},
   sessionsByGroup: {},
@@ -137,6 +144,8 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, status: action.status, banner: action.status.banner };
     case 'settings':
       return { ...state, settings: action.settings, settingsLoaded: true };
+    case 'startupLoaded':
+      return { ...state, startupLoaded: true };
     case 'patchSettings':
       return { ...state, settings: { ...state.settings, ...action.patch } };
     case 'groupGone':
@@ -247,33 +256,38 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
     if (client === null) return;
     let alive = true;
     const load = async (): Promise<void> => {
-      const [status, settings, snapshot, dirty] = await Promise.all([
-        tryInvoke(client, 'app:status', undefined),
-        tryInvoke(client, 'app:settings:get', undefined),
-        tryInvoke(client, 'orca:snapshot', undefined),
-        // 앱을 다시 켜면 main 이 들고 있는 마지막 맵으로 첫 화면을 바로 그린다(결정 D5).
-        tryInvoke(client, 'worktree:changes-state', undefined),
-      ]);
-      if (!alive) return;
-      if (status !== null) dispatch({ type: 'status', status });
-      const picked = pickedView.current;
-      if (settings !== null) dispatch({ type: 'settings', settings: settingsAfterLoad(settings, picked) });
-      // 새 데이터 디렉터리에서는 lastGroupId 가 비어 있다. 그룹이 있으면 첫 그룹을 골라야 화면이 빈다. 그룹이 없으면 낡은 id 를 비운다.
-      if (status !== null && settings !== null) {
-        const start = groupAtStartup(status.groups.map((group) => group.id), settings.lastGroupId);
-        if (start !== undefined) {
-          dispatch({ type: 'patchSettings', patch: { lastGroupId: start } });
-          persistSettings({ lastGroupId: start });
+      try {
+        const [status, settings, snapshot, dirty] = await Promise.all([
+          tryInvoke(client, 'app:status', undefined),
+          tryInvoke(client, 'app:settings:get', undefined),
+          tryInvoke(client, 'orca:snapshot', undefined),
+          // 앱을 다시 켜면 main 이 들고 있는 마지막 맵으로 첫 화면을 바로 그린다(결정 D5).
+          tryInvoke(client, 'worktree:changes-state', undefined),
+        ]);
+        if (!alive) return;
+        if (status !== null) dispatch({ type: 'status', status });
+        const picked = pickedView.current;
+        if (settings !== null) dispatch({ type: 'settings', settings: settingsAfterLoad(settings, picked) });
+        // 새 데이터 디렉터리에서는 lastGroupId 가 비어 있다. 그룹이 있으면 첫 그룹을 골라야 화면이 빈다. 그룹이 없으면 낡은 id 를 비운다.
+        if (status !== null && settings !== null) {
+          const start = groupAtStartup(status.groups.map((group) => group.id), settings.lastGroupId);
+          if (start !== undefined) {
+            dispatch({ type: 'patchSettings', patch: { lastGroupId: start } });
+            persistSettings({ lastGroupId: start });
+          }
+          // 프로젝트도 그룹도 없으면 대화로 시작한다(UX-13). 저장된 화면을 덮고 저장한다 — view 는 "마지막 화면" 이다.
+          const view = viewAtStartup(status.projects.length, status.groups.length, settings.view, picked);
+          if (view !== undefined) {
+            dispatch({ type: 'patchSettings', patch: { view } });
+            persistSettings({ view });
+          }
         }
-        // 프로젝트도 그룹도 없으면 대화로 시작한다(UX-13). 저장된 화면을 덮고 저장한다 — view 는 "마지막 화면" 이다.
-        const view = viewAtStartup(status.projects.length, status.groups.length, settings.view, picked);
-        if (view !== undefined) {
-          dispatch({ type: 'patchSettings', patch: { view } });
-          persistSettings({ view });
-        }
+        if (snapshot !== null) dispatch({ type: 'orca', snapshot });
+        if (dirty !== null && dirty.groupId !== null) dispatch({ type: 'worktreeChanges', groupId: dirty.groupId, changes: dirty.changes });
+      } finally {
+        // 읽기에 실패해도 본문을 그린다(빈 화면으로 두지 않는다). 위 dispatch 와 같은 동기 블록이라 React 가 한 번에 그린다.
+        if (alive) dispatch({ type: 'startupLoaded' });
       }
-      if (snapshot !== null) dispatch({ type: 'orca', snapshot });
-      if (dirty !== null && dirty.groupId !== null) dispatch({ type: 'worktreeChanges', groupId: dirty.groupId, changes: dirty.changes });
     };
     void load();
     const unsubscribe = client.subscribe((event: PushEvent) => {

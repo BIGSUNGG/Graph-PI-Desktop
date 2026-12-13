@@ -17,6 +17,7 @@ function storedView(fx: ProjectFixture): string | undefined {
 }
 
 type SettingsApi = { api: { invoke(channel: string, request?: unknown): Promise<{ view: string }> } }
+type RawSettingsApi = { api: { invoke(channel: string, request?: unknown): Promise<unknown> } }
 
 /**
  * 렌더러가 이미 보낸 저장 요청 뒤에 처리되는 `app:settings:get` 으로 저장된 화면을 읽는다. 파일을 한 번 읽는 것과 달리
@@ -159,6 +160,76 @@ test('적재 중에 누른 탭은 읽어 온 옛 설정의 화면에도 덮이�
       await expect.poll(() => storedView(fx)).toBe('chat')
     },
   )
+})
+
+/**
+ * `app:settings:get` 처리기를 붙잡아 적재가 끝나지 않은 상태를 만든다(`pickWhileLoading` 과 같은 방식).
+ * 지금 main 이 돌려주는 설정을 그대로 응답으로 두고, 부른 쪽이 `globalThis.releaseSettings?.()` 로 푼다.
+ */
+async function holdSettings(page: Page, app: ElectronApplication): Promise<void> {
+  const settings = await page.evaluate(() => (window as unknown as RawSettingsApi).api.invoke('app:settings:get'))
+  await app.evaluate(({ ipcMain }, value) => {
+    const holder = globalThis as { releaseSettings?: () => void }
+    const gate = new Promise<void>((resolve) => {
+      holder.releaseSettings = resolve
+    })
+    ipcMain.removeHandler('app:settings:get')
+    ipcMain.handle('app:settings:get', async () => {
+      await gate
+      return value
+    })
+  }, settings)
+}
+
+/**
+ * 적재가 끝나기 전에는 화면 본문과 상단 제목·버튼을 그리지 않는다(후속-첫실행깜박임, SPEC-bots 사이드바).
+ * 기본 화면(보드)이 먼저 그려졌다가 저장된 화면으로 바뀌는 깜박임을 막는다. 레일·사이드바 탭은 적재 전에도 보인다.
+ */
+test('상태·설정을 읽기 전에는 화면 본문과 상단 제목·버튼을 그리지 않는다', async () => {
+  await withApp(NOTHING, async (page, _fx, app) => {
+    await expect(orcaPill(page)).toHaveText('Orca 연결됨')
+    await holdSettings(page, app)
+    await page.reload()
+    await expect(orcaPill(page)).toHaveText('Orca 확인 중')
+    // 렌더러가 붙었다는 신호(사이드바 탭)를 먼저 본다. 그 뒤에도 본문·제목·버튼이 없어야 한다.
+    await expect(page.getByRole('tab', { name: '대화' })).toBeVisible()
+    await expect(page.locator('.views section')).toHaveCount(0)
+    for (const view of ['#view-board', '#view-chat', '#view-orch', '#view-history']) {
+      await expect(page.locator(view)).toHaveCount(0)
+    }
+    await expect(page.locator('.topbar').getByRole('heading')).toHaveCount(0)
+    await expect(page.locator('.topbar').getByRole('button', { name: '워크트리' })).toHaveCount(0)
+    await expect(page.locator('.topbar').getByRole('button', { name: '새 세션' })).toHaveCount(0)
+    await expect(page.locator('.titlebar')).toBeVisible()
+
+    // 풀리면 첫 실행 규칙대로 대화 화면이 그려지고 제목도 그때 나온다. 보드는 잠깐도 그리지 않는다.
+    await app.evaluate(() => (globalThis as { releaseSettings?: () => void }).releaseSettings?.())
+    await expect(orcaPill(page)).toHaveText('Orca 연결됨')
+    await expect(page.locator('#view-chat')).toBeVisible()
+    await expect(page.locator('.topbar').getByRole('heading', { level: 1, name: '대화' })).toBeVisible()
+    await expect(page.locator('#view-board')).toHaveCount(0)
+  })
+})
+
+/**
+ * 읽기 실패는 적재 실패가 아니다: 적재를 끝낸 것으로 보고 기본 설정(보드)으로 본문을 그린다(빈 화면으로 두지 않는다).
+ * `groupAfterStatus` 가 쓰는 `settingsLoaded` 는 실패에 세우지 않는다.
+ */
+test('설정을 읽지 못하면 적재를 끝내고 기본 설정(보드)으로 본문을 그린다', async () => {
+  await withApp(NOTHING, async (page, _fx, app) => {
+    await expect(orcaPill(page)).toHaveText('Orca 연결됨')
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('app:settings:get')
+      ipcMain.handle('app:settings:get', () => {
+        throw new Error('settings read failed')
+      })
+    })
+    await page.reload()
+    await expect(orcaPill(page)).toHaveText('Orca 연결됨')
+    await expect(page.locator('#view-board')).toBeVisible()
+    await expect(page.locator('.topbar').getByRole('heading', { level: 1, name: '상태 보드' })).toBeVisible()
+    await expect(page.locator('#view-chat')).toHaveCount(0)
+  })
 })
 
 /**

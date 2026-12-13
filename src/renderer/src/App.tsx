@@ -122,7 +122,7 @@ export default function App(): ReactElement {
 }
 
 function Shell(): ReactElement {
-  const { settings, status } = useApp();
+  const { settings, status, startupLoaded } = useApp();
   const meta = VIEW_META[settings.view];
   const appSx = stylex.props(styles.app);
   const workspaceSx = stylex.props(styles.workspace);
@@ -144,62 +144,72 @@ function Shell(): ReactElement {
         {/* 화면 전환 탭(`ViewSwitch`)의 `aria-controls` 대상. 랜드마크 role(=main)을 덮어쓰지 않고 id 만 준다. */}
         <main {...mainSx} className={`main ${mainSx.className ?? ''}`} id="view-panel">
           <AppBanner />
-          {/* 목업 `header.topbar`(mock/index.html:633-636): 제목 + 설명 + 오른쪽 액션. */}
+          {/* 목업 `header.topbar`(mock/index.html:633-636): 제목 + 설명 + 오른쪽 액션.
+              상태·설정을 읽기 전에는 아무것도 그리지 않는다(적재 전 보드 깜박임). 빈 상자로 두어 레이아웃이 흔들리지 않는다. */}
           <header {...topbarSx} className={`topbar ${topbarSx.className ?? ''}`}>
-            <div>
-              <Heading level={1} weight="semibold" xstyle={styles.title}>
-                {meta.title}
-              </Heading>
-              <Text as="p" type="supporting" xstyle={styles.sub}>
-                {meta.sub}
-              </Text>
-            </div>
-            <div {...actionsSx} className={`actions ${actionsSx.className ?? ''}`}>
-              {settings.view === 'board' ? (
-                <>
-                  <Button
-                    label="워크트리"
-                    size="sm"
-                    isDisabled={!canLaunch}
-                    tooltip={launchHint}
-                    onClick={() => {
-                      openDialog('worktree');
-                    }}
-                  />
-                  <Button
-                    label="새 세션"
-                    variant="primary"
-                    size="sm"
-                    isDisabled={!canLaunch}
-                    tooltip={launchHint}
-                    onClick={() => {
-                      openDialog('session');
-                    }}
-                  />
-                </>
-              ) : null}
-            </div>
+            {startupLoaded ? (
+              <>
+                <div>
+                  <Heading level={1} weight="semibold" xstyle={styles.title}>
+                    {meta.title}
+                  </Heading>
+                  <Text as="p" type="supporting" xstyle={styles.sub}>
+                    {meta.sub}
+                  </Text>
+                </div>
+                <div {...actionsSx} className={`actions ${actionsSx.className ?? ''}`}>
+                  {settings.view === 'board' ? (
+                    <>
+                      <Button
+                        label="워크트리"
+                        size="sm"
+                        isDisabled={!canLaunch}
+                        tooltip={launchHint}
+                        onClick={() => {
+                          openDialog('worktree');
+                        }}
+                      />
+                      <Button
+                        label="새 세션"
+                        variant="primary"
+                        size="sm"
+                        isDisabled={!canLaunch}
+                        tooltip={launchHint}
+                        onClick={() => {
+                          openDialog('session');
+                        }}
+                      />
+                    </>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
           </header>
+          {/* 적재 전에는 본문 섹션도 그리지 않는다 — 기본 화면(보드)이 잠깐 보였다 바뀌지 않게 한다. 탭 선택만 바꾸면 이 상자는 빈 채로 남는다. */}
           <div {...viewsSx} className={`views ${viewsSx.className ?? ''}`}>
-            {settings.view === 'board' ? (
-              <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-board" aria-label="상태 보드">
-                <BoardView />
-              </section>
-            ) : null}
-            {settings.view === 'chat' ? (
-              <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-chat" aria-label="대화">
-                <ChatView />
-              </section>
-            ) : null}
-            {settings.view === 'orchestration' ? (
-              <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-orch" aria-label="오케스트레이션">
-                <OrchestrationView />
-              </section>
-            ) : null}
-            {settings.view === 'history' ? (
-              <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-history" aria-label="히스토리">
-                <HistoryView />
-              </section>
+            {startupLoaded ? (
+              <>
+                {settings.view === 'board' ? (
+                  <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-board" aria-label="상태 보드">
+                    <BoardView />
+                  </section>
+                ) : null}
+                {settings.view === 'chat' ? (
+                  <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-chat" aria-label="대화">
+                    <ChatView />
+                  </section>
+                ) : null}
+                {settings.view === 'orchestration' ? (
+                  <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-orch" aria-label="오케스트레이션">
+                    <OrchestrationView />
+                  </section>
+                ) : null}
+                {settings.view === 'history' ? (
+                  <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-history" aria-label="히스토리">
+                    <HistoryView />
+                  </section>
+                ) : null}
+              </>
             ) : null}
           </div>
         </main>
