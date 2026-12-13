@@ -110,6 +110,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | `group:delete-preview` | `{ groupId }` → `{ ok: true; runningSessions; totalSessions } \| { ok: false; error }` | 그룹 삭제 확인이 열릴 때 한 번 부른다(UX-10, 보이는 규칙은 [[30-specs/SPEC-graph-pi-ade]] 6번 8항). 사용자 상태를 바꾸지 않는다(세션 폴더 스캔 캐시는 갱신될 수 있다): 순수 함수 `previewGroupDelete()`(`src/main/projects/group-delete-preview.ts`, 단위 테스트 있음)가 그룹이 있는지 보고 `pi.sessions` 로 그 그룹의 세션을 다시 읽어 `state === 'running'`(허브 포함)과 전체를 센다. `rememberSessions` 를 거치지 않으므로 세션 맵 기록·`sessions` 푸시·`ensureHub`·메시지 전달이 없다(`pi:sessions` 는 이를 모두 하므로 이 확인이 부르지 않는다). 그룹이 없거나 읽기가 실패하면 `ok: false` 와 사유 |
 | `bots:room` | `{ projectId }` → `BotsRoomView` | 계산 결과. 푸시 `{ type: 'bots', projectId }`로 다시 읽는다. 봇(프로젝트 범위)의 질문 카드는 이 경로로만 렌더러에 간다 |
 | `bots:send` | `{ projectId, text }` → `MutationResult` | 오류 문구는 [[30-specs/SPEC-bots#상태·오류 처리]] |
+| `pi:project-sessions` | `{ projectId }` → `PiSession[]` | 프로젝트 봇이 만든 질의자(`querySessions`)를 프로젝트 폴더 스캔으로 읽어 `role: 'querier'`·`projectId` 를 채워 돌려준다. 앱이 3초 주기로 바뀐 목록을 `{ type: 'project-sessions', projectId, sessions }` 로 민다(그룹 세션 푸시와 별개. 스캔은 프로젝트 단위라 그 id 로 나눠 보낸다). 렌더러는 이 목록을 `projectSessions: Record<projectId, PiSession[]>` 에 넣고 사이드바 `질의` 묶음·대화·인스펙터가 읽는다 |
 | `models:pi` | → `{ ok: true, models } \| { ok: false, error }` | `pi --list-models`. 앱 설정·새 세션·워크트리 추가 대화상자 공통(UX-15) |
 | `harness:answer` | 요청에 `projectId?` 추가 | 프로젝트 범위 질문 답변 |
 | 제거 | `group:create` | 결정 7 |
@@ -122,6 +123,8 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | 쓰는 쪽 | 명령 |
 | --- | --- |
 | 봇 | `command --project <id> --action create-group --value "<그룹 이름>" --preset feature\|loop\|manual --prompt "<첫 프롬프트>"` |
+| 봇 | `command --project <id> --writer <봇 세션 id> --action create-query --value "<이름>" --prompt "<질문>"` — 결과 `session=<id> name=Bot/<이름>`. 프로젝트 봇 질의자를 프로젝트 폴더에서 띄우고 `project.querySessions` 에만 남긴다 |
+| 봇 | `command --project <id> --writer <봇 세션 id> --action remove-query --target <질의자 세션 id 또는 "Bot/<이름>" 또는 "<그룹>/<이름>">` — 이 프로젝트의 질의자를 닫고 기록을 지운다(그룹 질의자는 그 그룹의 stage 1 정리를 그대로 쓴다) |
 | 봇 | `say --project <id> --to "<그룹>/허브" --text "…"`, `say --project <id> --to 사용자 --text "…"` |
 | 봇 | `ask --project <id> --header … --question … --option …` |
 | 봇 | `show --project <id>` — 프로젝트 기록, 프로젝트 저장소 경로, 소속 그룹(id·이름·허브 표시 이름·프리셋)과 그룹별 워크트리(id·경로·브랜치), 명령 결과 (`--type`·`--status`·`--id` 필터: [[30-specs/SPEC-hub-orchestration]]) |
@@ -136,7 +139,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 
 ```ts
 // src/main/pi/launch.ts
-type LaunchRole = 'bot' | 'hub' | 'planner' | 'implementer' | 'reviewer';
+type LaunchRole = RoleSlot; // 'bot' | 'hub' | 'planner' | 'architect' | 'implementer' | 'senior' | 'reviewer' | 'knowledge' | 'querier' | 'auditor'
 type PiLaunchInput = {
   role: LaunchRole; sessionId: string;            // 이름은 명령줄에 넣지 않는다(탭 제목 --title은 argv로 따로)
   model: string | null; thinking: ThinkingLevel | null;
@@ -154,7 +157,7 @@ function launchRoleSession(deps: LaunchDeps, req: LaunchRequest): Promise<OrcaRu
 function nextDisplayName(base: string, taken: readonly string[]): string; // 겹치면 2부터 비어 있는 가장 작은 번호. taken = 그 그룹에 저장된 모든 이름(지워진 세션 포함)
 
 // src/main/bots/room.ts
-type RoomParticipant = { id: string; name: string; kind: 'user' | 'bot' | 'hub' | 'session'; groupId: string | null };
+type RoomParticipant = { id: string; name: string; kind: 'user' | 'bot' | 'hub' | 'session' | 'querier'; groupId: string | null }; // 프로젝트 봇 질의자는 groupId: null, 이름 Bot/<이름>
 type RoomEntry =
   | { kind: 'message'; id: string; at: string; from: string; to: string; body: string;
       status: 'pending' | 'delivered' | 'failed'; failureReason: string | null;
@@ -196,6 +199,7 @@ type ProjectRecord = {
   repos: { path: string; orcaRepoId: string | null }[]; // path는 normalizeRepoPath 결과로 저장
   botSessionId: string | null; // 시작 때 앱이 정해 --session-id로 준다
   botTerminalId: string | null;
+  querySessions: Record<string, { name: string; terminalId: string | null }>; // 프로젝트 봇이 만든 질의자. setQuerySession·forgetQuerySession 로만 바꾸고, 삭제 계획·기록 세션 id 에 포함된다
   deleting: { startedAt: string; lastError: string | null } | null; // 삭제를 시작하면 켠다(결정 21). 켜져 있으면 봇·전달·실행기가 이 프로젝트를 건너뛴다
   createdAt: string;
 };
@@ -230,7 +234,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 1. 렌더러 입력 `text`. `parseLeadingMention(text, participants)`가 앞 `@이름`을 뗀다. `@`가 없으면 `Bot`이 붙는다.
 2. `routeUserInput`이 대상 참가자(`bot` | `hub` | `session`)를 정한다. 알 수 없는 이름·`@사용자`·빈 본문은 여기서 오류로 끝난다(기록 없음). 프로젝트가 삭제 중(`deleting`)이면 `프로젝트를 삭제하는 중입니다.`로 끝난다.
 3. 프로젝트 상태 파일에 사용자 메시지(`AgentMessageRecord`, 보낸 쪽 `사용자`, 받는 쪽은 대상의 세션 id — 세션이 아직 없는 자리표시 참가자면 이름, 결정 40)를 append한다. 방에는 `사용자 : @<이름> 본문`으로 보인다.
-4. 대상의 터미널을 찾는다: 봇은 `project.botTerminalId`, 허브는 그룹의 허브 터미널, 세션은 `group.sessionTerminals[sessionId]`이고 없으면 `terminalIdFor(groupId, session)`(`ipc.ts:111-118`, 경로 비교)로 찾는다. 앱이 워크트리 폴더에서 띄운 사용자 세션은 `claimLaunches`(`ipc.ts`)가 실행 요청 시각·폴더로 짝지어 `setSessionTerminal` 로 그 세션의 터미널을 기록하므로, 같은 워크트리의 두 세션도 각자 자기 터미널로 간다(`pi/claim.ts` `claimLaunchedSessions`, 규칙은 [[30-specs/SPEC-graph-pi-ade]] `### 3. 채팅` 7항). 터미널이 있고 살아 있으면 `orca.sendPrompt(terminalId, body)`로 **본문만** 보낸다(`deliveryText` 포장 없음, 결정 4). 꺼져 있으면 `launchRoleSession({ resume: { prompt } })`로 같은 `--session-id`로 다시 시작해 프롬프트를 전달하고, 재개에 실패하면 메시지를 `failed`로 정리한다(Q-A6). 재개가 일어나는 곳은 이 하나가 아니다(아래 "봇·허브 실행 인자 조립 위치" 절의 4번 목록).
+4. 대상의 터미널을 찾는다: 봇은 `project.botTerminalId`, 프로젝트 봇 질의자는 `project.querySessions[sessionId].terminalId`, 허브는 그룹의 허브 터미널, 세션은 `group.sessionTerminals[sessionId]`이고 없으면 `terminalIdFor(groupId, session)`(`ipc.ts:111-118`, 경로 비교)로 찾는다. 앱이 워크트리 폴더에서 띄운 사용자 세션은 `claimLaunches`(`ipc.ts`)가 실행 요청 시각·폴더로 짝지어 `setSessionTerminal` 로 그 세션의 터미널을 기록하므로, 같은 워크트리의 두 세션도 각자 자기 터미널로 간다(`pi/claim.ts` `claimLaunchedSessions`, 규칙은 [[30-specs/SPEC-graph-pi-ade]] `### 3. 채팅` 7항). 터미널이 있고 살아 있으면 `orca.sendPrompt(terminalId, body)`로 **본문만** 보낸다(`deliveryText` 포장 없음, 결정 4). 꺼져 있으면 `launchRoleSession({ resume: { prompt } })`로 같은 `--session-id`로 다시 시작해 프롬프트를 전달하고, 재개에 실패하면 메시지를 `failed`로 정리한다(Q-A6). 재개가 일어나는 곳은 이 하나가 아니다(아래 "봇·허브 실행 인자 조립 위치" 절의 4번 목록).
 5. 전달 결과는 같은 id의 전이 레코드로 append한다(기존 `settled` 패턴, `ipc.ts:725`).
 
 ### 에이전트 → 에이전트·사용자
@@ -251,13 +255,13 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 1. 같은 세션의 전송은 main 에서 한 줄로 세운다(`serialSend`, 키 `sessionId`). 다른 세션은 서로 막지 않는다. 줄 안에서 터미널 기록과 세션 상태를 다시 읽으므로 겹친 전송이 서로의 기록을 덮어쓰지 않는다(`ipc.ts`).
 2. `mode` 가 없으면 `send` 다. `send` 는 세션 상태가 실행 중이면 기록된 터미널로 바로 보내고, 아니면 `orca terminal read --terminal <핸들> --json` 의 `result.terminal.tail` 을 줄로 나눠 `isPiScreen`(`src/main/pi/screen.ts`, 순수 함수·단위 테스트)으로 판정한다. pi 입력창이면 같은 터미널로 보내고, 아니면 보내지 않고 `needsResume: { canDeliver, canResume }` 을 결과로 돌려준다. `canDeliver` 는 기록된 터미널이 있는가, `canResume` 은 RoleResumer 가 아는 세션(봇·허브·역할)이거나 세션 파일 경로가 있는가다. 읽기 실패는 `아님` 으로 본다(되살아난 셸에 글을 흘리지 않는 쪽). 다만 화면이 `exited` 이거나(닫힌 터미널은 `tail` 이 비고 Orca 가 `status: "exited"` 로 답한다) 핸들을 모른다는 오류(`terminal_handle_stale`)면 **닫힌 것**으로 보고 그 터미널 기록을 지운다(`groups.forgetTerminal`) — 지운 기록은 `canDeliver` 에서 빠지고 다음 전송이 새로 묻는다. 보내기가 `terminal_not_writable` 로 실패했을 때도 같은 판정으로 기록을 지우고 `터미널이 닫혀 보내지 못했습니다` 를 돌려준다. 세션 기록(`sessionTerminals`)이 **다른 세션**의 기록과 같은 터미널을 가리키면 그 세션 자신의 터미널이 아니므로 쓰지 않는다(같은 워크트리의 두 세션이 한 터미널로 모이지 않는다).
 3. 사용자가 고른 `mode`: `deliver` 는 기록된 터미널로 그대로 보낸다(셸 명령이 될 수 있음을 사용자가 확인한 경우). 그 터미널이 그사이 닫혔으면(보내기가 `terminal_not_writable`) 실패 문구만 남기고 그 기록을 지운다 — 다음 전송은 확인 창의 `터미널에 그대로 보내기` 선택지를 다시 보여 주지 않는다. `resume` 도 직렬 구간 안에서 다시 판정한다. 줄을 서기 **전에** 잡아 둔 기록된 터미널(`beforeSend`)과 지금 기록이 다르면(앞선 호출이 이미 재개해 새 터미널을 기록했다) 화면을 보지 않고 그 터미널로 보내며 `resumed` 없이 성공한다 — 같은 세션 파일에 pi 가 둘 뜨지 않는다. 기록이 그대로면 화면이 pi 입력창일 때 새 터미널 없이 보내고, 아니면 재개한다. `send`·`deliver` 는 이 비교를 하지 않는다.
-4. 재개 경로 둘. 역할·봇·허브 세션은 `RoleResumer.resume` 이 같은 `--session-id` 로 다시 띄우고 그 터미널을 기록한다(`src/main/bots/resume.ts`). 사용자 세션은 `userResumeCommand`(`src/main/pi/launch.ts`)가 만든 `pi --session <세션 파일> @<프롬프트 파일>` 명령으로 새 터미널을 만들고 `groups.setSessionTerminal` 로 그 세션의 터미널을 바꾼다 — 기록이 끝난 뒤에만 성공으로 본다(다음 전송이 새 터미널로 간다). 옛 터미널은 닫지 않는다.
+4. 재개 경로 둘. 역할·봇·허브 세션은 `RoleResumer.resume` 이 같은 `--session-id` 로 다시 띄우고 그 터미널을 기록한다(`src/main/bots/resume.ts`). 프로젝트 봇 질의자도 같은 재개를 쓰고 새 터미널을 `setQuerySession` 에 기록한다(그룹이 없으므로 `pi:send` 는 `querySessions` 에서 먼저 찾고, 없으면 프로젝트 폴더 스캔으로 실행 중인지 본다). 사용자 세션은 `userResumeCommand`(`src/main/pi/launch.ts`)가 만든 `pi --session <세션 파일> @<프롬프트 파일>` 명령으로 새 터미널을 만들고 `groups.setSessionTerminal` 로 그 세션의 터미널을 바꾼다 — 기록이 끝난 뒤에만 성공으로 본다(다음 전송이 새 터미널로 간다). 옛 터미널은 닫지 않는다.
 5. 한계: 세션 상태는 파일 수정 시각의 120초 창으로 정해지므로 그 안에 pi 가 끝나면 묻지 않고, 종료 문구 없이 죽은 pi 는 pi 화면으로 오판한다. 재개 파일은 역할 세션 재개와 같은 폴더 규칙(`launchDirOf`)을 쓴다.
 
 ### 방 합성 (`buildRoom`)
 
 1. 입력: 프로젝트 상태의 `messages`·`questions`·`commands`, 프로젝트 소속 그룹마다의 그룹 상태 `messages`·`questions`·`commands`, **앱이 기록한 세션**(`recordedSessions` 결과, `pi.sessions` 전체가 아니다), 그룹 레코드(`sessionNames`·`sessionRoles`).
-2. 참가자: `Bot`(봇 세션 id), 그룹마다 `<그룹>/허브`, 앱이 기록한 세션마다 `<그룹>/<표시 이름>`, `사용자`. 이름은 `toNameForm` 결과. 상위 폴더에서 실행된 무관한 세션은 후보에 없다(검토 B2·M2).
+2. 참가자: `Bot`(봇 세션 id), 그룹마다 `<그룹>/허브`, 앱이 기록한 세션마다 `<그룹>/<표시 이름>`, 프로젝트 봇이 만든 질의자마다 `Bot/<이름>`(kind `querier`, `groupId: null`, 세션 파일이 있는 것만), `사용자`. 이름은 `toNameForm` 결과. 상위 폴더에서 실행된 무관한 세션은 후보에 없다(검토 B2·M2).
 3. 줄: 메시지 레코드를 `{from, to}` 이름으로 바꿔 `createdAt`, 같으면 `seq`·id 순으로 합친다. 도구 호출·사고 기록은 넣지 않는다. 질문은 `question` 줄(보낸 이름 포함)로 넣는다. `command` 레코드 중 **`status`가 `done`인 `create-group`·`create-session`만** 첫 지시(`--prompt`)를 줄로 만든다(그 외 액션은 넣지 않는다).
    - `create-group --prompt P` → `Bot : @<그룹>/허브 P`. 그룹 이름은 실행 결과의 그룹, 시각은 명령 `createdAt`.
    - `create-session --prompt P` → `<그룹>/허브 : @<그룹>/<표시 이름> P`. 표시 이름은 실행 결과(`name=…`)에서 읽는다.
@@ -303,7 +307,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
    - 맨 앞에 `$env:GRAPH_PI_DATA_DIR='<dataDir>'; `를 항상 붙인다. `<dataDir>`도 인자와 같은 5자 이스케이프 함수로 인용한다(사용자 이름 폴더에 `’` 같은 문자가 있을 수 있다, 검토 반영 확인 R5). 제어 문자가 든 `dataDir`은 오류다. `orca terminal create`로 띄운 에이전트는 앱의 환경 변수를 물려받지 않고, 하네스 CLI는 이 변수가 없으면 `~/.graph-pi/data`를 쓴다(`packages/harness/src/cli.ts:1245`). 앱 데이터 폴더가 기본이 아닐 때(개발·검증)만 붙이면 분기가 하나 늘고, 기본일 때 같은 값을 붙이는 비용은 없다. 그래서 항상 붙인다(검토 M10).
    - 모든 인자를 작은따옴표로 감싼다. PowerShell은 `'` `‘`(U+2018) `’`(U+2019) `‚`(U+201A) `‛`(U+201B)를 모두 작은따옴표로 본다. 그래서 이 다섯 문자를 각각 **같은 문자 두 번**으로 바꾼다. `'`만 바꾸면 이름의 `’` 하나로 따옴표가 닫혀 뒤 내용이 명령으로 실행된다(실측 — 쉘 인용 재확인).
    - 줄바꿈·제어 문자가 든 인자는 오류로 돌려준다(한 줄 명령을 깨뜨린다).
-   - 이어서 `orca terminal create --worktree path:<cwd> --title <표시 이름> --shell powershell.exe --command "<한 줄>" --json`을 부른다. 쉘은 `powershell.exe`로 명시한다(Windows에 항상 있다). `cmd` 분기는 만들지 않는다(부르는 곳이 없다, 검토 L5). 반환된 터미널 핸들을 저장한다: 봇은 `botTerminalId`, 허브는 허브 터미널 필드, 역할 세션은 `sessionTerminals[sessionId]`.
+   - 이어서 `orca terminal create --worktree path:<cwd> --title <표시 이름> --shell powershell.exe --command "<한 줄>" --json`을 부른다. 쉘은 `powershell.exe`로 명시한다(Windows에 항상 있다). `cmd` 분기는 만들지 않는다(부르는 곳이 없다, 검토 L5). 반환된 터미널 핸들을 저장한다: 봇은 `botTerminalId`, 허브는 허브 터미널 필드, 역할 세션은 `sessionTerminals[sessionId]`, 프로젝트 봇 질의자는 `setQuerySession(projectId, sessionId, { name, terminalId })`.
 4. 호출하는 곳. 앱이 기록한 봇·허브·역할 세션을 시작하거나 다시 띄우는 곳은 모두 `launchRoleSession` 하나를 지난다. 그렇지 않으면 `agent launch`가 `--exclude-tools`·역할 모델·`--session-id`를 잃는다(검토 H3).
 
    | 구분 | 곳 | 비고 |
@@ -315,6 +319,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
    | 재개 | `deliverMessages` → `planDelivery`(`pi/messages.ts:60`, `ipc.ts:143`) | 그룹 안 에이전트 메시지 |
    | 재개 | `resumeAfterAnswer`(`ipc.ts:684`) | 질문 응답 |
    | 재개 | `ensureHub`·`deliverCommands`(`ipc.ts:376`, `:430-434`) | 허브가 꺼져 있을 때 |
+   | 재개 | `project-sessions` 전달·`pi:send`의 그룹 밖 질의자(`ipc.ts` `sendToProjectQuery`, `bots/resume.ts`) | 프로젝트 봇 질의자. cwd 는 프로젝트 폴더 |
 
    `resume`은 같은 `--session-id`로 시작하고 시스템 프롬프트 파일을 다시 넘기며 `@first.md` 대신 이어 보낼 프롬프트 파일을 준다. 사용자가 직접 만든 세션(역할 없음)은 지금처럼 `launchPi`를 쓴다(Q-A16).
 5. 시작 전 폴더가 Orca 작업공간이어야 한다: 프로젝트 폴더와 허브 폴더는 `registerFolder`를 먼저 부른다(추가 실측 — 폴더 작업공간).
