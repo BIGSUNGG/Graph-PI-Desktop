@@ -5,7 +5,7 @@
  *
  * 사용자의 Orca 를 건드리지 않는다: 데이터·세션 폴더·Orca 스냅샷은 격리 폴더(공용 시드: e2e/project-fixture.ts)다.
  */
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import {
@@ -20,6 +20,12 @@ import {
 const SLUG = '-C-Projects-chat-send-fixture'
 const SENT = '이 문장은 터미널로 가야 한다'
 const STATUS = '전달됨 · 터미널 입력 대기'
+const RESUMED = '재개함 · 새 터미널에서 이어 갑니다'
+
+/** pi 입력창이 떠 있는 화면(맨 아래 경계선 뒤에 재개 안내가 없다). */
+const LIVE_SCREEN = ['─'.repeat(40), '  model: gpt-5  cwd: wt1', '▌ ']
+/** pi 가 끝난 화면 — 마지막 경계선 뒤에 재개 안내가 남아 있다(`isPiScreen` 이 끝남으로 읽는다). */
+const ENDED_SCREEN = [...LIVE_SCREEN, '', 'To resume this session: pi --session 4f1c', '']
 
 /** 대화 목록의 제목은 세션 cwd 의 마지막 폴더 이름이다(`titleForFile`). 그래서 세션은 cwd 로 고른다. */
 function writeSession(fx: ProjectFixture, id: string, cwd: string, minutesAgo: number): void {
@@ -29,7 +35,11 @@ function writeSession(fx: ProjectFixture, id: string, cwd: string, minutesAgo: n
     JSON.stringify({ type: 'message', message: { role: 'user', at: stamp, content: `${id} 시작` } }),
   ]
   mkdirSync(join(fx.sessions, SLUG), { recursive: true })
-  writeFileSync(join(fx.sessions, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
+  const file = join(fx.sessions, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`)
+  writeFileSync(file, `${lines.join('\n')}\n`)
+  // 세션 실행 여부는 파일 수정 시각의 120초 창으로 정해진다 — 지난 대화는 그 시각까지 늦춘다.
+  const when = new Date(Date.now() - minutesAgo * 60_000)
+  utimesSync(file, when, when)
 }
 
 /** 시드한 그룹 파일의 한 그룹에 터미널 기록을 덧붙인다(공용 시드는 기록을 비워 둔다). */
@@ -99,10 +109,14 @@ async function withApp(
   prepare: (fx: ProjectFixture) => void,
   run: (page: Page, fx: ProjectFixture, app: ElectronApplication) => Promise<void>,
   env: Record<string, string> = {},
+  // 가짜 Orca 의 `terminal read` 가 돌려줄 화면. 기본은 모든 터미널이 실행 중인 pi 화면이다.
+  screens: Record<string, string[]> = { '*': LIVE_SCREEN },
 ): Promise<void> {
   const fx = makeProjectFixture(seed)
   prepare(fx)
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true, env })
+  const screenFile = join(fx.base, 'screens.json')
+  writeFileSync(screenFile, JSON.stringify(screens))
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true, env: { ...env, GP_FAKE_ORCA_READ_FILE: screenFile } })
   try {
     await run(page, fx, app)
   } finally {
@@ -431,8 +445,7 @@ test('같은 워크트리에서 띄운 두 세션이 각자 자기 터미널로 
   )
 })
 
-test('세션 터미널이 기록된 세션의 삭제 명령은 워크트리 터미널이 아니라 그 세션 터미널을 닫는다', async () => {
-  await withApp(
+test('세션 터미널이 기록된 세션의 삭제 명령은 워크트리 터미널이 아니라 그 세션 터미널을 닫는다', async () => {  await withApp(
     PROJECT_SEED,
     (fx) => {
       writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
@@ -472,5 +485,213 @@ test('세션 터미널이 기록된 세션의 삭제 명령은 워크트리 터�
       // 허브 명령은 세션 기록 → 허브 → 워크트리 순으로 터미널을 찾는다(`sessionTerminalOf`).
       await expect.poll(() => terminalCloses(fx), { timeout: 20_000 }).toEqual(['term-recorded'])
     },
+  )
+})
+
+/** 가짜 Orca 가 돌려줄 화면을 앱이 켜진 채로 바꾼다(파일은 `terminal read` 마다 다시 읽는다). */
+function writeScreens(fx: ProjectFixture, screens: Record<string, string[]>): void {
+  writeFileSync(join(fx.base, 'screens.json'), JSON.stringify(screens))
+}
+
+/** 대화 화면에서 세션을 고르고 그 세션에 보낸다(끝난 세션 확인 흐름용 — 결과 상태는 부르는 쪽이 본다). */
+async function openChatAndSend(page: Page, title: string): Promise<Locator> {
+  await page.getByRole('tab', { name: '대화' }).click()
+  await page.locator(`#view-chat .chat-item[title="${title}"]`).click()
+  const box = page.locator('#view-chat textarea')
+  await expect(box).toBeEnabled({ timeout: 20_000 })
+  await box.fill(SENT)
+  await box.press('Enter')
+  return box
+}
+
+test('끝난 세션에 보내면 확인하고, 취소하면 아무것도 보내지 않는다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
+    },
+    async (page, fx) => {
+      const box = await openChatAndSend(page, 'login')
+      const dialog = page.locator('#dialog')
+      await expect(dialog).toBeVisible()
+      await expect(dialog.locator('#dialog-title')).toHaveText('세션이 실행 중이 아닙니다')
+      // 파괴적인 '그대로 보내기' 가 아니라 안전한 선택(재개)에 첫 포커스가 간다.
+      await expect(dialog.getByRole('button', { name: '재개하고 보내기' })).toBeFocused()
+
+      await dialog.getByRole('button', { name: '취소' }).click()
+      await expect(dialog).toHaveCount(0)
+      // 취소는 오류가 아니다: `보내는 중…` 만 지우고 입력은 남긴다.
+      await expect(page.locator('#view-chat .composer .status')).toHaveText('')
+      await expect(box).toHaveValue(SENT)
+      // 셸에 글을 흘리지 않았다 — `terminal send` 가 한 번도 가지 않는다.
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(0)
+    },
+    {},
+    { 'term-hub': ENDED_SCREEN },
+  )
+})
+
+test('끝난 세션에서 `터미널에 그대로 보내기` 를 고르면 기존 터미널로 보낸다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
+    },
+    async (page, fx) => {
+      await openChatAndSend(page, 'login')
+      const dialog = page.locator('#dialog')
+      await dialog.getByRole('button', { name: '터미널에 그대로 보내기' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(STATUS)
+      const sent = readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send').at(-1)
+      expectSentTo(sent, 'term-hub')
+    },
+    {},
+    { 'term-hub': ENDED_SCREEN },
+  )
+})
+
+test('끝난 세션에서 `재개하고 보내기` 를 고르면 새 터미널에서 세션을 재개해 보낸다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      // 허브는 따로 있고, 보낼 세션은 앱이 재개할 수 있는(파일이 있는) 사용자 세션이다.
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      // 터미널 기록이 없으므로 `그대로 보내기` 는 없다.
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1' })
+    },
+    async (page, fx) => {
+      const box = await openChatAndSend(page, 'wt1')
+      const dialog = page.locator('#dialog')
+      // 기록된 터미널이 없으면 `그대로 보내기` 도, 그 경고 문구도 없다.
+      await expect(dialog.getByRole('button', { name: '터미널에 그대로 보내기' })).toHaveCount(0)
+      await expect(dialog.locator('.muted')).toHaveCount(0)
+      await dialog.getByRole('button', { name: '재개하고 보내기' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(RESUMED)
+      await expect(box).toHaveValue('')
+
+      // 새 터미널의 명령이 `pi --session <세션 파일> @<프롬프트 파일>` 이다(`userResumeCommand`).
+      const created = readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'create').at(-1)
+      expect(created).toBeDefined()
+      const command = (created ?? [])[(created ?? []).indexOf('--command') + 1] ?? ''
+      expect(command).toContain('--session')
+      expect(command).toContain('@')
+      // 그 터미널이 이 세션의 터미널로 기록돼 다음 전송이 그리로 간다(핸들은 가짜 Orca 가 만든다).
+      const handle = sessionTerminals(fx)['wt-sess'] ?? ''
+      expect(handle).toMatch(/^fake-term-/)
+      expect(created).toContain(`path:${join(fx.base, 'wt', 'wt1')}`)
+
+      // 다음 전송은 기록된 새 터미널로 간다(그 핸들의 화면을 pi 로 바꾼다 — 핸들은 실행 중에 정해진다).
+      writeScreens(fx, { '*': LIVE_SCREEN })
+      await box.fill(SENT)
+      await box.press('Enter')
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(STATUS)
+      const sent = readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send').at(-1)
+      expectSentTo(sent, handle)
+    },
+    {},
+    { 'term-hub': ENDED_SCREEN },
+  )
+})
+
+test('실행 중으로 보이지 않아도 기록된 터미널이 pi 화면이면 묻지 않고 보낸다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
+    },
+    async (page, fx) => {
+      await openChatAndSend(page, 'login')
+      const dialog = page.locator('#dialog')
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(STATUS)
+      await expect(dialog).toHaveCount(0)
+      expectSentTo(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send').at(-1), 'term-hub')
+    },
+    {},
+    // 화면이 pi 입력창이면 세션 파일 시각과 무관하게 그 터미널이 살아 있다.
+    { 'term-hub': LIVE_SCREEN },
+  )
+})
+
+test('끝난 역할 세션에서 `재개하고 보내기` 를 고르면 `--session-id` 로 다시 띄운다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      // 역할 세션의 재개는 RoleResumer 가 맡는다(사용자 세션의 `--session` 경로가 아니다).
+      patchGroup(fx, 'g1', {
+        sessionRoles: { 'wt-sess': 'implementer' },
+        sessionTerminals: { 'wt-sess': 'term-role' },
+      })
+    },
+    async (page, fx) => {
+      await openChatAndSend(page, 'wt1')
+      const dialog = page.locator('#dialog')
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: '재개하고 보내기' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(RESUMED)
+
+      const created = readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'create').at(-1)
+      expect(created).toBeDefined()
+      const command = (created ?? [])[(created ?? []).indexOf('--command') + 1] ?? ''
+      expect(command).toContain('--session-id')
+      expect(command).toContain('wt-sess')
+      // 새 터미널이 그 세션의 터미널로 기록된다.
+      expect(sessionTerminals(fx)['wt-sess']).toMatch(/^fake-term-/)
+    },
+    {},
+    { 'term-role': ENDED_SCREEN },
+  )
+})
+
+test('재개가 실패하면 `재개 실패` 상태를 보이고 입력을 남긴다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+    },
+    async (page) => {
+      const box = await openChatAndSend(page, 'wt1')
+      await page.locator('#dialog').getByRole('button', { name: '재개하고 보내기' }).click()
+      await expect(page.locator('#dialog')).toHaveCount(0)
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(/^재개 실패 · /)
+      await expect(box).toHaveValue(SENT)
+    },
+    // 가짜 Orca 가 `terminal create` 를 거부한다.
+    { GP_FAKE_ORCA_FAIL_CREATE: '1' },
+    { '*': ENDED_SCREEN },
+  )
+})
+
+test('보드 인라인 대화도 끝난 세션이면 같은 확인을 띄우고, 취소하면 입력을 남긴다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', { sessionTerminals: { 'wt-sess': 'term-wt' } })
+    },
+    async (page, fx) => {
+      await page.locator('.node[data-session="wt-sess"]').click()
+      const box = page.locator('.inspector .insp-chat textarea')
+      await expect(box).toBeEditable({ timeout: 20_000 })
+      await box.fill(SENT)
+      await box.press('Enter')
+
+      const dialog = page.locator('#dialog')
+      await expect(dialog).toBeVisible()
+      await expect(dialog.locator('#dialog-title')).toHaveText('세션이 실행 중이 아닙니다')
+      await dialog.getByRole('button', { name: '취소' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(box).toHaveValue(SENT)
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(0)
+    },
+    {},
+    { 'term-wt': ENDED_SCREEN },
   )
 })

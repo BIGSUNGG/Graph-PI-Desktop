@@ -18,6 +18,11 @@
  * 시작 실패 주입(첫 프롬프트로 pi 시작 실패 e2e): `GP_FAKE_ORCA_FAIL_LAUNCH=1` 이면 `agent launch` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.
  * 터미널 영수증 주입(같은 워크트리 두 세션의 전송 분리 e2e): `GP_FAKE_ORCA_LAUNCH_TERMINAL=1` 이면 `agent launch` 가
  * `{ receipt: { terminalId: 'fake-agent-<stamp>' } }` 를 돌려준다. 기본은 지금처럼 빈 성공이다(다른 e2e 가 기대하는 모양).
+ *
+ * 화면 읽기 주입(끝난 세션 확인 e2e): `GP_FAKE_ORCA_READ_FILE` 이 가리키는 JSON 파일은 `{ "<터미널 id>": ["화면 줄", …] }` 이고,
+ * `terminal read` 가 그 줄들을 `tail` 로 돌려준다(그 터미널 = 실행 중인 pi). 키 `*` 는 모든 터미널의 기본값이고,
+ * 키가 없으면 빈 `tail` 이다(= 화면에 pi 가 없음 → 앱은 '세션이 실행 중이 아닙니다' 로 본다). 파일은 호출마다 다시 읽는다.
+ * 재개 실패 주입: `GP_FAKE_ORCA_FAIL_CREATE=1` 이면 `terminal create` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.
  */
 'use strict'
 
@@ -43,9 +48,21 @@ if (args[0] === 'agent' && args[1] === 'launch' && process.env['GP_FAKE_ORCA_FAI
   console.log(JSON.stringify({ ok: false, error: { code: 'fake_launch_refused', message: '가짜 Orca 가 agent launch 를 거부했습니다' } }))
   process.exit(1)
 }
+// 재개 실패 주입(끝난 세션 재개 실패 e2e): `GP_FAKE_ORCA_FAIL_CREATE=1` 이면 `terminal create` 가 거부 봉투를 찍고 끝난다.
+if (args[0] === 'terminal' && args[1] === 'create' && process.env['GP_FAKE_ORCA_FAIL_CREATE'] === '1') {
+  console.log(JSON.stringify({ ok: false, error: { code: 'fake_create_refused', message: '가짜 Orca 가 terminal create 를 거부했습니다' } }))
+  process.exit(1)
+}
+const screenFile = process.env['GP_FAKE_ORCA_READ_FILE']
+const screens = screenFile && existsSync(screenFile) ? JSON.parse(readFileSync(screenFile, 'utf8')) : {}
 let result = {}
 if (args[0] === 'repo' && args[1] === 'add') result = { repo: { id: `fake-repo-${stamp}`, path: value('--path'), kind: 'folder' } }
 else if (args[0] === 'terminal' && args[1] === 'create') result = { terminal: { handle: `fake-term-${stamp}` } }
+else if (args[0] === 'terminal' && args[1] === 'read') {
+  const handle = value('--terminal')
+  const tail = screens[handle] ?? screens['*'] ?? []
+  result = { terminal: { handle, status: tail.length === 0 ? 'exited' : 'running', tail, truncated: false, source: 'screen' } }
+}
 else if (args[0] === 'agent' && args[1] === 'launch' && process.env['GP_FAKE_ORCA_LAUNCH_TERMINAL'] === '1') result = { receipt: { terminalId: `fake-agent-${stamp}` } }
 else if (args[0] === 'worktree' && args[1] === 'create') {
   const name = value('--name')
