@@ -267,7 +267,8 @@ tags: [ux, ax, a11y, audit]
 항목으로 아직 올리지 않았다. 올릴지는 사용자가 정한다.
 
 - 전송 전 세션 상태 검사 없음(중간): `pi:send`(`src/main/ipc.ts` `pi:send`)는 세션 상태를 보지 않고 기록된 터미널에 `--enter` 로 보낸다. [[30-specs/SPEC-graph-pi-ade]] `### 3. 채팅` 5항은 실행 중이 아닌 세션이면 재개 여부를 먼저 묻는다고 적는다. 허브 세션은 UX-11 전에도 같은 경로였고, 워크트리·역할 세션은 UX-11 전에는 늘 막혀 드러나지 않았다. pi 가 끝나고 셸만 남은 터미널이면 입력이 셸 명령으로 들어갈 수 있다(미실측). 재개 질문은 화면 동작이라 목업이 먼저다(AI-03 과 겹친다).
-- 워크트리당 터미널 기록 하나(중간): `worktreeTerminals` 는 워크트리마다 하나라 같은 워크트리에서 `pi:start` 로 새 세션을 띄우면 기록이 덮어써지고, 이전 세션에 보낸 글이 새 세션 터미널로 간다(`src/main/ipc.ts` `recordLaunch`, `src/main/state/groups.ts` `setWorktreeTerminal`).
+- 워크트리당 터미널 기록 하나(중간): `worktreeTerminals` 는 워크트리마다 하나라 같은 워크트리에서 `pi:start` 로 새 세션을 띄우면 기록이 덮어써지고, 이전 세션에 보낸 글이 새 세션 터미널로 간다(`src/main/ipc.ts` `recordLaunch`, `src/main/state/groups.ts` `setWorktreeTerminal`). **처리됨(2026-12-13)**: 앱이 워크트리에서 띄운 사용자 세션을 실행 요청 시각과 폴더로 짝짓기해 세션별 터미널로 기록한다(`src/main/pi/claim.ts` `claimLaunchedSessions`, `src/main/ipc.ts` `claimLaunches`). 같은 워크트리의 두 세션이 서로의 터미널로 가지 않고, 허브 명령(`remove-session`)도 세션 기록을 먼저 본다(`terminalIdFor`). 규칙은 [[30-specs/SPEC-graph-pi-ade]] `### 3. 채팅` 7항.
+- 허브 폴더 실행이 허브 터미널을 덮어씀(낮음): 같은 허브 폴더에서 세션을 다시 띄우면 `hubTerminalId` 가 새 터미널로 바뀌어 이전 허브 세션의 전송이 새 터미널로 간다. 2026-12-13 변경은 워크트리 폴더 실행만 세션과 짝짓고 허브 폴더 실행은 그대로 둔다(범위 밖).
 - 낡은 터미널 기록(낮음): `sessionTerminals` 에 닫힌 터미널 기록이 남아도 지우는 곳이 없어 전송·재개가 Orca 오류로 실패한다. 답변 뒤 재개(`resumeAfterAnswer` 비프로젝트 경로)는 `resumeSession` 실패를 버려 새 실행으로 넘어가지 않는다.
 
 #### 리뷰 후속 관측 (AX-07)

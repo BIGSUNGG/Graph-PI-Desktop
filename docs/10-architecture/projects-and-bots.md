@@ -228,7 +228,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 1. 렌더러 입력 `text`. `parseLeadingMention(text, participants)`가 앞 `@이름`을 뗀다. `@`가 없으면 `Bot`이 붙는다.
 2. `routeUserInput`이 대상 참가자(`bot` | `hub` | `session`)를 정한다. 알 수 없는 이름·`@사용자`·빈 본문은 여기서 오류로 끝난다(기록 없음). 프로젝트가 삭제 중(`deleting`)이면 `프로젝트를 삭제하는 중입니다.`로 끝난다.
 3. 프로젝트 상태 파일에 사용자 메시지(`AgentMessageRecord`, 보낸 쪽 `사용자`, 받는 쪽은 대상의 세션 id — 세션이 아직 없는 자리표시 참가자면 이름, 결정 40)를 append한다. 방에는 `사용자 : @<이름> 본문`으로 보인다.
-4. 대상의 터미널을 찾는다: 봇은 `project.botTerminalId`, 허브는 그룹의 허브 터미널, 세션은 `group.sessionTerminals[sessionId]`이고 없으면 `terminalIdFor(groupId, session)`(`ipc.ts:111-118`, 경로 비교)로 찾는다. 터미널이 있고 살아 있으면 `orca.sendPrompt(terminalId, body)`로 **본문만** 보낸다(`deliveryText` 포장 없음, 결정 4). 꺼져 있으면 `launchRoleSession({ resume: { prompt } })`로 같은 `--session-id`로 다시 시작해 프롬프트를 전달하고, 재개에 실패하면 메시지를 `failed`로 정리한다(Q-A6). 재개가 일어나는 곳은 이 하나가 아니다(아래 "봇·허브 실행 인자 조립 위치" 절의 4번 목록).
+4. 대상의 터미널을 찾는다: 봇은 `project.botTerminalId`, 허브는 그룹의 허브 터미널, 세션은 `group.sessionTerminals[sessionId]`이고 없으면 `terminalIdFor(groupId, session)`(`ipc.ts:111-118`, 경로 비교)로 찾는다. 앱이 워크트리 폴더에서 띄운 사용자 세션은 `claimLaunches`(`ipc.ts`)가 실행 요청 시각·폴더로 짝지어 `setSessionTerminal` 로 그 세션의 터미널을 기록하므로, 같은 워크트리의 두 세션도 각자 자기 터미널로 간다(`pi/claim.ts` `claimLaunchedSessions`, 규칙은 [[30-specs/SPEC-graph-pi-ade]] `### 3. 채팅` 7항). 터미널이 있고 살아 있으면 `orca.sendPrompt(terminalId, body)`로 **본문만** 보낸다(`deliveryText` 포장 없음, 결정 4). 꺼져 있으면 `launchRoleSession({ resume: { prompt } })`로 같은 `--session-id`로 다시 시작해 프롬프트를 전달하고, 재개에 실패하면 메시지를 `failed`로 정리한다(Q-A6). 재개가 일어나는 곳은 이 하나가 아니다(아래 "봇·허브 실행 인자 조립 위치" 절의 4번 목록).
 5. 전달 결과는 같은 id의 전이 레코드로 append한다(기존 `settled` 패턴, `ipc.ts:725`).
 
 ### 에이전트 → 에이전트·사용자
