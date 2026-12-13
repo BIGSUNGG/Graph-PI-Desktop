@@ -9,6 +9,7 @@ import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { OrcaTask, OrcaWorker } from '../../../shared/contract/index.ts';
 import { useApp } from '../state/hooks.ts';
+import { orcaConnected } from '../state/orca-connected.ts';
 import { cx } from '../styles/cx.ts';
 import { pillClassName, pillDotClassName } from '../styles/pill.stylex.ts';
 import { atoms } from '../styles/atoms.stylex.ts';
@@ -169,7 +170,7 @@ export function OrchestrationView(): ReactElement {
   const { runs, tasks, workers, gates } = orca.orchestration;
 
   // Orca 오프라인이면 표를 그리지 않는다(목업 :1216-1219 의 `setOrca` 와 같은 문구).
-  if (!orca.reachable) {
+  if (!orcaConnected(status, orca)) {
     return <div className={cx('empty', atoms.empty)}>{status === null ? 'Orca 연결 확인 중…' : 'Orca 연결 없음'}</div>;
   }
 

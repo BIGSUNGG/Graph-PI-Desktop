@@ -8,6 +8,7 @@ import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
+import { orcaConnected } from '../state/orca-connected.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { usePiModels } from './use-pi-models.ts';
 import { atoms } from '../styles/atoms.stylex.ts';
@@ -37,7 +38,7 @@ async function invoke<K extends IpcChannel>(
 }
 
 export function SessionDialog(props: { onClose: () => void }): ReactElement {
-  const { selection, orca } = useApp();
+  const { selection, orca, status } = useApp();
   const group = useSelectedGroup();
   const worktrees = useVisibleWorktrees();
   const selectedWorktreeId = selection.kind === 'worktree' ? selection.worktreeId : null;
@@ -53,7 +54,7 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const offline = orca.reachable === false;
+  const offline = !orcaConnected(status, orca);
 
   const submit = async (): Promise<void> => {
     if (group === null) {
