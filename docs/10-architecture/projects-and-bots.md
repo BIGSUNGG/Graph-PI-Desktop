@@ -40,7 +40,7 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | `src/shared/bots/route.ts` (신규) | 해석 결과를 대상 참가자로 | `routeUserInput(parsed, participants): RouteResult` — `{ ok: true, target, body } \| { ok: false, error }`. `@사용자`·알 수 없는 이름은 오류 | 결정 4, 상태·오류 표 |
 | `src/shared/contract/bots.ts` (신규) | 계약 타입 | `Project`, `ProjectRepo`, `SessionRole`, `ThinkingLevel`, `RoleModels`, `RoomParticipant`, `RoomEntry`, `BotsRoomView`, `ProjectDeletePreview`, 요청·결과 타입 | 렌더러·메인이 같은 타입을 쓴다 |
 | `src/shared/contract/index.ts` | IPC 채널 맵 | `group:create` 항목 제거, 아래 IPC 절의 채널 추가, `project:delete` 요청에 `confirmedPreview`, 응답에 `changed`, 푸시 `harness` 이벤트에 `groupId`(`{ type: 'harness', groupId, snapshot }`)와 새 푸시 `{ type: 'bots', projectId }`, `AppStatus.projects`, `Settings.roleModels`·`lastProjectId`, `ViewId`에 `'bots'` | 단일 계약 |
-| `src/shared/contract/harness.ts` | 레코드 계약 | `HarnessEnvelope`는 `groupId?`와 `projectId?` 중 정확히 하나를 가진다(프로젝트 범위 기록에 빈 문자열 `groupId`를 쓰지 않는다. 그룹 id를 키로 쓰는 소비자가 빈 값을 그룹으로 오해하지 않게 한다), `AgentCommandAction`에 `create-group`·`create-session`, `AgentCommandRecord`에 선택 필드 `args?: { preset?, prompt?, role?, repo? }`(`--value`·`--target`은 기존 `value`·`target` 필드를 그대로 쓴다) | ADR-0013, 검토 L5 |
+| `src/shared/contract/harness.ts` | 레코드 계약 | `HarnessEnvelope`는 `groupId?`와 `projectId?` 중 정확히 하나를 가진다(프로젝트 범위 기록에 빈 문자열 `groupId`를 쓰지 않는다. 그룹 id를 키로 쓰는 소비자가 빈 값을 그룹으로 오해하지 않게 한다), `AgentCommandAction`에 `create-group`·`create-session`·`create-query`·`remove-query`, `AgentCommandRecord`에 선택 필드 `args?: { preset?, prompt?, role?, repo? }`(`--value`·`--target`은 기존 `value`·`target` 필드를 그대로 쓴다) | ADR-0013, 검토 L5 |
 
 ### 메인(`src/main/`)
 
@@ -126,6 +126,8 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 | 봇 | `ask --project <id> --header … --question … --option …` |
 | 봇 | `show --project <id>` — 프로젝트 기록, 프로젝트 저장소 경로, 소속 그룹(id·이름·허브 표시 이름·프리셋)과 그룹별 워크트리(id·경로·브랜치), 명령 결과 (`--type`·`--status`·`--id` 필터: [[30-specs/SPEC-hub-orchestration]]) |
 | 허브 | `command --group <gid> --action create-session --role planner\|implementer\|reviewer --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"` — 결과 `session=<id> name=<표시 이름> worktree=<id>` |
+| 허브 | `command --group <gid> --action create-query --value "<표시 이름>" --prompt "<질문>"` — 결과 `session=<id> name=<그룹>/<표시 이름>` |
+| 허브 | `command --group <gid> --action remove-query --target <질의자 세션 id 또는 "<그룹>/<표시 이름>">` |
 | 허브 | `say --project <id> --session <허브 세션 id> --to Bot --text "…"` |
 | 허브·세션 | `say --group <gid> --session <id> --to 사용자 --text "…"` |
 | 허브 | 기존 `command --action remove-worktree` 등은 그룹 범위로 그대로 |
@@ -201,7 +203,7 @@ type ProjectRecord = {
 // <dataDir>/groups.json (version 1 유지) — GroupRecord에 더하는 필드
 type GroupRecordAdded = {
   projectId: string | null;                    // null = 프로젝트 없음
-  sessionRoles: Record<string, SessionRole>;   // sessionId → 'planner' | 'implementer' | 'reviewer'
+  sessionRoles: Record<string, SessionRole>;   // sessionId → 'planner' | 'implementer' | 'reviewer' | 'querier' …
   sessionTerminals: Record<string, string>;    // sessionId → 터미널 핸들(launchRoleSession 결과). 같은 워크트리의 두 세션을 가린다(M9)
   hubRepoId: string | null;                    // 허브 폴더 작업공간 id
 };
