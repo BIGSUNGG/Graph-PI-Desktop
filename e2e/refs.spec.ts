@@ -287,6 +287,8 @@ test('참조 메뉴를 키보드로 고를 수 있고 Enter 는 전송하지 않
     // ↑/↓ 로 직접 옮겼을 때만 만들기 행이 활성 후보가 된다.
     await box.click()
     await expect(menu).toBeVisible()
+    // 포커스를 잃으면 후보를 비우고 다시 포커스하면 새로 조회한다. 목록이 도착하기 전의 ↓ 는 옮길 항목이 없어 무시되므로 만들기 행이 다시 그려진 뒤 누른다.
+    await expect(createRow).toContainText('워크트리 생성')
     await box.press('ArrowDown')
     await expect(createRow).toHaveAttribute('aria-selected', 'true')
     expect(await box.getAttribute('aria-activedescendant')).toBe((await createRow.getAttribute('id')) ?? '')
