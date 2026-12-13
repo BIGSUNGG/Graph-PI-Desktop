@@ -85,10 +85,10 @@ test('worktreeChanges: 사용자 git 설정에 흔들리지 않도록 추적하�
   assert.deepEqual(deps.gitCalls, [['-C', 'C:/some/wt', 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none']]);
 });
 
-test('worktreeChanges: git 이 위쪽 저장소로 올라가지 못하도록 부모 폴더를 천장으로 넘긴다', async () => {
+test('worktreeChanges: git 이 위쪽 저장소로 올라가지 못하고 index.lock 을 잡지 않도록 부모 폴더 천장과 optional locks 를 넘긴다', async () => {
   const deps = fakeDeps({ kind: 'directory' }, OK(''));
   await worktreeChanges(join('C:/some', 'wt'), deps);
-  assert.deepEqual(deps.gitOptions, [{ ceiling: resolve(dirname(join('C:/some', 'wt'))) }]);
+  assert.deepEqual(deps.gitOptions, [{ ceiling: resolve(dirname(join('C:/some', 'wt'))), optionalLocks: true }]);
 });
 
 test('실제 git: 추적하지 않는 파일은 dirty, 비어 있는 저장소는 clean, .git 이 없는 폴더는 위쪽 저장소와 무관하게 unchecked, 없는 폴더는 absent', async () => {

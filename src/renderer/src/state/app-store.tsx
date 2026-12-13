@@ -29,9 +29,11 @@ import type {
   Selection,
   Settings,
   ViewId,
+  WorktreeChangesMap,
 } from '../../../shared/contract/index.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
 import { acceptsHarnessPush } from './harness-push.ts';
+import { withDirtyMap } from './dirty-worktrees.ts';
 import { projectIdOfGroup } from './project-tree.ts';
 import { selectedProjectId } from './projects.ts';
 import { groupAfterStatus, groupAtStartup, withAutoSelectedGroup, withoutSelectedGroup } from './selected-group.ts';
@@ -50,6 +52,8 @@ export type AppState = {
   /** 저장된 설정을 읽어 온 뒤 true. 그 전의 `settings` 는 기본값이라 선택을 판단하는 데 쓰지 않는다. */
   settingsLoaded: boolean;
   orca: OrcaSnapshot;
+  /** 선택된 그룹 워크트리의 미커밋 표시(푸시 `worktree-changes`, 후속-미커밋표시). 그룹별 전체 맵이다. */
+  worktreeChanges: Record<string, WorktreeChangesMap>;
   sessionsByGroup: Record<string, PiSession[]>;
   harness: HarnessSnapshot | null;
   selection: Selection;
@@ -97,6 +101,7 @@ type Action =
   | { type: 'groupGone' }
   | { type: 'groupFollowed'; groupId: string }
   | { type: 'orca'; snapshot: OrcaSnapshot }
+  | { type: 'worktreeChanges'; groupId: string; changes: WorktreeChangesMap }
   | { type: 'sessions'; groupId: string; sessions: PiSession[] }
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   | { type: 'selection'; selection: Selection }
@@ -111,6 +116,7 @@ const INITIAL_STATE: AppState = {
   settings: DEFAULT_SETTINGS,
   settingsLoaded: false,
   orca: EMPTY_ORCA_SNAPSHOT,
+  worktreeChanges: {},
   sessionsByGroup: {},
   harness: null,
   selection: { kind: 'none' },
@@ -139,6 +145,9 @@ function reducer(state: AppState, action: Action): AppState {
       return withAutoSelectedGroup(state, action.groupId);
     case 'orca':
       return { ...state, orca: action.snapshot };
+    case 'worktreeChanges':
+      // main 이 그룹의 전체 맵을 보내므로 그 그룹만 통째로 바꾼다(결정 D5).
+      return { ...state, worktreeChanges: withDirtyMap(state.worktreeChanges, action.groupId, action.changes) };
     case 'sessions':
       return {
         ...state,
@@ -217,6 +226,8 @@ function pushToAction(event: PushEvent): Action {
       return { type: 'index', progress: event.progress };
     case 'bots':
       return { type: 'bots', projectId: event.projectId };
+    case 'worktree-changes':
+      return { type: 'worktreeChanges', groupId: event.groupId, changes: event.changes };
   }
 }
 
@@ -236,10 +247,12 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
     if (client === null) return;
     let alive = true;
     const load = async (): Promise<void> => {
-      const [status, settings, snapshot] = await Promise.all([
+      const [status, settings, snapshot, dirty] = await Promise.all([
         tryInvoke(client, 'app:status', undefined),
         tryInvoke(client, 'app:settings:get', undefined),
         tryInvoke(client, 'orca:snapshot', undefined),
+        // 앱을 다시 켜면 main 이 들고 있는 마지막 맵으로 첫 화면을 바로 그린다(결정 D5).
+        tryInvoke(client, 'worktree:changes-state', undefined),
       ]);
       if (!alive) return;
       if (status !== null) dispatch({ type: 'status', status });
@@ -260,6 +273,7 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         }
       }
       if (snapshot !== null) dispatch({ type: 'orca', snapshot });
+      if (dirty !== null && dirty.groupId !== null) dispatch({ type: 'worktreeChanges', groupId: dirty.groupId, changes: dirty.changes });
     };
     void load();
     const unsubscribe = client.subscribe((event: PushEvent) => {

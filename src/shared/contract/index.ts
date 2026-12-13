@@ -120,6 +120,18 @@ export type WorktreeChangesRequest = {
 /** 소속 확인(`worktree:remove` 와 같은 규칙)에서 거부되면 `ok: false` 와 사유. */
 export type WorktreeChangesResult = { ok: true; changes: WorktreeChanges } | { ok: false; error: string };
 
+/**
+ * 워크트리 미커밋 표시(후속-미커밋표시). `clean` 만 표시를 지운다 — `unchecked`(읽지 못함)·`absent`(폴더 없음)는
+ * 표시하지 않는다(깨끗하다고 단정하지 않는다).
+ */
+export type WorktreeDirtyState = 'dirty' | 'clean' | 'unchecked' | 'absent';
+
+/** 워크트리 id → 표시 상태. 그룹 단위 전체 맵이며 빠진 워크트리는 표시가 없다. */
+export type WorktreeChangesMap = Record<string, WorktreeDirtyState>;
+
+/** 앱을 다시 켠 렌더러가 첫 화면을 그릴 때 main 이 들고 있는 마지막 맵을 읽는다(결정 D5). */
+export type WorktreeChangesStateResult = { groupId: string | null; changes: WorktreeChangesMap };
+
 export type HistorySearchResult = {
   hits: Array<{
     sessionId: string;
@@ -193,6 +205,8 @@ export type IpcRequests = {
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };
   /** 삭제 확인을 열 때 그 워크트리의 미커밋 변경을 git 으로 조회한다. */
   'worktree:changes': { req: WorktreeChangesRequest; res: WorktreeChangesResult };
+  /** 렌더러가 처음 열릴 때 main 이 들고 있는 미커밋 표시 맵(선택된 그룹)을 읽는다. */
+  'worktree:changes-state': { req: void; res: WorktreeChangesStateResult };
 };
 
 export type IpcChannel = keyof IpcRequests;
@@ -217,6 +231,8 @@ export type PushEvent =
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   /** 프로젝트 방(상태·그룹 상태·세션)이 바뀌었다. 렌더러는 `bots:room` 을 다시 읽는다. */
   | { type: 'bots'; projectId: string }
+  /** 고른 그룹 워크트리의 미커밋 표시. 값이 바뀔 때만 그룹의 전체 맵을 보낸다(결정 D5). */
+  | { type: 'worktree-changes'; groupId: string; changes: WorktreeChangesMap }
   | { type: 'index'; progress: IndexProgress };
 
 /* ── 프리셋·모델 정적 목록(목업과 동일) ────────────────────────── */

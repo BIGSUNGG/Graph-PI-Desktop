@@ -4,7 +4,7 @@
  */
 import type { GroupSummary } from '../../../shared/contract/app.ts';
 import type { Project } from '../../../shared/contract/bots.ts';
-import type { OrcaProject, OrcaWorktree } from '../../../shared/contract/orca.ts';
+import type { OrcaProject } from '../../../shared/contract/orca.ts';
 
 export type ProjectTreeNode = { project: Project; groups: GroupSummary[] };
 export type ProjectTree = { projects: ProjectTreeNode[] };
@@ -20,16 +20,8 @@ export function projectIdOfGroup(groups: readonly Pick<GroupSummary, 'id' | 'pro
   return groups.find((group) => group.id === groupId)?.projectId ?? null;
 }
 
-/** 앱이 Orca 에 등록한 폴더 저장소 id(프로젝트 폴더·그룹 폴더). 사용자의 저장소가 아니라서 목록에 보이면 안 된다. */
-export function appFolderRepoIds(
-  projects: readonly Pick<Project, 'folderRepoId'>[],
-  groups: readonly Pick<GroupSummary, 'hubRepoId'>[],
-): Set<string> {
-  const ids = new Set<string>();
-  for (const project of projects) if (project.folderRepoId !== null) ids.add(project.folderRepoId);
-  for (const group of groups) if (group.hubRepoId !== null) ids.add(group.hubRepoId);
-  return ids;
-}
+/** 메인도 같은 판정을 쓰도록 shared 로 옮겼다. 기존 import 경로를 유지하려고 여기서 다시 내보낸다. */
+export { appFolderRepoIds, visibleOrcaWorktrees } from '../../../shared/folder-repos.ts';
 
 /** Orca 프로젝트 하나가 앱이 만든 폴더 저장소인지(`id` 또는 `repoIds` 가 맞는다). */
 export function isAppFolderProject(project: Pick<OrcaProject, 'id' | 'repoIds'>, hidden: ReadonlySet<string>): boolean {
@@ -45,19 +37,6 @@ export function isHiddenOrcaProject(project: Pick<OrcaProject, 'repoIds' | 'hidd
 /** 저장소 선택 목록에서 앱이 만든 폴더 저장소와 Orca 에서 숨긴 저장소를 뺀다. */
 export function visibleOrcaProjects<T extends Pick<OrcaProject, 'id' | 'repoIds' | 'hiddenRepoIds'>>(projects: readonly T[], hidden: ReadonlySet<string>): T[] {
   return projects.filter((project) => !isAppFolderProject(project, hidden) && !isHiddenOrcaProject(project));
-}
-
-/**
- * 그룹에 보이는 워크트리. 앱이 만든 폴더 저장소의 워크트리는 항상 뺀다.
- * 그룹은 자기가 쓰는 워크트리(`worktreeIds`)만 보인다. 그룹을 아직 모를 때(null)만 Orca 의 나머지 워크트리를 모두 본다.
- */
-export function visibleOrcaWorktrees(
-  worktrees: readonly OrcaWorktree[],
-  group: Pick<GroupSummary, 'worktreeIds'> | null,
-  hidden: ReadonlySet<string>,
-): OrcaWorktree[] {
-  const owned = group === null ? null : new Set(group.worktreeIds);
-  return worktrees.filter((worktree) => !hidden.has(worktree.repoId) && (owned === null || owned.has(worktree.id)));
 }
 
 export type ProjectFlag = { title: string };

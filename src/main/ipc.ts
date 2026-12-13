@@ -27,12 +27,14 @@ import type {
   StartSessionResult,
   WorktreeChangesRequest,
   WorktreeChangesResult,
+  WorktreeChangesStateResult,
 } from '../shared/contract/index.ts';
 import { EVT_CHANNEL, type IpcChannel, type IpcRequest, type IpcResult } from '../shared/contract/index.ts';
 import type { HistoryListQuery, HistorySearchQuery } from '../shared/contract/history.ts';
 import type { HarnessRecord, QuestionRecord } from '../shared/contract/harness.ts';
 import type { PiSession } from '../shared/contract/pi.ts';
 import type { OrcaLaunchReceipt, OrcaSnapshot } from '../shared/contract/orca.ts';
+import { appFolderRepoIds, visibleOrcaWorktrees } from '../shared/folder-repos.ts';
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
 import { orcaJson } from './orca/cli.ts';
 import { readTerminal, isNotWritableError, isStaleHandleError } from './orca/terminals.ts';
@@ -50,6 +52,7 @@ import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor 
 import type { LooseGroupCleanup } from './projects/loose-cleanup.ts';
 import { removeGroupWorktree } from './projects/worktree-remove.ts';
 import { worktreeChanges } from './git/worktree-changes.ts';
+import { createDirtyPoller, dirtyPollIntervalMs, type DirtyTarget } from './git/dirty-poller.ts';
 import { answerResumeFailedMessage } from './bots/messages.ts';
 import type { RoleResumer } from './bots/resume.ts';
 import { createBotsService } from './bots/service.ts';
@@ -157,6 +160,30 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       if (!win.isDestroyed()) win.webContents.send(EVT_CHANNEL, event);
     }
   };
+
+  // ── 미커밋 표시 폴링(후속-미커밋표시, 결정 D1~D5) ─────────────────
+  /** 지금 화면에 보이는 그룹의 워크트리. 그룹이 없으면 null 이라 git 을 부르지 않는다(결정 D2). */
+  const dirtyTarget = (): DirtyTarget | null => {
+    const groupId = settings.get().lastGroupId;
+    if (groupId === null) return null;
+    const group = groups.get(groupId);
+    if (group === null) return null;
+    const hidden = appFolderRepoIds(projects.list(), groups.list());
+    const rows = visibleOrcaWorktrees(orca.get().worktrees, group, hidden);
+    return { groupId, worktrees: new Map(rows.map((row) => [row.id, row.path])) };
+  };
+
+  const dirtyPoller = createDirtyPoller({
+    target: dirtyTarget,
+    read: worktreeChanges,
+    push: (sent) => push({ type: 'worktree-changes', groupId: sent.groupId, changes: sent.changes }),
+  });
+  const dirtyTimer = setInterval(() => {
+    void dirtyPoller.tick();
+  }, dirtyPollIntervalMs(process.env.GP_DIRTY_POLL_MS));
+  dirtyTimer.unref();
+  // 첫 화면과 그룹 전환은 기다리지 않고 바로 훑는다.
+  void dirtyPoller.tick();
 
   /** 자동 삭제 대상으로 남은 그룹(미룬 그룹 포함)은 숨긴다: 사이드바·첫 실행 판단·질문 수·펌프가 보는 그룹은 이 목록이다. */
   const liveGroups = (): GroupRecord[] => {
@@ -674,8 +701,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   handle('app:status', () => statusOf());
   handle('app:settings:get', () => settings.get());
   handle('app:settings:set', async (patch: Partial<Settings>) => {
+    const before = settings.get().lastGroupId;
     const next = settings.set(patch);
     push({ type: 'status', status: await statusOf() });
+    if (next.lastGroupId !== before) void dirtyPoller.tick();
     return next;
   });
   // 렌더러가 보낸 값은 믿지 않는다: 요청이 없거나 `kind` 가 닫을 수 없는 종류면 `dismiss` 가 아무것도 기억하지 않는다.
@@ -1029,9 +1058,15 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       read: worktreeChanges,
     }),
   );
+  /** 앱을 다시 켠 렌더러가 첫 화면을 그릴 때 쓴다(결정 D5). 아직 훑지 않았으면 빈 맵이다. */
+  handle('worktree:changes-state', (): WorktreeChangesStateResult => {
+    const groupId = settings.get().lastGroupId;
+    return { groupId, changes: dirtyPoller.latest(groupId) ?? {} };
+  });
 
   // ── 구독 ──────────────────────────────────────────────────────
   unsubscribers.push(
+    () => clearInterval(dirtyTimer),
     () => clearInterval(sync),
     orca.onChange((snapshot: OrcaSnapshot) => {
       push({ type: 'orca', snapshot });
@@ -1129,6 +1164,7 @@ const ipcChannels = [
   'worktree:create',
   'worktree:remove',
   'worktree:changes',
+  'worktree:changes-state',
   'models:pi',
   'bots:room',
   'bots:send',

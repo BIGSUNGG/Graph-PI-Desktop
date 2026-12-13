@@ -12,8 +12,8 @@ export const GIT_TIMEOUT_MS = 15_000;
 
 export type GitResult = { code: number; stdout: string; stderr: string };
 
-/** git 실행 옵션. `ceiling` 은 `GIT_CEILING_DIRECTORIES` 로 넘겨 git 이 저장소를 찾으며 그 폴더 위로 올라가지 못하게 한다. */
-export type GitOptions = { ceiling?: string };
+/** git 실행 옵션. `ceiling` 은 `GIT_CEILING_DIRECTORIES` 로 넘겨 git 이 저장소를 찾으며 그 폴더 위로 올라가지 못하게 한다. `optionalLocks` 는 읽기 전용 조회가 index.lock 을 잡지 않게 한다(`GIT_OPTIONAL_LOCKS=0`). */
+export type GitOptions = { ceiling?: string; optionalLocks?: boolean };
 
 /** `execFile` 콜백의 오류에서 쓰는 필드. 명령줄 전체가 든 `message` 는 사유에 쓰지 않는다. */
 export type GitExecError = { code?: number | string | null; killed?: boolean; signal?: string | null };
@@ -34,7 +34,11 @@ export function gitResultOf(error: GitExecError | null, stdout: string, stderr: 
 
 /** git 을 부르고 종료 코드를 그대로 돌려준다. 실행 자체가 안 되면(없음·타임아웃) code -1. */
 export function git(args: readonly string[], options: GitOptions = {}): Promise<GitResult> {
-  const env = options.ceiling === undefined ? undefined : { ...process.env, GIT_CEILING_DIRECTORIES: options.ceiling };
+  const env = {
+    ...process.env,
+    ...(options.ceiling === undefined ? {} : { GIT_CEILING_DIRECTORIES: options.ceiling }),
+    ...(options.optionalLocks === true ? { GIT_OPTIONAL_LOCKS: '0' } : {}),
+  };
   return new Promise((resolve) => {
     execFile('git', [...args], { timeout: GIT_TIMEOUT_MS, windowsHide: true, encoding: 'utf8', env }, (error, stdout, stderr) => {
       resolve(gitResultOf(error, stdout ?? '', stderr ?? ''));
@@ -112,6 +116,7 @@ export async function worktreeChanges(path: string, deps: WorktreeChangesDeps = 
   if (dotGit.kind === 'unreadable') return { kind: 'unchecked', reason: dotGit.reason };
   const status = await deps.git(['-C', path, 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'], {
     ceiling: resolvePath(dirname(path)),
+    optionalLocks: true,
   });
   if (status.code !== 0) return { kind: 'unchecked', reason: gitFailure(status) };
   return status.stdout.trim() !== '' ? { kind: 'dirty' } : { kind: 'clean' };

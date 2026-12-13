@@ -16,6 +16,7 @@ import type {
 import type { GroupView, SlotKind } from '../board/layout.ts';
 import { AppActionsContext, AppStateContext, type AppActions, type AppState } from './app-store.tsx';
 import { groupIdsToShow } from './group-ids.ts';
+import { dirtyIds } from './dirty-worktrees.ts';
 import { appFolderRepoIds, visibleOrcaWorktrees } from './project-tree.ts';
 
 const NO_SESSIONS: PiSession[] = [];
@@ -103,6 +104,7 @@ export function useVisibleWorktrees(): WorktreeView[] {
     const summaries = statusGroups ?? NO_STATUS_GROUPS;
     const hidden = appFolderRepoIds(statusProjects ?? [], summaries);
     const summary = summaries.find((entry) => entry.id === group.id) ?? null;
+    const dirty = dirtyIds(state.worktreeChanges, group.id);
     return visibleOrcaWorktrees(worktrees, summary, hidden).map((worktree) => ({
       id: worktree.id,
       groupId: group.id,
@@ -110,12 +112,12 @@ export function useVisibleWorktrees(): WorktreeView[] {
       name: aliases.worktreeNames[worktree.id] ?? worktree.displayName,
       branch: worktree.branch,
       parentWorktreeId: worktree.parentWorktreeId,
-      // Orca 스냅샷에는 미커밋 여부가 없다. git 상태는 별도 조회가 필요하다.
-      dirty: false,
+      // Orca 스냅샷에는 미커밋 여부가 없다. main 이 주기적으로 읽어 보낸 그룹 맵에서 온다(후속-미커밋표시).
+      dirty: dirty.has(worktree.id),
       orcaMissing: false,
       path: worktree.path,
     }));
-  }, [group, projects, worktrees, aliases, statusProjects, statusGroups]);
+  }, [group, projects, worktrees, aliases, statusProjects, statusGroups, state.worktreeChanges]);
 }
 
 /** 허브 세션 제목은 `"<그룹명> 관리"` 다(mock/mock-data.js 의 허브 세션 규칙). */
