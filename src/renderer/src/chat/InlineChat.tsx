@@ -13,6 +13,7 @@ import { isExternalSession } from '../state/selectors.ts';
 import { cx } from '../styles/cx.ts';
 import { readApi } from './MessageStream.tsx';
 import { openSendEndedDialog } from '../dialogs/DialogHost.tsx';
+import { chatDrafts, useDraft } from './drafts.ts';
 
 /** 목업 `.insp-chat`·`.insp-chat-input`·`.insp-chat .warn` (목업 규칙) 의 모양. */
 const styles = stylex.create({
@@ -59,13 +60,15 @@ export type InlineChatProps = {
 
 export function InlineChat(props: InlineChatProps): ReactElement {
   const board = props.variant === 'board';
-  const [text, setText] = useState('');
+  const [text, setText] = useDraft(chatDrafts, props.session.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const external = isExternalSession(props.session, props.worktrees);
 
   const send = async (): Promise<void> => {
     const body = text.trim();
+    // 보내는 동안 더 쓴 글이 있으면 지우지 않는다 — 성공했을 때 이 원문과 비교한다(결정 D4).
+    const sentDraft = text;
     const client = readApi();
     if (body === '' || client === null || external) return;
 
@@ -92,7 +95,8 @@ export function InlineChat(props: InlineChatProps): ReactElement {
       setError(chosen === 'resume' ? `재개 실패 · ${reason}` : reason);
       return;
     }
-    setText('');
+    // 채팅 입력창과 같은 초안을 쓰므로, 보는 사람이 없어도 이 세션의 초안을 지운다(결정 D4).
+    chatDrafts.clearIf(props.session.id, sentDraft);
   };
 
   return (

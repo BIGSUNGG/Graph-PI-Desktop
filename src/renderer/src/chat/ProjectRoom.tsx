@@ -17,6 +17,7 @@ import { clockOf } from '../board/layout.ts';
 import { AnswerError, QuestionCardBody } from './QuestionCards.tsx';
 import { readApi } from './MessageStream.tsx';
 import { refMenuKeyAction } from './refMenuKeys.ts';
+import { roomDrafts, useDraft } from './drafts.ts';
 import { roomSendStatus, useSendStatus } from './send-status.ts';
 import { openDialog } from '../dialogs/DialogHost.tsx';
 import { useApp } from '../state/hooks.ts';
@@ -149,10 +150,12 @@ export function ProjectRoom(): ReactElement {
   const orcaOk = status === null || status.orca === 'ok';
   const deleting = project !== null && project.deleting !== null;
 
-  const [text, setText] = useState('');
-  const [caret, setCaret] = useState(0);
+  const [text, setText] = useDraft(roomDrafts, projectId);
+  /** 초안을 다시 여는 자리(화면 전환·프로젝트 전환)는 끝이다 — 커서가 없으면 @ 메뉴가 저절로 열린다(결정 D5). */
+  const [caret, setCaret] = useState(() => text.length);
   const [focused, setFocused] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  /** 처음 여는 초안이 `@이름` 으로 끝나도 메뉴가 저절로 열리지 않게 그때는 닫힌 채로 시작한다(결정 D5). */
+  const [dismissed, setDismissed] = useState(() => mentionToken(text, text.length) !== null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [restartError, setRestartError] = useState<string | null>(null);
   const sendStatus = useSendStatus(roomSendStatus, projectId);
@@ -164,9 +167,11 @@ export function ProjectRoom(): ReactElement {
   /** 지금 보고 있는 프로젝트. 전송 결과가 도착했을 때 그 방의 입력만 정리한다. */
   const viewingProjectId = useRef(projectId);
 
-  // 프로젝트를 바꾸면 쓰던 입력은 그 방의 것이 아니다. 전송 상태·오류는 보낸 프로젝트에 남는다.
+  // 프로젝트를 바꾸면 그 방의 초안이 보인다. 커서는 끝, @ 메뉴는 닫힌 채로 — 전송 상태·오류는 보낸 프로젝트에 남는다(결정 D3·D5).
   useEffect(() => {
-    setText('');
+    const draft = projectId === null ? '' : roomDrafts.get(projectId);
+    setCaret(draft.length);
+    setDismissed(mentionToken(draft, draft.length) !== null);
     setRestartError(null);
   }, [projectId]);
 
@@ -218,6 +223,8 @@ export function ProjectRoom(): ReactElement {
   const submit = async (): Promise<void> => {
     const sentProjectId = projectId;
     if (sentProjectId === null || readOnly || sending || text.trim() === '') return;
+    // 보내는 동안 더 쓴 글이 있으면 지우지 않는다 — 성공했을 때 이 원문과 비교한다(결정 D4).
+    const sentDraft = text;
     const client = readApi();
     if (client === null) return;
     // 같은 렌더에서 Enter 가 두 번 처리돼도 저장소의 잠금이 먼저 막는다.
@@ -226,12 +233,13 @@ export function ProjectRoom(): ReactElement {
     try {
       const result = await client.invoke('bots:send', { projectId: sentProjectId, text });
       if (result.ok) {
-        if (viewingProjectId.current === sentProjectId) setText('');
+        // 보낸 방의 초안은 보는 중이 아니어도 지운다(결정 D4).
+        roomDrafts.clearIf(sentProjectId, sentDraft);
         roomSendStatus.set(sentProjectId, { text: '', kind: '', locked: false });
         return;
       }
       const message = result.error ?? '전송하지 못했습니다.';
-      if (!keepsDraft(message) && viewingProjectId.current === sentProjectId) setText('');
+      if (!keepsDraft(message) && viewingProjectId.current === sentProjectId) roomDrafts.set(sentProjectId, '');
       roomSendStatus.set(sentProjectId, { text: message, kind: 'err', locked: false });
     } catch {
       roomSendStatus.set(sentProjectId, { text: '전송하지 못했습니다.', kind: 'err', locked: false });

@@ -25,6 +25,7 @@ import { isExternalSession } from '../state/selectors.ts';
 import { readApi } from './MessageStream.tsx';
 import { openSendEndedDialog } from '../dialogs/DialogHost.tsx';
 import { cx } from '../styles/cx.ts';
+import { chatDrafts, useDraft } from './drafts.ts';
 import { chatSendStatus, useSendStatus } from './send-status.ts';
 import { refMenuKeyAction } from './refMenuKeys.ts';
 
@@ -188,11 +189,15 @@ export function Composer(props: {
   /** 호출부가 이미 판정했으면 그 값을 쓴다. 없으면 Composer 가 스스로 판정한다(수용기준 11). */
   external?: boolean;
 }): ReactElement {
-  const [text, setText] = useState('');
-  const [cursor, setCursor] = useState(0);
+  const [text, setText] = useDraft(chatDrafts, props.sessionId);
+  /** 초안을 다시 여는 자리(화면 전환·세션 전환)는 끝이다 — 커서가 없으면 참조 메뉴가 저절로 열린다(결정 D5). */
+  const [cursor, setCursor] = useState(() => text.length);
   const [focused, setFocused] = useState(false);
-  /** Escape 로 닫은 토큰의 head. 같은 head 를 다시 입력하면 다시 연다. */
-  const [dismissedHead, setDismissedHead] = useState<string | null>(null);
+  /**
+   * Escape 로 닫은 토큰의 head. 같은 head 를 다시 입력하면 다시 연다.
+   * 처음 여는 초안이 `@이름` 으로 끝나도 메뉴가 저절로 열리지 않게 그 head 로 시작한다(결정 D5).
+   */
+  const [dismissedHead, setDismissedHead] = useState<string | null>(() => tokenAtCursor(text, text.length)?.head ?? null);
   const [candidates, setCandidates] = useState<RefCandidate[]>([]);
   /** 검증 결과와 그 결과를 만든 본문. 본문이 바뀌면 결과는 버린다. */
   const [checked, setChecked] = useState<{ source: string; validation: RefValidation } | null>(null);
@@ -216,6 +221,10 @@ export function Composer(props: {
 
   useEffect(() => {
     viewingSessionId.current = props.sessionId;
+    // 세션을 바꾸면 그 세션의 초안을 처음 여는 것과 같다 — 커서는 끝, @ 메뉴는 닫힌 채로(결정 D5).
+    const draft = props.sessionId === null ? '' : chatDrafts.get(props.sessionId);
+    setCursor(draft.length);
+    setDismissedHead(tokenAtCursor(draft, draft.length)?.head ?? null);
   }, [props.sessionId]);
 
   // 수용기준 11: 선택된 그룹의 워크트리 경로에 없는 cwd 의 세션은 외부다. ChatView 를 고치지 않고
@@ -324,7 +333,7 @@ export function Composer(props: {
   /** 목업 `insertRef`(mock/index.html:1015-1024): 토큰 전체를 `@handle ` 로 바꾼다. */
   const replaceToken = (token: RefToken, handle: string): void => {
     const inserted = `@${handle} `;
-    setText((current) => `${current.slice(0, token.start)}${inserted}${current.slice(token.end)}`);
+    setText(`${text.slice(0, token.start)}${inserted}${text.slice(token.end)}`);
     pendingCursor.current = token.start + inserted.length;
     setDismissedHead(token.head);
   };
@@ -379,6 +388,8 @@ export function Composer(props: {
   const submit = async (): Promise<void> => {
     const sessionId = props.sessionId;
     const groupId = props.groupId;
+    // 보내는 동안 더 쓴 글이 있으면 지우지 않는다 — 성공했을 때 이 원문과 비교한다(결정 D4).
+    const sentDraft = text;
     if (sessionId === null || external || body === '' || sending) return;
     const client = readApi();
     if (client === null) return;
@@ -428,11 +439,14 @@ export function Composer(props: {
         });
         return;
       }
+      // 보낸 세션의 초안은 보는 중이 아니어도 지운다. 보내는 중에 더 쓴 글은 두고 손대지 않는다(결정 D4).
+      chatDrafts.clearIf(sessionId, sentDraft);
       if (viewingSessionId.current === sessionId) {
-        setText('');
-        setChecked(null);
-        setDismissedHead(null);
-        setCursor(0);
+        if (chatDrafts.get(sessionId) === '') {
+          setChecked(null);
+          setDismissedHead(null);
+          setCursor(0);
+        }
         props.onSent();
       }
       chatSendStatus.set(sessionId, {

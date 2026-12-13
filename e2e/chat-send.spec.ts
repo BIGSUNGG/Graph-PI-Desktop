@@ -285,7 +285,8 @@ test('보내는 중에 다른 세션으로 옮겨도 그 세션에는 상태가 
 
       await a.click()
       await expect(status).toHaveText(STATUS)
-      await expect(box).toHaveValue(draft)
+      // 보낸 세션 A 의 초안은 성공과 함께 비었다 — B 에 적은 글은 A 로 따라오지 않는다(후속-입력초안 D3·D4).
+      await expect(box).toHaveValue('')
       await b.click()
       await expect(status).toHaveText('')
       await expect(box).toHaveValue(draft)
