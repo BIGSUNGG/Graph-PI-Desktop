@@ -116,6 +116,33 @@ test('setSessionRole·setSessionTerminal·setSessionWorktree·setHubRepo 는 해
   }
 });
 
+test('forgetTerminal: 그 터미널을 세션·워크트리·허브 기록에서만 지운다', async () => {
+  const { file, cleanup } = tempFile();
+  try {
+    const store = createGroupStore(file);
+    const group = await store.create(BASE);
+    await store.setSessionTerminal(group.id, 'sess-a', 'term-closed');
+    await store.setSessionTerminal(group.id, 'sess-b', 'term-live');
+    await store.setWorktreeTerminal(group.id, 'wt1', 'term-closed');
+    await store.setHubTerminal(group.id, 'term-closed');
+
+    await store.forgetTerminal(group.id, 'term-closed');
+    const after = store.get(group.id);
+    assert.deepEqual(after?.sessionTerminals, { 'sess-b': 'term-live' });
+    assert.deepEqual(after?.worktreeTerminals, {});
+    assert.equal(after?.hubTerminalId, null);
+    // 파일에도 남는다(앱을 다시 켜도 낡은 핸들이 돌아오지 않는다).
+    assert.deepEqual(createGroupStore(file).get(group.id)?.sessionTerminals, { 'sess-b': 'term-live' });
+
+    // 다른 핸들은 그대로다.
+    await store.forgetTerminal(group.id, 'term-none');
+    assert.deepEqual(store.get(group.id)?.sessionTerminals, { 'sess-b': 'term-live' });
+    assert.equal(store.get(group.id)?.hubTerminalId, null);
+  } finally {
+    cleanup();
+  }
+});
+
 test('없는 그룹 id 에 쓰기는 아무것도 바꾸지 않는다', async () => {
   const { file, cleanup } = tempFile();
   try {
@@ -260,6 +287,21 @@ test('sessionTerminalOf: 세션 cwd 경로를 워크트리 id 로 되돌려 그 
   assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: 'C:/wt/two' }), null);
   // 하위 폴더는 같은 경로가 아니다.
   assert.equal(sessionTerminalOf(group, { id: 's', worktreeId: 'C:/wt/one/sub' }), null);
+});
+
+test('sessionTerminalOf: 다른 세션의 터미널 기록은 허브·워크트리 기록으로 쓰지 않는다', async () => {
+  const group = await recordWith({
+    hubTerminalId: 'term-b',
+    worktreeIds: ['wt1'],
+    worktreePaths: { wt1: 'C:/wt/one' },
+    worktreeTerminals: { wt1: 'term-b' },
+    sessionTerminals: { 'sess-b': 'term-b' },
+  });
+  // 자기 기록이 있는 세션은 그대로 쓴다.
+  assert.equal(sessionTerminalOf(group, { id: 'sess-b', worktreeId: 'C:/wt/one' }), 'term-b');
+  // 기록이 없어진 세션(A)은 B 의 터미널로 대신 가지 않는다 — 남의 pi 에 글을 보내지 않는다.
+  assert.equal(sessionTerminalOf(group, { id: 'sess-a', worktreeId: 'C:/wt/one' }), null);
+  assert.equal(sessionTerminalOf(group, { id: 'sess-a', worktreeId: 'C:/Work/P/Login' }), null);
 });
 
 test('sessionTerminalOf: 기록이 없으면 null 이다', async () => {

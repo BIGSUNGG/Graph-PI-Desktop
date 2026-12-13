@@ -12,6 +12,22 @@ const DEFAULT_WAIT_MS = 30_000
 /** `terminal wait --for` 가 받는 값. 문서상 패턴 매칭은 없고 이 두 상태만 기다린다. */
 export type TerminalWaitTarget = 'exit' | 'tui-idle'
 
+/**
+ * 핸들을 모르는(사라진) 터미널의 오류인가. read·send·close 가 공통으로 주는 코드다.
+ * 근거: `docs/90-reference/orca-cli-and-pi-sessions.md` §터미널 읽기·닫기(없는 핸들 → 종료 1 `terminal_handle_stale`).
+ */
+export function isStaleHandleError(error: string): boolean {
+  return /\bterminal_handle_stale\b/.test(error)
+}
+
+/**
+ * 닫힌 터미널에 쓰려 했을 때의 오류인가. 프로세스가 끝났는지는 이 코드만으로 알 수 없어 read 로 확인한다.
+ * 근거: `docs/90-reference/orca-cli-and-pi-sessions.md` §터미널 읽기·닫기(닫힌 터미널의 send).
+ */
+export function isNotWritableError(error: string): boolean {
+  return /\bterminal_not_writable\b/.test(error)
+}
+
 export async function readTerminal(terminalId: string): Promise<OrcaRunResult<OrcaTerminalOutput>> {
   const res = await orcaJson<unknown>(['terminal', 'read', '--terminal', terminalId])
   if (!res.ok) return res

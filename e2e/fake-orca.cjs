@@ -22,6 +22,10 @@
  * 화면 읽기 주입(끝난 세션 확인 e2e): `GP_FAKE_ORCA_READ_FILE` 이 가리키는 JSON 파일은 `{ "<터미널 id>": ["화면 줄", …] }` 이고,
  * `terminal read` 가 그 줄들을 `tail` 로 돌려준다(그 터미널 = 실행 중인 pi). 키 `*` 는 모든 터미널의 기본값이고,
  * 키가 없으면 빈 `tail` 이다(= 화면에 pi 가 없음 → 앱은 '세션이 실행 중이 아닙니다' 로 본다). 파일은 호출마다 다시 읽는다.
+ * 닫힌·사라진 터미널 주입(낡은 터미널 기록 e2e): `GP_FAKE_ORCA_CLOSED_FILE` 은 닫힌 터미널 핸들 JSON 배열이다.
+ * 그 터미널의 `terminal read` 는 빈 `tail`·`exited` 로 답하고, `terminal send` 는 `terminal_not_writable` 로 거부한다.
+ * `GP_FAKE_ORCA_STALE_FILE` 의 핸들은 읽기·전송 모두 `terminal_handle_stale` 로 거부한다(Orca 가 모르는 핸들).
+ * 두 파일 모두 호출마다 다시 읽으므로 테스트가 앱을 끄지 않고 주입할 수 있다(빈 파일 = 주입 없음).
  * 재개 실패 주입: `GP_FAKE_ORCA_FAIL_CREATE=1` 이면 `terminal create` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.
  */
 'use strict'
@@ -55,13 +59,37 @@ if (args[0] === 'terminal' && args[1] === 'create' && process.env['GP_FAKE_ORCA_
 }
 const screenFile = process.env['GP_FAKE_ORCA_READ_FILE']
 const screens = screenFile && existsSync(screenFile) ? JSON.parse(readFileSync(screenFile, 'utf8')) : {}
+/** 핸들 목록을 가리키는 JSON 파일. 없거나 깨졌으면 주입 없음이다. */
+const idList = (name) => {
+  const file = process.env[name]
+  if (!file || !existsSync(file)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'))
+    return Array.isArray(parsed) ? parsed.map(String) : []
+  } catch {
+    return []
+  }
+}
+const closedHandles = idList('GP_FAKE_ORCA_CLOSED_FILE')
+const staleHandles = idList('GP_FAKE_ORCA_STALE_FILE')
+/** 실제 CLI 처럼 오류 코드를 담은 거부 봉투를 찍고 0 이 아닌 코드로 끝난다(앱은 오류 코드로 닫힘을 판정한다). */
+const refuse = (code, message) => {
+  console.log(JSON.stringify({ ok: false, error: { code, message } }))
+  process.exit(1)
+}
 let result = {}
 if (args[0] === 'repo' && args[1] === 'add') result = { repo: { id: `fake-repo-${stamp}`, path: value('--path'), kind: 'folder' } }
 else if (args[0] === 'terminal' && args[1] === 'create') result = { terminal: { handle: `fake-term-${stamp}` } }
-else if (args[0] === 'terminal' && args[1] === 'read') {
+else if (args[0] === 'terminal' && (args[1] === 'read' || args[1] === 'send')) {
   const handle = value('--terminal')
-  const tail = screens[handle] ?? screens['*'] ?? []
-  result = { terminal: { handle, status: tail.length === 0 ? 'exited' : 'running', tail, truncated: false, source: 'screen' } }
+  if (staleHandles.includes(handle)) refuse('terminal_handle_stale', `terminal_handle_stale: ${handle} 를 찾을 수 없습니다`)
+  if (closedHandles.includes(handle) && args[1] === 'send') refuse('terminal_not_writable', `terminal_not_writable: ${handle} 는 닫혔습니다`)
+  if (args[1] === 'send') result = { sent: true }
+  else {
+    // 닫힌 터미널에는 화면이 없다 — 종료(exited)·빈 tail 로 답한다.
+    const tail = closedHandles.includes(handle) ? [] : (screens[handle] ?? screens['*'] ?? [])
+    result = { terminal: { handle, status: tail.length === 0 ? 'exited' : 'running', tail, truncated: false, source: 'screen' } }
+  }
 }
 else if (args[0] === 'agent' && args[1] === 'launch' && process.env['GP_FAKE_ORCA_LAUNCH_TERMINAL'] === '1') result = { receipt: { terminalId: `fake-agent-${stamp}` } }
 else if (args[0] === 'worktree' && args[1] === 'create') {

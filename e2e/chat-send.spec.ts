@@ -5,7 +5,7 @@
  *
  * 사용자의 Orca 를 건드리지 않는다: 데이터·세션 폴더·Orca 스냅샷은 격리 폴더(공용 시드: e2e/project-fixture.ts)다.
  */
-import { appendFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import {
@@ -116,7 +116,18 @@ async function withApp(
   prepare(fx)
   const screenFile = join(fx.base, 'screens.json')
   writeFileSync(screenFile, JSON.stringify(screens))
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true, env: { ...env, GP_FAKE_ORCA_READ_FILE: screenFile } })
+  // 닫힌·사라진 터미널 주입 파일. 비어 있으면 주입 없음이고, 테스트가 켜진 채로 덮어쓴다(prepare 가 먼저 쓴 것은 둔다).
+  const injectFiles: Record<string, string> = { closed: join(fx.base, 'closed.json'), stale: join(fx.base, 'stale.json') }
+  for (const file of Object.values(injectFiles)) if (!existsSync(file)) writeFileSync(file, '[]')
+  const { app, page } = await launchProjectApp(fx, {
+    fakeOrca: true,
+    env: {
+      ...env,
+      GP_FAKE_ORCA_READ_FILE: screenFile,
+      GP_FAKE_ORCA_CLOSED_FILE: injectFiles['closed'] ?? '',
+      GP_FAKE_ORCA_STALE_FILE: injectFiles['stale'] ?? '',
+    },
+  })
   try {
     await run(page, fx, app)
   } finally {
@@ -493,6 +504,39 @@ function writeScreens(fx: ProjectFixture, screens: Record<string, string[]>): vo
   writeFileSync(join(fx.base, 'screens.json'), JSON.stringify(screens))
 }
 
+/** 닫힌(`closed`)·사라진(`stale`) 터미널 핸들을 앱이 켜진 채로 주입한다(가짜 Orca 가 호출마다 다시 읽는다). */
+function writeHandles(fx: ProjectFixture, kind: 'closed' | 'stale', handles: string[]): void {
+  writeFileSync(join(fx.base, `${kind}.json`), JSON.stringify(handles))
+}
+
+/** 그룹 파일의 허브 터미널 기록(지웠으면 null). */
+function hubTerminalOf(fx: ProjectFixture): string | null {
+  const store = JSON.parse(readFileSync(join(fx.data, 'groups.json'), 'utf8')) as {
+    groups: { id: string; hubTerminalId?: string | null }[]
+  }
+  return store.groups.find((group) => group.id === 'g1')?.hubTerminalId ?? null
+}
+
+/** 확인 창이 '터미널 없음' 변형인가 — 닫힌 터미널로 보내는 선택지도 그 경고도 없다. */
+async function expectNoDeliverChoice(page: Page): Promise<void> {
+  const dialog = page.locator('#dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('#dialog-title')).toHaveText('세션이 실행 중이 아닙니다')
+  await expect(dialog.getByRole('button', { name: '터미널에 그대로 보내기' })).toHaveCount(0)
+  await expect(dialog.locator('.muted')).toHaveCount(0)
+}
+
+/** 목록 항목으로 세션을 고르는 판(같은 폴더 두 세션). 결과 상태는 부르는 쪽이 본다. */
+async function openChatAndSendItem(page: Page, item: Locator): Promise<Locator> {
+  await page.getByRole('tab', { name: '대화' }).click()
+  await item.click()
+  const box = page.locator('#view-chat textarea')
+  await expect(box).toBeEnabled({ timeout: 20_000 })
+  await box.fill(SENT)
+  await box.press('Enter')
+  return box
+}
+
 /** 대화 화면에서 세션을 고르고 그 세션에 보낸다(끝난 세션 확인 흐름용 — 결과 상태는 부르는 쪽이 본다). */
 async function openChatAndSend(page: Page, title: string): Promise<Locator> {
   await page.getByRole('tab', { name: '대화' }).click()
@@ -804,5 +848,152 @@ test('보드 인라인 대화도 끝난 세션이면 같은 확인을 띄우고,
     },
     {},
     { 'term-wt': ENDED_SCREEN },
+  )
+})
+
+test('기록된 터미널이 닫혔으면 대화 화면은 그 터미널로 보내지 않고 재개만 권한다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
+      writeHandles(fx, 'closed', ['term-hub'])
+    },
+    async (page, fx) => {
+      const box = await openChatAndSend(page, 'login')
+      // 예전에는 닫힌 터미널로 `그대로 보내기` 를 권했고, 고르면 Orca 오류가 떴다.
+      await expectNoDeliverChoice(page)
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(0)
+      // 닫힌 기록은 그 그룹에서 지웠다 — 다음에도 그 핸들로 가지 않는다.
+      expect(hubTerminalOf(fx)).toBe(null)
+
+      // 재개하면 새 터미널이 이 세션(허브)의 터미널로 기록된다(허브 재개는 RoleResumer 가 맡는다).
+      await page.locator('#dialog').getByRole('button', { name: '재개하고 보내기' }).click()
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(RESUMED)
+      await expect(box).toHaveValue('')
+      const resumed = hubTerminalOf(fx) ?? ''
+      expect(resumed).toMatch(/^fake-term-/)
+      // 닫힌 터미널로는 재개 전후 모두 `terminal send` 가 가지 않는다.
+      const sentTo = readFakeOrcaCalls(fx)
+        .filter((args) => args[0] === 'terminal' && args[1] === 'send')
+        .map((args) => args[args.indexOf('--terminal') + 1])
+      expect(sentTo).not.toContain('term-hub')
+      expect(sentTo).not.toContain(resumed)
+    },
+    {},
+    {},
+  )
+})
+
+test('실행 중인 세션의 기록된 터미널이 닫혔으면 Orca 오류 대신 재개를 묻는다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      // 최근 활동(실행 중) 세션 + 닫힌 터미널 기록.
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 0)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
+      writeHandles(fx, 'closed', ['term-hub'])
+    },
+    async (page, fx) => {
+      const box = await openChatAndSend(page, 'login')
+      // 확인 창이 뜬 뒤에 보낸 호출을 센다(보내기는 비동기다).
+      await expectNoDeliverChoice(page)
+      // 닫힘을 확인할 때만 그 터미널로 한 번 시도하고, 그 뒤로는 보내지 않는다.
+      const sends = readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')
+      expect(sends).toHaveLength(1)
+      expectSentTo(sends[0], 'term-hub')
+      await page.locator('#dialog').getByRole('button', { name: '취소' }).click()
+      await expect(page.locator('#dialog')).toHaveCount(0)
+      // 예전에는 입력창에 `terminal_not_writable: …` 오류가 떴다.
+      await expect(page.locator('#view-chat .composer .status')).toHaveText('')
+      await expect(box).toHaveValue(SENT)
+      expect(hubTerminalOf(fx)).toBe(null)
+    },
+    {},
+    {},
+  )
+})
+
+test('확인 창이 뜬 뒤 터미널이 닫히면 그대로 보내기는 실패 문구를 남기고 다음에는 그 선택지도 없다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
+    },
+    async (page, fx) => {
+      const box = await openChatAndSend(page, 'login')
+      const dialog = page.locator('#dialog')
+      // 아직 살아 있는(셸) 터미널이라 `그대로 보내기` 선택지가 있다.
+      await expect(dialog.getByRole('button', { name: '터미널에 그대로 보내기' })).toBeVisible()
+      // 그 사이 사용자가 터미널을 닫았다.
+      writeHandles(fx, 'closed', ['term-hub'])
+      await dialog.getByRole('button', { name: '터미널에 그대로 보내기' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('#view-chat .composer .status')).toHaveText('터미널이 닫혀 보내지 못했습니다')
+      // 실패해도 입력은 남긴다.
+      await expect(box).toHaveValue(SENT)
+
+      // 닫힌 기록을 지웠으므로 다시 보내면 확인 창에 `그대로 보내기` 가 없다.
+      await box.press('Enter')
+      await expectNoDeliverChoice(page)
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(1)
+    },
+    {},
+    { 'term-hub': ENDED_SCREEN },
+  )
+})
+
+test('같은 워크트리 다른 세션의 터미널로는 대신 보내지 않는다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      // B(먼길부터) 의 터미널이 워크트리 터미널로 기록되어 있고, A 는 자기 터미널 기록이 없다.
+      writeSession(fx, 'sess-b', join(fx.base, 'wt', 'wt1'), 10)
+      writeSession(fx, 'sess-a', join(fx.base, 'wt', 'wt1'), 5)
+      patchGroup(fx, 'g1', { sessionTerminals: { 'sess-b': 'term-b' }, worktreeTerminals: { wt1: 'term-b' } })
+    },
+    async (page, fx) => {
+      await page.getByRole('tab', { name: '대화' }).click()
+      const items = page.locator('#view-chat .chat-item[title="wt1"]')
+      await expect(items).toHaveCount(2)
+      // 목록은 시작 시각 순이다 — 뒤 항목이 A(나중에 시작)다.
+      const box = await openChatAndSendItem(page, items.nth(1))
+      await expectNoDeliverChoice(page)
+      // B 의 터미널로 대신 가지 않는다(되짚기는 자기 기록이 없을 때만, 남의 터미널은 아니다).
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(0)
+      await page.locator('#dialog').getByRole('button', { name: '취소' }).click()
+      await expect(box).toHaveValue(SENT)
+
+      // B 에 보내면 자기 터미널로 간다.
+      writeScreens(fx, { 'term-b': LIVE_SCREEN })
+      expectSentTo(await sendFromItem(page, fx, items.nth(0)), 'term-b')
+    },
+    {},
+    {},
+  )
+})
+
+test('Orca 가 모르는(사라진) 터미널 기록도 닫힌 것으로 보고 지운다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', { sessionTerminals: { 'wt-sess': 'term-gone' } })
+      writeHandles(fx, 'stale', ['term-gone'])
+    },
+    async (page, fx) => {
+      await openChatAndSend(page, 'wt1')
+      await expectNoDeliverChoice(page)
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(0)
+      // 사라진 핸들은 세션 기록에서 지운다.
+      expect(sessionTerminals(fx)).toEqual({})
+      // 재개하면 새 터미널로 이어 간다.
+      await page.locator('#dialog').getByRole('button', { name: '재개하고 보내기' }).click()
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(RESUMED)
+      expect(sessionTerminals(fx)['wt-sess']).toMatch(/^fake-term-/)
+    },
+    {},
+    {},
   )
 })

@@ -65,6 +65,11 @@ export type GroupStore = {
   /** 허브가 만든 역할 세션을 기록한다. 이 기록이 방 참가자·삭제 대상이 된다(결정 22). */
   setSessionRole(groupId: string, sessionId: string, role: SessionRole): Promise<void>;
   setSessionTerminal(groupId: string, sessionId: string, terminalId: string): Promise<void>;
+  /**
+   * 닫힌 터미널 핸들의 기록을 그룹에서 지운다 — 세션·워크트리 기록의 그 값과 같은 허브 터미널.
+   * 닫힘은 전송 시점에만 판정한다(닫힌 핸들이 다음 전송·재개에 또 쓰이지 않게).
+   */
+  forgetTerminal(groupId: string, terminalId: string): Promise<void>;
   /** 그 세션이 만든 워크트리 id. 한 세션은 한 워크트리만 쓴다. */
   setSessionWorktree(groupId: string, sessionId: string, worktreeId: string): Promise<void>;
   /** 한 그룹의 세션 표시 이름만 쓴다. `setAlias('session', …)` 는 모든 그룹에 쓰므로 번호 이름에는 쓰지 않는다(결정 18). */
@@ -197,6 +202,14 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
     async setSessionTerminal(groupId, sessionId, terminalId) {
       await mapGroup(groupId, (g) => ({ ...g, sessionTerminals: { ...g.sessionTerminals, [sessionId]: terminalId } }));
     },
+    async forgetTerminal(groupId, terminalId) {
+      await mapGroup(groupId, (g) => ({
+        ...g,
+        sessionTerminals: withoutValue(g.sessionTerminals, terminalId),
+        worktreeTerminals: withoutValue(g.worktreeTerminals, terminalId),
+        hubTerminalId: g.hubTerminalId === terminalId ? null : g.hubTerminalId,
+      }));
+    },
     async setSessionWorktree(groupId, sessionId, worktreeId) {
       await mapGroup(groupId, (g) => ({ ...g, sessionWorktrees: { ...g.sessionWorktrees, [sessionId]: worktreeId } }));
     },
@@ -227,15 +240,24 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
 /**
  * 세션이 쓰는 PTY 터미널을 그룹 기록에서 찾는다. 세션의 `worktreeId` 는 워크트리 id 가 아니라 cwd 경로다(`PiSession.worktreeId`).
  * 순서: 역할 세션 기록(`sessionTerminals`) → 허브 폴더면 허브 터미널 → 그룹 워크트리 중 같은 경로의 워크트리 터미널.
+ * 허브·워크트리 기록은 다른 세션의 기록(`sessionTerminals` 값)에 있는 터미널을 쓰지 않는다 — 다른 세션의 터미널로 글을 보내지 않는다.
  * 경로 비교는 `samePath` 라 빈 경로는 어느 것과도 같지 않다(빈 `hubCwd` 가 허브로 오인되지 않는다).
  */
 export function sessionTerminalOf(group: GroupRecord, session: { id: string; worktreeId: string | null }): string | null {
   const recorded = group.sessionTerminals[session.id];
   if (recorded !== undefined) return recorded;
+  // 허브·워크트리 기록은 세션을 구분하지 않으므로, 다른 세션이 이미 가진 터미널은 그 세션 것이다.
+  const shared = (terminalId: string | null): string | null =>
+    terminalId === null || Object.values(group.sessionTerminals).includes(terminalId) ? null : terminalId;
   const cwd = session.worktreeId ?? '';
-  if (samePath(cwd, group.hubCwd)) return group.hubTerminalId;
+  if (samePath(cwd, group.hubCwd)) return shared(group.hubTerminalId);
   const worktreeId = group.worktreeIds.find((id) => samePath(group.worktreePaths[id] ?? '', cwd));
-  return worktreeId === undefined ? null : (group.worktreeTerminals[worktreeId] ?? null);
+  return worktreeId === undefined ? null : shared(group.worktreeTerminals[worktreeId] ?? null);
+}
+
+/** 한 기록에서 그 터미널 값을 가진 항목을 빼고 새 객체로 돌려준다(원본은 두고 비교를 유지한다). */
+function withoutValue(record: Record<string, string>, terminalId: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== terminalId));
 }
 
 /** 파일을 읽고 모양을 확인한다. 루트가 객체가 아니거나 `groups` 가 배열이 아니면 손상으로 본다. */

@@ -35,7 +35,7 @@ import type { PiSession } from '../shared/contract/pi.ts';
 import type { OrcaLaunchReceipt, OrcaSnapshot } from '../shared/contract/orca.ts';
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
 import { orcaJson } from './orca/cli.ts';
-import { readTerminal } from './orca/terminals.ts';
+import { readTerminal, isNotWritableError, isStaleHandleError } from './orca/terminals.ts';
 import { isPiScreen } from './pi/screen.ts';
 import { runPendingAudits } from './harness/audit-run.ts';
 import { runVerify } from './harness/verify.ts';
@@ -726,16 +726,41 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return project.botSessionId === sessionId || group.hubSessionId === sessionId || group.sessionRoles[sessionId] !== undefined;
   };
 
-  /** 기록된 터미널이 지금 pi 입력창인가. 읽기 실패는 `아님`으로 본다(되살아난 셸에 글을 보내지 않는 쪽). */
-  const piScreenAt = async (terminalId: string): Promise<boolean> => {
+  /**
+   * 기록된 터미널의 화면 판정. 닫힌 핸들이면 그 기록을 지우고 `gone` 이다 — 닫힘은 전송 시점에만 판정한다(D1·D2).
+   * 읽기 실패는 핸들을 모른다는 오류만 닫힘으로 본다(타임아웃 같은 실패는 예전처럼 `아님`).
+   * 지우는 일은 직렬 구간(이 함수의 호출부)에서만 한다.
+   */
+  const screenAt = async (groupId: string, terminalId: string): Promise<'pi' | 'other' | 'gone'> => {
     const read = await readTerminal(terminalId);
-    return read.ok && isPiScreen(read.result.output.split(/\r?\n/));
+    const closed = read.ok ? read.result.state === 'exited' : isStaleHandleError(read.error);
+    if (closed) {
+      await groups.forgetTerminal(groupId, terminalId).catch(() => undefined);
+      return 'gone';
+    }
+    if (!read.ok) return 'other';
+    return isPiScreen(read.result.output.split(/\r?\n/)) ? 'pi' : 'other';
   };
+
+  /**
+   * 전송 실패가 닫힌 터미널 때문인가. 핸들을 모른다는 오류는 그대로 확정이고, 쓰기 불가(`terminal_not_writable`)는
+   * read 가 종료(`exited`)를 확인할 때만 닫힘이다 — 다른 실패(타임아웃 등)는 닫힘으로 보지 않는다(D1).
+   */
+  const sendGone = async (groupId: string, terminalId: string, error: string): Promise<boolean> => {
+    if (isStaleHandleError(error)) {
+      await groups.forgetTerminal(groupId, terminalId).catch(() => undefined);
+      return true;
+    }
+    return isNotWritableError(error) && (await screenAt(groupId, terminalId)) === 'gone';
+  };
+
+  const closedTerminal = '터미널이 닫혀 보내지 못했습니다';
 
   /**
    * `pi:send` 한 번. `send` 는 실행 중이 아니면 터미널 화면을 보고 판정하고, `deliver`·`resume` 은 사용자가 고른 방식이다.
    * 직렬 구간 안에서만 부른다(터미널 기록을 여기서 다시 읽는다). 근거: docs/10-architecture/projects-and-bots.md §대화 화면 전송(`pi:send`).
    * `beforeSend` 는 줄을 서기 전의 기록된 터미널이다 — 기다리는 사이 앞선 호출이 재개했는지 가릴 기준.
+   * 닫힌 핸들은 찾는 즉시 기록에서 지우고 이 호출에서는 다시 쓰지 않는다(낡은 핸들이 다음 전송·재개로 이어지지 않게).
    */
   const deliverSend = async (
     groupId: string,
@@ -745,31 +770,41 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     mode: SendMode,
     beforeSend: string | null,
   ): Promise<SendResult> => {
-    const recorded = terminalIdFor(groupId, { id: sessionId, worktreeId });
+    let recorded = terminalIdFor(groupId, { id: sessionId, worktreeId });
+
+    /** 그 터미널로 보낸다. 닫힌 터미널이면 기록을 지우고 `null`(보내지 못함)을 돌려준다. */
+    const deliver = async (terminalId: string): Promise<SendResult | null> => {
+      const sent = await orca.sendPrompt(terminalId, prompt);
+      if (sent.ok) return { ok: true, error: null };
+      if (!(await sendGone(groupId, terminalId, sent.error))) return fail(sent.error);
+      recorded = null;
+      return null;
+    };
+
     if (mode === 'deliver') {
       if (recorded === null) return fail('터미널을 찾을 수 없습니다');
-      const sent = await orca.sendPrompt(recorded, prompt);
-      return sent.ok ? { ok: true, error: null } : fail(sent.error);
+      return (await deliver(recorded)) ?? fail(closedTerminal);
     }
     // `재개` 를 기다리는 사이 앞선 호출이 이미 재개했다(기록된 터미널이 바뀌었다).
     // 그 터미널은 방금 띄운 pi 라 화면 판정 없이 그리로 보낸다 — 같은 세션 파일에 pi 가 둘 뜨지 않는다.
     if (mode === 'resume' && recorded !== null && recorded !== beforeSend) {
-      const sent = await orca.sendPrompt(recorded, prompt);
-      return sent.ok ? { ok: true, error: null } : fail(sent.error);
+      return (await deliver(recorded)) ?? fail(closedTerminal);
     }
     const info = await sessionInfoOf(groupId, sessionId);
     const canResume = resumeKnownBy(groupId, sessionId) || (info?.filePath ?? null) !== null;
     if (mode === 'send' && info?.state === 'running') {
       // 실행 중인 pi 는 화면을 믿지 않고 지금처럼 기록된 터미널로 보낸다(실행 중 판정은 stateOf 창).
       if (recorded === null) return fail('터미널을 찾을 수 없습니다');
-      const sent = await orca.sendPrompt(recorded, prompt);
-      return sent.ok ? { ok: true, error: null } : fail(sent.error);
+      const sent = await deliver(recorded);
+      if (sent !== null) return sent;
+      // 기록이 낡았다(닫힌 터미널) — 보낼 곳이 없으니 새 터미널로 재개를 묻는다(그대로 보내기 선택지 없음).
+      return { ok: false, error: null, needsResume: { canDeliver: false, canResume } };
     }
-    if (recorded !== null && (await piScreenAt(recorded))) {
-      const sent = await orca.sendPrompt(recorded, prompt);
-      return sent.ok ? { ok: true, error: null } : fail(sent.error);
-    }
+    const screen = recorded === null ? 'gone' : await screenAt(groupId, recorded);
+    if (screen === 'gone') recorded = null;
+    if (screen === 'pi' && recorded !== null) return (await deliver(recorded)) ?? fail(closedTerminal);
     // 끝난 세션의 터미널은 셸이다 — 글을 보내면 명령으로 실행된다. 보내지 않고 사용자에게 묻는다.
+    // 닫힌 터미널은 기록에서 지웠으므로 `그대로 보내기` 선택지도 주지 않는다(canDeliver:false).
     if (mode === 'send') return { ok: false, error: null, needsResume: { canDeliver: recorded !== null, canResume } };
     return resumeSend(groupId, sessionId, info, prompt, canResume);
   };
