@@ -36,6 +36,7 @@ index.sqlite(FTS5) ──(세션/메시지 인덱스)──> src/main/db ──�
 - 모든 외부 호출은 실패를 **결과 객체**로 돌려준다(throw 금지). IPC 경계에서 예외가 화면을 깨지 않게 하기 위해서다.
 - 앱 배너(`AppStatus.banner`)는 `ipc.ts` 의 `statusOf()` 가 순수 모듈 `src/main/state/banner.ts`(`createBannerTracker`: 후보 판정 + 닫은 배너 기억)로 만든다. Orca 연결 상태(`AppStatus.orca`)가 바뀔 때와 고른 그룹의 하네스 판정이 바뀔 때(`src/main/state/harness-watch.ts`: 상태 파일이 생기거나 사라짐) `ipc.ts` 가 `status` 이벤트를 다시 밀어 실행 중에도 배너·Orca 알약이 따라간다. 규칙은 [[30-specs/SPEC-graph-pi-ade]] 의 `오류 표시`.
 - 세션 상태(`running`/`done`/`idle`)는 저장값이 아니라 파생값이다: 마지막 활동이 120초 이내면 running.
+- 사이드바·보드의 미커밋 표시는 `src/main/git/dirty-poller.ts` 가 만든다: 10초마다(`GP_DIRTY_POLL_MS` 로 덮어씀) 선택된 그룹의 화면 워크트리 폴더에서 `git status --porcelain` 을 읽고(동시 2개, 앞선 훑기가 끝나기 전이면 건너뜀), 그룹의 전체 맵이 바뀔 때만 `worktree-changes` 이벤트로 민다. 렌더러가 처음 열리면 `worktree:changes-state` 로 main 의 마지막 맵을 읽고, `useVisibleWorktrees` 가 `dirty` 만 `WorktreeView.dirty` 로 옮긴다. 실패·폴더 없음은 `unchecked`·`absent` 로 두어 표시하지 않는다([[30-specs/SPEC-graph-pi-ade]] §2 10항).
 - 허브 항목 표시 상태도 파생이다: `childGoalsFrozen` 이전은 대기, 이후 하위 Goal 이 done 이면 완료, 아니면 차단.
 
 ## 상태 저장

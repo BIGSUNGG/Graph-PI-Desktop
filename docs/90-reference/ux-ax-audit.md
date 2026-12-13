@@ -313,7 +313,8 @@ tags: [ux, ax, a11y, audit]
 
 항목으로 아직 올리지 않았다. 올릴지는 사용자가 정한다.
 
-- 사이드바·보드 미커밋 표시(중간): 사이드바 `wt-dirty`(`src/renderer/src/shell/Sidebar.tsx`)와 보드 카드(`src/renderer/src/board/NodeCard.tsx`)는 여전히 `WorktreeView.dirty`(`src/renderer/src/state/hooks.ts`, 항상 `false`)를 읽는다. 이번 수정은 삭제 확인 대화상자만 main 에 물어본다.
+- 사이드바·보드 미커밋 표시(중간): 사이드바 `wt-dirty`(`src/renderer/src/shell/Sidebar.tsx`)와 보드 카드(`src/renderer/src/board/NodeCard.tsx`)는 여전히 `WorktreeView.dirty`(`src/renderer/src/state/hooks.ts`, 항상 `false`)를 읽는다. 이번 수정은 삭제 확인 대화상자만 main 에 물어본다. **처리됨(2026-12-13, `후속-미커밋표시`, `6a17c40`)**: main 이 10초마다(그룹을 바꾸면 즉시) 선택된 그룹의 워크트리만 `git status --porcelain` 으로 읽어 `worktree-changes` 푸시로 보내고, 렌더러 `useVisibleWorktrees` 가 그룹 맵의 `dirty` 만 `WorktreeView.dirty` 로 쓴다. `git status` 는 `GIT_OPTIONAL_LOCKS=0` 으로 index.lock 을 잡지 않고, 앞선 훑기가 끝나기 전에는 건너뛰며 git 호출은 동시 2개다. 실패·폴더 없음·git 저장소 아님은 표시하지 않는다. 검증: `src/main/git/dirty-poller.test.ts` 7건, `e2e/worktree-dirty.spec.ts` 2건(생성·커밋·삭제로 나타남·사라짐, git 아닌 폴더 없음), 전체 `npx playwright test` 159 pass / 1 skip / 0 fail, `npm test` 1056 pass.
+- 상세 미커밋 줄 없음(낮음): 보드 인스펙터의 워크트리 상세에는 미커밋 여부 줄이 없다. 이번 범위는 사이드바·보드 카드 표시뿐이다.
 - 강제 삭제 선택지(낮음): 이 대화상자의 삭제는 `--force` 를 쓰지 않아 미커밋 변경이 있으면 Orca 가 거부할 수 있다. 거부 뒤 강제로 지우는 선택지는 없다. Orca 의 실제 거부 문구·종료 코드는 재지 않았다(`git worktree remove` 의 거부와 `orca worktree rm --help` 의 `--force` 설명이 근거).
 - 무시 파일(낮음): `.gitignore` 로 무시된 파일은 미커밋으로 세지 않는다. 지우면 사라지지만 경고하지 않는다.
 - 천장 경로 표기(낮음, 추정): `GIT_CEILING_DIRECTORIES` 에 넘기는 부모 경로는 realpath 가 아니다. 정션·짧은 이름·드라이브 문자 대소문자 차이로 git 이 천장을 다른 경로로 보면 빈 `.git` 폴더에서 위쪽 저장소를 읽는 틈이 다시 열릴 수 있다. 재현하지 않았다.
