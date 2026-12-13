@@ -134,14 +134,14 @@ test('새 세션: 읽는 중에는 시작을 막지 않고 상태 자리는 그�
     await expect(status).toHaveAttribute('role', 'status')
     await expect(select).toHaveAttribute('aria-describedby', 'dlg-s-models-status dlg-s-models-error')
     await expect(select).toHaveAccessibleDescription(LOADING_TEXT)
-    expect(await selectorOptions(page, select)).toEqual([DEFAULT_LABEL])
+    await expect.poll(() => selectorOptions(page, select)).toEqual([DEFAULT_LABEL])
     await expect(start).toBeEnabled()
     const statusNode = await status.elementHandle()
     if (statusNode === null) throw new Error('상태 자리가 없다')
 
     // 표가 오면 같은 상태 자리의 문구만 비고(자리는 남는다) 목록이 같아진다(`:free` 접미사 유지). 고르지 않았으니 값은 ''(pi 기본값).
     release()
-    expect(await selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
+    await expect.poll(() => selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
     await expect(status).toHaveText('')
     await expect(status).toHaveCount(1)
     expect(await isAttached(statusNode)).toBe(true)
@@ -199,7 +199,7 @@ test('pi 를 찾지 못하면 두 대화상자 모두 실패 사유를 알리고
     await expect(alert).toHaveAttribute('id', 'dlg-s-models-error')
     await expect(page.locator('#dlg-s-models-status')).toHaveText('')
     await expect(page.locator('#dlg-s-model')).toHaveAccessibleDescription(FAILED_TEXT)
-    expect(await selectorOptions(page, page.locator('#dlg-s-model'))).toEqual([DEFAULT_LABEL])
+    await expect.poll(() => selectorOptions(page, page.locator('#dlg-s-model'))).toEqual([DEFAULT_LABEL])
     await expect(page.locator('#dlg-s-model')).toHaveText(DEFAULT_LABEL)
     await expect(page.locator('#dialog').getByRole('button', { name: '시작', exact: true })).toBeEnabled()
     await page.locator('#dialog').getByRole('button', { name: '취소', exact: true }).click()
@@ -224,14 +224,14 @@ test('새 세션: 기본값으로 시작하면 요청 모델은 null 이고, 목
     await recordRequests(app)
     await openSessionDialog(page)
     const select = page.locator('#dlg-s-model')
-    expect(await selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
+    await expect.poll(() => selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
 
     await page.locator('#dialog').getByRole('button', { name: '시작', exact: true }).click()
     await expect(page.locator('#dialog')).toHaveCount(0)
     expect(await sentRequests(app, 'pi:start')).toMatchObject([{ groupId: 'g1', model: null }])
 
     await openSessionDialog(page)
-    expect(await selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
+    await expect.poll(() => selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
     await chooseOption(select, IDS[1] ?? '')
     await page.locator('#dialog').getByRole('button', { name: '시작', exact: true }).click()
     await expect(page.locator('#dialog')).toHaveCount(0)
@@ -280,7 +280,7 @@ test('새 세션: 목록에서 고른 모델이 진짜 pi:start 처리기를 지
   await withModelApp('ready', async ({ page, fx }) => {
     await openSessionDialog(page)
     const select = page.locator('#dlg-s-model')
-    expect(await selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
+    await expect.poll(() => selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
     await chooseOption(select, FREE_ID)
 
     await page.locator('#dialog').getByRole('button', { name: '시작', exact: true }).click()
@@ -311,7 +311,7 @@ test('앱이 시작할 때 목록을 한 번 미리 읽어 두어, 새 세션을
     await expect.poll(piCalls).toBe(1)
 
     await openSessionDialog(page)
-    expect(await selectorOptions(page, page.locator('#dlg-s-model'))).toEqual([DEFAULT_LABEL, ...IDS])
+    await expect.poll(() => selectorOptions(page, page.locator('#dlg-s-model'))).toEqual([DEFAULT_LABEL, ...IDS])
     await expect(page.locator('#dlg-s-models-status')).toHaveText('')
     // 대화상자는 같은 결과를 받았을 뿐 다시 읽지 않았다(메인이 첫 성공을 캐시한다).
     expect(piCalls()).toBe(1)

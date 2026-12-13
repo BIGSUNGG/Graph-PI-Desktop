@@ -72,18 +72,18 @@ test('설정에서 역할별 모델·사고 수준을 고르고 저장하면 다
   await expect(page.getByRole('combobox', { name: '지식 관리자 모델' })).toBeVisible()
   await expect(page.getByRole('combobox', { name: '감사자 모델' })).toBeVisible()
   await expect(page.locator('#dlg-models-loading')).toHaveText('모델 목록을 읽는 중입니다…')
-  expect(await selectorOptions(page, page.locator('#dlg-role-bot-model'))).toEqual(['pi 기본값'])
+  await expect.poll(() => selectorOptions(page, page.locator('#dlg-role-bot-model'))).toEqual(['pi 기본값'])
   await expect(dialog.getByText('비워 두면 pi 기본 모델을 씁니다. 변경은 새로 시작하는 세션부터 적용됩니다.')).toBeVisible()
 
   // 가짜 pi 가 표를 내면 로딩 문구가 사라지고 후보가 채워진다(`:free` 접미사 유지).
   await expect(page.locator('#dlg-models-loading')).toHaveCount(0, { timeout: 15_000 })
-  expect(await selectorOptions(page, page.locator('#dlg-role-bot-model'))).toEqual([
+  await expect.poll(() => selectorOptions(page, page.locator('#dlg-role-bot-model'))).toEqual([
     'pi 기본값',
     'anthropic/claude-haiku-5-5',
     'opencode-go/deepseek-v4.1-flash',
     'tokenharbor/deepseek-v4-flash:free',
   ])
-  expect(await selectorOptions(page, page.locator('#dlg-role-reviewer-thinking'))).toEqual([
+  await expect.poll(() => selectorOptions(page, page.locator('#dlg-role-reviewer-thinking'))).toEqual([
     '기본값',
     'off',
     'minimal',
@@ -154,9 +154,9 @@ test('모델 목록을 못 읽어도 저장한 값은 남고 실패 사유가 �
   await expect(page.locator('#dlg-models-loading')).toHaveCount(0)
 
   // 목록이 비어도 저장한 모델 값은 선택지에 남고, 다른 칸은 `pi 기본값` 하나뿐이다.
-  expect(await selectorOptions(page, page.locator('#dlg-role-bot-model'))).toEqual(['pi 기본값', 'saved/model:free'])
+  await expect.poll(() => selectorOptions(page, page.locator('#dlg-role-bot-model'))).toEqual(['pi 기본값', 'saved/model:free'])
   await expect(page.getByRole('combobox', { name: '봇 모델' })).toHaveText('saved/model:free')
-  expect(await selectorOptions(page, page.locator('#dlg-role-hub-model'))).toEqual(['pi 기본값'])
+  await expect.poll(() => selectorOptions(page, page.locator('#dlg-role-hub-model'))).toEqual(['pi 기본값'])
   await expect(page.getByRole('combobox', { name: '봇 사고 수준' })).toHaveText('high')
 
   // 바꾸지 않고 저장해도 저장한 값이 지워지지 않는다.
