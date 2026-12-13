@@ -94,6 +94,12 @@ export type RoomParticipant = {
 export type ProjectRepo = { path: string; orcaRepoId: string | null };
 
 /**
+ * 프로젝트 봇이 만든 질의자 하나. 세션 파일은 지우지 않고 이름과 터미널만 기록한다(그룹 `sessionNames`·`sessionTerminals` 와 같은 규칙).
+ * 방 이름은 `Bot/<이름>` 이다(질의자세션 2단계).
+ */
+export type ProjectQuerySession = { name: string; terminalId: string | null };
+
+/**
  * 프로젝트 레코드(`<dataDir>/projects.json`)이자 `AppStatus.projects` 의 항목이다.
  * 렌더러가 쓰지 않는 필드(`folderRepoId`·`botTerminalId`)도 그대로 싣는다 — 따로 투영하면 같은 모양을 두 번 관리하게 된다.
  */
@@ -110,6 +116,11 @@ export type Project = {
   repos: ProjectRepo[];
   botSessionId: string | null;
   botTerminalId: string | null;
+  /**
+   * 프로젝트 봇이 만든 질의자: 세션 id → 이름·터미널. 그룹 밖에서 돌아 방 이름이 `Bot/<이름>` 이다(질의자세션 2단계).
+   * 그룹 허브가 만든 질의자는 그룹 기록(`sessionRoles`·`sessionNames`)에 남는다.
+   */
+  querySessions: Record<string, ProjectQuerySession>;
   /** 삭제를 시작하면 켠다(결정 21). 켜져 있으면 봇·전달·실행기가 이 프로젝트를 건너뛴다. */
   deleting: { startedAt: string; lastError: string | null; branches?: DeletingBranch[] } | null;
   createdAt: string;
@@ -141,6 +152,8 @@ export type ProjectRestartBotRequest = { projectId: string };
 export type ProjectDeletePreview = {
   groups: number;
   worktrees: number;
+  /** 끝낼 질의자 수(프로젝트 봇이 만든 것 + 그룹 질의자, 질의자세션 2단계). */
+  queriers: number;
   /** 개수만으로는 "하나 지우고 하나 만든" 변화를 못 잡는다. 결정 21 의 비교(`samePreview`)가 id 를 비교하도록 싣는다. */
   groupIds: string[];
   worktreeIds: string[];

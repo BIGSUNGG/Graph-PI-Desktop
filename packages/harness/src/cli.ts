@@ -532,6 +532,8 @@ function blank(value: string | null): boolean {
 /** 프로젝트 범위(`--project`)에서 쓸 수 있는 명령. 나머지는 그룹 상태를 쓰므로 `--group` 이 필요하다(ADR-0013). */
 const PROJECT_SCOPE_COMMANDS: readonly CommandName[] = ['command', 'say', 'ask', 'show', 'wiki'];
 
+/** `command` 도 프로젝트 범위를 받지만 action 마다 다르다(ACTION_FLAGS). scopeFlagLines 는 명령 이름만 본다. */
+
 type Scope = { kind: 'group' | 'project'; id: string };
 
 /** 범위 플래그를 읽는다. 검증(scopeFlagLines)을 통과한 뒤에만 부른다 — 통과 못 했으면 사용법 오류(2)다. */
@@ -565,7 +567,8 @@ function scopeFlagLines(command: CommandName, args: Args): string[] | null {
  * 쓰지 않는 플래그를 조용히 버리지 않고 거부한다(오타·잘못된 action 조합이 상태에 남지 않게).
  */
 type ActionFlags = {
-  readonly scope: 'group' | 'project';
+  /** `both` 는 그룹·프로젝트 어느 쪽에서도 같은 action 을 쓴다(질의자, 결정 59). */
+  readonly scope: 'group' | 'project' | 'both';
   readonly required: readonly string[];
   readonly optional: readonly string[];
 };
@@ -577,8 +580,8 @@ const ACTION_FLAGS: Record<AgentCommandAction, ActionFlags> = {
   'rename-session': { scope: 'group', required: ['target'], optional: ['value'] },
   'create-group': { scope: 'project', required: ['value', 'preset', 'prompt'], optional: [] },
   'create-session': { scope: 'group', required: ['role', 'value', 'repo', 'prompt'], optional: ['target', 'item'] },
-  'create-query': { scope: 'group', required: ['value', 'prompt'], optional: [] },
-  'remove-query': { scope: 'group', required: ['target'], optional: [] },
+  'create-query': { scope: 'both', required: ['value', 'prompt'], optional: [] },
+  'remove-query': { scope: 'both', required: ['target'], optional: [] },
 };
 
 /** action 마다 달라지는 값 플래그. 이 밖의 플래그(--session·--id 등 공통)는 건드리지 않는다. */
@@ -594,7 +597,7 @@ function commandFlagLines(command: CommandName, args: Args): string[] | null {
     return ['create-session 으로 질의자를 만들 수 없습니다. create-query 를 쓰세요', helpLine(command)];
   }
   const scope = args.flags.has('project') ? 'project' : 'group';
-  if (rule.scope !== scope) {
+  if (rule.scope !== 'both' && rule.scope !== scope) {
     return [`${action} 는 --${rule.scope} 범위 명령입니다 (--${scope} 로는 쓸 수 없습니다)`, helpLine(command)];
   }
   for (const name of ACTION_VALUE_FLAGS) {

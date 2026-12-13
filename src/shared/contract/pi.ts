@@ -40,6 +40,11 @@ export type PiSession = {
   role?: SessionRole | null;
   filePath: string | null;
   pendingLaunch: boolean;
+  /**
+   * 프로젝트 봇이 만든 질의자(그룹 밖)면 그 프로젝트 id. 그룹 세션이면 없음.
+   * 이 세션들은 `groupId` 가 `''` 이다 — 실제 그룹 id 는 `g_` 로 시작해 겹치지 않는다.
+   */
+  projectId?: string | null;
 };
 
 export type PiMessageRole = 'user' | 'assistant' | 'tool' | 'compaction';

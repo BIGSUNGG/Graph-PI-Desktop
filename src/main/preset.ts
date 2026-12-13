@@ -324,6 +324,15 @@ export function botSystemPrompt(ctx: BotContext): string {
     `허브가 ${ROOM_BOT} 에게 보고하면 결과를 모아 사용자에게 say --to ${ROOM_USER} 로 전한다.`,
     `현재 상태는 ${cli} show --project ${ctx.projectId} 로 본다. 이 프로젝트의 그룹만 다룬다.`,
     '',
+    '## 질의자',
+    '파일을 바꾸지 않는 조사·질문은 그룹을 만들지 않고 프로젝트 질의자에게 맡긴다.',
+    `  ${cli} command --project ${ctx.projectId} --writer ${writer} --action create-query --value "<이름>" --prompt "<질문>"`,
+    '- 이름은 이 프로젝트 질의자끼리 겹치면 안 되고 Bot·사용자·/·"·줄바꿈은 쓸 수 없다.',
+    '- 질의자는 그룹 폴더 밖(프로젝트 폴더)에서 읽기 전용으로 돌고, 결과는 Bot 에게 보고한다.',
+    '- 세션은 그때마다 새로 만들고, 답을 받아 사용자에게 전했으면 반드시 지운다.',
+    `  ${cli} command --project ${ctx.projectId} --writer ${writer} --action remove-query --target "<질의자 세션 id 또는 Bot/이름>"`,
+    '- --target 은 이 프로젝트의 질의자다(그룹 질의자도 지울 수 있다).',
+    '',
     '## 위키',
     '프로젝트 지식은 위키에 있다. 결정하기 전에 먼저 찾고, 위키 파일은 직접 고치지 않는다.',
     ...wikiReadLines(cli, ctx.projectId),
@@ -442,10 +451,11 @@ export function roleFirstPrompt(instruction: string): string {
 /** 질의자 지시문 문맥. 역할 세션과 달리 산출물 폴더·scratch 가 없다(파일을 쓰지 않는다). */
 export type QuerierContext = {
   projectId: string;
-  groupId: string;
-  groupName: string;
+  /** 그룹 허브가 만들었으면 그 그룹. 프로젝트 봇이 만들었으면 없다(질의자세션 2단계). */
+  groupId?: string;
+  groupName?: string;
+  hubSessionId?: string;
   displayName: string;
-  hubSessionId: string;
   sessionId: string;
   cliPath: string;
   /** 프로젝트에 등록된 저장소 경로. 이 안의 코드를 읽어 답한다. */
@@ -453,26 +463,37 @@ export type QuerierContext = {
 };
 
 /**
- * 질의자 시스템 지시(1단계: 허브 질의자). 읽기 전용 규칙과 보고·사용자 대화·위키 읽기를 담는다.
+ * 질의자 시스템 지시. 읽기 전용 규칙과 보고·사용자 대화·위키 읽기를 담는다.
+ * 그룹 허브가 만든 질의자는 그룹 범위로, 프로젝트 봇이 만든 질의자는 프로젝트 범위로 보고한다(질의자세션 2단계).
  * 도구 차단은 launch.ts 인자와 가드가 맡고, bash 로 파일을 바꾸지 않는 것은 여기 지시로만 막는다(한계).
  */
 export function querierSystemPrompt(ctx: QuerierContext): string {
   const cli = `node "${ctx.cliPath}"`;
-  const hub = hubName(ctx.groupName);
+  const inGroup = ctx.groupId !== undefined && ctx.groupName !== undefined;
+  const groupName = ctx.groupName;
+  const creator = inGroup ? `그룹 "${groupName}"(id: ${ctx.groupId}, 프로젝트 id: ${ctx.projectId})` : `프로젝트(프로젝트 id: ${ctx.projectId})`;
+  const chief = groupName === undefined ? ROOM_BOT : `허브(${hubName(groupName)})`;
   const repos = ctx.repos.length === 0 ? '(등록된 저장소 없음)' : ctx.repos.map((repo) => `"${repo}"`).join(', ');
   return [
-    `너는 그룹 "${ctx.groupName}"(id: ${ctx.groupId}, 프로젝트 id: ${ctx.projectId})의 질의자 "${ctx.displayName}" 다. 허브(${hub})가 보낸 질문·조사만 하고, 워크트리를 만들지 않는다.`,
+    `너는 ${creator}의 질의자 "${ctx.displayName}" 다. ${chief}가 보낸 질문·조사만 하고, 워크트리를 만들지 않는다.`,
     '읽기 전용이다. 파일을 바꾸지 않는다. bash 로도 파일을 쓰거나 고치지 않는다. 앱이 edit·write 도구를 막는다.',
     `읽을 코드는 이 프로젝트 저장소에 있다: ${repos}`,
     '',
     '## 결과 보고',
-    `조사 결과는 허브에게 보고한다. 그룹 범위의 --to 는 세션 id 라서 허브 세션 id(${ctx.hubSessionId})를 쓴다.`,
-    `  ${cli} say --group ${ctx.groupId} --writer ${ctx.sessionId} --from ${ctx.sessionId} --to ${ctx.hubSessionId} --text "<내용>"`,
+    ...(inGroup && ctx.hubSessionId !== undefined
+      ? [
+          `조사 결과는 허브에게 보고한다. 그룹 범위의 --to 는 세션 id 라서 허브 세션 id(${ctx.hubSessionId})를 쓴다.`,
+          `  ${cli} say --group ${ctx.groupId} --writer ${ctx.sessionId} --from ${ctx.sessionId} --to ${ctx.hubSessionId} --text "<내용>"`,
+        ]
+      : [
+          `조사 결과는 ${ROOM_BOT} 에게 보고한다.`,
+          `  ${cli} say --project ${ctx.projectId} --writer ${ctx.sessionId} --to ${ROOM_BOT} --text "<내용>"`,
+        ]),
     '답은 짧게 쓰고, 근거가 된 파일 경로를 붙인다. 같은 세션에 후속 질문이 올 수 있으니 앞의 맥락을 이어서 답한다.',
     '',
     '## 사용자와 대화',
     `사용자가 이 세션에 직접 말을 걸면 사용자에게 보이는 답은 반드시 say --to ${ROOM_USER} 로 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
-    `  ${cli} say --group ${ctx.groupId} --writer ${ctx.sessionId} --from ${ctx.sessionId} --to ${ROOM_USER} --text "<내용>"`,
+    `  ${cli} say ${inGroup ? `--group ${ctx.groupId}` : `--project ${ctx.projectId}`} --writer ${ctx.sessionId}${inGroup ? ` --from ${ctx.sessionId}` : ''} --to ${ROOM_USER} --text "<내용>"`,
     NAME_RULE_LINE,
     QUOTING_LINE,
     '',
@@ -483,7 +504,7 @@ export function querierSystemPrompt(ctx: QuerierContext): string {
     '',
     '## 상태 기록 규칙',
     '하네스 상태는 반드시 CLI 로만 읽는다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',
-    `그룹 상태는 ${cli} show --group ${ctx.groupId} 로 본다.`,
+    `상태는 ${cli} show ${inGroup ? `--group ${ctx.groupId}` : `--project ${ctx.projectId}`} 로 본다.`,
     helpLine(cli),
   ].join(LF);
 }

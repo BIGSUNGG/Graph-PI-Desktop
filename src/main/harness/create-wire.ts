@@ -15,7 +15,14 @@ import { ensureFolderOnDisk, removeFolderIfEmptyOnDisk, repoIdOfPath, repoPathOf
 import type { GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import type { SettingsStore } from '../state/store.ts';
-import { executeCreateGroup, executeCreateQuery, executeCreateSession, executeRemoveQuery } from './create-commands.ts';
+import {
+  executeCreateGroup,
+  executeCreateProjectQuery,
+  executeCreateQuery,
+  executeCreateSession,
+  executeRemoveProjectQuery,
+  executeRemoveQuery,
+} from './create-commands.ts';
 import type { CreateCommandDeps, CreateExecDeps } from './create-commands.ts';
 
 export type CreateWireInput = {
@@ -40,6 +47,7 @@ async function resolveRepoId(orca: OrcaService, path: string): Promise<{ ok: tru
 export function createExecDeps(input: CreateWireInput): CreateExecDeps {
   const { projects, groups, settings, orca } = input;
   return {
+    projects,
     groups,
     ensureFolder: ensureFolderOnDisk,
     removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
@@ -83,5 +91,13 @@ export function createCommandDeps(input: CreateWireInput): CreateCommandDeps {
     createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
     createQuery: (group, project, plan) => executeCreateQuery(exec, group, project, plan),
     removeQuery: (group, target) => executeRemoveQuery(exec, group, target),
+    createProjectQuery: (project, plan) => executeCreateProjectQuery(exec, project, plan),
+    removeProjectQuery: (project, target) =>
+      executeRemoveProjectQuery(
+        exec,
+        project,
+        groups.list().filter((group) => group.projectId === project.id),
+        target,
+      ),
   };
 }

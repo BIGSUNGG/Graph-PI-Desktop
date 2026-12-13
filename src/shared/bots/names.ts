@@ -21,6 +21,7 @@ export const GROUP_NAME_DUPLICATE_MESSAGE = '이미 있는 그룹 이름입니�
 export const NAME_SLUG_EMPTY_MESSAGE = '폴더로 쓸 수 있는 문자를 포함하세요.';
 
 /** `"` 는 powershell.exe 5.1 이 인자에서 떨어뜨려 명령줄을 깨뜨린다(실측, 결정 20·검토 H5). 줄바꿈 등 제어 문자는 방 줄이 한 줄 형식이라 막는다. */
+// oxlint-disable-next-line no-control-regex -- 제어 문자를 의도적으로 막는다.
 const FORBIDDEN_CHARS = /["/\u0000-\u001f\u007f]/;
 
 /** Windows 예약 장치 이름(대소문자 무시). 폴더 이름으로 만들 수 없거나 장치로 해석된다(결정 29). */
@@ -52,6 +53,11 @@ export function hubName(groupName: string): string {
 
 export function sessionName(groupName: string, display: string): string {
   return `${toNameForm(groupName)}/${toNameForm(display)}`;
+}
+
+/** 프로젝트 봇이 만든 질의자의 방·세션 표시 이름. 그룹이 없어 `Bot/<이름>` 이다(질의자세션 2단계). */
+export function botSessionName(display: string): string {
+  return `${ROOM_BOT}/${toNameForm(display)}`;
 }
 
 /**

@@ -168,6 +168,8 @@ export type IpcRequests = {
   'orca:refresh': { req: void; res: OrcaSnapshot };
 
   'pi:sessions': { req: { groupId: string }; res: { sessions: PiSession[]; warnings: PiWarning[] } };
+  /** 프로젝트 폴더에서 도는 프로젝트 봇의 질의자(그룹 없음). */
+  'pi:project-sessions': { req: { projectId: string }; res: PiSession[] };
   'pi:messages': { req: { sessionId: string; limit: number }; res: { messages: PiMessage[]; warnings: PiWarning[] } };
   'pi:send': { req: { sessionId: string; text: string; mode?: SendMode }; res: SendResult };
   'pi:start': { req: StartSessionRequest; res: StartSessionResult };
@@ -227,6 +229,11 @@ export type PushEvent =
   | { type: 'status'; status: AppStatus }
   | { type: 'orca'; snapshot: OrcaSnapshot }
   | { type: 'sessions'; groupId: string; sessions: PiSession[]; warnings: PiWarning[] }
+  /**
+   * 프로젝트 봇이 만든 질의자 목록. 그룹 `sessions` 와 달리 프로젝트 하나만 담는다 — 3초 동기화가 프로젝트마다 한 번씩만 돈다.
+   * 렌더러는 `projectId` 로 저장하고, 프로젝트를 고를 때 `pi:project-sessions` 로 직접 읽는다.
+   */
+  | { type: 'project-sessions'; projectId: string; sessions: PiSession[] }
   /** `groupId` 는 스냅샷의 그룹이다. 렌더러는 선택된 그룹의 푸시만 적용한다(검토 H4). */
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   /** 프로젝트 방(상태·그룹 상태·세션)이 바뀌었다. 렌더러는 `bots:room` 을 다시 읽는다. */

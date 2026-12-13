@@ -5,7 +5,7 @@
  * 주입받아 순서와 실패 처리만 가진다(실제 연결은 `create-wire.ts`). 모든 실패는 throw 가 아니라 결과 객체다.
  */
 import { join } from 'node:path';
-import { hubName, nextDisplayName, sessionName, toNameForm, validateDisplayName, validateGroupName } from '../../shared/bots/names.ts';
+import { botSessionName, hubName, nextDisplayName, sessionName, toNameForm, validateDisplayName, validateGroupName } from '../../shared/bots/names.ts';
 import { SESSION_ROLE_LABELS, type Project, type ProjectRepo, type SessionRole } from '../../shared/contract/bots.ts';
 import { PRESET_KINDS } from '../../shared/contract/app.ts';
 import type { PresetKind } from '../../shared/contract/app.ts';
@@ -16,6 +16,7 @@ import type { OrcaRunResult } from '../orca/cli.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
 import { hubFirstPrompt, hubSystemPrompt, querierSystemPrompt, roleFirstPrompt, roleSystemPrompt } from '../preset.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
+import type { ProjectStore } from '../state/projects.ts';
 import { normalizeRepoPath, repoPathKey } from '../state/projects.ts';
 
 export const FIRST_PROMPT_REQUIRED_MESSAGE = '이 프리셋은 첫 프롬프트가 필요합니다.';
@@ -31,10 +32,12 @@ export const notOwnProjectMessage = (projectName: string): string => `자기 프
 export const PROMPT_REQUIRED_MESSAGE = '지시가 비어 있습니다.';
 export const NO_HUB_MESSAGE = '이 그룹에는 허브 세션이 없습니다.';
 export const NOT_PROJECT_GROUP_MESSAGE = '프로젝트에 속한 그룹이 아닙니다.';
+export const notProjectQuerierMessage = (target: string): string => `이 프로젝트의 질의자가 아닙니다: ${target}`;
+export const NO_BOT_SESSION_MESSAGE = '이 프로젝트에는 봇 세션이 없습니다.';
 
 const SESSION_ROLE_LIST: readonly Exclude<SessionRole, 'querier'>[] = ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'];
 
-export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId'>;
+export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId' | 'querySessions'>;
 export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId' | 'hubCwd' | 'sessionRoles' | 'sessionTerminals'>;
 
 // ── create-group ────────────────────────────────────────────────
@@ -316,11 +319,115 @@ function querierIdOf(group: Pick<GroupView, 'name' | 'sessionNames' | 'sessionRo
   return null;
 }
 
+// ── 프로젝트 질의자 ─────────────────────────────────────────────
+
+/**
+ * 프로젝트 봇이 만드는 질의자의 이름 판정(질의자세션 2단계). 그룹이 없으므로 이름은 프로젝트 `querySessions` 값과만 겹치면 된다.
+ * 이름 전체는 `Bot/<이름>` 이다(방·사이드바·인스펙터 공통).
+ */
+export function planCreateProjectQuery(
+  input: CreateQueryInput,
+  project: Pick<ProjectView, 'deleting' | 'botSessionId' | 'querySessions'>,
+): CreateQueryPlan {
+  if (project.deleting !== null) return { ok: false, error: PROJECT_DELETING_REASON };
+  if (project.botSessionId === null) return { ok: false, error: NO_BOT_SESSION_MESSAGE };
+  const base = (input.value ?? '').trim();
+  const nameError = validateDisplayName(base);
+  if (nameError !== null) return { ok: false, error: nameError };
+  const prompt = (input.prompt ?? '').trim();
+  if (prompt === '') return { ok: false, error: PROMPT_REQUIRED_MESSAGE };
+  const wanted = toNameForm(base).toLowerCase();
+  const clash = Object.values(project.querySessions).find((entry) => toNameForm(entry.name).toLowerCase() === wanted);
+  if (clash !== undefined) return { ok: false, error: queryExistsMessage(botSessionName(clash.name)) };
+  return { ok: true, displayName: base, sessionName: botSessionName(base), prompt };
+}
+
+/**
+ * 프로젝트 질의자 만들기 실행: 프로젝트 폴더에서 읽기 전용 세션을 띄우고 `querySessions` 에만 남긴다.
+ * 그룹·워크트리 기록을 쓰지 않으므로 워크트리 행·보드에 나타나지 않는다.
+ */
+export async function executeCreateProjectQuery(
+  deps: CreateExecDeps,
+  project: ProjectView,
+  plan: CreateQueryOk,
+): Promise<CreateOutcome> {
+  try {
+    if (!deps.isOpen(project.id, null)) return { ok: false, error: DELETING_RACE_MESSAGE };
+    const sessionId = deps.newSessionId();
+    const launched = await deps.launch({
+      role: 'querier',
+      cwd: project.folder,
+      title: plan.sessionName,
+      sessionId,
+      systemPrompt: (id) =>
+        querierSystemPrompt({
+          projectId: project.id,
+          displayName: plan.displayName,
+          sessionId: id,
+          cliPath: deps.cliPath(),
+          repos: project.repos.map((repo) => repo.path),
+        }),
+      firstPrompt: roleFirstPrompt(plan.prompt),
+    });
+    if (!launched.ok) return { ok: false, error: `질의자를 시작하지 못했습니다: ${launched.error}` };
+    if (!deps.isOpen(project.id, null)) {
+      await deps.closeTerminal(launched.result.terminalId).catch(() => undefined);
+      return { ok: false, error: DELETING_RACE_MESSAGE };
+    }
+    await deps.projects.setQuerySession(project.id, launched.result.sessionId, { name: plan.displayName, terminalId: launched.result.terminalId });
+    return { ok: true, result: `session=${launched.result.sessionId} name=${plan.sessionName}` };
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+}
+
+/**
+ * 프로젝트 범위 `remove-query`: 프로젝트 봇의 질의자(이름 `Bot/<이름>`) 또는 이 프로젝트 아무 그룹의 질의자를 지운다.
+ * 그룹 질의자는 그룹 기록과 터미널을 함께 정리한다(기존 규칙).
+ */
+export async function executeRemoveProjectQuery(
+  deps: CreateExecDeps,
+  project: Pick<ProjectView, 'id' | 'querySessions'>,
+  groups: readonly GroupView[],
+  target: string,
+): Promise<CreateOutcome> {
+  const match = projectQuerierOf(project, target);
+  if (match !== null) {
+    const closed = match.terminalId === null ? null : await deps.closeTerminal(match.terminalId).catch((error: unknown) => ({ ok: false as const, error: messageOf(error) }));
+    // 기록은 터미널을 닫지 못해도 지운다(질의자세션 2단계, 그룹 질의자와 같은 규칙).
+    await deps.projects.forgetQuerySession(project.id, match.sessionId);
+    if (closed === null) return { ok: true, result: '기록을 지웠습니다(기록된 터미널 없음)' };
+    return closed.ok ? { ok: true, result: '세션을 닫았습니다' } : { ok: true, result: `기록을 지웠습니다(터미널 닫기 실패: ${closed.error})` };
+  }
+  for (const group of groups) {
+    if (group.projectId !== project.id) continue;
+    if (querierIdOf(group, target) === null) continue;
+    return executeRemoveQuery(deps, group, target);
+  }
+  return { ok: false, error: notProjectQuerierMessage(target) };
+}
+
+function projectQuerierOf(
+  project: Pick<ProjectView, 'querySessions'>,
+  target: string,
+): { sessionId: string; terminalId: string | null } | null {
+  const wanted = target.trim();
+  if (wanted === '') return null;
+  const entry = project.querySessions[wanted];
+  if (entry !== undefined) return { sessionId: wanted, terminalId: entry.terminalId };
+  const lower = wanted.toLowerCase();
+  for (const [id, saved] of Object.entries(project.querySessions)) {
+    if (botSessionName(saved.name).toLowerCase() === lower) return { sessionId: id, terminalId: saved.terminalId };
+  }
+  return null;
+}
+
 // ── 실행 ────────────────────────────────────────────────────────
 
 export type CreateOutcome = { ok: true; result: string } | { ok: false; error: string };
 
 export type CreateExecDeps = {
+  projects: Pick<ProjectStore, 'setQuerySession' | 'forgetQuerySession'>;
   groups: Pick<
     GroupStore,
     | 'create'
@@ -605,6 +712,8 @@ export type CreateCommandDeps = {
   createSession(group: GroupView, project: ProjectView, plan: CreateSessionOk): Promise<CreateOutcome>;
   createQuery(group: GroupView, project: ProjectView, plan: CreateQueryOk): Promise<CreateOutcome>;
   removeQuery(group: GroupView, target: string): Promise<CreateOutcome>;
+  createProjectQuery(project: ProjectView, plan: CreateQueryOk): Promise<CreateOutcome>;
+  removeProjectQuery(project: ProjectView, target: string): Promise<CreateOutcome>;
 };
 
 type CommandScope = { group: GroupView | null; project: ProjectView | null };
@@ -647,13 +756,17 @@ export async function runCreateCommand(record: AgentCommandRecord, deps: CreateC
     return plan.ok ? deps.createSession(group, project, plan) : { ok: false, error: plan.error };
   }
   if (record.action === 'create-query') {
-    if (project === null || group === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    if (project === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    if (group === null) {
+      const plan = planCreateProjectQuery(createQueryInputOf(record), project);
+      return plan.ok ? deps.createProjectQuery(project, plan) : { ok: false, error: plan.error };
+    }
     const plan = planCreateQuery(createQueryInputOf(record), group, project, recordedSessionsOf(group));
     return plan.ok ? deps.createQuery(group, project, plan) : { ok: false, error: plan.error };
   }
   if (record.action === 'remove-query') {
-    if (project === null || group === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
-    return deps.removeQuery(group, record.target);
+    if (project === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    return group === null ? deps.removeProjectQuery(project, record.target) : deps.removeQuery(group, record.target);
   }
   return null;
 }

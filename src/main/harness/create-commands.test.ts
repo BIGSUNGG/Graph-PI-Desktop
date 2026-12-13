@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { hubName, sessionName } from '../../shared/bots/names.ts';
+import { DISPLAY_NAME_EMPTY_MESSAGE, hubName, sessionName } from '../../shared/bots/names.ts';
 import type { AgentCommandArgs, AgentCommandRecord, RouteRecord } from '../../shared/contract/harness.ts';
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
@@ -15,6 +15,7 @@ import type { CommandDeps } from './commands.ts';
 import {
   DELETING_RACE_MESSAGE,
   FIRST_PROMPT_REQUIRED_MESSAGE,
+  NO_BOT_SESSION_MESSAGE,
   NO_HUB_MESSAGE,
   NOT_PROJECT_GROUP_MESSAGE,
   PROJECT_DELETING_REASON,
@@ -28,6 +29,7 @@ import {
   notOwnProjectMessage,
   notQuerierMessage,
   planCreateGroup,
+  planCreateProjectQuery,
   planCreateQuery,
   planCreateSession,
   presetInvalidMessage,
@@ -62,6 +64,7 @@ const PROJECT: ProjectView = {
   ],
   deleting: null,
   botSessionId: 'bot-1',
+  querySessions: {},
 };
 
 const GROUP: GroupView = {
@@ -280,6 +283,10 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
   const ok = <T>(result: T): OrcaRunResult<T> => ({ ok: true, result });
   const deps: CreateExecDeps = {
     groups: store,
+    projects: {
+      setQuerySession: async () => undefined,
+      forgetQuerySession: async () => undefined,
+    },
     async ensureFolder() {
       log.push('ensureFolder');
       return { existed: false };
@@ -740,6 +747,14 @@ function wired(): Wired {
       created.push(`remove-query:${group.id}:${target}`);
       return { ok: true, result: '세션을 닫았습니다' };
     },
+    async createProjectQuery(project, plan) {
+      created.push(`project-query:${project.id}:${plan.displayName}`);
+      return { ok: true, result: `session=q name=${plan.sessionName}` };
+    },
+    async removeProjectQuery(project, target) {
+      created.push(`remove-project-query:${project.id}:${target}`);
+      return { ok: true, result: '세션을 닫았습니다' };
+    },
   };
   const legacy: CommandDeps = {
     removeWorktree: async () => ({ ok: true, result: undefined }),
@@ -784,6 +799,32 @@ test('runCommands: 다른 프로젝트의 봇은 이 프로젝트에 그룹을 �
   assert.deepEqual(w.created, []);
   assert.equal(w.appended[0]?.result, notOwnProjectMessage('Nimbus'));
   assert.equal(w.appended[1]?.result, notOwnGroupMessage('Login'));
+});
+
+test('runCommands: 프로젝트 봇의 create-query 는 그룹 없이 프로젝트 질의자를 만들고 remove-query 는 지운다(질의자세션 2단계)', async () => {
+  const w = wired();
+  await w.run([
+    command({ id: 'q', projectId: 'p1', action: 'create-query', value: '의존성조사', args: { prompt: '의존성을 조사한다' } }),
+    command({ id: 'r', projectId: 'p1', action: 'remove-query', target: 'Bot/의존성조사' }),
+  ]);
+  assert.deepEqual(w.created, ['project-query:p1:의존성조사', 'remove-project-query:p1:Bot/의존성조사']);
+  assert.deepEqual(w.appended.map((record) => record.status), ['done', 'done']);
+});
+
+test('runCommands: 다른 프로젝트 봇은 이 프로젝트에 질의자를 만들 수 없다(M4)', async () => {
+  const w = wired();
+  await w.run([command({ projectId: 'p1', action: 'create-query', fromSessionId: 'bot-2', writer: 'bot-2', value: '조사', args: { prompt: 'x' } })]);
+  assert.deepEqual(w.created, []);
+  assert.equal(w.appended[0]?.result, notOwnProjectMessage('Nimbus'));
+});
+
+test('planCreateProjectQuery: 이름·질문·중복·봇 없음을 차례대로 검사한다', () => {
+  assert.deepEqual(planCreateProjectQuery({ value: '', prompt: 'x' }, PROJECT), { ok: false, error: DISPLAY_NAME_EMPTY_MESSAGE });
+  assert.deepEqual(planCreateProjectQuery({ value: '조사', prompt: ' ' }, PROJECT), { ok: false, error: PROMPT_REQUIRED_MESSAGE });
+  const dup = { ...PROJECT, querySessions: { 'q-1': { name: '조사', terminalId: null } } };
+  assert.deepEqual(planCreateProjectQuery({ value: '조사', prompt: 'x' }, dup), { ok: false, error: queryExistsMessage('Bot/조사') });
+  assert.deepEqual(planCreateProjectQuery({ value: '조사', prompt: 'x' }, { ...PROJECT, botSessionId: null }), { ok: false, error: NO_BOT_SESSION_MESSAGE });
+  assert.deepEqual(planCreateProjectQuery({ value: '조사', prompt: 'x' }, PROJECT), { ok: true, displayName: '조사', sessionName: 'Bot/조사', prompt: 'x' });
 });
 
 test('runCommands: 삭제 중인 프로젝트·없는 프로젝트의 명령은 실행하지 않는다(H6)', async () => {
