@@ -17,7 +17,11 @@ for (const v of ['bots', 'board', 'chat', 'orch', 'history']) {
   if (!html.includes('data-view="' + v + '"')) errs.push('missing nav ' + v);
 }
 if (!/window\.MOCK/.test(fs.readFileSync('mock/mock-data.js', 'utf8'))) errs.push('MOCK not exported');
-if (!M.sessions.every((s) => (s.wt == null ? hubIds.has(s.id) : M.worktrees.some((w) => w.id === s.wt)))) errs.push('session wt orphan');
+if (!M.sessions.every((s) => (s.wt == null ? hubIds.has(s.id) || !!s.querier : M.worktrees.some((w) => w.id === s.wt)))) errs.push('session wt orphan');
+// 질의자: 워크트리 없는 세션이고 만든 쪽이 bot(프로젝트 폴더) 이거나 hub(그룹 폴더)다. 루트 세션이다.
+if (!M.sessions.every((s) => !s.querier || (s.wt == null && !hubIds.has(s.id) && (s.querier === 'bot' || s.querier === 'hub')))) errs.push('querier invalid: worktree-free root made by bot or hub');
+if (!M.sessions.every((s) => !s.querier || s.parent == null)) errs.push('querier must be a root session');
+if (!M.sessions.some((s) => s.querier === 'bot') || !M.sessions.some((s) => s.querier === 'hub')) errs.push('need bot and hub querier examples');
 if (!M.sessions.some((s) => (M.messages[s.id] || []).some((m) => m.role === 'tool'))) errs.push('no tool messages');
 if ((M.messages['s-onb-hub'] || []).filter((m) => m.think).length < 1) errs.push('s-onb-hub think missing');
 if (!M.tasks.every((t) => M.runs.some((r) => r.id === t.run))) errs.push('task run orphan');
@@ -42,14 +46,26 @@ else {
   const maxToolW = colW - 42;
   if (32 + maxToolW > colW - 10) errs.push('tool chip overflows column: ' + (32 + maxToolW) + ' > ' + (colW - 10));
   if (head + 4 + rowH < 40) errs.push('card header too short for one row');
+  // 질의자 열: 허브 오른쪽에 붙는 좌은 열. 워크트리 열보다 좌고 허브 전용 보드(900x480)를 넘지 않는다.
+  const Qm = (html.match(/var Q = \{ w: (\d+), head: (\d+), cardH: (\d+), rowGap: (\d+), gap: (\d+) \}/) || []).slice(1).map(Number);
+  if (Qm.length !== 5) errs.push('Q const missing (querier column geometry)');
+  else {
+    const [qw, qhead, qcard, qgap, qgutter] = Qm;
+    if (qw >= colW) errs.push('querier column must be narrower than a worktree column');
+    if (qgutter > G[2]) errs.push('querier gutter must not exceed the column gap');
+    if (G[0] * 2 + 320 + qgutter + qw > 900) errs.push('querier column overflows the hub-only board');
+    if (qhead + 3 * (qcard + qgap) + G[0] > 480) errs.push('querier column overflows the hub-only board height');
+    if (!/x: G\.pad \+ boardHubW\(totalW, n\) \+ Q\.gap/.test(js)) errs.push('querier column must sit right of the hub card');
+    if (!js.includes('totalW - G.pad * 2 - (n ? Q.w + Q.gap : 0)')) errs.push('hub card width must give up the querier column');
+  }
 }
 if (!Array.isArray(M.groups) || M.groups.length !== 6) errs.push('groups !== 6');
 if (M.worktrees.length !== 22) errs.push('worktrees !== 22');
-if (M.sessions.length !== 35) errs.push('sessions !== 35');
+if (M.sessions.length !== 38) errs.push('sessions !== 38');
 if (M.tasks.length < 15) errs.push('tasks < 15');
 if (M.workers.length < 8) errs.push('workers < 8');
 if (M.gates.length < 6) errs.push('gates < 6');
-if (!M.sessions.every((s) => s.group && M.groups.some((g) => g.id === s.group) && (s.wt == null ? hubIds.has(s.id) : M.worktrees.some((w) => w.id === s.wt && w.group === s.group)))) errs.push('session group mismatch');
+if (!M.sessions.every((s) => s.group && M.groups.some((g) => g.id === s.group) && (s.wt == null ? hubIds.has(s.id) || !!s.querier : M.worktrees.some((w) => w.id === s.wt && w.group === s.group)))) errs.push('session group mismatch');
 for (const g of M.groups) {
   const h = g.hubSessionId ? M.sessions.filter((s) => s.id === g.hubSessionId)[0] : null;
   if (!h || h.removed) errs.push('group hub orphan: ' + g.id);
@@ -166,7 +182,7 @@ for (const id of ['view-bots', 'n-bots', 'bots-log', 'bots-composer', 'bots-inpu
 for (const f of ['function renderBots', 'function projectCreateDialog', 'function projectEditDialog', 'function projectDeleteDialog', 'function settingsDialog', 'function parseRoomInput', 'id="dlg-pname"', 'id="dlg-prepo"', 'id="dlg-pdel-name"', 'id="dlg-role-', '프로젝트 없음', '이 삭제는 되돌릴 수 없습니다', '병합되지 않은 브랜치', '비워 두면 pi 기본 모델을 씁니다', '받는 이름을 찾을 수 없습니다', 'from: "user", to: r.key']) if (!js.includes(f)) errs.push('missing bots hook ' + f);
 if (!Array.isArray(M.projects) || M.projects.length < 2) errs.push('projects missing');
 const roleKeys = Object.keys(M.roleLabels || {});
-if (roleKeys.join() !== 'bot,hub,planner,implementer,reviewer') errs.push('role slots must be bot,hub,planner,implementer,reviewer');
+if (roleKeys.join() !== 'bot,hub,planner,implementer,reviewer,querier') errs.push('role slots must be bot,hub,planner,implementer,reviewer,querier');
 if (roleKeys.some((r) => !M.roleModels || !M.roleModels[r] || !('model' in M.roleModels[r]) || !('thinking' in M.roleModels[r]))) errs.push('roleModels slot missing');
 if (!M.projects.every((p) => p.repos.length >= 1 && p.repos.every((r) => REPOS.includes(r)))) errs.push('project repo invalid');
 if (!M.groups.every((g) => M.projects.some((p) => p.id === g.project))) errs.push('every group must belong to an existing project (ADR-0014)');
@@ -202,14 +218,40 @@ if (!M.botQuestions.every((q) => q.project && M.projects.some((p) => p.id === q.
 // 설계 검토 반영(03b): 방 합성 줄(H1), 삭제 재확인(결정 21), 삭제 실패 상태(M7), 슬러그 충돌(B3)
 for (const pid of Object.keys(M.room)) for (const e of M.room[pid]) {
   if (!e.via) continue;
-  // command 레코드의 --prompt 에서 만든 줄만 via 를 가진다: create-group 은 봇→허브, create-session 은 허브→세션.
+  // command 레코드의 --prompt 에서 만든 줄만 via 를 가진다: create-group 은 봇→허브, create-session 은 허브→세션, create/close-querier 는 봇→질의자.
   if (e.via === 'create-group' && !(e.from === 'bot' && /-hub$/.test(e.to))) errs.push('room via create-group must be bot -> hub: ' + e.at);
   else if (e.via === 'create-session' && !(/-hub$/.test(e.from) && !/-hub$/.test(e.to) && e.to !== 'user' && e.to !== 'bot')) errs.push('room via create-session must be hub -> session: ' + e.at);
-  else if (e.via !== 'create-group' && e.via !== 'create-session') errs.push('room via unknown action: ' + e.via);
+  else if (e.via === 'create-querier' && !(e.from === 'bot' && M.sessions.some((s) => s.id === e.to && s.querier === 'bot'))) errs.push('room via create-querier must be bot -> bot querier: ' + e.at);
+  else if (e.via === 'close-querier' && !(e.from === 'bot' && M.sessions.some((s) => s.id === e.to && s.querier === 'bot'))) errs.push('room via close-querier must be bot -> bot querier: ' + e.at);
+  else if (['create-group', 'create-session', 'create-querier', 'close-querier'].indexOf(e.via) < 0) errs.push('room via unknown action: ' + e.via);
   if (e.msg || e.q) errs.push('room via entry must be a plain line: ' + e.at);
 }
 if (!M.room[M.projects[0].id].some((e) => e.via === 'create-group')) errs.push('room: no create-group prompt line');
 if (!M.room[M.projects[0].id].some((e) => e.via === 'create-session')) errs.push('room: no create-session prompt line');
+if (!M.room[M.projects[0].id].some((e) => e.via === 'create-querier')) errs.push('room: no create-querier prompt line');
+if (!M.room[M.projects[0].id].some((e) => e.via === 'close-querier')) errs.push('room: no close-querier line');
+if (!M.room[M.projects[0].id].some((e) => e.from === 's-q-dep' && e.to === 'bot')) errs.push('room: querier answer line missing');
+// 질의자 UI 훅: 이름은 <그룹>/<이름>, 사이드바·보드·방·채팅·인스펙터에 나오고 대화는 일반 세션과 같다.
+for (const f of ['function querierName', 'function groupQueriers', 'function projectQueriers', 'function querierFolder', 'function querierBundleHTML', 'function querierRowHTML', 'function boardQuerierSvg', 'function boardQuerierCol', '질의 (워크트리 없음)', 's.querier ? querierName(s) : s.title', 'x.querier ? querierName(x) : x.title', 'kind: "질의자"', 'data-qb', "s.querier ? '<p class=\"insp-note\">", 'if (!s || s.querier || s.state === "running"', 'if (qCol) maxBottom = Math.max(maxBottom, qCol.y + qCol.h);']) {
+  if (js.indexOf(f) < 0) errs.push('missing querier hook ' + f);
+}
+// 사이드바 번들: 프로젝트 행 아래 `질의`, 그룹 안 `질의 (워크트리 없음)` 은 워크트리 행보다 앞이다.
+if (!js.includes('querierBundleHTML("p:" + p.id, "질의"')) errs.push('sidebar project bundle must be labelled 질의');
+if (!/querierBundleHTML\("g:" \+ g\.id, "질의 \(워크트리 없음\)"/.test(js)) errs.push('group bundle must be labelled 질의 (워크트리 없음)');
+if (!/'<div class="grp-body">' \+ qhtml \+ body/.test(js)) errs.push('group querier bundle must sit before the worktree rows');
+// 방(@ 목록)의 참가자에는 질의자가 들어간다. 데이터로 이름이 Bot/의존성조사 가 되는지 확인한다.
+if (!/function roomParticipants[\s\S]{0,900}?projectQueriers\(pid\)/.test(js)) errs.push('room participants must include project queriers');
+if (!/function roomParticipants[\s\S]{0,1400}?groupQueriers\(g\.id\)/.test(js)) errs.push('room participants must include hub queriers');
+{
+  const dep = M.sessions.find((s) => s.id === 's-q-dep');
+  if (!dep || dep.querier !== 'bot' || dep.title !== '의존성조사') errs.push('Bot/의존성조사 seed missing (room @ menu item)');
+  const api = M.sessions.find((s) => s.id === 's-q-api');
+  const apiGroup = api && M.groups.find((g) => g.id === api.group);
+  if (!api || api.querier !== 'hub' || !apiGroup) errs.push('hub querier seed missing (room @ menu item)');
+  else if (!js.includes('(s.querier === "bot" ? "Bot" : (g ? g.name : s.group)) + "/" + s.title')) errs.push('querier name must be Bot/<이름> or <그룹>/<이름>');
+}
+// 설정 역할표: 질의자 행은 다른 역할과 같은 select 두 개를 쓴다.
+if (!js.includes('Object.keys(M.roleLabels).map(function (r)')) errs.push('settings role rows must come from roleLabels (querier row)');
 if (!M.room[M.projects[0].id].some((e) => !e.via && e.from === 'user' && e.to === 'bot')) errs.push('room: say-origin line without via missing');
 for (const f of ['data-via=', 'function projectDeleteDialog', 'id="dlg-pdel-changed"', 'role="alert" id="dlg-pdel-changed"', 'id="dlg-pdel-recheck"', 'id="dlg-pdemo-changed"', '삭제를 누르면 봇·허브·세션을 먼저 멈추고 목록을 다시 확인합니다.', '삭제 대상이 바뀌었습니다. 새 목록을 확인하고 이름을 다시 입력하세요.', 'sig(again) !== sig(shown)', '삭제 실패 · 다시 시도', 'data-proj-retry', 'id="dlg-pdel-last"', '프로젝트를 삭제하는 중입니다.']) {
   if (!(html + js).includes(f)) errs.push('missing design-review hook: ' + f);

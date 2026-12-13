@@ -114,6 +114,20 @@
   .wt-sess-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .wt-sess-time{flex:0 0 auto;font-size:9.5px;color:var(--dim);font-variant-numeric:tabular-nums}
   .wt-sess-empty{padding:4px 0 6px 15px;font-size:10px;color:var(--dim)}
+  /* 질의자 묶음: 워크트리 행과 같은 모양의 접히는 머리 + 세션 행 */
+  .q-bundle{display:block}
+  .q-head{
+    display:flex;align-items:center;gap:6px;width:100%;height:26px;padding:0 6px;border:0;border-radius:7px;
+    background:transparent;color:var(--muted);font-size:10.5px;text-align:left;cursor:pointer;
+  }
+  .q-head:hover{background:var(--sidebar-accent);color:var(--text)}
+  .q-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .q-head b{flex:0 0 auto;font-size:10px;font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums}
+  .q-bundle .chev{flex:0 0 auto;font-size:9px;line-height:1;color:var(--dim)}
+  .q-bundle.is-closed .chev{transform:rotate(-90deg)}
+  .q-bundle.is-closed .q-body{display:none}
+  .q-body{margin:0 0 4px 13px;border-left:1px solid var(--line)}
+  .q-row .q-badge{flex:0 0 auto;padding:0 4px;border:1px solid rgb(255 255 255 / .14);border-radius:6px;color:var(--muted);font-size:8.5px;line-height:13px}
   .sess-guide{flex:0 0 auto;font-family:var(--mono);font-size:9px;line-height:1;color:rgb(240 240 240 / .28);white-space:pre}
   .audit-badge{flex:0 0 auto;padding:0 3px;border:1px solid rgb(192 132 252 / .45);border-radius:3px;background:rgb(192 132 252 / .1);color:#d8b4fe;font-size:7.5px;font-weight:600;letter-spacing:.04em;line-height:12px}
   .sess-parent-mark{flex:0 0 auto;color:#c4b5fd;font-size:9px;cursor:help}
@@ -337,6 +351,7 @@
   .goal-field-error{font-size:10px;color:#ffb3b4;margin-top:-4px}
   .insp-lineage{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
   .insp-lineage h3{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--muted)}
+  .insp-note{margin:12px 0 0;font-size:10.5px;line-height:1.5;color:var(--dim)}
   .lin-parent{margin-bottom:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--dim)}
   .lin-parent b{color:var(--muted);font-weight:500}
   .lin-row{display:flex;align-items:center;gap:5px;min-height:20px;font-size:10.5px;color:var(--muted)}
@@ -833,7 +848,7 @@
   var state = {
     view: "board", selected: { type: null, id: null }, chat: (M.sessions[0] || {}).id || null,
     group: (M.groups.filter(function (g) { return "#" + g.id === location.hash; })[0] || M.groups[0] || {}).id || null,
-    closed: {}, histOpen: {}, orca: true, harnessMissing: location.hash === "#harness-missing", dismissed: {}, loose: looseFromHash(),
+    closed: {}, closedQ: {}, histOpen: {}, orca: true, harnessMissing: location.hash === "#harness-missing", dismissed: {}, loose: looseFromHash(),
     run: M.runs[0].id, worker: M.workers[0].id, query: "", range: "30", results: null, indexed: 0,
     zoom: 1, vx: 0, vy: 0, boardW: 0, boardH: 0, nodePts: [], pan: null, dragMoved: false, _lastGroup: null, views: {},
     inspChatH: 280, askSel: {},
@@ -860,6 +875,20 @@
     var ids = {};
     groupWts(gid).forEach(function (w) { ids[w.id] = 1; });
     return activeSessions().filter(function (s) { return ids[s.wt]; });
+  }
+  // 질의자: 워크트리 없이 묶음으로 보이는 읽기 전용 pi 세션. 봇이 만든 쪽은 Bot/<이름>, 허브가 만든 쪽은 <그룹>/<이름> 이다.
+  function querierName(s) { var g = byId(M.groups, s.group); return (s.querier === "bot" ? "Bot" : (g ? g.name : s.group)) + "/" + s.title; }
+  function projectQueriers(pid) {
+    var gids = {};
+    projectGroups(pid).forEach(function (g) { gids[g.id] = 1; });
+    return activeSessions().filter(function (s) { return s.querier === "bot" && gids[s.group]; }).sort(byStarted);
+  }
+  function groupQueriers(gid) {
+    return activeSessions().filter(function (s) { return s.querier === "hub" && s.group === gid; }).sort(byStarted);
+  }
+  function querierFolder(s) {
+    var g = byId(M.groups, s.group);
+    return s.querier === "bot" ? ((projectOf(g.project) || {}).folder || "") : (g ? g.hubCwd : "");
   }
   function sessionRoot(wid) {
     var list = activeSessions().filter(function (s) { return s.wt === wid; });
@@ -1221,11 +1250,27 @@
   function pendingBadge(n) {
     return n > 0 ? '<span class="grp-q" data-question-count="' + n + '" title="답을 기다리는 질문 ' + n + '건">질문 ' + n + "</span>" : "";
   }
+  // 질의자 행: 워크트리 세션 행과 같은 모양(상태 점·이름·시각)에 질의자 배지만 붙인다.
+  function querierRowHTML(s, selSess) {
+    return '<button class="wt-sess-row q-row' + (selSess && selSess.id === s.id ? " is-sel" : "") + '" data-sess="' + s.id + '">'
+      + '<span class="d ' + s.state + '"></span>'
+      + '<span class="wt-sess-name">' + esc(querierName(s)) + "</span>"
+      + '<span class="q-badge">질의자</span>'
+      + '<span class="wt-sess-time">' + esc(s.last) + "</span></button>";
+  }
+  function querierBundleHTML(key, label, qs, closed, selSess) {
+    return '<div class="q-bundle' + (closed ? " is-closed" : "") + '">'
+      + '<button class="q-head" data-qb="' + key + '" aria-expanded="' + (closed ? "false" : "true") + '">'
+      + '<span class="chev">▾</span><span class="q-name">' + esc(label) + "</span><b>" + qs.length + "</b></button>"
+      + '<div class="q-body">' + qs.map(function (s) { return querierRowHTML(s, selSess); }).join("") + "</div></div>";
+  }
 
   function renderSidebar() {
     var selSess = state.selected.type === "session" ? byId(M.sessions, state.selected.id) : null;
     function groupHTML(g) {
       var wts = groupWts(g.id), closed = !!state.closed[g.id];
+      var qs = groupQueriers(g.id);
+      var qhtml = qs.length ? querierBundleHTML("g:" + g.id, "질의 (워크트리 없음)", qs, !!state.closedQ["g:" + g.id], selSess) : "";
       var body = wts.map(function (w) {
         var ss = activeSessions().filter(function (s) { return s.wt === w.id; });
         var st = ss.filter(function (s) { return s.state === "running"; }).length ? "running"
@@ -1260,7 +1305,7 @@
         + pendingBadge(groupPending(g.id))
         + '<span class="grp-more" data-grp-edit="' + g.id + '" title="그룹 편집">⋯</span>'
         + "<b>" + wts.length + "</b></button>"
-        + '<div class="grp-body">' + body + "</div></div>";
+        + '<div class="grp-body">' + qhtml + body + "</div></div>";
     }
     // 선택한 그룹이 바뀌었을 때만 그 그룹의 프로젝트를 선택한다.
     if (state.syncedGroup !== state.group) {
@@ -1271,6 +1316,7 @@
     }
     var rows = M.projects.map(function (p) {
       var gs = projectGroups(p.id);
+      var qs = projectQueriers(p.id);
       return '<div class="proj' + (state.project === p.id ? " is-active" : "") + '">'
         + '<button class="proj-head" data-proj="' + p.id + '"><span class="proj-name">' + esc(p.name) + "</span>"
         + (p.deleting ? '<span class="proj-flag" title="삭제 실패">!</span>' : p.bot === "failed" ? '<span class="proj-flag" title="봇 시작 실패">!</span>' : "")
@@ -1278,6 +1324,7 @@
         + '<span class="grp-more" data-proj-edit="' + p.id + '" title="프로젝트 편집" aria-label="' + esc(p.name) + ' 편집">⋯</span>'
         + "<b>" + gs.length + "</b></button>"
         + '<div class="proj-body">' + (p.deleting ? '<button type="button" class="proj-retry" data-proj-retry="' + p.id + '" title="' + esc(p.deleting.lastError) + '">삭제 실패 · 다시 시도</button>' : "")
+        + (qs.length ? querierBundleHTML("p:" + p.id, "질의", qs, !!state.closedQ["p:" + p.id], selSess) : "")
         + (gs.length ? gs.map(groupHTML).join("") : '<div class="wt-sess-empty">그룹 없음</div>') + "</div></div>";
     }).join("");
     if (!rows) rows = '<div class="wt-sess-empty">프로젝트가 없습니다</div>';
@@ -1329,6 +1376,13 @@
       b.onclick = function (e) {
         e.stopPropagation();
         groupEditDialog(b.getAttribute("data-grp-edit"));
+      };
+    });
+    [].forEach.call($("wt-list").querySelectorAll("[data-qb]"), function (b) {
+      b.onclick = function () {
+        var key = b.getAttribute("data-qb");
+        state.closedQ[key] = !state.closedQ[key];
+        renderSidebar();
       };
     });
     [].forEach.call($("wt-list").querySelectorAll("[data-wt]"), function (b) {
@@ -1513,6 +1567,30 @@
     return cols;
   }
 
+  // 질의자 열: 허브 카드 옆(오른쪽)에 붙는 작은 세션 열이다. 워크트리 없음 묶음의 보드 값이다.
+  var Q = { w: 132, head: 22, cardH: 30, rowGap: 6, gap: 10 };
+  function boardHubW(totalW, n) { return totalW - G.pad * 2 - (n ? Q.w + Q.gap : 0); }
+  function boardQuerierCol(totalW, n) { return n ? { x: G.pad + boardHubW(totalW, n) + Q.gap, y: G.pad, w: Q.w, h: Q.head + n * (Q.cardH + Q.rowGap) } : null; }
+  function boardQuerierSvg(col, qs, selId) {
+    var out = ['<g class="wt-col q-col">',
+      '<rect class="wt-card" x="' + col.x + '" y="' + col.y + '" width="' + col.w + '" height="' + col.h + '" rx="10" fill="#171717" stroke="#ffffff12"/>',
+      '<text x="' + (col.x + 10) + '" y="' + (col.y + 15) + '" fill="#737373" font-size="9">질의 (워크트리 없음)</text>'];
+    qs.forEach(function (s, i) {
+      var y = col.y + Q.head + i * (Q.cardH + Q.rowGap);
+      var stroke = s.state === "failed" ? "#ff6568" : s.state === "running" ? "#d4a300" : s.state === "idle" ? "#a3a3a3" : "#51a2ff";
+      var fill = s.state === "failed" ? "#ff656826" : s.state === "running" ? "#d4a30026" : s.state === "idle" ? "#73737326" : "#10b98126";
+      out.push('<g class="node' + (selId === s.id ? " is-sel" : "") + '" data-session="' + s.id + '">'
+        + '<rect class="q-card" x="' + (col.x + 6) + '" y="' + y + '" width="' + (col.w - 12) + '" height="' + (Q.cardH - 4) + '" rx="7" fill="#1d1d1d" stroke="#ffffff14"/>'
+        + '<circle cx="' + (col.x + 15) + '" cy="' + (y + 11) + '" r="4" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.2"/>'
+        + '<text x="' + (col.x + 24) + '" y="' + (y + 14) + '" fill="#f0f0f0" font-size="9.5">' + esc(clip(s.title, 12)) + "</text>"
+        + '<text x="' + (col.x + 24) + '" y="' + (y + 24) + '" fill="#737373" font-size="8">' + esc(s.state === "running" ? "실행 중" : s.last) + "</text>"
+        + (attention(s) ? '<circle cx="' + (col.x + col.w - 12) + '" cy="' + (y + 10) + '" r="2.4" fill="#d4a300"/>' : "")
+        + "</g>");
+    });
+    out.push("</g>");
+    return out.join("");
+  }
+
   function renderBoard() {
     if (state._lastGroup !== state.group) {
       var saved = state.views[state.group];
@@ -1524,6 +1602,7 @@
     renderSidebar();
     var wts = groupWts(state.group);
     var hub = hubSession(state.group);
+    var qs = groupQueriers(state.group);
     if (!wts.length) {
       if (!hub) {
         state.boardW = 0;
@@ -1540,7 +1619,9 @@
       state.boardH = 480;
       state.nodePts = [];
       applyView();
-      setSvg($("graph"), '<g class="node" data-session="' + hub.id + '">' + hubCard(hub, G.pad, G.pad, 900 - G.pad * 2, 0) + "</g>"
+      var qOnly = boardQuerierCol(900, qs.length);
+      setSvg($("graph"), '<g class="node" data-session="' + hub.id + '">' + hubCard(hub, G.pad, G.pad, boardHubW(900, qs.length), 0) + "</g>"
+        + (qOnly ? boardQuerierSvg(qOnly, qs, state.selected.type === "session" ? state.selected.id : null) : "")
         + '<text x="24" y="' + (G.pad + G.hubH + 32) + '" fill="#737373" font-size="12">빈 그룹 — 워크트리를 추가하세요.</text>');
       $("n-board").textContent = activeSessions().length;
       renderInspector();
@@ -1596,7 +1677,8 @@
       return out;
     }
 
-    var hubX = G.pad, hubY = G.pad, hubW = totalW - G.pad * 2;
+    var hubX = G.pad, hubY = G.pad, hubW = boardHubW(totalW, qs.length);
+    var qCol = boardQuerierCol(totalW, qs.length);
     var hubBottom = G.pad + G.hubH, hubCx = hubX + hubW / 2;
     var topBottom = root ? root.y + root.h : hub ? hubBottom : 0;
     var topCenter = root ? root.x + root.w / 2 : hubCx;
@@ -1669,6 +1751,7 @@
     });
 
     if (hub) svg.push('<g class="node" data-session="' + hub.id + '">' + hubCard(hub, hubX, hubY, hubW, wts.length) + "</g>");
+    if (qCol) svg.push(boardQuerierSvg(qCol, qs, state.selected.type === "session" ? state.selected.id : null));
 
     all.forEach(function (c) {
       var cardSel = state.selected.type === "wt" && state.selected.id === c.wt.id ? " is-sel" : "";
@@ -1727,6 +1810,7 @@
 
     var maxBottom = G.pad;
     if (hub) maxBottom = Math.max(maxBottom, hubBottom);
+    if (qCol) maxBottom = Math.max(maxBottom, qCol.y + qCol.h);
     all.forEach(function (c) { maxBottom = Math.max(maxBottom, c.y + c.h); });
     svg.push(overlay.join(""));
     state.boardW = totalW;
@@ -2144,16 +2228,19 @@
     var swt = byId(M.worktrees, s.wt);
     var tool = lastTool(s);
     setHTML(box,
-      '<div class="insp-head"><h2>' + esc(s.title) + "</h2>" + pill(s.state) + "</div>"
+      '<div class="insp-head"><h2>' + esc(s.querier ? querierName(s) : s.title) + "</h2>" + pill(s.state) + "</div>"
       + '<dl class="kv"><dt>모델</dt><dd class="mono">' + esc(s.model) + "</dd>"
-      + "<dt>워크트리</dt><dd>" + (s.wt ? esc((byId(M.worktrees, s.wt) || {}).name || s.wtName || s.wt) : "그룹 폴더") + "</dd>"
+      + (s.querier
+        ? "<dt>역할</dt><dd>질의자</dd><dt>폴더</dt><dd class=\"mono\">" + esc(querierFolder(s)) + "</dd><dt>워크트리</dt><dd>없음</dd><dt>만든 쪽</dt><dd>"
+          + esc(s.querier === "bot" ? "Bot" : ((byId(M.groups, s.group) || {}).name || s.group) + "/허브") + "</dd>"
+        : "<dt>워크트리</dt><dd>" + (s.wt ? esc((byId(M.worktrees, s.wt) || {}).name || s.wtName || s.wt) : "그룹 폴더") + "</dd>")
       + "<dt>시작</dt><dd>" + esc(s.started) + "</dd>"
       + "<dt>마지막 활동</dt><dd>" + esc(s.last) + "</dd>"
       + "<dt>토큰</dt><dd>" + s.tokens.toLocaleString() + "</dd>"
       + "<dt>세션 ID</dt><dd class=\"mono\">" + esc(s.id) + "</dd>"
       + "<dt>최근 도구</dt><dd>" + (tool ? '<span class="mono">' + esc(toolName(tool)) + "</span> · " + esc(tool.at) : "없음") + "</dd>"
       + "</dl>"
-      + lineageHTML(s)
+      + (s.querier ? '<p class="insp-note">읽기 전용(edit·write 도구 제외). bash 로는 파일을 바꿀 수 있어 지시문으로만 막습니다.</p>' : lineageHTML(s))
       + inspChatHTML(s)
       + supervisionHTML(s)
       + '<div class="insp-actions">'
@@ -2317,7 +2404,7 @@
       var x = e.s;
       return '<button class="chat-item ' + x.state + (x.id === state.chat ? " is-active" : "") + '" data-chat="' + x.id + '">'
         + (e.guide ? '<span class="sess-guide">' + esc(e.guide) + "</span>" : "")
-        + '<span class="d"></span><span class="chat-name">' + esc(x.title) + "</span>"
+        + '<span class="d"></span><span class="chat-name">' + esc(x.querier ? querierName(x) : x.title) + "</span>"
         + (x.audit ? '<span class="audit-badge">AUDIT</span>' : "")
         + (e.cross ? '<span class="sess-parent-mark" title="상위: ' + esc(e.cross.title) + '" aria-label="상위: ' + esc(e.cross.title) + '">↖</span>' : "")
         + "</button>";
@@ -2340,7 +2427,7 @@
       setHTML($("chat-log"), '<p class="empty">세션이 없습니다. 새 세션을 시작하세요.</p>');
       return;
     }
-    $("chat-who").textContent = s.title;
+    $("chat-who").textContent = s.querier ? querierName(s) : s.title;
     var cp = $("chat-pill");
     cp.className = "pill " + (s.removed ? "idle" : s.state);
     setHTML(cp, '<span class="d"></span>' + (s.removed ? "삭제됨" : (STATE_LABEL[s.state] || s.state)));
@@ -2477,7 +2564,7 @@
    * proceed(mode): mode 는 "send"(기록된 터미널로) 또는 "resume"(새 터미널에서 세션 재개 + 글 전달).
    */
   function confirmSendIfEnded(s, proceed) {
-    if (!s || s.state === "running" || s.term === "pi") { proceed("send"); return; }
+    if (!s || s.querier || s.state === "running" || s.term === "pi") { proceed("send"); return; }
     var hasTerm = s.term !== "none";
     openDialog({
       title: "세션이 실행 중이 아닙니다",
@@ -2871,7 +2958,8 @@
       var dirty = left().filter(function (w) { return w.dirty; }).length;
       return '<span class="pill running"><span class="d"></span>실행 중 세션 ' + (checking ? '확인 중' : sessFail ? '확인 못 함' : running + '개') + '</span>'
         + '<span class="pill dirty"><span class="d"></span>미커밋 변경 ' + (checking ? '확인 중' : dirty + '개') + '</span>'
-        + '<span class="pill"><span class="d"></span>세션 ' + (checking ? '확인 중' : sessFail ? '확인 못 함' : sess.length + '개') + '</span>';
+        + '<span class="pill"><span class="d"></span>세션 ' + (checking ? '확인 중' : sessFail ? '확인 못 함' : sess.length + '개') + '</span>'
+        + '<span class="pill"><span class="d"></span>질의자 ' + (checking ? '확인 중' : sessFail ? '확인 못 함' : sess.filter(function (s) { return s.querier; }).length + '개') + '</span>';
     }
     function statusHTML() {
       if (checking) return '<p class="muted">미커밋 변경을 확인하는 중입니다…</p><p class="muted">실행 중 세션을 확인하는 중입니다…</p>';
@@ -2895,7 +2983,7 @@
       okLabel: '삭제',
       danger: true,
       body: '<p><b>' + esc(g.name) + '</b> 그룹을 삭제할까요?</p>'
-        + '<p>이 그룹의 워크트리 ' + present.length + '개가 Orca에서 함께 삭제됩니다. 세션 기록은 히스토리에 남습니다.</p>'
+        + '<p>이 그룹의 워크트리 ' + present.length + '개가 Orca에서 함께 삭제됩니다. 세션과 질의자 세션 기록은 히스토리에 남습니다.</p>'
         + '<div class="del-list" id="dlg-gdel-list"></div>'
         + '<div class="stats" id="dlg-gdel-stats"></div>'
         + '<div id="dlg-gdel-status" role="status"></div>'
@@ -3286,6 +3374,7 @@
     if (key === "bot") return "Bot";
     var s = byId(M.sessions, key);
     if (!s) return "-";
+    if (s.querier) return dashName(querierName(s));
     var g = byId(M.groups, s.group);
     var meta = M.roomSessions[key] || {};
     var tail = meta.role === "hub" ? "허브" : (meta.alias || (meta.role ? roleLabel(meta.role) : s.title));
@@ -3301,6 +3390,15 @@
       groupSessions(g.id).filter(function (s) { return M.roomSessions[s.id] && s.id !== g.hubSessionId; }).forEach(function (s) {
         var meta = M.roomSessions[s.id] || {};
         list.push({ key: s.id, name: roomName(s.id), kind: meta.role ? roleLabel(meta.role) : "세션", state: s.state, roleSession: true });
+      });
+    });
+    // 질의자도 방 참가자다. 봇이 만든 쪽은 Bot/<이름>, 허브가 만든 쪽은 <그룹>/<이름> 으로 @ 목록에 나온다.
+    projectQueriers(pid).forEach(function (s) {
+      list.push({ key: s.id, name: roomName(s.id), kind: "질의자", state: s.state });
+    });
+    projectGroups(pid).forEach(function (g) {
+      groupQueriers(g.id).forEach(function (s) {
+        list.push({ key: s.id, name: roomName(s.id), kind: "질의자", state: s.state });
       });
     });
     return list;
@@ -3701,7 +3799,7 @@
       var excluded = [];
       p.repos.forEach(function (r) { excluded.push({ kind: "main-worktree", name: r }); excluded.push({ kind: "main-branch", name: r + " · main" }); });
       // 남겨 둘 항목(결정 33): 앱이 만들지 않은 항목. 삭제는 이것과 이것을 담은 폴더만 남기고 나머지를 지운다.
-      return { gs: gs, gids: gids, wtIds: wtIds, names: names, count: count, excluded: excluded, kept: (p.kept || []).slice(), keptOwners: p.keptOwners || {}, unchecked: (p.unchecked || []).slice(), running: sess.filter(function (s) { return s.state === "running"; }).length, dirty: dirty, unmerged: unmerged };
+      return { gs: gs, gids: gids, wtIds: wtIds, names: names, count: count, excluded: excluded, kept: (p.kept || []).slice(), keptOwners: p.keptOwners || {}, unchecked: (p.unchecked || []).slice(), running: sess.filter(function (s) { return s.state === "running"; }).length, queriers: sess.filter(function (s) { return s.querier; }).length, dirty: dirty, unmerged: unmerged };
     }
     // 비교에는 그룹·워크트리·미커밋·미병합 목록을 쓰고 실행 중 세션 수는 뺀다(멈춘 뒤 줄어드는 값이다).
     function sig(pl) {
@@ -3728,10 +3826,11 @@
       return (alertText ? '<div class="warn" role="alert" id="dlg-pdel-changed">' + esc(alertText) + "</div>" : "")
         + (p.deleting && p.deleting.lastError ? '<div class="warn" id="dlg-pdel-last">' + esc(p.deleting.lastError) + " 남은 항목만 다시 지웁니다.</div>" : "")
         + "<p><b>" + esc(p.name) + "</b> 프로젝트를 삭제할까요?</p>"
-        + "<p>그룹 " + pl.gs.length + "개와 워크트리 " + pl.count + "개가 Orca에서 함께 삭제되고 봇·허브·세션이 끝납니다.</p>"
+        + "<p>그룹 " + pl.gs.length + "개와 워크트리 " + pl.count + "개가 Orca에서 함께 삭제되고 봇·허브·질의자·세션이 끝납니다.</p>"
         + '<div class="stats"><span class="pill"><span class="d"></span>그룹 ' + pl.gs.length + "개</span>"
         + '<span class="pill"><span class="d"></span>워크트리 ' + pl.count + "개</span>"
-        + '<span class="pill running"><span class="d"></span>실행 중 세션 ' + pl.running + "개</span></div>"
+        + '<span class="pill running"><span class="d"></span>실행 중 세션 ' + pl.running + "개</span>"
+        + '<span class="pill"><span class="d"></span>질의자 ' + pl.queriers + "개</span></div>"
         + '<p class="del-sub">미커밋 변경이 있는 워크트리</p><div class="del-list">' + (dirtyRows || '<span class="muted">없음</span>') + "</div>"
         + '<p class="del-sub">병합되지 않은 브랜치</p><div class="del-list">' + (branchRows || '<span class="muted">없음</span>') + "</div>"
         + (uncheckedRows ? '<p class="del-sub" id="dlg-pdel-unchecked">확인 불가 (변경 여부를 읽지 못했습니다)</p><div class="del-list">' + uncheckedRows + '</div>'

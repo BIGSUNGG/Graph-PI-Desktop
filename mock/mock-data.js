@@ -208,7 +208,12 @@ window.MOCK = {
     { id: "s-fix-sec", title: "세션 고정 취약점 수정", wt: "wt-fix-sec", group: "g-fix", model: "anthropic/claude-sonnet-4.5", state: "running", started: "15:02", last: "15:41", tokens: 21600, parent: null, mergeTo: "wt-develop" },
     { id: "s-fix-perf", title: "쿼리 N+1 제거", wt: "wt-fix-perf", group: "g-fix", model: "openai/gpt-5", state: "running", started: "15:10", last: "15:44", tokens: 15200, parent: null, loop: true },
     { id: "s-fix-qa", title: "릴리스 회귀 테스트", wt: "wt-fix-sec", group: "g-fix", model: "google/gemini-2.5-pro", state: "done", started: "15:20", last: "15:38", tokens: 6900, parent: "s-fix-sec" },
-    { id: "s-fix-docs", title: "릴리스 노트", wt: "wt-develop", group: "g-fix", model: "google/gemini-2.5-pro", state: "done", started: "15:32", last: "15:40", tokens: 3200, parent: "s-fix-root" }
+    { id: "s-fix-docs", title: "릴리스 노트", wt: "wt-develop", group: "g-fix", model: "google/gemini-2.5-pro", state: "done", started: "15:32", last: "15:40", tokens: 3200, parent: "s-fix-root" },
+
+    // 질의자: 워크트리 없는 읽기 전용 pi 세션. 봇이 만든 쪽은 프로젝트 폴더, 허브가 만든 쪽은 그룹 폴더에서 실행한다(결정 23).
+    { id: "s-q-dep", title: "의존성조사", wt: null, group: "g-feature", model: "google/gemini-2.5-pro", state: "running", started: "09:38", last: "09:42", tokens: 3100, parent: null, querier: "bot" },
+    { id: "s-q-release", title: "릴리스노트", wt: null, group: "g-fix", model: "google/gemini-2.5-pro", state: "done", started: "15:33", last: "15:35", tokens: 1800, parent: null, querier: "bot" },
+    { id: "s-q-api", title: "API질문", wt: null, group: "g-loop", model: "anthropic/claude-sonnet-4.5", state: "running", started: "11:56", last: "11:58", tokens: 900, parent: null, querier: "hub" }
   ],
 
   messages: {
@@ -377,6 +382,20 @@ window.MOCK = {
     "s-fix-docs": [
       { role: "user", at: "15:32", text: "릴리스 노트를 정리해줘." },
       { role: "assistant", at: "15:40", text: "보안 수정 1건, 성능 개선 2건, 인프라 변경은 보류로 정리했습니다." }
+    ],
+    // 질의자 세션: 도구를 썼더라도 파일을 고치지 않는다. 최근 도구·토큰은 세션에 그대로 남는다.
+    "s-q-dep": [
+      { role: "user", at: "09:38", text: "shared와 api가 함께 쓰는 타입 정의가 어디 있는지 조사해줘" },
+      { role: "assistant", at: "09:40", thinkFor: 2, think: "읽기 전용이라 파일을 고치지 않고 위치만 확인한다.", text: "shared/types/onboarding.ts 에 단계·필드 타입이 있고, api는 그 타입을 import 합니다. web도 같은 파일을 참조합니다." },
+      { role: "tool", at: "09:41", text: "bash rg \"export interface\" shared api\n→ shared/types/onboarding.ts:12, api/src/steps/save.ts:4" }
+    ],
+    "s-q-release": [
+      { role: "user", at: "15:33", text: "15:30 이후 머지된 변경으로 릴리스 노트에 넣을 항목만 뽑아줘" },
+      { role: "assistant", at: "15:35", text: "세션 고정 취약점 수정과 릴리스 노트 보강 두 건입니다. 나머지는 내부 리팩터링이라 넣지 않았습니다." }
+    ],
+    "s-q-api": [
+      { role: "user", at: "11:56", text: "캐시 키 규칙이 어디에 정의돼 있는지 찾아줘" },
+      { role: "tool", at: "11:57", text: "bash rg \"cacheKey\" api cache\n→ api/src/cache/keys.ts:8" }
     ]
   },
 
@@ -538,7 +557,7 @@ window.MOCK.slug = (function () {
     if (g && !w.path) w.path = g.hubCwd + "\\" + w.name;
   });
 
-  M.roleLabels = { bot: "봇", hub: "허브", planner: "기획자", implementer: "구현자", reviewer: "리뷰어" };
+  M.roleLabels = { bot: "봇", hub: "허브", planner: "기획자", implementer: "구현자", reviewer: "리뷰어", querier: "질의자" };
   M.thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
   // 앱 설정: 역할별 모델. 빈 문자열 = pi 기본값.
   M.piModels = M.models.slice();
@@ -547,7 +566,8 @@ window.MOCK.slug = (function () {
     hub: { model: "opencode-go/deepseek-v4.1-flash", thinking: "high" },
     planner: { model: "", thinking: "" },
     implementer: { model: "", thinking: "" },
-    reviewer: { model: "", thinking: "medium" }
+    reviewer: { model: "", thinking: "medium" },
+    querier: { model: "", thinking: "" }
   };
 
   // 세션 표시 이름: 역할과 번호는 세션을 만들 때 정해 저장한다(구현자2). 없으면 세션 제목으로 대신한다.
@@ -596,6 +616,10 @@ window.MOCK.slug = (function () {
       { at: "09:34", via: "create-session", from: "s-onb-hub", to: "s-onb-shared", text: "단계 정의와 공통 스키마를 먼저 정리해라." },
       { at: "09:36", via: "create-session", from: "s-onb-hub", to: "s-onb-web", text: "온보딩 위저드 UI를 구현해라. 계약은 기획자 문서를 따른다." },
       { at: "09:37", via: "create-session", from: "s-onb-hub", to: "s-onb-api", text: "단계 저장 API를 구현해라." },
+      { at: "09:38", from: "user", to: "bot", text: "shared와 api가 함께 쓰는 타입 정의가 어디 있는지 조사해 줘" },
+      { at: "09:39", via: "create-querier", from: "bot", to: "s-q-dep", text: "질의자 Bot/의존성조사 만듦 · \"shared와 api가 함께 쓰는 타입 정의가 어디 있는지 조사해줘\"" },
+      { at: "09:42", from: "s-q-dep", to: "bot", text: "shared/types/onboarding.ts 의 단계·필드 타입을 api와 web이 함께 씁니다." },
+      { at: "09:43", from: "bot", to: "user", text: "타입 정의는 shared/types/onboarding.ts 에 있고 api·web이 같이 씁니다." },
       { at: "09:44", msg: "am-1" },
       { at: "09:45", msg: "am-2" },
       { at: "09:46", q: "q-onb", by: "s-onb-api" },
@@ -614,7 +638,9 @@ window.MOCK.slug = (function () {
       { at: "11:52", msg: "am-3" },
       { at: "11:53", q: "q-perf", by: "s-perf-query" },
       { at: "11:58", msg: "am-6" },
-      { at: "12:04", q: "bq-repos", by: "bot" }
+      { at: "12:04", q: "bq-repos", by: "bot" },
+      { at: "15:57", from: "user", to: "bot", text: "질의자 Bot/릴리스노트는 이제 정리해 줘" },
+      { at: "15:58", via: "close-querier", from: "bot", to: "s-q-release", text: "질의자 Bot/릴리스노트 닫음" }
     ],
     // 봇을 시작하지 못한 프로젝트는 방이 비어 있다.
     "p-ops": [],
