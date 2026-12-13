@@ -361,9 +361,8 @@ test('워크트리 추가: 첫 프롬프트를 적으면 가짜 Orca 로 worktre
     expect(modelArg(launch)).toBe(FREE_ID)
     expect(launch[launch.indexOf('--prompt') + 1]).toBe('청구서 화면을 만들어 줘')
 
-    // 새 워크트리는 다음 상태·스냅샷 갱신에 그룹 목록에 실린다. 화면을 한 번 전환해 상태를 받아 선택 표시(aria-current)를 본다.
-    await page.getByRole('tab', { name: '보드', exact: true }).click()
-    await expect(page.locator('.wt-row', { hasText: 'billing' })).toHaveAttribute('aria-current', 'true', { timeout: 15_000 })
+    // 화면 전환이나 추가 조작 없이, 대화상자가 닫힌 그 순간 그룹 목록에 새 워크트리가 있고 선택 표시(aria-current)가 붙는다.
+    await expect(page.locator('.wt-row', { hasText: 'billing' })).toHaveAttribute('aria-current', 'true')
   }, { fakeOrca: true })
 })
 
@@ -376,6 +375,10 @@ test('워크트리 추가: 첫 프롬프트를 비우면 워크트리만 만들�
     await expect(page.locator('#dialog')).toHaveCount(0)
 
     await expect.poll(() => worktreeCreates(fx).length).toBe(1)
+    // 새 행은 보이지만(같은 경로로 상태·스냅샷을 민다) 프롬프트가 없었으므로 선택은 그대로 그룹이다.
+    const row = page.locator('.wt-row', { hasText: 'no-prompt' })
+    await expect(row).toBeVisible()
+    await expect(row).not.toHaveAttribute('aria-current', 'true')
     // 처리기는 시작까지 마친 뒤 응답하므로, 대화상자가 닫힌 뒤 이 워크트리에서 시작한 호출은 없다.
     expect(launchesAt(fx, fakeWorktreePath(fx, 'no-prompt'))).toHaveLength(0)
   }, { fakeOrca: true })

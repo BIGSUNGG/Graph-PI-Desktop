@@ -823,7 +823,11 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       return { ok: false, error: '워크트리 생성 결과를 해석하지 못했습니다', worktreeId: null, piError: null };
     }
     await groups.linkWorktree(request.groupId, created.result.id, created.result.path);
-    push({ type: 'orca', snapshot: orca.get() });
+    // 새 워크트리 행은 렌더러의 Orca 스냅샷(행 데이터)과 상태의 그룹 요약(`status.groups[].worktreeIds`, 어느 그룹 것인지)에
+    // 둘 다 있어야 보인다. 3초 폴링을 기다리지 않도록 지금 다시 읽어 둘 다 민다(그래서 만든 직후 선택 표시도 보인다).
+    const snapshot = await orca.refresh();
+    push({ type: 'orca', snapshot });
+    push({ type: 'status', status: await statusOf() });
     // 첫 프롬프트가 없으면 만들기만 한다(모델 칸도 쓰이지 않는다).
     const prompt = (request.prompt ?? '').trim();
     if (prompt === '') return { ok: true, error: null, worktreeId: created.result.id, piError: null };
