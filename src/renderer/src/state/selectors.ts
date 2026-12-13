@@ -632,10 +632,12 @@ export function worktreePathMap(worktrees: readonly WorktreeView[]): Record<stri
  * - 경로 목록을 하나도 모르면 판정하지 않는다(false). 모르는 세션을 외부로 단정해 제어를 잠그지 않는다.
  */
 export function isExternalSession(
-  session: Pick<PiSession, 'worktreeId' | 'isHub'>,
+  session: Pick<PiSession, 'worktreeId' | 'isHub'> & Pick<Partial<PiSession>, 'projectId'>,
   worktrees: readonly WorktreeView[],
 ): boolean {
   if (session.isHub) return false;
+  // 프로젝트 봇 질의자는 프로젝트 폴더에서 돌아 그룹 워크트리에 없다. 외부가 아니라 이 앱이 만든 세션이다(질의자세션 2단계).
+  if (session.projectId !== undefined && session.projectId !== null) return false;
   const cwd = session.worktreeId;
   if (cwd === null || cwd.trim() === '') return false;
   const paths: Record<string, string> = worktreePathMap(worktrees);

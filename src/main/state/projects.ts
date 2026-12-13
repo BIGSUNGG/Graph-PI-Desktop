@@ -1,5 +1,5 @@
 import { basename, isAbsolute, resolve } from 'node:path';
-import type { DeletingBranch, Project, ProjectRepo } from '../../shared/contract/bots.ts';
+import type { DeletingBranch, Project, ProjectQuerySession, ProjectRepo } from '../../shared/contract/bots.ts';
 import { WINDOWS_RESERVED_MESSAGE, isWindowsReservedName } from '../../shared/bots/names.ts';
 import { slugify } from '../../shared/slug.ts';
 import { projectsFile } from '../paths.ts';
@@ -39,6 +39,9 @@ export type ProjectStore = {
   create(input: ProjectCreateInput): Promise<ProjectRecord>;
   update(projectId: string, patch: ProjectPatch): Promise<void>;
   setBot(projectId: string, bot: { sessionId: string | null; terminalId: string | null }): Promise<void>;
+  /** 프로젝트 봇이 만든 질의자 기록(질의자세션 2단계). */
+  setQuerySession(projectId: string, sessionId: string, value: ProjectQuerySession): Promise<void>;
+  forgetQuerySession(projectId: string, sessionId: string): Promise<void>;
   setDeleting(projectId: string, deleting: ProjectRecord['deleting']): Promise<void>;
   remove(projectId: string): Promise<void>;
 };
@@ -83,6 +86,7 @@ export function createProjectStore(filePath: string = projectsFile()): ProjectSt
         repos: input.repos.map((repo) => ({ ...repo })),
         botSessionId: null,
         botTerminalId: null,
+        querySessions: {},
         deleting: null,
         createdAt: new Date().toISOString(),
       };
@@ -91,6 +95,13 @@ export function createProjectStore(filePath: string = projectsFile()): ProjectSt
     },
     update: (projectId, patch) => mapOne(projectId, (p) => ({ ...p, ...patch })),
     setBot: (projectId, bot) => mapOne(projectId, (p) => ({ ...p, botSessionId: bot.sessionId, botTerminalId: bot.terminalId })),
+    setQuerySession: (projectId, sessionId, value) =>
+      mapOne(projectId, (p) => ({ ...p, querySessions: { ...p.querySessions, [sessionId]: { ...value } } })),
+    forgetQuerySession: (projectId, sessionId) =>
+      mapOne(projectId, (p) => ({
+        ...p,
+        querySessions: Object.fromEntries(Object.entries(p.querySessions).filter(([id]) => id !== sessionId)),
+      })),
     setDeleting: (projectId, deleting) => mapOne(projectId, (p) => ({ ...p, deleting })),
     remove: (projectId) => persist({ version: 1, projects: committer.get().projects.filter((p) => p.id !== projectId) }),
   };
@@ -140,9 +151,22 @@ function withDefaults(project: ProjectRecord): ProjectRecord {
     repos: Array.isArray(repos) ? repos.filter(isRepo).map((r) => ({ path: r.path, orcaRepoId: typeof r.orcaRepoId === 'string' ? r.orcaRepoId : null })) : [],
     botSessionId: typeof project.botSessionId === 'string' ? project.botSessionId : null,
     botTerminalId: typeof project.botTerminalId === 'string' ? project.botTerminalId : null,
+    querySessions: querySessionsOf(project.querySessions),
     deleting: isDeleting(deleting) ? deletingOf(deleting) : null,
     createdAt: typeof project.createdAt === 'string' ? project.createdAt : '',
   };
+}
+
+/** 구버전·부분 손상 항목을 계약 모양으로 채운다(이름이 없으면 그 항목은 버린다). */
+function querySessionsOf(value: unknown): Record<string, ProjectQuerySession> {
+  if (typeof value !== 'object' || value === null) return {};
+  const entries = Object.entries(value as Record<string, unknown>).flatMap(([id, entry]) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const { name, terminalId } = entry as { name?: unknown; terminalId?: unknown };
+    if (typeof name !== 'string') return [];
+    return [[id, { name, terminalId: typeof terminalId === 'string' ? terminalId : null }] as const];
+  });
+  return Object.fromEntries(entries);
 }
 
 function isRepo(value: unknown): value is ProjectRepo {

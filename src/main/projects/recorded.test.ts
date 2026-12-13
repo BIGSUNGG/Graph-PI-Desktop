@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { SessionRole } from '../../shared/contract/bots.ts';
 import { recordedSessionIds, recordedSessions } from './recorded.ts';
 
-const project = { botSessionId: 'bot-1' };
+const project = { botSessionId: 'bot-1', querySessions: {} };
 type TestGroup = { hubSessionId: string | null; sessionRoles: Record<string, SessionRole> };
 const groups: TestGroup[] = [
   { hubSessionId: 'hub-a', sessionRoles: { 'impl-1': 'implementer', 'plan-1': 'planner' } },
@@ -16,7 +16,7 @@ test('앱이 기록한 세션 = 봇 + 그룹 허브 + sessionRoles 의 키', () 
 });
 
 test('봇 세션이 아직 없으면 봇은 빠진다', () => {
-  assert.deepEqual([...recordedSessionIds({ botSessionId: null }, groups.slice(1, 2))], []);
+  assert.deepEqual([...recordedSessionIds({ botSessionId: null, querySessions: {} }, groups.slice(1, 2))], []);
 });
 
 test('recordedSessions: 사용자가 직접 띄운 세션(cwd 가 그룹 폴더 안이거나 상위)은 목록에 있어도 거른다', () => {

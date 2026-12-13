@@ -23,6 +23,7 @@ import type {
   SendMode,
   SendResult,
   Settings,
+  Project,
   StartSessionRequest,
   StartSessionResult,
   WorktreeChangesRequest,
@@ -57,6 +58,7 @@ import { answerResumeFailedMessage } from './bots/messages.ts';
 import type { RoleResumer } from './bots/resume.ts';
 import { createBotsService } from './bots/service.ts';
 import { botsServiceDeps } from './bots/wire.ts';
+import { botSessionName } from '../shared/bots/names.ts';
 import type { CreateCommandDeps } from './harness/create-commands.ts';
 import { resumePrompt } from './harness/resume.ts';
 import { answeredQuestion } from './harness/question-records.ts';
@@ -230,6 +232,24 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     for (const session of list) session.role = roles[session.id] ?? null;
     return list;
   };
+
+  /** 프로젝트 봇이 만든 질의자 기록(질의자세션 2단계). 세션 id 로 프로젝트를 찾는다. */
+  const projectQueryOf = (sessionId: string): { project: Project; name: string; terminalId: string | null } | null => {
+    for (const project of projects.list()) {
+      const entry = project.querySessions[sessionId];
+      if (entry !== undefined) return { project, name: entry.name, terminalId: entry.terminalId };
+    }
+    return null;
+  };
+
+  /** 프로젝트 폴더 스캔에서 앱이 기록한 질의자만 골라 그룹 없는 세션 모양으로 만든다. */
+  const projectQuerierSessions = (project: Project, list: readonly PiSession[]): PiSession[] =>
+    list.flatMap((session) => {
+      const entry = project.querySessions[session.id];
+      // 이름은 `querySessions` 가 정본이다 — 세션 파일 제목이 아니라 `Bot/<이름>` 이 사이드바·대화·인스펙터에 보인다.
+      if (entry === undefined) return [];
+      return [{ ...session, title: botSessionName(entry.name), groupId: '', projectId: project.id, role: 'querier' as const, isHub: false }];
+    });
 
   /** Bots 방(프로젝트 단위 대화)의 합성·전송·전달. 프로젝트 범위 메시지의 유일한 전달자다. */
   const botsService = createBotsService(
@@ -476,6 +496,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   // 같은 세션 목록을 3초마다 다시 보내지 않는다. 렌더러는 그룹을 고를 때 `pi:sessions` 로 직접 읽으므로 변경분만 보내도 된다(검토 04b M1).
   const sessionsChanged = createChangeGate();
+  const projectSessionsChanged = createChangeGate();
   /**
    * 앱이 띄운 실행과 그 결과 세션을 짝지어 세션별 터미널로 기록한다(UX-11 후속).
    * 짝지은 실행과 창이 지난 실행을 먼저 목록에서 빼야 3초 동기화와 `pi:sessions` 가 겹쳐도 같은 실행이 두 번 짝지어지지 않는다.
@@ -701,6 +722,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         const found = await pi.sessions(project.id, [project.folder], project.botSessionId, [], { reuseScan: scanned }).catch(() => null);
         scanned = true;
         if (found !== null) await projectService.ensureBot(project.id, found.sessions).catch(() => undefined);
+        if (found !== null) {
+          const queriers = projectQuerierSessions(project, found.sessions);
+          if (projectSessionsChanged(project.id, queriers)) push({ type: 'project-sessions', projectId: project.id, sessions: queriers });
+        }
         await deliverProjectCommands(project.id).catch((error: unknown) => { console.error('[deliverProjectCommands]', error); });
         await botsService.deliver(project.id).catch((error: unknown) => { console.error('[deliverProjectMessages]', error); });
         await syncRoom(project.id).catch(() => undefined);
@@ -733,6 +758,13 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     await rememberSessions(groupId);
     const result = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
     return { ...result, sessions: withRoles(groupId, result.sessions) };
+  });
+
+  handle('pi:project-sessions', async ({ projectId }): Promise<PiSession[]> => {
+    const project = projects.get(projectId);
+    if (project === null) return [];
+    const found = await pi.sessions(projectId, [project.folder], project.botSessionId, []);
+    return projectQuerierSessions(project, found.sessions);
   });
 
   handle('pi:messages', async ({ sessionId, limit }) => {
@@ -879,9 +911,42 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return { ok: true, error: null, resumed: true };
   };
 
+  /**
+   * 그룹 밖 질의자에게 보내기(질의자세션 2단계). 실행 중 판정은 프로젝트 폴더 스캔에서 읽고, 끝났거나 터미널이 없으면
+   * 사용자에게 재개 여부를 묻는 `pi:send` 의 `needsResume` 흐름을 그대로 쓴다. 재개 기록은 RoleResumer 가 `querySessions` 에 한다.
+   */
+  const sendToProjectQuery = async (project: Project, sessionId: string, prompt: string, mode: SendMode): Promise<SendResult> => {
+    const entry = project.querySessions[sessionId];
+    if (entry === undefined) return fail('세션을 찾을 수 없습니다');
+    const send = async (terminalId: string): Promise<SendResult> => {
+      const sent = await orca.sendPrompt(terminalId, prompt);
+      if (sent.ok) return { ok: true, error: null };
+      if (!isStaleHandleError(sent.error)) return fail(sent.error);
+      await projects.setQuerySession(project.id, sessionId, { name: entry.name, terminalId: null }).catch(() => undefined);
+      return fail(closedTerminal);
+    };
+    if (mode === 'deliver') return entry.terminalId === null ? fail('터미널을 찾을 수 없습니다') : send(entry.terminalId);
+    if (mode === 'resume') {
+      const resumed = await resumer.resume({ projectId: project.id, sessionId, cwd: null, prompt });
+      return resumed.ok ? { ok: true, error: null, resumed: true } : fail(resumed.error);
+    }
+    const found = await pi.sessions(project.id, [project.folder], project.botSessionId, [], { reuseScan: true }).catch(() => null);
+    const running = found?.sessions.some((session) => session.id === sessionId && session.state === 'running') ?? false;
+    if (running && entry.terminalId !== null) return send(entry.terminalId);
+    return { ok: false, error: null, needsResume: { canDeliver: false, canResume: true } };
+  };
+
   handle('pi:send', async ({ sessionId, text, mode }): Promise<SendResult> => {
     const ref = sessions.get(sessionId);
-    if (ref === undefined) return fail('세션을 찾을 수 없습니다');
+    if (ref === undefined) {
+      const owner = projectQueryOf(sessionId);
+      if (owner === null) return fail('세션을 찾을 수 없습니다');
+      // 그룹 밖 질의자는 @ 참조 후보가 그룹 루트에 묶여 있지 않다. 프로젝트 저장소·워크트리만 후보로 준다.
+      const validation = resolveTokens(tokenizeRefs(text), await buildCandidates({ snapshot: orca.get(), groupRoots: [], head: '' }));
+      if (!validation.ok) return fail('미해석 참조가 있어 보낼 수 없습니다');
+      const granted = promptWithRefs(text, validation.resolutions, orca.get());
+      return serialSend(sessionId, () => sendToProjectQuery(owner.project, sessionId, granted, mode ?? 'send'));
+    }
     const validation = resolveTokens(tokenizeRefs(text), await candidates(ref.groupId));
     if (!validation.ok) return fail('미해석 참조가 있어 보낼 수 없습니다');
     // 참조가 해석됐으면 본문 뒤에 레포·브랜치·워크트리·경로 블록을 붙인다(acceptance 30행).
@@ -1161,6 +1226,7 @@ const ipcChannels = [
   'orca:snapshot',
   'orca:refresh',
   'pi:sessions',
+  'pi:project-sessions',
   'pi:messages',
   'pi:send',
   'pi:start',

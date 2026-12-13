@@ -41,6 +41,7 @@ function record(overrides: Partial<ProjectRecord> = {}): ProjectRecord {
     botTerminalId: null,
     deleting: null,
     createdAt: '2026-12-06T00:00:00.000Z',
+    querySessions: {},
     ...overrides,
   };
 }
@@ -79,6 +80,29 @@ test('저장소: 만들기·수정·봇 기록·삭제 표시·제거가 파일�
     assert.equal(reopened.get(created.id)?.deleting, null);
     await reopened.remove(created.id);
     assert.deepEqual(createProjectStore(file).list(), []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('저장소: 프로젝트 질의자 기록을 저장·클리어하고 이름이 없는 값은 버린다(질의자세션 2단계)', async () => {
+  const { file, cleanup } = tempFile();
+  try {
+    const store = createProjectStore(file);
+    const project = await store.create({ name: 'Nimbus', slug: 'nimbus', folder: 'C:/w/n', repos: [] });
+    await store.setQuerySession(project.id, 'q-1', { name: '의존성조사', terminalId: 'term-q' });
+    assert.deepEqual(createProjectStore(file).get(project.id)?.querySessions, { 'q-1': { name: '의존성조사', terminalId: 'term-q' } });
+    await store.setQuerySession(project.id, 'q-1', { name: '의존성조사', terminalId: null });
+    assert.equal(store.get(project.id)?.querySessions['q-1']?.terminalId, null);
+    await store.forgetQuerySession(project.id, 'q-1');
+    assert.deepEqual(createProjectStore(file).get(project.id)?.querySessions, {});
+
+    writeFileSync(
+      file,
+      JSON.stringify({ version: 1, projects: [{ ...record(), querySessions: { good: { name: '조사', terminalId: 't' }, bad: { terminalId: 't' }, junk: 7 } }] }),
+      'utf8',
+    );
+    assert.deepEqual(createProjectStore(file).list()[0]?.querySessions, { good: { name: '조사', terminalId: 't' } });
   } finally {
     cleanup();
   }
@@ -190,6 +214,7 @@ test('저장소: 필드가 빠진 레코드는 기본값을 채우고 식별 필
       repos: [{ path: 'C:/r/x', orcaRepoId: null }],
       botSessionId: null,
       botTerminalId: null,
+      querySessions: {},
       deleting: { startedAt: 's', lastError: null },
       createdAt: '',
     });

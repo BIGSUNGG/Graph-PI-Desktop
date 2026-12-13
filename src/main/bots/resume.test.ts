@@ -22,18 +22,22 @@ function setup(launchResult: OrcaRunResult<{ sessionId: string; terminalId: stri
   const log: string[] = [];
   const requests: LaunchRequest[] = [];
   // 저장한 터미널을 읽는 쪽(recordedTerminal)이 쓰도록 setter 가 상태를 바꾼다.
-  const state = { botTerminalId: null as string | null, hubTerminalId: null as string | null, sessionTerminals: {} as Record<string, string> };
+  const state = { botTerminalId: null as string | null, hubTerminalId: null as string | null, sessionTerminals: {} as Record<string, string>, querySessions: {} as Record<string, { name: string; terminalId: string | null }> };
   const deps: RoleResumerDeps = {
     projects: {
       get: (id) =>
         id === 'p1'
-          ? ({ id: 'p1', name: 'Nimbus', folder: 'C:/ws/p', botSessionId: 'bot-1', botTerminalId: state.botTerminalId } as unknown as ReturnType<
+          ? ({ id: 'p1', name: 'Nimbus', folder: 'C:/ws/p', botSessionId: 'bot-1', botTerminalId: state.botTerminalId, querySessions: state.querySessions } as unknown as ReturnType<
               RoleResumerDeps['projects']['get']
             >)
           : null,
       setBot: async (id, bot) => {
         log.push(`setBot ${id} ${bot.sessionId} ${bot.terminalId}`);
         state.botTerminalId = bot.terminalId;
+      },
+      setQuerySession: async (id, sessionId, entry) => {
+        log.push(`setQuerySession ${id} ${sessionId} ${entry.terminalId ?? 'null'}`);
+        state.querySessions[sessionId] = entry;
       },
     },
     groups: {
@@ -68,6 +72,16 @@ test('봇: 프로젝트 폴더에서 같은 세션 id 로 재개하고 새 터�
   assert.deepEqual(result, { ok: true, result: { terminalId: 't-new' } });
   assert.deepEqual(requests, [{ role: 'bot', cwd: 'C:/ws/p', title: 'Nimbus · Bot', sessionId: 'bot-1', resume: { prompt: '이어서' } }]);
   assert.deepEqual(log, ['setBot p1 bot-1 t-new']);
+});
+
+test('프로젝트 질의자: 프로젝트 폴더에서 재개하고 querySessions 에 새 터미널을 기록한다(질의자세션 2단계)', async () => {
+  const { deps, log, requests, state } = setup();
+  state.querySessions['q-1'] = { name: '의존성조사', terminalId: null };
+  const result = await createRoleResumer(deps).resume({ projectId: 'p1', sessionId: 'q-1', cwd: null, prompt: '이어서' });
+  assert.deepEqual(result, { ok: true, result: { terminalId: 't-new' } });
+  assert.deepEqual(requests, [{ role: 'querier', cwd: 'C:/ws/p', title: 'Bot/의존성조사', sessionId: 'q-1', resume: { prompt: '이어서' } }]);
+  assert.deepEqual(log, ['setQuerySession p1 q-1 t-new']);
+  assert.deepEqual(state.querySessions['q-1'], { name: '의존성조사', terminalId: 't-new' });
 });
 
 test('허브: 그룹 폴더에서 재개하고 허브 터미널을 그룹에 저장한다', async () => {

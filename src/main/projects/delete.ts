@@ -235,6 +235,10 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
 
   const terminals = new Set<string>();
   if (project.botTerminalId !== null) terminals.add(project.botTerminalId);
+  // 프로젝트 봇이 만든 질의자도 끝낸다(질의자세션 2단계). 그룹 밖이라 그룹 기록에는 없다.
+  for (const entry of Object.values(project.querySessions)) {
+    if (entry.terminalId !== null) terminals.add(entry.terminalId);
+  }
   for (const group of groups) {
     if (group.hubTerminalId !== null) terminals.add(group.hubTerminalId);
     for (const handle of Object.values(group.sessionTerminals)) terminals.add(handle);
@@ -280,6 +284,7 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
       ...(keptOwners.length === 0 ? {} : { keptOwners }),
       // 정지 전에 센 값. 비교에서는 뺀다(멈춘 뒤 줄어든다).
       runningSessions: terminals.size,
+      queriers: Object.keys(project.querySessions).length + groups.reduce((sum, group) => sum + Object.values(group.sessionRoles).filter((role) => role === 'querier').length, 0),
     },
   };
 }

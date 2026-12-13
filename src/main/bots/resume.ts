@@ -3,7 +3,7 @@
  * 사용자가 직접 띄운 pi 는 여기로 오지 않는다 — 기록에 없는 세션이기 때문이다(Q-A16).
  * 새 터미널 id 는 해당 레코드(봇·허브·세션)에 저장해 다음 전달이 그 터미널로 가게 한다.
  */
-import { hubName, sessionName } from '../../shared/bots/names.ts';
+import { botSessionName, hubName, sessionName } from '../../shared/bots/names.ts';
 import { SESSION_ROLE_LABELS, type SessionRole } from '../../shared/contract/bots.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
@@ -24,7 +24,7 @@ export type RoleResumer = {
 };
 
 export type RoleResumerDeps = {
-  projects: Pick<ProjectStore, 'get' | 'setBot'>;
+  projects: Pick<ProjectStore, 'get' | 'setBot' | 'setQuerySession'>;
   groups: Pick<GroupStore, 'list' | 'setHubTerminal' | 'setSessionTerminal'>;
   launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
   /** 이미 다른 경로가 재개해 둔 터미널에는 새로 띄우지 않고 프롬프트만 보낸다(검토 04d M-3). */
@@ -45,6 +45,8 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
     const project = deps.projects.get(projectId);
     if (project === null) return null;
     if (project.botSessionId === sessionId) return project.botTerminalId ?? null;
+    const querier = project.querySessions[sessionId];
+    if (querier !== undefined) return querier.terminalId;
     for (const group of deps.groups.list()) {
       if (group.projectId !== projectId) continue;
       if (group.hubSessionId === sessionId) return group.hubTerminalId ?? null;
@@ -86,6 +88,14 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
         return await launched(
           { role: 'bot', cwd: project.folder, title: `${project.name} · Bot`, sessionId: input.sessionId, resume },
           (terminalId) => deps.projects.setBot(project.id, { sessionId: input.sessionId, terminalId }),
+        );
+      }
+
+      const querier = project.querySessions[input.sessionId];
+      if (querier !== undefined) {
+        return await launched(
+          { role: 'querier', cwd: project.folder, title: botSessionName(querier.name), sessionId: input.sessionId, resume },
+          (terminalId) => deps.projects.setQuerySession(project.id, input.sessionId, { name: querier.name, terminalId }),
         );
       }
 

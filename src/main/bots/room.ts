@@ -19,7 +19,7 @@ import {
 } from '../../shared/contract/bots.ts';
 import type { AgentCommandRecord, AgentMessageRecord, HarnessSnapshot, QuestionRecord } from '../../shared/contract/harness.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
-import { hubName, ROOM_BOT, ROOM_USER, sessionName } from '../../shared/bots/names.ts';
+import { botSessionName, hubName, ROOM_BOT, ROOM_USER, sessionName } from '../../shared/bots/names.ts';
 import { countPending, visibleQuestions } from '../state/question-counts.ts';
 
 export type RoomGroup = {
@@ -33,7 +33,7 @@ export type RoomGroup = {
 export type RoomSnapshot = Pick<HarnessSnapshot, 'availability' | 'messages' | 'questions' | 'commands'>;
 
 export type RoomInput = {
-  project: Pick<Project, 'id' | 'botSessionId'>;
+  project: Pick<Project, 'id' | 'botSessionId' | 'querySessions'>;
   /** 이 프로젝트의 그룹만. 다른 프로젝트의 그룹은 넣지 않는다. */
   groups: readonly RoomGroup[];
   /**
@@ -112,6 +112,14 @@ export function roomRoster(input: RoomInput): Roster {
   const botId = input.project.botSessionId;
   participants.push({ id: botId ?? BOT_PLACEHOLDER_ID, name: ROOM_BOT, kind: 'bot', groupId: null });
   if (botId !== null) nameById.set(botId, ROOM_BOT);
+
+  // 프로젝트 봇이 만든 질의자(질의자세션 2단계). 그룹이 없어 `groupId: null` 이고, 세션 파일이 있는 것만 후보로 세운다(그룹 규칙과 같다).
+  for (const [id, entry] of Object.entries(input.project.querySessions)) {
+    if (!titles.has(id)) continue;
+    const name = botSessionName(entry.name);
+    participants.push({ id, name, kind: 'querier', groupId: null });
+    nameById.set(id, name);
+  }
 
   for (const group of input.groups) {
     const hubId = group.hubSessionId ?? hubPlaceholderId(group.id);

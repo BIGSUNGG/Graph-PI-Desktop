@@ -20,7 +20,7 @@ import { cx } from '../styles/cx.ts';
 import { atoms } from '../styles/atoms.stylex.ts';
 
 export function ChatView(): ReactElement {
-  const { selection, sessionsByGroup, settings, status, chatRoom } = useApp();
+  const { selection, sessionsByGroup, settings, status, chatRoom, projectSessions } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
   const sessions = useSessions(group?.id ?? null);
@@ -78,7 +78,12 @@ export function ChatView(): ReactElement {
   });
   const inlineSessionId = resolvedId ?? (keepLastShown ? lastShown.sessionId : null);
   // 목업 `.chat-head`(mock/index.html:647) — 선택한 세션의 제목·상태·모델/시각/토큰.
-  const current = sessions.find((session) => session.id === selectedId) ?? null;
+  // 프로젝트 봇 질의자는 그룹에 없어 `sessions` 에 없다. 선택된 세션이 질의자면 프로젝트 목록에서 찾는다(질의자세션 2단계).
+  const projectSessionsFlat = Object.values(projectSessions).flat();
+  const current =
+    sessions.find((session) => session.id === selectedId) ??
+    projectSessionsFlat.find((session) => session.id === selectedId) ??
+    null;
   // 세션을 고른 적이 없으면 방을 본다. 세션을 고르면 그 세션 대화로 바뀌고 `전체` 를 누르면 돌아온다(결정 5).
   const showRoom = chatRoom || selectedId === null;
   const projects = status?.projects ?? [];
@@ -137,7 +142,7 @@ export function ChatView(): ReactElement {
           />
           <Composer
             sessionId={selectedId}
-            groupId={groupId}
+            groupId={current?.projectId != null ? null : groupId}
             onSent={() => {
               setReloadKey((key) => key + 1);
             }}

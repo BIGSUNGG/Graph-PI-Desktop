@@ -77,7 +77,7 @@ const PAY: RoomGroup = { id: 'g2', name: '결제', hubSessionId: null, sessionNa
 
 function input(over: Partial<RoomInput> = {}): RoomInput {
   return {
-    project: { id: 'p1', botSessionId: 'bot-1' },
+    project: { id: 'p1', botSessionId: 'bot-1', querySessions: {} },
     groups: [LOGIN, PAY],
     projectSnapshot: EMPTY,
     groupSnapshots: {},
@@ -108,6 +108,15 @@ test('참가자는 봇·허브·앱이 기록한 살아 있는 세션·사용자
   );
   // 파일이 없어진 세션(gone-1)과 사용자가 직접 띄운 세션은 후보가 아니다.
   assert.ok(!room.participants.some((p) => p.id === 'gone-1' || p.id === 'user-made'));
+});
+
+test('프로젝트 봇 질의자는 Bot/<이름> 참가자다 — 세션 파일이 없어진 기록은 빠진다(질의자세션 2단계)', () => {
+  const project = { id: 'p1', botSessionId: 'bot-1', querySessions: { 'q-1': { name: '의존성조사', terminalId: null }, 'q-gone': { name: '끝난조사', terminalId: null } } };
+  const room = buildRoom(
+    input({ project, sessions: [{ id: 'q-1', title: 'Bot/의존성조사' }] }),
+  );
+  assert.deepEqual(room.participants.find((p) => p.id === 'q-1'), { id: 'q-1', name: 'Bot/의존성조사', kind: 'querier', groupId: null });
+  assert.ok(!room.participants.some((p) => p.id === 'q-gone'));
 });
 
 test('허브 세션이 아직 기록되지 않은 그룹도 허브 참가자가 있다', () => {

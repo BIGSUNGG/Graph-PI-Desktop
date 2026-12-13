@@ -39,6 +39,7 @@ function project(overrides: Partial<Project> = {}): Project {
     botTerminalId: 'term-bot',
     deleting: null,
     createdAt: '2026-12-06T00:00:00.000Z',
+    querySessions: {},
     ...overrides,
   };
 }
@@ -675,7 +676,7 @@ test('집행: 계획에 없는 것은 어떤 의존성도 부르지 않는다(�
     rejectedFolders: [],
     folderRepoId: null,
     projectFolder: null,
-    preview: { groups: 0, worktrees: 0, groupIds: [], worktreeIds: [], dirty: [], unmerged: [], excluded: [], unchecked: [], kept: [], runningSessions: 0 },
+    preview: { groups: 0, worktrees: 0, queriers: 0, groupIds: [], worktreeIds: [], dirty: [], unmerged: [], excluded: [], unchecked: [], kept: [], runningSessions: 0 },
   };
   const result = await executeProjectDelete(execDeps(calls), empty);
   assert.deepEqual(result, { ok: true, errors: [], kept: [] });

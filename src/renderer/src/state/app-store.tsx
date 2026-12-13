@@ -60,6 +60,8 @@ export type AppState = {
   /** 선택된 그룹 워크트리의 미커밋 표시(푸시 `worktree-changes`, 후속-미커밋표시). 그룹별 전체 맵이다. */
   worktreeChanges: Record<string, WorktreeChangesMap>;
   sessionsByGroup: Record<string, PiSession[]>;
+  /** 프로젝트 폴더에서 도는 봇 질의자. 그룹에 속하지 않아 따로 둔다(질의자세션 2단계). */
+  projectSessions: Record<string, PiSession[]>;
   harness: HarnessSnapshot | null;
   selection: Selection;
   banner: Banner | null;
@@ -92,6 +94,8 @@ export type AppActions = {
   dismissBanner(kind: BannerKind): void;
   refreshOrca(): void;
   loadSessions(groupId: string): void;
+  /** 프로젝트 봇 질의자 목록을 읽는다. 그룹 없이 프로젝트 폴더에만 묶여 있다. */
+  loadProjectSessions(projectId: string): void;
   loadHarness(groupId: string): void;
   /** 대화 화면 `전체` 가 보는 프로젝트를 고른다. 다음 실행에도 그 프로젝트가 열린다(`Settings.lastProjectId`). */
   selectProject(projectId: string): void;
@@ -109,6 +113,7 @@ type Action =
   | { type: 'orca'; snapshot: OrcaSnapshot }
   | { type: 'worktreeChanges'; groupId: string; changes: WorktreeChangesMap }
   | { type: 'sessions'; groupId: string; sessions: PiSession[] }
+  | { type: 'projectSessions'; projectId: string; sessions: PiSession[] }
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   | { type: 'selection'; selection: Selection }
   | { type: 'banner'; banner: Banner | null }
@@ -125,6 +130,7 @@ const INITIAL_STATE: AppState = {
   orca: EMPTY_ORCA_SNAPSHOT,
   worktreeChanges: {},
   sessionsByGroup: {},
+  projectSessions: {},
   harness: null,
   selection: { kind: 'none' },
   banner: null,
@@ -161,6 +167,11 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         sessionsByGroup: { ...state.sessionsByGroup, [action.groupId]: action.sessions },
+      };
+    case 'projectSessions':
+      return {
+        ...state,
+        projectSessions: { ...state.projectSessions, [action.projectId]: action.sessions },
       };
     case 'harness':
       // 펌프가 모든 그룹을 읽어 푸시하므로 선택된 그룹의 스냅샷만 적용한다(검토 H4).
@@ -229,6 +240,8 @@ function pushToAction(event: PushEvent): Action {
       return { type: 'orca', snapshot: event.snapshot };
     case 'sessions':
       return { type: 'sessions', groupId: event.groupId, sessions: event.sessions };
+    case 'project-sessions':
+      return { type: 'projectSessions', projectId: event.projectId, sessions: event.sessions };
     case 'harness':
       return { type: 'harness', groupId: event.groupId, snapshot: event.snapshot };
     case 'index':
@@ -415,6 +428,14 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         void (async () => {
           const result = await tryInvoke(client, 'pi:sessions', { groupId: target });
           if (result !== null) dispatch({ type: 'sessions', groupId: target, sessions: result.sessions });
+        })();
+      },
+      loadProjectSessions: (target) => {
+        const client = readApi();
+        if (client === null) return;
+        void (async () => {
+          const result = await tryInvoke(client, 'pi:project-sessions', { projectId: target });
+          if (result !== null) dispatch({ type: 'projectSessions', projectId: target, sessions: result });
         })();
       },
       selectProject: (target) => {

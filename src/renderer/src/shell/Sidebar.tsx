@@ -74,6 +74,15 @@ export function Sidebar(): ReactElement {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [hoveredWt, setHoveredWt] = useState<string | null>(null);
   const [closedQueriers, setClosedQueriers] = useState<Record<string, boolean>>({});
+  const projectSessions = useApp().projectSessions;
+  // 봇 세션이 없는 프로젝트는 질의자를 만들 수 없으니 읽지 않는다. id 문자열로 줄여 3초 푸시마다 다시 스캔하지 않게 한다.
+  const botProjectKey = (useApp().status?.projects ?? [])
+    .filter((project) => project.botSessionId !== null)
+    .map((project) => project.id)
+    .join(',');
+  useEffect(() => {
+    for (const id of botProjectKey === '' ? [] : botProjectKey.split(',')) actions.loadProjectSessions(id);
+  }, [botProjectKey, actions]);
 
   const pending = new Set(pendingQuestionsOf(harness, null).map((question) => question.sessionId));
   const aggregate = groupAggregate(harness, sessions);
@@ -388,6 +397,29 @@ export function Sidebar(): ReactElement {
             >
               삭제 실패 · 다시 시도
             </button>
+          )}
+          {(projectSessions[project.id] ?? []).length === 0 ? null : (
+            <div className={cx('wt-item q-bundle', s.worktreeItem)} key="queriers" data-project-queriers={project.id}>
+              <button
+                className={cx('wt-row', s.worktreeRow)}
+                type="button"
+                aria-expanded={closedQueriers[project.id] !== true}
+                onClick={() => {
+                  setClosedQueriers((current) => ({ ...current, [project.id]: current[project.id] !== true }));
+                }}
+              >
+                <span className={cx('wt-chev', s.worktreeChevron)} aria-hidden="true">
+                  {closedQueriers[project.id] === true ? '▸' : '▾'}
+                </span>
+                <span className={cx('wt-name', s.worktreeName)}>질의</span>
+                <b className={cx('', s.groupCount)}>{(projectSessions[project.id] ?? []).length}</b>
+              </button>
+              {closedQueriers[project.id] === true ? null : (
+                <div className={cx('wt-sess', s.sessions)}>
+                  {(projectSessions[project.id] ?? []).map((session) => renderSession(session, '', null))}
+                </div>
+              )}
+            </div>
           )}
           {node.groups.length === 0 ? (
             <div className={cx('wt-sess-empty', s.sessionEmpty)}>그룹 없음</div>

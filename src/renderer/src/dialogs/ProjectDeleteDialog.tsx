@@ -54,6 +54,10 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
           <span className={pillDotClassName()} />
           워크트리 {preview.worktrees}개
         </span>
+        <span className={pillClassName()}>
+          <span className={pillDotClassName()} />
+          질의자 {preview.queriers}개
+        </span>
         <span className={pillClassName('running')}>
           <span className={pillDotClassName()} />
           실행 중 세션 {preview.runningSessions}개

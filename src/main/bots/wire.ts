@@ -76,6 +76,13 @@ export function botsServiceDeps(input: BotsWireInput): BotsServiceDeps {
         const session = (await input.projectSessions(projectId, true)).find((entry) => entry.id === project.botSessionId) ?? null;
         return { terminalId: project.botTerminalId, session, cwd: project.folder };
       }
+      // 프로젝트 봇이 만든 질의자는 그룹이 없다(질의자세션 2단계). 그룹 조회보다 먼저 기록된 터미널로 답한다.
+      if (participant.kind === 'querier' && participant.groupId === null) {
+        const entry = project.querySessions[participant.id];
+        if (entry === undefined) return NONE;
+        const session = (await input.projectSessions(projectId, true)).find((candidate) => candidate.id === participant.id) ?? null;
+        return { terminalId: entry.terminalId ?? (session === null ? null : input.terminalIdFor('', session)), session, cwd: project.folder };
+      }
       const group = participant.groupId === null ? null : groups.get(participant.groupId);
       if (group === null || group.projectId !== projectId) return NONE;
       const sessions = await input.groupSessions(group.id, true);

@@ -57,7 +57,7 @@ const TAB_LABEL: Record<InspectorTab, string> = { goal: 'Goal', list: 'List', lo
 const TAB_ORDER: readonly InspectorTab[] = ['goal', 'list', 'loop', 'audit'];
 
 export function InspectorView(): ReactElement {
-  const { settings, harness, selection } = useApp();
+  const { settings, harness, selection, projectSessions, status } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
   const sessions = useSessions(group?.id ?? null);
@@ -73,7 +73,14 @@ export function InspectorView(): ReactElement {
   const session =
     selectedSessionId === null
       ? null
-      : (sessions.find((item) => item.id === selectedSessionId) ?? null);
+      : (sessions.find((item) => item.id === selectedSessionId) ??
+        Object.values(projectSessions)
+          .flat()
+          .find((item) => item.id === selectedSessionId) ??
+        null);
+  // 프로젝트 봇 질의자의 폴더·만든 쪽(질의자세션 2단계). 그룹 질의자는 그룹 폴더/허브라 적지 않는다.
+  const querierProject =
+    session?.projectId == null ? null : ((status?.projects ?? []).find((project) => project.id === session.projectId) ?? null);
 
   const goals = harness?.goals ?? [];
   const goal = pickGoal({ goals, sessionId: selectedSessionId, hubSessionId: scopedSessionId, isHub });
@@ -150,6 +157,7 @@ export function InspectorView(): ReactElement {
       {session?.role === 'querier' ? (
         <p className={cx('insp-note', atoms.sub)} data-querier-note="true">
           읽기 전용: edit·write 도구는 제외·차단되지만, bash 를 통한 파일 변경은 지시문으로만 막습니다. · 워크트리 없음
+          {querierProject === null ? null : ` · 폴더 ${querierProject.folder} · 만든 쪽 Bot`}
         </p>
       ) : null}
       {session === null ? null : <InlineChat session={session} worktrees={worktrees} />}
