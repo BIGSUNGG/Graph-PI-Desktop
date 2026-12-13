@@ -377,11 +377,20 @@ export function DialogHost(): ReactElement {
 
   // 호스트가 사라질 때는 위 닫힘 효과의 정리 함수가 관찰을 끊는다(관찰은 닫힐 때만 걸린다).
 
+  // 세션 종료 확인은 **어떻게** 닫히든(Esc·다른 대화상자가 덮어씀·호스트 언마운트) `cancel` 로 result promise 를 푼다.
+  // 선택으로 이미 푼 promise 는 다시 풀어도 무시되므로 선택이 이긴다 — 그래서 닫기 경로마다 따로 다룰 필요가 없다.
+  useEffect(() => {
+    if (open === null || open.kind !== 'send-ended') return;
+    const onChoice = open.onChoice;
+    return () => {
+      onChoice('cancel');
+    };
+  }, [open]);
+
   /**
-   * 닫기. 세션 종료 확인은 배경 클릭·Esc 도 '보내지 않음'이므로 닫히기 전에 `cancel` 을 돌려준다.
+   * 닫기. 세션 종료 확인의 `cancel` 은 위 정리 함수가 돌려준다.
    */
   const close = (): void => {
-    if (open !== null && open.kind === 'send-ended') open.onChoice('cancel');
     setOpen(null);
   };
 

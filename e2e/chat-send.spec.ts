@@ -532,6 +532,75 @@ test('끝난 세션에 보내면 확인하고, 취소하면 아무것도 보내�
   )
 })
 
+test('끝난 세션 확인 창은 Escape 로 닫히고, 잠금이 풀려 다시 보내면 확인 창이 또 뜬다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', sessionTerminals: { 'wt-sess': 'term-wt' } })
+    },
+    async (page, fx) => {
+      const box = await openChatAndSend(page, 'wt1')
+      const dialog = page.locator('#dialog')
+      await expect(dialog).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      // 취소와 같다: `보내는 중…` 만 지우고 입력은 남기며 섈로는 아무것도 가지 않는다.
+      await expect(page.locator('#view-chat .composer .status')).toHaveText('')
+      await expect(box).toHaveValue(SENT)
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(0)
+      // 잠금이 풀렸다: 같은 세션에 다시 보내면 확인 창이 다시 뜨고, 이번에는 그대로 보내기를 고른다.
+      await box.press('Enter')
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByRole('button', { name: '재개하고 보내기' })).toBeFocused()
+      await dialog.getByRole('button', { name: '터미널에 그대로 보내기' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('#view-chat .composer .status')).toHaveText(STATUS)
+      const sends = readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')
+      expect(sends).toHaveLength(1)
+      expectSentTo(sends[0], 'term-wt')
+    },
+    {},
+    { 'term-wt': ENDED_SCREEN },
+  )
+})
+
+test('보드 인라인 대화의 확인 창도 Escape 로 닫히고 입력창이 다시 살아난다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', { sessionTerminals: { 'wt-sess': 'term-wt' } })
+    },
+    async (page, fx) => {
+      await page.locator('.node[data-session="wt-sess"]').click()
+      const box = page.locator('.inspector .insp-chat textarea')
+      await expect(box).toBeEditable({ timeout: 20_000 })
+      await box.fill(SENT)
+      await box.press('Enter')
+      const dialog = page.locator('#dialog')
+      await expect(dialog).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      // busy 가 남었다면 입력창이 disabled 로 남는다(잠금이 풀렸다는 증거).
+      await expect(box).toBeEditable()
+      await expect(box).toHaveValue(SENT)
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(0)
+      // 다시 보내면 확인 창이 또 뜨고, 그대로 보내기를 고르면 한 번 간다.
+      await box.press('Enter')
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: '터미널에 그대로 보내기' }).click()
+      await expect(dialog).toHaveCount(0)
+      // 보내기가 끝나면 입력이 비운다 — 그 뒤에 호출을 센다(전송은 비동기다).
+      await expect(box).toHaveValue('')
+      expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(1)
+    },
+    {},
+    { 'term-wt': ENDED_SCREEN },
+  )
+})
+
 test('끝난 세션에서 `터미널에 그대로 보내기` 를 고르면 기존 터미널로 보낸다', async () => {
   await withApp(
     PROJECT_SEED,
