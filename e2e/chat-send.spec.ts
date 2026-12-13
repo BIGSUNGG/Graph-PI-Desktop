@@ -5,9 +5,9 @@
  *
  * 사용자의 Orca 를 건드리지 않는다: 데이터·세션 폴더·Orca 스냅샷은 격리 폴더(공용 시드: e2e/project-fixture.ts)다.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import {
   defaultOrca,
   launchProjectApp,
@@ -58,8 +58,12 @@ const PROJECT_SEED: SeedOptions = {
 
 /** 대화 화면에서 그 제목(cwd 폴더 이름)의 세션을 골라 보내고, 화면 상태와 가짜 Orca 가 받은 `terminal send` 를 돌려준다. */
 async function sendFromChat(page: Page, fx: ProjectFixture, title: string): Promise<string[] | undefined> {
+  return sendFromItem(page, fx, page.locator(`#view-chat .chat-item[title="${title}"]`))
+}
+
+/** 목록 항목을 직접 고르는 판. 같은 폴더의 세션은 제목이 같아 순서로 고를 때 쓴다. */
+async function sendFromItem(page: Page, fx: ProjectFixture, item: Locator): Promise<string[] | undefined> {
   await page.getByRole('tab', { name: '대화' }).click()
-  const item = page.locator(`#view-chat .chat-item[title="${title}"]`)
   await item.click()
   await expect(item).toHaveClass(/is-active/)
   const box = page.locator('#view-chat textarea')
@@ -67,7 +71,10 @@ async function sendFromChat(page: Page, fx: ProjectFixture, title: string): Prom
   await box.fill(SENT)
   await box.press('Enter')
   await expect(page.locator('.composer .status')).toHaveText(STATUS)
-  return readFakeOrcaCalls(fx).find((args) => args[0] === 'terminal' && args[1] === 'send')
+  // 보낸 것이 여러 번이면 마지막 호출이 방금 보낸 것이다.
+  return readFakeOrcaCalls(fx)
+    .filter((args) => args[0] === 'terminal' && args[1] === 'send')
+    .at(-1)
 }
 
 function expectSentTo(call: string[] | undefined, handle: string): void {
@@ -78,14 +85,24 @@ function expectSentTo(call: string[] | undefined, handle: string): void {
   expect(args).toContain('--enter')
 }
 
+/** 보낸 호출의 터미널 id. 본문·Enter 도 함께 확인한다. */
+function sentTerminal(call: string[] | undefined): string {
+  expect(call).toBeDefined()
+  const args = call ?? []
+  expect(args[args.indexOf('--text') + 1]).toMatch(new RegExp(`^${SENT}`))
+  expect(args).toContain('--enter')
+  return args[args.indexOf('--terminal') + 1] ?? ''
+}
+
 async function withApp(
   seed: SeedOptions,
   prepare: (fx: ProjectFixture) => void,
   run: (page: Page, fx: ProjectFixture, app: ElectronApplication) => Promise<void>,
+  env: Record<string, string> = {},
 ): Promise<void> {
   const fx = makeProjectFixture(seed)
   prepare(fx)
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true, env })
   try {
     await run(page, fx, app)
   } finally {
@@ -337,6 +354,123 @@ test('대화 화면에서 세션을 고르면 세션 대화, `전체` 를 고르
       // 그룹·프로젝트를 골라도 방은 그대로다(세션을 고를 때만 세션 대화로 바뀐다).
       await page.locator('.proj-head[data-proj]:visible').first().click()
       await expect(page.locator('#room-log')).toBeVisible()
+    },
+  )
+})
+
+/** 그룹 파일에 기록된 세션별 터미널(아직 기록 전이면 빈 객체). */
+function sessionTerminals(fx: ProjectFixture): Record<string, string> {
+  const store = JSON.parse(readFileSync(join(fx.data, 'groups.json'), 'utf8')) as {
+    groups: { id: string; sessionTerminals?: Record<string, string> }[]
+  }
+  return store.groups.find((group) => group.id === 'g1')?.sessionTerminals ?? {}
+}
+
+/** 그 경로에서 시작한 `agent launch` 호출들. */
+function launchesAt(fx: ProjectFixture, path: string): string[][] {
+  return readFakeOrcaCalls(fx).filter(
+    (args) => args[0] === 'agent' && args[1] === 'launch' && args[args.indexOf('--worktree') + 1] === `path:${path}`,
+  )
+}
+
+/** 가짜 Orca 가 받은 `terminal close --terminal <id>` 의 id 들. */
+function terminalCloses(fx: ProjectFixture): string[] {
+  return readFakeOrcaCalls(fx)
+    .filter((args) => args[0] === 'terminal' && args[1] === 'close')
+    .map((args) => args[args.indexOf('--terminal') + 1] ?? '')
+}
+
+/** 보드의 `새 세션` 대화상자로 현재 선택(여기서는 워크트리)에서 세션을 띄운다. */
+async function startSession(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '새 세션', exact: true }).click()
+  const dialog = page.locator('#dialog')
+  await expect(dialog.locator('#dlg-s-model')).toBeVisible()
+  await dialog.getByRole('button', { name: '시작', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
+test('같은 워크트리에서 띄운 두 세션이 각자 자기 터미널로 간다', async () => {
+  const wtCwd = (fx: ProjectFixture): string => join(fx.base, 'wt', 'wt1')
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1' })
+    },
+    async (page, fx) => {
+      // 대화상자의 대상은 현재 선택이다 — 워크트리 `wt1` 을 고른다.
+      await page.locator('.grp[data-group="g1"] .grp-head').click()
+      const row = page.locator('.wt-row', { hasText: 'login' })
+      await row.click()
+      await expect(row).toHaveAttribute('aria-current', 'true')
+
+      await startSession(page)
+      await expect.poll(() => launchesAt(fx, wtCwd(fx)).length).toBe(1)
+      writeSession(fx, 'sess-a', wtCwd(fx), 0)
+
+      await startSession(page)
+      await expect.poll(() => launchesAt(fx, wtCwd(fx)).length).toBe(2)
+      writeSession(fx, 'sess-b', wtCwd(fx), 0)
+
+      // 두 세션은 같은 폴더라 제목이 같다 — 목록은 시작 시각 순이므로 순서로 고른다.
+      // 목록이 둘이 되려면 앱이 두 파일을 다 읽어 짝짓기까지 마친 뒤다(기록을 먼저 쓰고 목록을 민다).
+      await page.getByRole('tab', { name: '대화' }).click()
+      const items = page.locator('#view-chat .chat-item[title="wt1"]')
+      await expect(items).toHaveCount(2)
+
+      const firstTerminal = sentTerminal(await sendFromItem(page, fx, items.nth(0)))
+      const secondTerminal = sentTerminal(await sendFromItem(page, fx, items.nth(1)))
+      // 고치기 전에는 둘 다 마지막 실행의 터미널로 갔다.
+      expect(firstTerminal).not.toBe(secondTerminal)
+      // 각 세션은 자기 실행의 터미널로 기록된다.
+      const recorded = sessionTerminals(fx)
+      expect(recorded['sess-a']).toBe(firstTerminal)
+      expect(recorded['sess-b']).toBe(secondTerminal)
+    },
+    { GP_FAKE_ORCA_LAUNCH_TERMINAL: '1' },
+  )
+})
+
+test('세션 터미널이 기록된 세션의 삭제 명령은 워크트리 터미널이 아니라 그 세션 터미널을 닫는다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', {
+        hubSessionId: 'hub-1',
+        worktreeTerminals: { wt1: 'term-worktree' },
+        sessionTerminals: { 'wt-sess': 'term-recorded' },
+      })
+    },
+    async (page, fx) => {
+      // 앱이 세션 목록을 읽은 뒤에 요청을 남긴다(시작 직후에 남기면 세션 목록이 비어 있어 처리되지 않는다).
+      await page.getByRole('tab', { name: '대화' }).click()
+      await expect(page.locator('#view-chat .chat-item[title="wt1"]')).toHaveCount(1)
+      const at = new Date().toISOString()
+      mkdirSync(join(fx.data, 'groups', 'g1'), { recursive: true })
+      appendFileSync(
+        join(fx.data, 'groups', 'g1', 'state.jsonl'),
+        `${JSON.stringify({
+          type: 'command',
+          id: 'close-session-1',
+          groupId: 'g1',
+          seq: 1,
+          at,
+          schemaVersion: 1,
+          writer: 'hub',
+          fromSessionId: 'hub-1',
+          action: 'remove-session',
+          target: 'wt-sess',
+          value: null,
+          status: 'pending',
+          result: null,
+          createdAt: at,
+          executedAt: null,
+        })}\n`,
+      )
+      // 허브 명령은 세션 기록 → 허브 → 워크트리 순으로 터미널을 찾는다(`sessionTerminalOf`).
+      await expect.poll(() => terminalCloses(fx), { timeout: 20_000 }).toEqual(['term-recorded'])
     },
   )
 })

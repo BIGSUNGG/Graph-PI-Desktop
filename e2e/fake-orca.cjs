@@ -16,6 +16,8 @@
  * 파일의 내용이 그 id 면 `worktree rm --worktree <id>` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.
  * 파일은 호출마다 다시 읽으므로 테스트가 앱을 끄지 않고 주입을 풀 수 있다(빈 파일 = 주입 없음).
  * 시작 실패 주입(첫 프롬프트로 pi 시작 실패 e2e): `GP_FAKE_ORCA_FAIL_LAUNCH=1` 이면 `agent launch` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.
+ * 터미널 영수증 주입(같은 워크트리 두 세션의 전송 분리 e2e): `GP_FAKE_ORCA_LAUNCH_TERMINAL=1` 이면 `agent launch` 가
+ * `{ receipt: { terminalId: 'fake-agent-<stamp>' } }` 를 돌려준다. 기본은 지금처럼 빈 성공이다(다른 e2e 가 기대하는 모양).
  */
 'use strict'
 
@@ -44,6 +46,7 @@ if (args[0] === 'agent' && args[1] === 'launch' && process.env['GP_FAKE_ORCA_FAI
 let result = {}
 if (args[0] === 'repo' && args[1] === 'add') result = { repo: { id: `fake-repo-${stamp}`, path: value('--path'), kind: 'folder' } }
 else if (args[0] === 'terminal' && args[1] === 'create') result = { terminal: { handle: `fake-term-${stamp}` } }
+else if (args[0] === 'agent' && args[1] === 'launch' && process.env['GP_FAKE_ORCA_LAUNCH_TERMINAL'] === '1') result = { receipt: { terminalId: `fake-agent-${stamp}` } }
 else if (args[0] === 'worktree' && args[1] === 'create') {
   const name = value('--name')
   const fixture = process.env['GP_ORCA_FIXTURE'] ?? ''

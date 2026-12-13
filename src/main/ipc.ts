@@ -41,6 +41,7 @@ import { launchRoleSession } from './pi/launch.ts';
 import { groupStateFile, projectStateFile, dataDir } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub } from './pi/hub.ts';
+import { claimLaunchedSessions, isLaunchExpired, type UserLaunch } from './pi/claim.ts';
 import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor } from './harness/commands.ts';
 import type { LooseGroupCleanup } from './projects/loose-cleanup.ts';
 import { removeGroupWorktree } from './projects/worktree-remove.ts';
@@ -129,6 +130,8 @@ type SessionRef = { groupId: string; worktreeId: string | null };
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, index, harness } = deps;
   const sessions = new Map<string, SessionRef>();
+  /** 앱이 띄운 사용자 세션 실행 중 아직 세션과 짝짓지 못한 것. 앱을 다시 켜면 비워진다. */
+  let userLaunches: UserLaunch[] = [];
   /** 배너 판정과 닫은 배너 기억(UX-02). 앱을 다시 켜면 비워진다. */
   const banners = createBannerTracker();
   /** 마지막으로 만든 상태의 하네스 판정. 고른 그룹의 판정이 달라지면 상태를 다시 민다(상태 파일이 생기거나 사라질 때). */
@@ -317,11 +320,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const terminalForSession = (sessionId: string): string | null => {
       const session = sessions.get(sessionId) ?? null;
       if (session === null) return null;
-      const worktreeId = Object.keys(group.worktreePaths).find(
-        (id) => group.worktreePaths[id] !== undefined && session.worktreeId === group.worktreePaths[id],
-      );
-      if (worktreeId !== undefined) return group.worktreeTerminals[worktreeId] ?? null;
-      return session.worktreeId === group.hubCwd ? group.hubTerminalId : null;
+      // 세션 기록 → 허브 → 워크트리 순(`sessionTerminalOf`). 같은 워크트리의 세션끼리도 섞이지 않는다.
+      return terminalIdFor(groupId, { id: sessionId, worktreeId: session.worktreeId });
     };
     const executed = await runCommands(
       pending,
@@ -435,6 +435,24 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   // 같은 세션 목록을 3초마다 다시 보내지 않는다. 렌더러는 그룹을 고를 때 `pi:sessions` 로 직접 읽으므로 변경분만 보내도 된다(검토 04b M1).
   const sessionsChanged = createChangeGate();
+  /**
+   * 앱이 띄운 실행과 그 결과 세션을 짝지어 세션별 터미널로 기록한다(UX-11 후속).
+   * 짝지은 실행과 창이 지난 실행을 먼저 목록에서 빼야 3초 동기화와 `pi:sessions` 가 겹쳐도 같은 실행이 두 번 짝지어지지 않는다.
+   * shortcut: 실행 목록이 메모리에만 있다 — 실행 직후 앱을 끄면 그 세션은 워크트리 터미널로 대체된다.
+   */
+  const claimLaunches = async (groupId: string, list: readonly PiSession[]): Promise<void> => {
+    const launches = userLaunches.filter((item) => item.groupId === groupId);
+    if (launches.length === 0) return;
+    const bound = groups.get(groupId)?.sessionTerminals ?? {};
+    const claims = claimLaunchedSessions(launches, list, (sessionId) => bound[sessionId] !== undefined);
+    const claimed = new Set(claims.map((claim) => claim.launch));
+    const nowMs = Date.now();
+    userLaunches = userLaunches.filter((item) => !claimed.has(item) && !isLaunchExpired(item, nowMs));
+    for (const claim of claims) {
+      await groups.setSessionTerminal(groupId, claim.sessionId, claim.launch.terminalId);
+    }
+  };
+
   const rememberSessions = async (groupId: string, ensure = true, reuseScan = false): Promise<void> => {
     const result = await pi.sessions(
       groupId,
@@ -446,6 +464,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     for (const session of result.sessions) {
       sessions.set(session.id, { groupId, worktreeId: session.worktreeId });
     }
+    await claimLaunches(groupId, result.sessions);
     if (sessionsChanged(groupId, result)) push({ type: 'sessions', groupId, ...result });
     if (ensure && !isPaused(groupId)) await ensureHub(groupId, result.sessions);
     // 세션 목록이 갱신되면 대기 메시지를 바로 전달한다(수용기준 24). 실패는 상태 레코드로 남는다.
@@ -458,10 +477,15 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     request: StartSessionRequest,
     receipt: OrcaLaunchReceipt,
     path: string,
+    requestedAt: string,
   ): Promise<void> => {
     if (receipt.terminalId === null) return;
     if (request.worktreeId === null) await groups.setHubTerminal(groupId, receipt.terminalId);
     else await groups.setWorktreeTerminal(groupId, request.worktreeId, receipt.terminalId);
+    // 사용자 세션(워크트리)만 짝짓기 대상이다. 허브 폴더 실행은 `hubTerminalId` 가 이미 대표한다.
+    if (request.worktreeId !== null) {
+      userLaunches.push({ groupId, cwd: path, requestedAt, terminalId: receipt.terminalId });
+    }
     pi.noteLaunch({
       cwd: path,
       at: receipt.launchedAt,
@@ -475,9 +499,11 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   /** 경로에서 pi 를 띄우고 터미널·세션 기록을 남긴다. 실패 사유 또는 null. `pi:start` 와 `worktree:create` 가 같이 쓴다. */
   const launchAndRecord = async (request: StartSessionRequest, path: string): Promise<string | null> => {
+    // 세션 파일의 시작 시각과 비교할 기준. 실행을 요청하기 직전에 잡는다.
+    const requestedAt = new Date().toISOString();
     const launch = await orca.launchPi({ cwd: path, prompt: request.prompt ?? request.title, model: request.model });
     if (!launch.ok) return launch.error;
-    await recordLaunch(request.groupId, request, launch.result, path);
+    await recordLaunch(request.groupId, request, launch.result, path, requestedAt);
     return null;
   };
 
