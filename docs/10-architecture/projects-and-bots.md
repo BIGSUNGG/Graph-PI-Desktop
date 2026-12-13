@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-12
+updated: 2026-12-13
 tags: [architecture, project, bot, hub, room, harness, launch]
 ---
 
@@ -501,7 +501,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 - `orca agent launch --agent pi --worktree path:<폴더 작업공간> --model opencode-go/deepseek-v4.1-flash --effort low --prompt "…" --json`이 **성공**했다. Orca가 만든 명령은 `pi '--model' '<id>' '--thinking' 'low' '<prompt>'`이다(`--effort`가 `--thinking`으로 전달).
 - 그러나 `--exclude-tools`·`--session-id`·`--append-system-prompt`·`--name`은 전달할 수 없고 세션 id는 Orca가 만든 uuid다. 그래서 결정 8을 지키려면 `orca terminal create --command pi …`가 필요하다([[20-decisions/ADR-0012-role-session-launch-via-terminal-create]]).
-- `src/main/orca/agents.ts:25-29`의 주석과 2026-11-24 메모의 "launch-time model selection 미지원"은 Orca 1.4.282에서는 사실이 아니다(버전에 따라 다르다).
+- `src/main/orca/agents.ts` 의 `launchAgent` 는 모델이 비어 있지 않으면 pi 에도 `--model <id>` 를 붙인다(`--effort` 는 쓰지 않는다). 그래서 새 세션 대화상자에서 고른 모델이 실행에 쓰인다(`e5001da`, 2026-12-13). 2026-11-24 메모의 "launch-time model selection 미지원"은 Orca 1.4.282 실측과 다르다(버전에 따라 다르다).
 
 ### 7.C 7번 — Electron에서 `pi --list-models` [실측]
 
