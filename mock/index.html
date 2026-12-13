@@ -2240,7 +2240,7 @@
       + "<dt>세션 ID</dt><dd class=\"mono\">" + esc(s.id) + "</dd>"
       + "<dt>최근 도구</dt><dd>" + (tool ? '<span class="mono">' + esc(toolName(tool)) + "</span> · " + esc(tool.at) : "없음") + "</dd>"
       + "</dl>"
-      + (s.querier ? '<p class="insp-note">읽기 전용(edit·write 도구 제외). bash 로는 파일을 바꿀 수 있어 지시문으로만 막습니다.</p>' : lineageHTML(s))
+      + (s.querier ? '<p class="insp-note">읽기 전용: edit·write 도구는 제외·차단되지만, bash 를 통한 파일 변경은 지시문으로만 막습니다.</p>' : lineageHTML(s))
       + inspChatHTML(s)
       + supervisionHTML(s)
       + '<div class="insp-actions">'
