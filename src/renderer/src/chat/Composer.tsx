@@ -23,6 +23,7 @@ import { tokenAtCursor, tokenizeRefs } from '../../../shared/refs/tokenize.ts';
 import { useSelectedGroup, useSessions, useVisibleWorktrees } from '../state/hooks.ts';
 import { isExternalSession } from '../state/selectors.ts';
 import { readApi } from './MessageStream.tsx';
+import { openSendEndedDialog } from '../dialogs/DialogHost.tsx';
 import { cx } from '../styles/cx.ts';
 import { chatSendStatus, useSendStatus } from './send-status.ts';
 import { refMenuKeyAction } from './refMenuKeys.ts';
@@ -405,10 +406,23 @@ export function Composer(props: {
         }
       }
 
-      const result = await client.invoke('pi:send', { sessionId, text: body });
+      let result = await client.invoke('pi:send', { sessionId, text: body });
+      // 세션이 실행 중이 아니면 보내지 않고 확인한다(SPEC-graph-pi-ade §3 채팅 5항, 목업 `confirmSendIfEnded`).
+      let chosen: 'deliver' | 'resume' | null = null;
+      if (!result.ok && result.needsResume !== undefined) {
+        const choice = await openSendEndedDialog(result.needsResume);
+        if (choice === 'cancel') {
+          // 취소: 입력은 두고 `보내는 중…` 만 지운다(보내지 않은 것을 오류로 말하지 않는다).
+          chatSendStatus.set(sessionId, { text: '', kind: '', locked: false });
+          return;
+        }
+        chosen = choice;
+        result = await client.invoke('pi:send', { sessionId, text: body, mode: choice });
+      }
       if (!result.ok) {
+        const reason = result.error ?? '전송하지 못했습니다.';
         chatSendStatus.set(sessionId, {
-          text: result.error ?? '전송하지 못했습니다.',
+          text: chosen === 'resume' ? `재개 실패 · ${reason}` : reason,
           kind: 'err',
           locked: false,
         });
@@ -421,7 +435,12 @@ export function Composer(props: {
         setCursor(0);
         props.onSent();
       }
-      chatSendStatus.set(sessionId, { text: '전달됨 · 터미널 입력 대기', kind: 'ok', locked: false });
+      chatSendStatus.set(sessionId, {
+        // 재개 성공만 다른 문구다(목업 `sendPrompt` 와 같다). `resumed:false` 는 이미 pi 였던 터미널로 갔다.
+        text: result.resumed === true ? '재개함 · 새 터미널에서 이어 갑니다' : '전달됨 · 터미널 입력 대기',
+        kind: 'ok',
+        locked: false,
+      });
     } catch {
       chatSendStatus.set(sessionId, { text: '전송하지 못했습니다.', kind: 'err', locked: false });
     } finally {

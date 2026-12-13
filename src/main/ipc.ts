@@ -20,6 +20,8 @@ import type {
   PushEvent,
   RefCandidate,
   RemoveWorktreeRequest,
+  SendMode,
+  SendResult,
   Settings,
   StartSessionRequest,
   StartSessionResult,
@@ -33,9 +35,11 @@ import type { PiSession } from '../shared/contract/pi.ts';
 import type { OrcaLaunchReceipt, OrcaSnapshot } from '../shared/contract/orca.ts';
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
 import { orcaJson } from './orca/cli.ts';
+import { readTerminal } from './orca/terminals.ts';
+import { isPiScreen } from './pi/screen.ts';
 import { runPendingAudits } from './harness/audit-run.ts';
 import { runVerify } from './harness/verify.ts';
-import { launchRoleSession } from './pi/launch.ts';
+import { launchRoleSession, userResumeCommand, LAUNCH_SHELL } from './pi/launch.ts';
 
 /** 감사 세션을 띄울 때 쓰는 모델. */
 import { groupStateFile, projectStateFile, dataDir } from './paths.ts';
@@ -695,16 +699,111 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return { messages: limit > 0 ? result.messages.slice(-limit) : result.messages, warnings: result.warnings };
   });
 
-  handle('pi:send', async ({ sessionId, text }): Promise<MutationResult> => {
+  /**
+   * 세션별 직렬: 같은 세션의 `pi:send` 가 겹치면 "전송 뒤 터미널 기록 재확인"이 뜻이 없다. 다른 세션은 서로 막지 않는다.
+   * 근거: docs/10-architecture/projects-and-bots.md §대화 화면 전송(`pi:send`).
+   */
+  const sendTails = new Map<string, Promise<unknown>>();
+  const serialSend = <T>(key: string, task: () => Promise<T>): Promise<T> => {
+    const previous = sendTails.get(key) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    sendTails.set(key, next.catch(() => undefined));
+    return next;
+  };
+
+  /** 세션 목록을 다시 읽어 그 세션의 지금 상태·파일·cwd 를 얻는다(새 스캔). 그룹에 없으면 null. */
+  const sessionInfoOf = async (groupId: string, sessionId: string): Promise<PiSession | null> => {
+    const result = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
+    return result.sessions.find((session) => session.id === sessionId) ?? null;
+  };
+
+  /** RoleResumer 가 아는 세션(프로젝트 봇·허브·역할)인가 — 이 세션의 재개는 그쪽이 맡는다. */
+  const resumeKnownBy = (groupId: string, sessionId: string): boolean => {
+    const group = groups.get(groupId);
+    if (group === null) return false;
+    const project = group.projectId === null ? null : projects.get(group.projectId);
+    if (project === null) return false;
+    return project.botSessionId === sessionId || group.hubSessionId === sessionId || group.sessionRoles[sessionId] !== undefined;
+  };
+
+  /** 기록된 터미널이 지금 pi 입력창인가. 읽기 실패는 `아님`으로 본다(되살아난 셸에 글을 보내지 않는 쪽). */
+  const piScreenAt = async (terminalId: string): Promise<boolean> => {
+    const read = await readTerminal(terminalId);
+    return read.ok && isPiScreen(read.result.output.split(/\r?\n/));
+  };
+
+  /**
+   * `pi:send` 한 번. `send` 는 실행 중이 아니면 터미널 화면을 보고 판정하고, `deliver`·`resume` 은 사용자가 고른 방식이다.
+   * 직렬 구간 안에서만 부른다(터미널 기록을 여기서 다시 읽는다). 근거: docs/10-architecture/projects-and-bots.md §대화 화면 전송(`pi:send`).
+   */
+  const deliverSend = async (
+    groupId: string,
+    sessionId: string,
+    worktreeId: string | null,
+    prompt: string,
+    mode: SendMode,
+  ): Promise<SendResult> => {
+    const recorded = terminalIdFor(groupId, { id: sessionId, worktreeId });
+    if (mode === 'deliver') {
+      if (recorded === null) return fail('터미널을 찾을 수 없습니다');
+      const sent = await orca.sendPrompt(recorded, prompt);
+      return sent.ok ? { ok: true, error: null } : fail(sent.error);
+    }
+    const info = await sessionInfoOf(groupId, sessionId);
+    const canResume = resumeKnownBy(groupId, sessionId) || (info?.filePath ?? null) !== null;
+    if (mode === 'send' && info?.state === 'running') {
+      // 실행 중인 pi 는 화면을 믿지 않고 지금처럼 기록된 터미널로 보낸다(실행 중 판정은 stateOf 창).
+      if (recorded === null) return fail('터미널을 찾을 수 없습니다');
+      const sent = await orca.sendPrompt(recorded, prompt);
+      return sent.ok ? { ok: true, error: null } : fail(sent.error);
+    }
+    if (recorded !== null && (await piScreenAt(recorded))) {
+      const sent = await orca.sendPrompt(recorded, prompt);
+      return sent.ok ? { ok: true, error: null } : fail(sent.error);
+    }
+    // 끝난 세션의 터미널은 셸이다 — 글을 보내면 명령으로 실행된다. 보내지 않고 사용자에게 묻는다.
+    if (mode === 'send') return { ok: false, error: null, needsResume: { canDeliver: recorded !== null, canResume } };
+    return resumeSend(groupId, sessionId, info, prompt, canResume);
+  };
+
+  /** 사용자가 고른 `재개하고 보내기`: 역할 세션은 RoleResumer 가, 사용자 세션은 새 터미널이 pi 를 이어 간다. */
+  const resumeSend = async (
+    groupId: string,
+    sessionId: string,
+    info: PiSession | null,
+    prompt: string,
+    canResume: boolean,
+  ): Promise<SendResult> => {
+    if (!canResume) return fail('이 세션은 앱에서 재개할 수 없습니다');
+    if (resumeKnownBy(groupId, sessionId)) {
+      const group = groups.get(groupId);
+      const resumed = await resumer.resume({ projectId: group?.projectId ?? '', sessionId, cwd: info?.worktreeId ?? null, prompt });
+      return resumed.ok ? { ok: true, error: null, resumed: true } : fail(resumed.error);
+    }
+    const filePath = info?.filePath ?? null;
+    if (filePath === null) return fail('이 세션은 앱에서 재개할 수 없습니다');
+    const cwd = info?.worktreeId ?? dataDir();
+    const command = await userResumeCommand(dataDir(), sessionId, filePath, prompt);
+    const created = await orca.createTerminal({ cwd, title: info?.title ?? sessionId, command, shell: LAUNCH_SHELL });
+    if (!created.ok) return fail(created.error);
+    try {
+      await groups.setSessionTerminal(groupId, sessionId, created.result.terminalId);
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : '세션 터미널을 기록하지 못했습니다');
+    }
+    // 기록까지 끝난 뒤에만 재개로 본다(다음 전송이 새 터미널로 간다).
+    return { ok: true, error: null, resumed: true };
+  };
+
+  handle('pi:send', async ({ sessionId, text, mode }): Promise<SendResult> => {
     const ref = sessions.get(sessionId);
     if (ref === undefined) return fail('세션을 찾을 수 없습니다');
     const validation = resolveTokens(tokenizeRefs(text), await candidates(ref.groupId));
     if (!validation.ok) return fail('미해석 참조가 있어 보낼 수 없습니다');
-    const terminalId = terminalIdFor(ref.groupId, { id: sessionId, worktreeId: ref.worktreeId });
-    if (terminalId === null) return fail('터미널을 찾을 수 없습니다');
-    // 참조가 해석됐으면 본문 뒤에 레포·브랜치·워크트리·경로 블록을 붙여 보낸다(acceptance 30행).
-    const sent = await orca.sendPrompt(terminalId, promptWithRefs(text, validation.resolutions, orca.get()));
-    return sent.ok ? { ok: true, error: null } : fail(sent.error);
+    // 참조가 해석됐으면 본문 뒤에 레포·브랜치·워크트리·경로 블록을 붙인다(acceptance 30행).
+    const prompt = promptWithRefs(text, validation.resolutions, orca.get());
+    // 터미널 기록은 같은 세션의 앞 전송이 끝난 뒤에 다시 읽는다(세션별 직렬).
+    return serialSend(sessionId, () => deliverSend(ref.groupId, sessionId, ref.worktreeId, prompt, mode ?? 'send'));
   });
 
   handle('pi:start', async (request): Promise<StartSessionResult> => {

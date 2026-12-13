@@ -27,10 +27,10 @@ function normalizeTerminalOutput(raw: unknown, fallbackId: string): OrcaTerminal
     pickString(rec, ['terminalId', 'id']) ?? pickString(nested, ['terminalId', 'id']) ?? fallbackId
   const stateRaw = pickString(rec, ['state', 'terminalState', 'status']) ?? pickString(nested, ['state', 'terminalState', 'status'])
   const state: OrcaTerminalState = pickTerminalState(stateRaw)
-  const output =
-    pickString(rec, ['output', 'text', 'buffer', 'content', 'screen']) ??
-    pickString(nested, ['output', 'text', 'buffer', 'content', 'screen']) ??
-    ''
+  const text = pickString(rec, ['output', 'text', 'buffer', 'content', 'screen']) ?? pickString(nested, ['output', 'text', 'buffer', 'content', 'screen'])
+  // 실측 응답은 화면을 `tail` 줄 배열로 준다(§터미널 읽기). 문자열 칸이 없을 때만 합친다.
+  const tail = nested['tail']
+  const output = text ?? (Array.isArray(tail) ? tail.filter((line): line is string => typeof line === 'string').join('\n') : '')
   return { terminalId, state, output }
 }
 

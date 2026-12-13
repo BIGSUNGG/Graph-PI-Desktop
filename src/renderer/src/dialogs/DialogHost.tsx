@@ -5,6 +5,7 @@
  *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree-delete', worktreeId } }))
  *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'project-edit' | 'project-delete', projectId } }))
  *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'group-edit' | 'group-delete', groupId } }))
+ *   window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'send-ended', needs, onChoice } })) — `openSendEndedDialog()` 를 쓴다.
  * 닫기는 배경 클릭과 Esc. 목업 골격 `#dialog.backdrop > .dialog`(mock/index.html:689-698)를 그대로 쓴다.
  * CSS 의 다이얼로그 규칙이 `#dialog …` 로 스코프돼 있으므로 컨테이너 id 는 반드시 `dialog` 다.
  *
@@ -37,9 +38,11 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import * as stylex from '@stylexjs/stylex';
 import { cx } from '../styles/cx.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
+import type { SendNeedsResume } from '../../../shared/contract/index.ts';
 import { FOCUSABLE_SELECTOR, isRendered, openerChain, pickReturnFocus, type FocusNode } from './focus.ts';
 import { watchDetachedTarget } from './returnFocusWatch.ts';
 import { DeleteWorktreeDialog } from './DeleteWorktreeDialog.tsx';
+import { SendEndedDialog, type SendEndedChoice } from './SendEndedDialog.tsx';
 import { GroupDeleteDialog } from './GroupDeleteDialog.tsx';
 import { GroupEditDialog } from './GroupEditDialog.tsx';
 import { ProjectDeleteDialog } from './ProjectDeleteDialog.tsx';
@@ -58,14 +61,18 @@ export type ProjectDialogKind = 'project-edit' | 'project-delete';
 export type GroupDialogKind = 'group-edit' | 'group-delete';
 
 /** 열 수 있는 다이얼로그 종류 전부. */
-export type DialogKind = PlainDialogKind | ProjectDialogKind | GroupDialogKind | 'worktree-delete';
+export type DialogKind = PlainDialogKind | ProjectDialogKind | GroupDialogKind | 'worktree-delete' | 'send-ended';
 
-/** 열림 이벤트의 detail. 삭제·편집 다이얼로그는 대상 id 가 필요하다. */
+/**
+ * 열림 이벤트의 detail. 삭제·편집 다이얼로그는 대상 id 가 필요하고,
+ * `send-ended` 는 결과를 돌려줄 콜백을 같은 객체로 넘긴다(같은 창 안이므로 직렬화하지 않는다).
+ */
 export type DialogRequest =
   | { kind: PlainDialogKind }
   | { kind: 'worktree-delete'; worktreeId: string }
   | { kind: ProjectDialogKind; projectId: string }
-  | { kind: GroupDialogKind; groupId: string };
+  | { kind: GroupDialogKind; groupId: string }
+  | { kind: 'send-ended'; needs: SendNeedsResume; onChoice: (choice: SendEndedChoice) => void };
 
 /** 열림 이벤트 채널 이름. 호출부는 `openDialog()` 를 쓰면 문자열을 몰라도 된다. */
 export const DIALOG_EVENT = 'graph-pi:dialog';
@@ -96,6 +103,21 @@ export function openGroupDialog(kind: GroupDialogKind, groupId: string): void {
   window.dispatchEvent(new CustomEvent<DialogRequest>(DIALOG_EVENT, { detail: { kind, groupId } }));
 }
 
+/**
+ * 세션이 실행 중이 아닐 때의 확인. 고른 방식으로 resolve 되고, 배경 클릭·Esc 는 `cancel` 이다
+ * (부르는 쪽은 `cancel` 을 '보내지 않음'으로 읽는다).
+ */
+export function openSendEndedDialog(needs: SendNeedsResume): Promise<SendEndedChoice> {
+  if (typeof window === 'undefined') return Promise.resolve('cancel');
+  return new Promise<SendEndedChoice>((resolve) => {
+    window.dispatchEvent(
+      new CustomEvent<DialogRequest>(DIALOG_EVENT, {
+        detail: { kind: 'send-ended', needs, onChoice: resolve },
+      }),
+    );
+  });
+}
+
 /** 목업 `openDialog` 의 title·size(목업 :2331-2336, :2345, :2537, :2300, :2665). */
 const DIALOG_META: Record<DialogKind, { title: string; size: string }> = {
   worktree: { title: '워크트리 추가', size: 'dialog-wide' },
@@ -107,6 +129,7 @@ const DIALOG_META: Record<DialogKind, { title: string; size: string }> = {
   'project-delete': { title: '프로젝트 삭제', size: 'dialog-wide' },
   'group-edit': { title: '그룹 편집', size: '' },
   'group-delete': { title: '그룹 삭제', size: 'dialog-wide' },
+  'send-ended': { title: '세션이 실행 중이 아닙니다', size: '' },
 };
 
 /** 제목 요소 id. 다이얼로그는 한 번에 하나만 열리므로 고정 id 로 충분하다(aria-labelledby 대상). */
@@ -219,7 +242,29 @@ function toDialogRequest(detail: unknown): DialogRequest | null {
   if (isPlainDialogKind(detail)) return { kind: detail };
   if (typeof detail !== 'object' || detail === null) return null;
   // SAFETY: 이벤트 detail 은 unknown 이다. 필드 존재를 런타임에 확인한 뒤에만 좁힌다.
-  const record = detail as { kind?: unknown; worktreeId?: unknown; projectId?: unknown; groupId?: unknown };
+  const record = detail as {
+    kind?: unknown;
+    worktreeId?: unknown;
+    projectId?: unknown;
+    groupId?: unknown;
+    needs?: unknown;
+    onChoice?: unknown;
+  };
+  // 세션 종료 확인: 콜백이 결과를 돌려주므로 존재까지 확인한다(없으면 열지 않는다).
+  if (record.kind === 'send-ended' && typeof record.onChoice === 'function') {
+    const needs = record.needs;
+    if (typeof needs === 'object' && needs !== null) {
+      const { canDeliver, canResume } = needs as { canDeliver?: unknown; canResume?: unknown };
+      if (typeof canDeliver === 'boolean' && typeof canResume === 'boolean') {
+        // SAFETY: kind 와 콜백을 방금 확인했고 needs 는 boolean 두 개로 좁혔다.
+        return {
+          kind: 'send-ended',
+          needs: { canDeliver, canResume },
+          onChoice: record.onChoice as (choice: SendEndedChoice) => void,
+        };
+      }
+    }
+  }
   if (
     record.kind === 'worktree-delete' &&
     typeof record.worktreeId === 'string' &&
@@ -332,7 +377,17 @@ export function DialogHost(): ReactElement {
 
   // 호스트가 사라질 때는 위 닫힘 효과의 정리 함수가 관찰을 끊는다(관찰은 닫힐 때만 걸린다).
 
+  /**
+   * 닫기. 세션 종료 확인은 배경 클릭·Esc 도 '보내지 않음'이므로 닫히기 전에 `cancel` 을 돌려준다.
+   */
   const close = (): void => {
+    if (open !== null && open.kind === 'send-ended') open.onChoice('cancel');
+    setOpen(null);
+  };
+
+  /** 세션 종료 확인의 선택 처리(고른 뒤 닫는다). */
+  const chooseSendEnded = (choice: SendEndedChoice): void => {
+    if (open !== null && open.kind === 'send-ended') open.onChoice(choice);
     setOpen(null);
   };
 
@@ -381,6 +436,9 @@ export function DialogHost(): ReactElement {
         {open.kind === 'settings' ? <SettingsDialog onClose={close} /> : null}
         {open.kind === 'worktree-delete' ? (
           <DeleteWorktreeDialog key={open.worktreeId} worktreeId={open.worktreeId} onClose={close} />
+        ) : null}
+        {open.kind === 'send-ended' ? (
+          <SendEndedDialog needs={open.needs} onChoice={chooseSendEnded} />
         ) : null}
       </div>
     </div>

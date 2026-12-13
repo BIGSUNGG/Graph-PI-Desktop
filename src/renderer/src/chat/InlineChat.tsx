@@ -12,6 +12,7 @@ import type { PiSession, WorktreeView } from '../../../shared/contract/index.ts'
 import { isExternalSession } from '../state/selectors.ts';
 import { cx } from '../styles/cx.ts';
 import { readApi } from './MessageStream.tsx';
+import { openSendEndedDialog } from '../dialogs/DialogHost.tsx';
 
 /** 목업 `.insp-chat`·`.insp-chat-input`·`.insp-chat .warn` (목업 규칙) 의 모양. */
 const styles = stylex.create({
@@ -70,10 +71,25 @@ export function InlineChat(props: InlineChatProps): ReactElement {
 
     setBusy(true);
     setError(null);
-    const result = await client.invoke('pi:send', { sessionId: props.session.id, text: body });
+    let result = await client.invoke('pi:send', { sessionId: props.session.id, text: body });
+    // 세션이 실행 중이 아니면 보내지 않고 확인한다(SPEC-graph-pi-ade §3 채팅 5항) — 채팅 화면과 같은 규칙이다.
+    let chosen: 'deliver' | 'resume' | null = null;
+    if (!result.ok && result.needsResume !== undefined) {
+      const choice = await openSendEndedDialog(result.needsResume);
+      setBusy(false);
+      if (choice === 'cancel') {
+        // 취소는 오류가 아니다 — 입력을 그대로 두고 아무 문구도 남기지 않는다.
+        setError(null);
+        return;
+      }
+      setBusy(true);
+      chosen = choice;
+      result = await client.invoke('pi:send', { sessionId: props.session.id, text: body, mode: choice });
+    }
     setBusy(false);
     if (!result.ok) {
-      setError(result.error);
+      const reason = result.error ?? '전송하지 못했습니다.';
+      setError(chosen === 'resume' ? `재개 실패 · ${reason}` : reason);
       return;
     }
     setText('');

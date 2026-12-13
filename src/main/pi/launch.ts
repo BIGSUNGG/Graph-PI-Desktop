@@ -174,6 +174,22 @@ async function writeResumeFile(dir: string, prompt: string): Promise<string> {
   }
 }
 
+/**
+ * 사용자 세션이 끝난 뒤 이어 가는 명령: `pi --session '<세션 파일>' @<resume-n.md>`.
+ * 폴더 규칙(`launchDirOf`)과 resume 파일 쓰기(`writeResumeFile`)는 역할 세션 재개와 같다(docs/10-architecture/projects-and-bots.md §대화 화면 전송(`pi:send`)).
+ */
+export async function userResumeCommand(
+  dataDir: string,
+  sessionId: string,
+  sessionFile: string,
+  prompt: string,
+): Promise<string> {
+  const dir = launchDirOf(dataDir, sessionId);
+  await mkdir(dir, { recursive: true });
+  const resumeFile = await writeResumeFile(dir, prompt);
+  return toShellCommand(['--session', sessionFile, `@${resumeFile}`], dataDir);
+}
+
 export async function launchRoleSession(
   deps: LaunchDeps,
   req: LaunchRequest,

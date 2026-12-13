@@ -34,6 +34,23 @@ export const CONTRACT_VERSION = 1;
 
 export type MutationResult = { ok: boolean; error: string | null };
 
+/**
+ * 대화 화면이 보내는 방식(SPEC-graph-pi-ade §3 채팅 5항). 없으면 `send` 다.
+ * - `send`: 세션이 실행 중이면 지금처럼 보내고, 아니면 화면을 읽어 pi 입력창인지 본다.
+ * - `deliver`: 사용자가 `터미널에 그대로 보내기` 를 골랐다 — 상태와 상관없이 기록된 터미널로 보낸다.
+ * - `resume`: 사용자가 `재개하고 보내기` 를 골랐다 — 기록된 터미널이 pi 입력창이면 거기로, 아니면 새로 띄워 재개한 뒤 보낸다.
+ */
+export type SendMode = 'send' | 'deliver' | 'resume';
+
+/** 세션이 실행 중이 아닐 때 사용자가 고를 선택지. `canDeliver` 는 기록된 터미널이 있는지다. */
+export type SendNeedsResume = { canDeliver: boolean; canResume: boolean };
+
+/**
+ * `pi:send` 의 결과. `needsResume` 가 있으면 아무것도 보내지 않았고 사용자가 방식을 골라야 한다.
+ * `resumed` 는 새 터미널로 재개했는지다(성공한 `resume` 에서만 의미가 있다).
+ */
+export type SendResult = { ok: boolean; error: string | null; resumed?: boolean; needsResume?: SendNeedsResume };
+
 export type StartSessionRequest = {
   groupId: string;
   worktreeId: string | null;
@@ -140,7 +157,7 @@ export type IpcRequests = {
 
   'pi:sessions': { req: { groupId: string }; res: { sessions: PiSession[]; warnings: PiWarning[] } };
   'pi:messages': { req: { sessionId: string; limit: number }; res: { messages: PiMessage[]; warnings: PiWarning[] } };
-  'pi:send': { req: { sessionId: string; text: string }; res: MutationResult };
+  'pi:send': { req: { sessionId: string; text: string; mode?: SendMode }; res: SendResult };
   'pi:start': { req: StartSessionRequest; res: StartSessionResult };
 
   'harness:snapshot': { req: { groupId: string }; res: HarnessSnapshot };
