@@ -9,6 +9,7 @@ import type {
   BotsRoomRequest,
   BotsSendRequest,
   CreateWorktreeRequest,
+  CreateWorktreeResult,
   DeleteGroupRequest,
   GroupDeletePreviewRequest,
   HarnessAvailability,
@@ -472,6 +473,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     await rememberSessions(groupId);
   };
 
+  /** 경로에서 pi 를 띄우고 터미널·세션 기록을 남긴다. 실패 사유 또는 null. `pi:start` 와 `worktree:create` 가 같이 쓴다. */
+  const launchAndRecord = async (request: StartSessionRequest, path: string): Promise<string | null> => {
+    const launch = await orca.launchPi({ cwd: path, prompt: request.prompt ?? request.title, model: request.model });
+    if (!launch.ok) return launch.error;
+    await recordLaunch(request.groupId, request, launch.result, path);
+    return null;
+  };
+
   // ── 앱 ────────────────────────────────────────────────────────
   /**
    * 허브는 렌더러와 무관하게 CLI 로 요청을 남긴다. 화면이 스냅샷을 다시 읽지 않는 동안에도
@@ -677,9 +686,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (group === null) return { ok: false, sessionId: null, error: '그룹을 찾을 수 없습니다' };
     const path = request.worktreeId === null ? group.hubCwd : (group.worktreePaths[request.worktreeId] ?? '');
     if (path === '') return { ok: false, sessionId: null, error: '워크트리를 찾을 수 없습니다' };
-    const launch = await orca.launchPi({ cwd: path, prompt: request.prompt ?? request.title, model: request.model });
-    if (!launch.ok) return { ok: false, sessionId: null, error: launch.error };
-    await recordLaunch(request.groupId, request, launch.result, path);
+    const failure = await launchAndRecord(request, path);
+    if (failure !== null) return { ok: false, sessionId: null, error: failure };
     return { ok: true, sessionId: null, error: null };
   });
 
@@ -802,7 +810,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return result;
   });
 
-  handle('worktree:create', async (request: CreateWorktreeRequest): Promise<MutationResult> => {
+  handle('worktree:create', async (request: CreateWorktreeRequest): Promise<CreateWorktreeResult> => {
     const created = await orca.createWorktree({
       repo: request.repo,
       name: request.name,
@@ -810,11 +818,23 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       base: request.base,
       parentWorktreeId: request.parentWorktreeId,
     });
-    if (!created.ok) return fail(created.error);
-    if (created.result === null) return fail('워크트리 생성 결과를 해석하지 못했습니다');
+    if (!created.ok) return { ok: false, error: created.error, worktreeId: null, piError: null };
+    if (created.result === null) {
+      return { ok: false, error: '워크트리 생성 결과를 해석하지 못했습니다', worktreeId: null, piError: null };
+    }
     await groups.linkWorktree(request.groupId, created.result.id, created.result.path);
     push({ type: 'orca', snapshot: orca.get() });
-    return { ok: true, error: null };
+    // 첫 프롬프트가 없으면 만들기만 한다(모델 칸도 쓰이지 않는다).
+    const prompt = (request.prompt ?? '').trim();
+    if (prompt === '') return { ok: true, error: null, worktreeId: created.result.id, piError: null };
+    const path = created.result.path;
+    if (path === '') return { ok: true, error: null, worktreeId: created.result.id, piError: '워크트리를 찾을 수 없습니다' };
+    // 세션 제목은 워크트리 이름이고, 모델은 모델 칸의 값(null 이면 pi 기본값)이다.
+    const piError = await launchAndRecord(
+      { groupId: request.groupId, worktreeId: created.result.id, title: request.name, model: request.model, prompt },
+      path,
+    );
+    return { ok: true, error: null, worktreeId: created.result.id, piError };
   });
 
   handle('worktree:remove', async (request: RemoveWorktreeRequest): Promise<MutationResult> => {

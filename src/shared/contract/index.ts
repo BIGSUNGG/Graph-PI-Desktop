@@ -63,6 +63,19 @@ export type CreateWorktreeRequest = {
   base: string;
   parentWorktreeId: string | null;
   model: string | null;
+  /** 첫 프롬프트. 값이 있으면 워크트리를 만든 뒤 그 워크트리에서 pi 를 시작한다. null 이면 만들기만 한다. */
+  prompt: string | null;
+};
+
+/**
+ * 워크트리 만들기 결과. 생성 실패는 `ok: false`+`error`, 생성은 됐는데 첫 프롬프트로 pi 를 시작하지 못하면
+ * `ok: true`+`piError` 다(워크트리는 만들어졌으므로 실패로 묶지 않는다).
+ */
+export type CreateWorktreeResult = {
+  ok: boolean;
+  error: string | null;
+  worktreeId: string | null;
+  piError: string | null;
 };
 
 export type RemoveWorktreeRequest = {
@@ -159,7 +172,7 @@ export type IpcRequests = {
   'bots:room': { req: BotsRoomRequest; res: BotsRoomResult };
   'bots:send': { req: BotsSendRequest; res: MutationResult };
 
-  'worktree:create': { req: CreateWorktreeRequest; res: MutationResult };
+  'worktree:create': { req: CreateWorktreeRequest; res: CreateWorktreeResult };
   'worktree:remove': { req: RemoveWorktreeRequest; res: MutationResult };
   /** 삭제 확인을 열 때 그 워크트리의 미커밋 변경을 git 으로 조회한다. */
   'worktree:changes': { req: WorktreeChangesRequest; res: WorktreeChangesResult };

@@ -1,15 +1,17 @@
 /**
  * 워크트리 추가 다이얼로그. 목업 `worktreeDialog` 의 "새 워크트리" 탭(mock/index.html:2537-2639)을 옮겼다.
- * 저장소·이름·브랜치·베이스·부모 워크트리·모델 → `worktree:create`.
+ * 저장소·이름·브랜치·베이스·부모 워크트리·모델·첫 프롬프트 → `worktree:create`.
+ * 첫 프롬프트를 적으면 main 이 워크트리를 만든 뒤 그 워크트리에서 pi 를 시작하고, 성공하면 그 워크트리를 선택한 채 닫는다.
+ * 워크트리는 만들었는데 pi 를 시작하지 못하면 대화상자를 열어 두고 `닫기` 만 남긴다(재제출을 막는다).
  * 목업의 "기존 불러오기" 탭은 계약에 해당 IPC 가 없어 넣지 않는다.
  * 대신 목업 인스펙터의 `삭제`(mock/index.html:1778, 2663-2690)를 이 다이얼로그에 모아,
  * 워크트리 삭제는 항상 확인 다이얼로그(`worktree-delete`)를 거치게 한다.
  */
-import { Button, TextInput } from '@astryxdesign/core';
+import { Button, TextArea, TextInput } from '@astryxdesign/core';
 import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, SelectOption } from '../../../shared/contract/index.ts';
-import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
+import { useApp, useDispatch, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
 import { appFolderRepoIds, visibleOrcaProjects } from '../state/project-tree.ts';
 import { ComboSelect } from './ComboSelect.tsx';
 // 순환 import 처럼 보이지만, 이 함수는 클릭 시점에만 쓰인다(모듈 평가 중에는 접근하지 않는다).
@@ -45,6 +47,7 @@ async function invoke<K extends IpcChannel>(
 
 export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
   const { orca, selection, status } = useApp();
+  const dispatch = useDispatch();
   const group = useSelectedGroup();
   const worktrees = useVisibleWorktrees();
   // 앱이 만든 프로젝트·그룹 폴더 저장소는 사용자의 저장소가 아니라서 고르는 목록에서 뺀다.
@@ -57,7 +60,11 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
   const [model, setModel] = useState<string>('');
   // 모델 목록은 앱 설정·새 세션 다이얼로그와 같은 출처(`pi --list-models`)를 쓴다. 빈 값 = pi 기본값이라 목록을 읽는 중이거나 못 읽어도 만들기를 막지 않는다.
   const models = usePiModels();
+  // 프롬프트가 있으면 main 이 워크트리를 만든 뒤 그 워크트리에서 pi 를 시작한다(빈 값이면 만들기만 한다).
+  const [prompt, setPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // 워크트리는 만들었지만 pi 를 시작하지 못한 사유. 있으면 아래 버튼을 `닫기` 하나로 바꿔 재제출을 막는다.
+  const [piFailure, setPiFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async (): Promise<void> => {
@@ -78,6 +85,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
     setBusy(true);
     setError(null);
     const trimmedBase = base.trim();
+    const trimmedPrompt = prompt.trim();
     const result = await invoke('worktree:create', {
       groupId: group.id,
       repo,
@@ -87,6 +95,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
       base: trimmedBase === '' ? 'main' : trimmedBase,
       parentWorktreeId: parentWorktreeId === '' ? null : parentWorktreeId,
       model: model === '' ? null : model,
+      prompt: trimmedPrompt === '' ? null : trimmedPrompt,
     });
     setBusy(false);
 
@@ -97,6 +106,15 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
     if (!result.ok) {
       setError(result.error === null ? '워크트리를 만들지 못했습니다.' : result.error);
       return;
+    }
+    if (result.piError !== null) {
+      // 워크트리는 이미 있으므로 다시 제출하지 않도록 대화상자를 열어 두고 사유만 알린다.
+      setPiFailure(`워크트리는 만들었지만 pi 를 시작하지 못했습니다: ${result.piError}`);
+      return;
+    }
+    // 첫 프롬프트로 세션까지 만들었을 때만 그 워크트리를 선택한다. 프롬프트가 없으면 지금처럼 닫기만 한다.
+    if (trimmedPrompt !== '' && result.worktreeId !== null) {
+      dispatch.select({ kind: 'worktree', worktreeId: result.worktreeId });
     }
     props.onClose();
   };
@@ -218,10 +236,25 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
             </div>
           </div>
 
-          {error === null ? null : (
+          <div className={cx('field', atoms.field)}>
+            <TextArea
+              id="dlg-wt-prompt"
+              label="첫 프롬프트"
+              size="sm"
+              rows={4}
+              value={prompt}
+              placeholder="선택 · 입력하면 세션도 함께 만듭니다"
+              onChange={(value) => {
+                setPrompt(value);
+                setError(null);
+              }}
+            />
+          </div>
+
+          {piFailure === null && error === null ? null : (
             <div className={cx('field err', atoms.field)}>
               <span className="err-txt" role="alert">
-                {error}
+                {piFailure ?? error}
               </span>
             </div>
           )}
@@ -261,16 +294,23 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
       </div>
 
       <div className={cx('dlg-actions', dlg.actions)}>
-        <Button variant="ghost" size="sm" label="취소" isDisabled={busy} onClick={props.onClose} />
-        <Button
-          variant="primary"
-          size="sm"
-          label={busy ? '추가 중…' : '추가'}
-          isDisabled={busy}
-          onClick={() => {
-            void submit();
-          }}
-        />
+        {piFailure === null ? (
+          <>
+            <Button variant="ghost" size="sm" label="취소" isDisabled={busy} onClick={props.onClose} />
+            <Button
+              variant="primary"
+              size="sm"
+              label={busy ? '추가 중…' : '추가'}
+              isDisabled={busy}
+              onClick={() => {
+                void submit();
+              }}
+            />
+          </>
+        ) : (
+          // 워크트리는 이미 만들어졌다. 다시 누르면 같은 워크트리를 또 만들 수 있으니 닫기만 둔다.
+          <Button variant="primary" size="sm" label="닫기" onClick={props.onClose} />
+        )}
       </div>
     </>
   );
