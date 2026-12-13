@@ -257,6 +257,48 @@ test('버전이 다른 그룹의 질문은 그룹·프로젝트 머리와 `전�
   }
 })
 
+// 후속-삭제중질문수: 삭제 중이거나 삭제에 실패한 프로젝트(`deleting !== null`)의 질문은 세지 않는다. 그 그룹을 골라 `harness:snapshot` 이 상태 파일을 다시 읽어 질문 카드가 그려져도 그룹·프로젝트 머리와 `전체` 줄의 수에는 들어가지 않는다(정상 프로젝트는 그대로 센다).
+const DELETING_SEED: SeedOptions = {
+  ...SEED,
+  projects: (fx) => [
+    { id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA], folderRepoId: 'rF' },
+    { id: 'p2', name: 'Zeta', slug: 'zeta', repos: [fx.repoB], deleting: { startedAt: AT, lastError: '삭제하지 못했습니다' } },
+  ],
+}
+
+test('삭제 중·삭제 실패 프로젝트의 질문은 그룹·프로젝트 머리와 `전체` 줄의 수에 들어가지 않는다(후속-삭제중질문수)', async () => {
+  const fx = makeProjectFixture(DELETING_SEED)
+  writeJsonl(join(fx.data, 'groups', 'g1', 'state.jsonl'), [question({ groupId: 'g1' }, 'q-g1-open', 1, 'pending')])
+  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
+  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
+  const { app, page } = await launchProjectApp(fx)
+  try {
+    const wait = { timeout: 10_000 }
+    const groupBadge = (id: string) => page.locator(`.grp[data-group="${id}"] .grp-head .grp-q`)
+    const projectBadge = (id: string) => page.locator(`.proj-head[data-proj="${id}"] .grp-q`)
+    const allBadge = page.locator('#chat-all .grp-q')
+
+    // 정상 프로젝트 p1 과 그룹 g1 은 그대로 센다(뒤의 0 단언이 빈 화면에서 통과하지 않게 먼저 확인한다).
+    await expect(groupBadge('g1')).toHaveText('질문 1', wait)
+    await expect(projectBadge('p1')).toHaveText('질문 1')
+    await expect(allBadge).toHaveAttribute('data-question-count', '1', wait)
+
+    // 삭제 실패 프로젝트 p2 의 그룹 g2 를 고르면 `harness:snapshot` 이 그 상태 파일을 읽어 질문 카드가 그려진다.
+    await page.locator('.grp[data-group="g2"] .grp-head').click()
+    await expect(page.locator('#room-log [data-question-id="q-g2-open"]')).toBeVisible(wait)
+    // 대기 중인 질문이 있고 카드도 그려지지만, 삭제 중인 프로젝트라 그룹·프로젝트 머리와 `전체` 수에는 넣지 않는다.
+    await expect(groupBadge('g2')).toHaveCount(0)
+    await expect(projectBadge('p2')).toHaveCount(0)
+    await expect(allBadge).toHaveCount(0)
+    // 정상 프로젝트의 수는 그대로다.
+    await expect(groupBadge('g1')).toHaveText('질문 1')
+    await expect(projectBadge('p1')).toHaveText('질문 1')
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
+  }
+})
+
 // 긴 이름과 두 자리 수에서도 `질문 N` 은 머리 안에 온전히 보이고 ⋯·워크트리 수와 겹치지 않는다(사이드바 폭은 고정이다).
 const LONG = '긴이름'.repeat(20)
 const LONG_SEED: SeedOptions = {

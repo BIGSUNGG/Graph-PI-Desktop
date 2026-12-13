@@ -5,6 +5,7 @@
  * - 상태 파일은 앱 밖(허브·봇 CLI)에서 자란다. 호출부가 스냅샷을 읽을 때마다 `setGroup`·`setProject` 로 알리고, 값이 바뀐 때만 true 가 돌아와 상태를 다시 밀게 한다.
  * - 읽기는 비동기라 두 읽기가 뒤바뀌어 끝날 수 있다. 읽기를 시작하기 전에 `beginGroup`·`beginProject` 로 순번을 받아 같이 넘기면, 이미 더 늦게 시작한 읽기가 반영됐을 때 옛 읽기의 결과는 버린다.
  * - 합계는 지금 있는 그룹·프로젝트로만 만든다. 그룹을 옮기면 합이 새 프로젝트로 따라가고, 지운 그룹은 빠진다.
+ * - 삭제 중이거나 삭제에 실패한 프로젝트(`deleting !== null`)는 그 프로젝트와 소속 그룹의 수를 싣지 않는다. 저장한 수는 그대로 두어 삭제가 취소되면 다시 보인다.
  */
 import type { PendingQuestionCounts } from '../../shared/contract/app.ts';
 import type { HarnessSnapshot, QuestionRecord } from '../../shared/contract/harness.ts';
@@ -25,7 +26,8 @@ export function visibleQuestions<Question>(
 }
 
 type QuestionCountGroup = { id: string; projectId: string | null };
-type QuestionCountProject = { id: string };
+/** `deleting` 이 null 이 아니면 그 프로젝트와 소속 그룹의 수를 싣지 않는다. 판정을 입력에서 받아 저장한 수는 건드리지 않는다. */
+type QuestionCountProject = { id: string; deleting: unknown };
 
 export type QuestionCounts = {
   /** 그룹 상태 파일을 읽기 시작할 때 받는 순번. 나중에 시작한 읽기일수록 크다. */
@@ -39,7 +41,7 @@ export type QuestionCounts = {
   setGroup(groupId: string, questions: readonly Pick<QuestionRecord, 'status'>[], ticket?: number): boolean;
   /** 프로젝트 상태 파일(봇의 질문)을 알린다. 그 프로젝트의 수가 바뀌었으면 true. `ticket` 규칙은 `setGroup` 과 같다. */
   setProject(projectId: string, questions: readonly Pick<QuestionRecord, 'status'>[], ticket?: number): boolean;
-  /** 지금 있는 그룹·프로젝트의 수. 0 인 항목은 싣지 않는다(없으면 0). */
+  /** 지금 있는 그룹·프로젝트의 수. 0 인 항목과 삭제 중·삭제 실패 프로젝트(`deleting !== null`)의 항목은 싣지 않는다(없으면 0). */
   snapshot(groups: readonly QuestionCountGroup[], projects: readonly QuestionCountProject[]): PendingQuestionCounts;
 };
 
@@ -73,11 +75,15 @@ export function createQuestionCounts(): QuestionCounts {
     snapshot(groups, projects) {
       const byGroup: Record<string, number> = {};
       const byProject: Record<string, number> = {};
+      // 삭제 중·삭제 실패 프로젝트는 내보낼 때만 뺀다. 저장한 수는 남겨 삭제가 취소되면(deleting → null) 다시 보이게 한다.
+      const deleting = new Set(projects.filter((project) => project.deleting !== null).map((project) => project.id));
       for (const project of projects) {
+        if (deleting.has(project.id)) continue;
         const own = ofProject.get(project.id) ?? 0;
         if (own > 0) byProject[project.id] = own;
       }
       for (const group of groups) {
+        if (group.projectId !== null && deleting.has(group.projectId)) continue;
         const count = ofGroup.get(group.id) ?? 0;
         if (count === 0) continue;
         byGroup[group.id] = count;

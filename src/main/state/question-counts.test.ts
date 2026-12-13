@@ -4,7 +4,7 @@ import { countPending, createQuestionCounts, visibleQuestions } from './question
 
 const q = (status: 'pending' | 'answered' | 'canceled') => ({ status });
 
-const PROJECTS = [{ id: 'p1' }, { id: 'p2' }];
+const PROJECTS = [{ id: 'p1', deleting: null }, { id: 'p2', deleting: null }];
 const GROUPS = [
   { id: 'g-a', projectId: 'p1' },
   { id: 'g-b', projectId: 'p1' },
@@ -31,6 +31,23 @@ test('버전이 맞지 않는 그룹 스냅샷의 질문은 세지 않고 프로
   assert.deepEqual(counts.snapshot(GROUPS, PROJECTS), {
     byGroup: { 'g-b': 1 },
     byProject: { p1: 1, p2: 1 },
+  });
+});
+
+test('삭제 중·삭제 실패(deleting !== null) 프로젝트의 질문은 그룹·프로젝트 어느 쪽에도 싣지 않고, 삭제가 취소되면 다시 싣는다', () => {
+  const counts = createQuestionCounts();
+  counts.setGroup('g-a', [q('pending')]);
+  counts.setGroup('g-c', [q('pending')]);
+  counts.setProject('p1', [q('pending')]);
+  counts.setProject('p2', [q('pending')]);
+  // p1 은 삭제 실패로 멈춘 상태다. 저장한 수는 그대로 두고 내보낼 때만 뺀다.
+  const deleting = [{ id: 'p1', deleting: { startedAt: '2026-12-06T10:00:00.000Z', lastError: '삭제하지 못했습니다' } }, { id: 'p2', deleting: null }];
+  assert.deepEqual(counts.snapshot(GROUPS, deleting), { byGroup: { 'g-c': 1 }, byProject: { p2: 2 } });
+  // 삭제를 취소해 deleting 이 null 이 되면 저장해 둔 수가 다시 보인다.
+  const canceled = [{ id: 'p1', deleting: null }, { id: 'p2', deleting: null }];
+  assert.deepEqual(counts.snapshot(GROUPS, canceled), {
+    byGroup: { 'g-a': 1, 'g-c': 1 },
+    byProject: { p1: 2, p2: 2 },
   });
 });
 
