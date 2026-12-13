@@ -288,16 +288,19 @@ export function recordedSessionsOf(group: Pick<GroupView, 'sessionNames' | 'sess
   });
 }
 
-/** 질의자 터미널을 닫는다. 대상은 이 그룹의 질의자 세션 id 이거나 방 이름 `<그룹>/<이름>` 이다. */
+/**
+ * 질의자 터미널을 닫고 기록을 지운다. 대상은 이 그룹의 질의자 세션 id 이거나 방 이름 `<그룹>/<이름>` 이다.
+ * 터미널 닫기는 부수 작업이다(그룹 삭제와 같은 규칙): 터미널이 없거나(이미 끝남·Orca 재시작) 닫기에 실패해도
+ * 기록은 지운다. 그러지 않으면 정리할 수 없는 질의자가 사이드바·참가자에 영영 남는다.
+ */
 export async function executeRemoveQuery(deps: CreateExecDeps, group: GroupView, target: string): Promise<CreateOutcome> {
   const sessionId = querierIdOf(group, target);
   if (sessionId === null) return { ok: false, error: notQuerierMessage(target) };
   const terminalId = group.sessionTerminals[sessionId];
-  if (terminalId === undefined) return { ok: false, error: '종료할 터미널을 찾을 수 없습니다' };
-  const closed = await deps.closeTerminal(terminalId);
-  if (!closed.ok) return { ok: false, error: closed.error };
+  const closed = terminalId === undefined ? null : await deps.closeTerminal(terminalId).catch((error: unknown) => ({ ok: false as const, error: messageOf(error) }));
   await deps.groups.forgetSession(group.id, sessionId);
-  return { ok: true, result: '세션을 닫았습니다' };
+  if (closed === null) return { ok: true, result: '기록을 지웠습니다(기록된 터미널 없음)' };
+  return closed.ok ? { ok: true, result: '세션을 닫았습니다' } : { ok: true, result: `기록을 지웠습니다(터미널 닫기 실패: ${closed.error})` };
 }
 
 function querierIdOf(group: Pick<GroupView, 'name' | 'sessionNames' | 'sessionRoles'>, target: string): string | null {

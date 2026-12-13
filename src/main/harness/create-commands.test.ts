@@ -1000,6 +1000,25 @@ test('executeCreateQuery: 시작 실패·삭제 경합이면 결과로 알리고
   }
 });
 
+test('executeRemoveQuery: 터미널이 없거나 닫기에 실패해도 기록은 지운다(정리할 수 없는 질의자가 남지 않는다)', async () => {
+  const h = harness({ closeTerminal: async () => ({ ok: false, error: 'terminal not found' }) });
+  const forgotten: string[] = [];
+  h.deps.groups = { ...h.deps.groups, forgetSession: async (_groupId, sessionId) => void forgotten.push(sessionId) };
+  try {
+    const group: GroupView = {
+      ...GROUP,
+      sessionNames: { 'sess-q': '로그인 조사', 'sess-gone': '옛 조사' },
+      sessionRoles: { 'sess-q': 'querier', 'sess-gone': 'querier' },
+      sessionTerminals: { 'sess-q': 'term-stale' },
+    };
+    assert.deepEqual(await executeRemoveQuery(h.deps, group, 'sess-q'), { ok: true, result: '기록을 지웠습니다(터미널 닫기 실패: terminal not found)' });
+    assert.deepEqual(await executeRemoveQuery(h.deps, group, 'sess-gone'), { ok: true, result: '기록을 지웠습니다(기록된 터미널 없음)' });
+    assert.deepEqual(forgotten, ['sess-q', 'sess-gone']);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('executeRemoveQuery: 세션 id 와 `<그룹>/<이름>` 표기로 터미널을 닫고, 남의 세션은 거부한다', async () => {
   const h = harness();
   try {
