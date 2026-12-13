@@ -30,6 +30,10 @@ const isDev = !app.isPackaged;
 // 고갈로 렌더러가 죽는다(E2E 전체 실행에서 `Page crashed`). 기본은 소프트웨어 렌더링.
 if (process.env['GRAPH_PI_ENABLE_GPU'] !== '1') app.disableHardwareAcceleration();
 
+// e2e·스크립트가 앱을 띄울 때 창이 사용자의 (전체화면) 창을 가리거나 포커스를 빼앗지 않게 화면 밖(오프스크린)에서만 그린다.
+// 그냥 숨긴 창은 requestAnimationFrame 이 초당 몇 번으로 떨어져 애니메이션·클릭 안정 판정이 멈춘다(실측 4회/초, 오프스크린 61회/초).
+const headless = process.env['GRAPH_PI_HEADLESS'] === '1';
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1240,
@@ -48,10 +52,14 @@ function createWindow(): BrowserWindow {
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
+      offscreen: headless,
+      backgroundThrottling: !headless,
     },
   });
 
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    if (!headless) win.show();
+  });
   // 렌더러가 죽으면 조용히 빈 화면이 된다. 원인을 로그로 남긴다.
   win.webContents.on('render-process-gone', (_event, details) => {
     console.error('[graph-pi] render-process-gone', details.reason, details.exitCode);

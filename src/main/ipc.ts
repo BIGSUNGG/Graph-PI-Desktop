@@ -146,7 +146,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
   const execFileGit = (args: readonly string[], cwd: string): Promise<{ stdout: string }> =>
     new Promise((resolve, reject) => {
-      execFile('git', [...args], { cwd, timeout: 15_000 }, (error, stdout) => {
+      execFile('git', [...args], { cwd, timeout: 15_000, windowsHide: true }, (error, stdout) => {
         if (error === null) resolve({ stdout });
         else reject(error instanceof Error ? error : new Error(String(error)));
       });

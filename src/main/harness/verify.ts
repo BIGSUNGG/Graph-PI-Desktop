@@ -10,7 +10,7 @@ const OUTPUT_TAIL_LIMIT = 4_000;
 function killTree(pid: number | undefined): void {
   if (pid === undefined) return;
   try {
-    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     else process.kill(pid, 'SIGKILL');
   } catch {
     // 이미 끝난 프로세스다.
