@@ -12,8 +12,8 @@ export const GIT_TIMEOUT_MS = 15_000;
 
 export type GitResult = { code: number; stdout: string; stderr: string };
 
-/** git 실행 옵션. `ceiling` 은 `GIT_CEILING_DIRECTORIES` 로 넘겨 git 이 저장소를 찾으며 그 폴더 위로 올라가지 못하게 한다. `optionalLocks` 는 읽기 전용 조회가 index.lock 을 잡지 않게 한다(`GIT_OPTIONAL_LOCKS=0`). */
-export type GitOptions = { ceiling?: string; optionalLocks?: boolean };
+/** git 실행 옵션. `ceiling` 은 `GIT_CEILING_DIRECTORIES` 로 넘겨 git 이 저장소를 찾으며 그 폴더 위로 올라가지 못하게 한다. `optionalLocks` 는 읽기 전용 조회가 index.lock 을 잡지 않게 한다(`GIT_OPTIONAL_LOCKS=0`). `signal` 이 중단되면 git 을 끝낸다(앱 종료 때 폴더를 붙잡지 않게). */
+export type GitOptions = { ceiling?: string; optionalLocks?: boolean; signal?: AbortSignal };
 
 /** `execFile` 콜백의 오류에서 쓰는 필드. 명령줄 전체가 든 `message` 는 사유에 쓰지 않는다. */
 export type GitExecError = { code?: number | string | null; killed?: boolean; signal?: string | null };
@@ -29,6 +29,7 @@ export function gitResultOf(error: GitExecError | null, stdout: string, stderr: 
   if (error.killed === true && error.signal === 'SIGTERM') return { code: -1, stdout, stderr: `시간 초과(${GIT_TIMEOUT_MS / 1000}초)` };
   if (error.signal !== undefined && error.signal !== null) return { code: -1, stdout, stderr: `신호로 종료됨(${error.signal})` };
   if (error.code === 'ENOENT') return { code: -1, stdout, stderr: 'git 을 찾지 못했습니다' };
+  if (error.code === 'ABORT_ERR') return { code: -1, stdout, stderr: '취소됨' };
   return { code: typeof error.code === 'number' ? error.code : -1, stdout, stderr };
 }
 
@@ -40,7 +41,8 @@ export function git(args: readonly string[], options: GitOptions = {}): Promise<
     ...(options.optionalLocks === true ? { GIT_OPTIONAL_LOCKS: '0' } : {}),
   };
   return new Promise((resolve) => {
-    execFile('git', [...args], { timeout: GIT_TIMEOUT_MS, windowsHide: true, encoding: 'utf8', env }, (error, stdout, stderr) => {
+    const signal = options.signal === undefined ? {} : { signal: options.signal };
+    execFile('git', [...args], { timeout: GIT_TIMEOUT_MS, windowsHide: true, encoding: 'utf8', env, ...signal }, (error, stdout, stderr) => {
       resolve(gitResultOf(error, stdout ?? '', stderr ?? ''));
     });
   });
@@ -107,7 +109,7 @@ export const NOT_A_GIT_WORKTREE = '워크트리 폴더가 git 저장소가 아�
  * `.git` 이 비어 있거나 무효여도 git 이 위쪽 저장소로 올라가 그 상태를 읽지 못하도록 부모 폴더를 `GIT_CEILING_DIRECTORIES` 로 막는다.
  * `.git` 존재 검사는 git 을 부르기 전의 빠른 거부와 사유용이고, 위쪽 탐색은 이 천장이 막는다.
  */
-export async function worktreeChanges(path: string, deps: WorktreeChangesDeps = REAL): Promise<WorktreeChanges> {
+export async function worktreeChanges(path: string, deps: WorktreeChangesDeps = REAL, signal?: AbortSignal): Promise<WorktreeChanges> {
   const folder = await deps.directoryState(path);
   if (folder.kind === 'absent') return { kind: 'absent' };
   if (folder.kind === 'unreadable') return { kind: 'unchecked', reason: folder.reason };
@@ -117,6 +119,7 @@ export async function worktreeChanges(path: string, deps: WorktreeChangesDeps = 
   const status = await deps.git(['-C', path, 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'], {
     ceiling: resolvePath(dirname(path)),
     optionalLocks: true,
+    ...(signal === undefined ? {} : { signal }),
   });
   if (status.code !== 0) return { kind: 'unchecked', reason: gitFailure(status) };
   return status.stdout.trim() !== '' ? { kind: 'dirty' } : { kind: 'clean' };

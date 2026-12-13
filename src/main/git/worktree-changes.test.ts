@@ -91,6 +91,21 @@ test('worktreeChanges: git 이 위쪽 저장소로 올라가지 못하고 index.
   assert.deepEqual(deps.gitOptions, [{ ceiling: resolve(dirname(join('C:/some', 'wt'))), optionalLocks: true }]);
 });
 
+test('worktreeChanges: 중단 신호를 받으면 git 에 그대로 넘긴다(앱 종료 때 git 을 끝내도록)', async () => {
+  const deps = fakeDeps({ kind: 'directory' }, OK(''));
+  const controller = new AbortController();
+  await worktreeChanges(join('C:/some', 'wt'), deps, controller.signal);
+  assert.equal(deps.gitOptions[0]?.signal, controller.signal);
+});
+
+test('실제 git 래퍼: 중단된 신호면 git 을 끝내고 깨끗하다고 읽지 않도록 code -1 과 사유 `취소됨` 을 돌려준다', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const result = await git(['--version'], { signal: controller.signal });
+  assert.equal(result.code, -1);
+  assert.equal(gitFailure(result), '취소됨');
+});
+
 test('실제 git: 추적하지 않는 파일은 dirty, 비어 있는 저장소는 clean, .git 이 없는 폴더는 위쪽 저장소와 무관하게 unchecked, 없는 폴더는 absent', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'gpd-wtchg-')));
   try {

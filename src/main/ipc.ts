@@ -173,10 +173,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return { groupId, worktrees: new Map(rows.map((row) => [row.id, row.path])) };
   };
 
+  /** 앱이 끝날 때 돌던 미커밋 조회 git 을 끝낸다. 남은 git 이 워크트리 폴더를 붙잡아 지우지 못하게 하지 않도록. */
+  const dirtyAbort = new AbortController();
   const dirtyPoller = createDirtyPoller({
     target: dirtyTarget,
-    read: worktreeChanges,
-    push: (sent) => push({ type: 'worktree-changes', groupId: sent.groupId, changes: sent.changes }),
+    read: (path) => worktreeChanges(path, undefined, dirtyAbort.signal),
+    push: (sent) => {
+      if (!dirtyAbort.signal.aborted) push({ type: 'worktree-changes', groupId: sent.groupId, changes: sent.changes });
+    },
   });
   const dirtyTimer = setInterval(() => {
     void dirtyPoller.tick();
@@ -1067,6 +1071,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // ── 구독 ──────────────────────────────────────────────────────
   unsubscribers.push(
     () => clearInterval(dirtyTimer),
+    () => dirtyAbort.abort(),
     () => clearInterval(sync),
     orca.onChange((snapshot: OrcaSnapshot) => {
       push({ type: 'orca', snapshot });
