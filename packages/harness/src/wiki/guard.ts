@@ -68,7 +68,7 @@ function roleWriteBlock(
     reason: roleWriteReason(role, where),
   });
   if (toolName !== 'write' && toolName !== 'edit') return undefined;
-  if (role === 'reviewer' || role === 'auditor') return blocked(null);
+  if (role === 'reviewer' || role === 'auditor' || role === 'querier') return blocked(null);
   if (role === 'planner' || role === 'architect') {
     const artifacts = join(dataDir, 'groups');
     const insideArtifacts = under(artifacts, path) && absolute(path).slice(absolute(artifacts).length).includes('/artifacts/');

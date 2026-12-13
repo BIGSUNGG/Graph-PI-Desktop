@@ -120,7 +120,8 @@ export function roomRoster(input: RoomInput): Roster {
     // 후보는 앱이 기록했고(`sessionRoles` 키) 지금 세션 파일이 있는 세션뿐이다.
     for (const id of Object.keys(group.sessionRoles)) {
       if (!titles.has(id)) continue;
-      participants.push({ id, name: nameById.get(id) ?? id, kind: 'session', groupId: group.id });
+      const role = group.sessionRoles[id];
+      participants.push({ id, name: nameById.get(id) ?? id, kind: role === 'querier' ? 'querier' : 'session', groupId: group.id });
     }
   }
   participants.push({ id: ROOM_USER_ID, name: ROOM_USER, kind: 'user', groupId: null });

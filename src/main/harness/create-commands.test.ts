@@ -13,17 +13,26 @@ import type { GroupStore } from '../state/groups.ts';
 import { runCommands } from './commands.ts';
 import type { CommandDeps } from './commands.ts';
 import {
+  DELETING_RACE_MESSAGE,
   FIRST_PROMPT_REQUIRED_MESSAGE,
+  NO_HUB_MESSAGE,
   NOT_PROJECT_GROUP_MESSAGE,
   PROJECT_DELETING_REASON,
   PROJECT_NOT_FOUND_REASON,
+  PROMPT_REQUIRED_MESSAGE,
   executeCreateGroup,
+  executeCreateQuery,
   executeCreateSession,
+  executeRemoveQuery,
   notOwnGroupMessage,
   notOwnProjectMessage,
+  notQuerierMessage,
   planCreateGroup,
+  planCreateQuery,
   planCreateSession,
   presetInvalidMessage,
+  queryExistsMessage,
+  queryNameTakenMessage,
   repoNotInProjectMessage,
   roleInvalidMessage,
   worktreeNotAllowedMessage,
@@ -35,6 +44,7 @@ import type {
   CreateSessionOk,
   GroupView,
   ProjectView,
+  RecordedSession,
   SessionPlanContext,
 } from './create-commands.ts';
 
@@ -61,6 +71,9 @@ const GROUP: GroupView = {
   worktreeIds: ['wt-own'],
   sessionNames: {},
   hubSessionId: 'hub-1',
+  hubCwd: join('C:', 'g', 'Login'),
+  sessionRoles: {},
+  sessionTerminals: {},
 };
 
 function worktree(overrides: Partial<OrcaWorktree>): OrcaWorktree {
@@ -299,7 +312,7 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
     },
     async closeTerminal(terminalId) {
       log.push(`closeTerminal ${terminalId}`);
-      return undefined;
+      return ok(undefined);
     },
     isOpen: () => true,
     cliPath: () => join('C:', 'app', 'cli.ts'),
@@ -719,6 +732,14 @@ function wired(): Wired {
       created.push(`session:${group.id}:${plan.displayName}`);
       return { ok: true, result: `session=s name=${plan.displayName} worktree=w` };
     },
+    async createQuery(group, _project, plan) {
+      created.push(`query:${group.id}:${plan.displayName}`);
+      return { ok: true, result: `session=q name=${plan.sessionName}` };
+    },
+    async removeQuery(group, target) {
+      created.push(`remove-query:${group.id}:${target}`);
+      return { ok: true, result: '세션을 닫았습니다' };
+    },
   };
   const legacy: CommandDeps = {
     removeWorktree: async () => ({ ok: true, result: undefined }),
@@ -874,6 +895,131 @@ test('executeCreateSession --item: 세션 워크트리와 산출물 폴더를 �
     const prompt = h.launches[0]?.systemPrompt;
     assert.equal(typeof prompt, 'function');
     assert.match(typeof prompt === 'function' ? prompt('sess-1') : '', /C:\\data\\artifacts\\g1\\item-1/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+// ── 질의자(허브 전용) ───────────────────────────────────────────
+
+const QUERY_INPUT = { value: '로그인 조사', prompt: '로그인 코드가 어디 있나?' };
+
+test('planCreateQuery: 허브 폴더에서 읽기 전용 질의자를 만들고 이름·질문을 정한다', () => {
+  const plan = expectOk(planCreateQuery(QUERY_INPUT, GROUP, PROJECT, []));
+  assert.equal(plan.displayName, '로그인 조사');
+  assert.equal(plan.sessionName, sessionName('Login', '로그인 조사'));
+  assert.equal(plan.prompt, '로그인 코드가 어디 있나?');
+  // 이름은 자동 번호를 붙이지 않는다(같은 이름은 이어 묻기 안내로 거부).
+  assert.equal(expectOk(planCreateQuery({ ...QUERY_INPUT, value: '로그인 조사' }, GROUP, PROJECT, [])).displayName, '로그인 조사');
+});
+
+test('planCreateQuery: 빈 지시·빈 이름·허브 없음·삭제 중 프로젝트를 거부한다', () => {
+  assert.equal(expectError(planCreateQuery({ ...QUERY_INPUT, prompt: '  ' }, GROUP, PROJECT, [])), PROMPT_REQUIRED_MESSAGE);
+  for (const value of [null, '', 'Bot', '사용자', 'a/b']) {
+    expectError(planCreateQuery({ ...QUERY_INPUT, value }, GROUP, PROJECT, []));
+  }
+  assert.equal(expectError(planCreateQuery(QUERY_INPUT, { ...GROUP, hubSessionId: null }, PROJECT, [])), NO_HUB_MESSAGE);
+  const deleting: ProjectView = { ...PROJECT, deleting: { startedAt: '2026-12-06T00:00:00.000Z', lastError: null } };
+  assert.equal(expectError(planCreateQuery(QUERY_INPUT, GROUP, deleting, [])), PROJECT_DELETING_REASON);
+});
+
+test('planCreateQuery: 같은 이름의 질의자는 이어 묻기로, 다른 역할 세션과 겹치면 다른 이름으로 안내한다', () => {
+  const querier: RecordedSession = { name: '로그인 조사', role: 'querier' };
+  assert.equal(
+    expectError(planCreateQuery(QUERY_INPUT, GROUP, PROJECT, [querier])),
+    queryExistsMessage(sessionName('Login', '로그인 조사')),
+  );
+  const implementer: RecordedSession = { name: '로그인 조사', role: 'implementer' };
+  assert.equal(
+    expectError(planCreateQuery(QUERY_INPUT, GROUP, PROJECT, [implementer])),
+    queryNameTakenMessage(sessionName('Login', '로그인 조사')),
+  );
+  // 대소문자만 다른 이름도 겹친다.
+  const upper: RecordedSession = { name: 'LOGIN', role: 'querier' };
+  expectError(planCreateQuery({ ...QUERY_INPUT, value: 'login' }, GROUP, PROJECT, [upper]));
+});
+
+test('executeCreateQuery: 워크트리 없이 허브 폴더에서 querier 역할로 띄우고 역할·이름·터미널을 기록한다', async () => {
+  const h = harness();
+  try {
+    const plan = expectOk(planCreateQuery(QUERY_INPUT, GROUP, PROJECT, []));
+    // 기록은 저장된 그룹에만 남는다(없는 id 는 무시).
+    const stored = await h.store.create({ name: 'Login', note: '', projectId: 'p1', hubCwd: GROUP.hubCwd });
+    const target = { ...GROUP, id: stored.id };
+    const outcome = await executeCreateQuery(h.deps, target, PROJECT, plan);
+    assert.equal(outcome.ok, true);
+    assert.equal(outcome.ok ? outcome.result : '', `session=sess-1 name=${sessionName('Login', '로그인 조사')}`);
+    assert.deepEqual(h.worktreeRequests, []);
+    assert.deepEqual(h.log, ['launch']);
+    const launch = h.launches[0];
+    assert.equal(launch?.role, 'querier');
+    assert.equal(launch?.cwd, GROUP.hubCwd);
+    assert.equal(launch?.title, sessionName('Login', '로그인 조사'));
+    assert.equal(launch?.sessionId, 'sess-1');
+    const firstPrompt = launch?.firstPrompt;
+    assert.equal(typeof firstPrompt, 'string');
+    assert.match(typeof firstPrompt === 'string' ? firstPrompt : '', /로그인 코드가 어디 있나\?/);
+    const prompt = launch?.systemPrompt;
+    assert.equal(typeof prompt, 'function');
+    const text = typeof prompt === 'function' ? prompt('sess-1') : '';
+    assert.match(text, /읽기 전용/u);
+    assert.ok(text.includes(REPO_WEB), text);
+    assert.match(text, /--to 사용자/u);
+    assert.match(text, /hub-1/u);
+    const group = h.store.get(stored.id);
+    assert.equal(group?.sessionRoles['sess-1'], 'querier');
+    assert.equal(group?.sessionNames['sess-1'], '로그인 조사');
+    assert.equal(group?.sessionTerminals['sess-1'], 'term-1');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateQuery: 시작 실패·삭제 경합이면 결과로 알리고 띄운 터미널을 닫는다', async () => {
+  const failing = harness({
+    async launch() {
+      return { ok: false, error: 'orca offline' };
+    },
+  });
+  try {
+    const plan = expectOk(planCreateQuery(QUERY_INPUT, GROUP, PROJECT, []));
+    const outcome = await executeCreateQuery(failing.deps, GROUP, PROJECT, plan);
+    assert.equal(outcome.ok, false);
+    assert.match(outcome.ok ? '' : outcome.error, /질의자를 시작하지 못했습니다/u);
+  } finally {
+    failing.cleanup();
+  }
+
+  const closing = harness({ isOpen: () => false });
+  try {
+    const plan = expectOk(planCreateQuery(QUERY_INPUT, GROUP, PROJECT, []));
+    const outcome = await executeCreateQuery(closing.deps, GROUP, PROJECT, plan);
+    assert.equal(outcome.ok ? '' : outcome.error, DELETING_RACE_MESSAGE);
+  } finally {
+    closing.cleanup();
+  }
+});
+
+test('executeRemoveQuery: 세션 id 와 `<그룹>/<이름>` 표기로 터미널을 닫고, 남의 세션은 거부한다', async () => {
+  const h = harness();
+  try {
+    const group: GroupView = {
+      ...GROUP,
+      sessionNames: { 'sess-q': '로그인 조사', 'sess-impl': '구현자' },
+      sessionRoles: { 'sess-q': 'querier', 'sess-impl': 'implementer' },
+      sessionTerminals: { 'sess-q': 'term-q', 'sess-impl': 'term-impl' },
+    };
+    assert.deepEqual(await executeRemoveQuery(h.deps, group, 'sess-q'), { ok: true, result: '세션을 닫았습니다' });
+    assert.deepEqual(await executeRemoveQuery(h.deps, group, sessionName('Login', '로그인 조사')), {
+      ok: true,
+      result: '세션을 닫았습니다',
+    });
+    assert.equal(expectError(await executeRemoveQuery(h.deps, group, sessionName('Login', '구현자'))), notQuerierMessage(sessionName('Login', '구현자')));
+    assert.equal(expectError(await executeRemoveQuery(h.deps, group, 'nope')), notQuerierMessage('nope'));
+    assert.deepEqual(
+      h.log.filter((line) => line.startsWith('closeTerminal')),
+      ['closeTerminal term-q', 'closeTerminal term-q'],
+    );
   } finally {
     h.cleanup();
   }

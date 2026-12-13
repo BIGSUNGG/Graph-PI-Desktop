@@ -14,8 +14,10 @@ import {
   presetInstruction,
   roleFirstPrompt,
   roleSystemPrompt,
+  querierSystemPrompt,
   type BotContext,
   type HubContext,
+  type QuerierContext,
   type RoleContext,
 } from './preset.ts';
 
@@ -458,5 +460,56 @@ test('위키 안내 줄에는 셸이 해석하는 글자가 없다(WIKI-1)', () 
     for (const line of text.split('\n').filter((one) => one.includes('wiki '))) {
       assert.ok(!/[$!`]/.test(line), `셸이 해석하는 글자가 있다: ${line}`);
     }
+  }
+});
+
+function makeQuerier(overrides: Partial<QuerierContext> = {}): QuerierContext {
+  return {
+    projectId: 'p_nimbus',
+    groupId: 'g_alpha1',
+    groupName: '고객 온보딩',
+    displayName: '로그인 조사',
+    hubSessionId: 'sess-hub-1',
+    sessionId: 'sess-q',
+    cliPath: 'C:/app/packages/harness/src/cli.ts',
+    repos: ['C:/repos/web', 'C:/repos/api'],
+    ...overrides,
+  };
+}
+
+test('허브 지시문에 질의자 절이 있다: 만드는 조건·플래그·이어 묻기·지우기·경로 밖 규칙', () => {
+  const text = hubSystemPrompt(makeContext());
+  for (const part of [
+    '## 질의자',
+    '--action create-query --value "<표시 이름>" --prompt "<질문>"',
+    '--action remove-query --target "<그룹>/<이름>"',
+    '--to "<그룹>/<이름>"',
+    'create-query 는 --role·--repo·--target·--item·--preset 을 받지 않는다',
+    '질의자는 경로(Router) 밖이다',
+    '완료 증거가 아니다',
+  ]) {
+    assert.ok(text.includes(part), `질의자 안내 누락: ${part}`);
+  }
+});
+
+test('querierSystemPrompt: 읽기 전용·허브 보고·사용자 답·저장소·위키 읽기만 안내한다', () => {
+  const text = querierSystemPrompt(makeQuerier());
+  assert.match(text, /질의자/u);
+  assert.match(text, /읽기 전용/u);
+  assert.match(text, /edit·write 도구를 막는다/u);
+  assert.ok(text.includes('say --group g_alpha1 --writer sess-q --from sess-q --to sess-hub-1'));
+  assert.ok(text.includes('say --group g_alpha1 --writer sess-q --from sess-q --to 사용자'));
+  assert.ok(text.includes('C:/repos/web') && text.includes('C:/repos/api'));
+  assert.ok(text.includes('wiki search --project p_nimbus --query'));
+  assert.ok(!text.includes('wiki write'), '질의자에게 쓰기 명령이 있다');
+  assert.ok(!text.includes('worktree create'), '질의자에게 워크트리 안내가 있다');
+});
+
+test('querierSystemPrompt 도 명령 인자 따옴표 규칙과 CLI 경로를 따른다', () => {
+  const text = querierSystemPrompt(makeQuerier());
+  assert.ok(text.includes('"C:/app/packages/harness/src/cli.ts"'));
+  assert.ok(text.includes('큰따옴표로 감싼다'));
+  for (const line of text.split('\n').filter((one) => one.includes('wiki '))) {
+    assert.ok(!/[$!`]/.test(line), `셸이 해석하는 글자가 있다: ${line}`);
   }
 });

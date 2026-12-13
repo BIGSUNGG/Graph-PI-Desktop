@@ -53,7 +53,7 @@ test('역할별 쓰기 범위: 기획자·설계자는 산출물 폴더, 지식 
   assert.equal(guardDecision('write', { path: 'C:/repo/src/a.ts' }, DATA, 'architect')?.block, true);
   assert.equal(guardDecision('write', { path: `${DATA}/scratch/s-1/a.md` }, DATA, 'knowledge'), undefined);
   assert.equal(guardDecision('write', { path: 'C:/repo/a.ts' }, DATA, 'knowledge')?.block, true);
-  for (const role of ['reviewer', 'auditor'] as const) {
+  for (const role of ['reviewer', 'auditor', 'querier'] as const) {
     assert.equal(guardDecision('write', { path: artifact }, DATA, role)?.block, true, role);
     assert.equal(guardDecision('edit', { path: 'C:/repo/a.ts' }, DATA, role)?.block, true, role);
   }

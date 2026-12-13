@@ -1,6 +1,7 @@
 /**
  * `ProjectServiceDeps` 의 실제 구현: 파일·git·Orca·pi 를 서비스에 연결한다.
  * 순서와 검증은 `service.ts` 에 있고 여기에는 판단이 없다(단위 테스트는 service.test.ts 가 가짜로 한다).
+ * 세션 시작은 역할별 도구 설정을 `pi/launch.ts` 에 맡긴다 — 질의자도 같은 경로로 뜬다.
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

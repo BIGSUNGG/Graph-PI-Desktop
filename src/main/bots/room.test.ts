@@ -431,3 +431,16 @@ test('보낸 쪽 이름: 이 프로젝트 참가자가 같은 id 를 가지면 �
   const room = buildRoom(input({ otherGroups: [clash], projectSnapshot: { ...EMPTY, messages } }));
   assert.equal(room.entries[0]?.kind === 'message' ? room.entries[0].from : '', '로그인-화면/구현자');
 });
+
+test('질의자 역할 세션은 kind querier 로 방에 남고 이름은 <그룹>/<이름> 이다', () => {
+  const group: RoomGroup = {
+    ...LOGIN,
+    sessionNames: { 'q-1': '로그인 조사' },
+    sessionRoles: { 'q-1': 'querier' },
+  };
+  const room = buildRoom(input({ groups: [group], sessions: [{ id: 'q-1', title: '로그인 조사' }] }));
+  const participant = room.participants.find((p) => p.id === 'q-1');
+  assert.equal(participant?.kind, 'querier');
+  assert.equal(participant?.name, '로그인-화면/로그인-조사');
+  assert.equal(participant?.groupId, group.id);
+});

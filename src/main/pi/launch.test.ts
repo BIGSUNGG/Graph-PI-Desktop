@@ -29,6 +29,7 @@ const BLANK_MODELS: RoleModels = {
   senior: { model: null, thinking: null },
   reviewer: { model: null, thinking: null },
   knowledge: { model: null, thinking: null },
+  querier: { model: null, thinking: null },
   auditor: { model: null, thinking: null },
 };
 
@@ -41,6 +42,8 @@ test('역할별 pi 도구 인자는 D9 표와 같다', () => {
     implementer: [],
     senior: [],
     reviewer: ['--exclude-tools', 'edit,write', '--no-mcp'],
+    // 질의자는 리뷰어처럼 읽기 전용이지만 저장소를 넘나들 수 있게 허브 폴더에서 뜬다(launch 는 cwd 만 받는다).
+    querier: ['--exclude-tools', 'edit,write', '--no-mcp'],
     knowledge: ['--exclude-tools', 'edit', '--no-mcp'],
     auditor: ['--tools', 'read,grep,find,ls,bash', '--no-extensions', '--no-mcp'],
   };
@@ -52,7 +55,7 @@ test('역할별 pi 도구 인자는 D9 표와 같다', () => {
 test('가드 확장은 모든 역할에 -e 로 붙고 봇은 --no-extensions 와 함께 받는다', () => {
   const guard = 'C:/app/packages/harness/src/wiki/guard.ts';
   assert.deepEqual(buildPiArgs(input({ role: 'implementer', guardExtension: guard })), ['-e', guard, '--session-id', 'sess-1']);
-  for (const role of ['bot', 'hub', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'auditor'] as const) {
+  for (const role of ['bot', 'hub', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'querier', 'knowledge', 'auditor'] as const) {
     const args = buildPiArgs(input({ role, guardExtension: guard }));
     assert.equal(args[args.indexOf('-e') + 1], guard, role);
     if (role === 'bot' || role === 'hub') assert.ok(args.includes('--no-extensions'), role);

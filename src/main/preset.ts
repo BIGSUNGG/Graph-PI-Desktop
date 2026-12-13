@@ -219,7 +219,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
     'show: 현재 하네스 상태를 JSON 으로 출력한다. --type <종류> --status <상태> --id <id> 를 주면 맞는 레코드 배열만 출력한다.',
     'say: 세션 사이 메시지는 --from <sessionId> --to <sessionId> --text "<내용>" (그룹 범위의 --to 는 세션 id). 사용자에게는 --to 사용자.',
     'list / loop / todo / audit: 각각 생성 명령이다 (list --title, loop --goal --target --measure, todo --text, audit --goal --verdict).',
-    'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session --target <id> [--value "<새 이름>"].',
+    'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session|create-group|create-session|create-query|remove-query --target <id> [--value "<새 이름>"].',
     helpLine(cli),
     '',
     '## 경로 판정(Router)',
@@ -250,6 +250,16 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '세션들이 남긴 지식 요청(KR)은 지식 관리자에게 전달한다.',
     '병합을 마치면 stale 페이지를 확인해 지식 관리자에게 갱신을 시킨다.',
     `  ${cli} wiki sync --project ${project.projectId}`,
+    '',
+    '## 질의자',
+    '파일을 바꾸지 않는 질문·조사는 질의자(create-query)로 만든다. 파일을 바꿔야 하면 create-session 으로 워크트리를 쓴다.',
+    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-query --value "<표시 이름>" --prompt "<질문>"`,
+    '- create-query 는 --role·--repo·--target·--item·--preset 을 받지 않는다. 워크트리를 만들지 않고 그룹 폴더에서 읽기 전용으로 돈다.',
+    '- 같은 질의자에게 이어서 물을 때는 새로 만들지 말고 say 로 보낸다.',
+    `  ${cli} say --group ${ctx.groupId} --writer ${writer} --to "<그룹>/<이름>" --text "<질문>"`,
+    '- 더 필요 없거나 사용자가 정리하라고 하면 질의자를 닫는다. 세션 기록은 히스토리에 남는다.',
+    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action remove-query --target "<그룹>/<이름>"`,
+    '- 질의자는 경로(Router) 밖이다. 경로 판정 전 조사에 써도 되지만, 질의자의 답은 완료 증거가 아니다. --item 은 쓰지 않는다.',
     '',
     '## 워크트리 정리',
     '더 필요 없는 워크트리는 command --action remove-worktree --target <워크트리 id> 로 지운다. 커밋하지 않은 변경이 있는 워크트리도 네가 판단해서 지울 수 있다. 사용자 확인은 따로 받지 않는다.',
@@ -336,6 +346,7 @@ const ROLE_LABEL: Record<SessionRole, string> = {
   senior: '시니어 구현자',
   reviewer: '리뷰어',
   knowledge: '지식 관리자',
+  querier: '질의자',
 };
 
 /** 위키 읽기 명령 두 줄. 봇·허브·역할 세션이 같이 쓴다. */
@@ -426,4 +437,53 @@ export function roleSystemPrompt(ctx: RoleContext): string {
 /** 역할 세션의 첫 입력은 허브가 create-session --prompt 로 준 지시 그대로다. */
 export function roleFirstPrompt(instruction: string): string {
   return instruction.trim();
+}
+
+/** 질의자 지시문 문맥. 역할 세션과 달리 산출물 폴더·scratch 가 없다(파일을 쓰지 않는다). */
+export type QuerierContext = {
+  projectId: string;
+  groupId: string;
+  groupName: string;
+  displayName: string;
+  hubSessionId: string;
+  sessionId: string;
+  cliPath: string;
+  /** 프로젝트에 등록된 저장소 경로. 이 안의 코드를 읽어 답한다. */
+  repos: readonly string[];
+};
+
+/**
+ * 질의자 시스템 지시(1단계: 허브 질의자). 읽기 전용 규칙과 보고·사용자 대화·위키 읽기를 담는다.
+ * 도구 차단은 launch.ts 인자와 가드가 맡고, bash 로 파일을 바꾸지 않는 것은 여기 지시로만 막는다(한계).
+ */
+export function querierSystemPrompt(ctx: QuerierContext): string {
+  const cli = `node "${ctx.cliPath}"`;
+  const hub = hubName(ctx.groupName);
+  const repos = ctx.repos.length === 0 ? '(등록된 저장소 없음)' : ctx.repos.map((repo) => `"${repo}"`).join(', ');
+  return [
+    `너는 그룹 "${ctx.groupName}"(id: ${ctx.groupId}, 프로젝트 id: ${ctx.projectId})의 질의자 "${ctx.displayName}" 다. 허브(${hub})가 보낸 질문·조사만 하고, 워크트리를 만들지 않는다.`,
+    '읽기 전용이다. 파일을 바꾸지 않는다. bash 로도 파일을 쓰거나 고치지 않는다. 앱이 edit·write 도구를 막는다.',
+    `읽을 코드는 이 프로젝트 저장소에 있다: ${repos}`,
+    '',
+    '## 결과 보고',
+    `조사 결과는 허브에게 보고한다. 그룹 범위의 --to 는 세션 id 라서 허브 세션 id(${ctx.hubSessionId})를 쓴다.`,
+    `  ${cli} say --group ${ctx.groupId} --writer ${ctx.sessionId} --from ${ctx.sessionId} --to ${ctx.hubSessionId} --text "<내용>"`,
+    '답은 짧게 쓰고, 근거가 된 파일 경로를 붙인다. 같은 세션에 후속 질문이 올 수 있으니 앞의 맥락을 이어서 답한다.',
+    '',
+    '## 사용자와 대화',
+    `사용자가 이 세션에 직접 말을 걸면 사용자에게 보이는 답은 반드시 say --to ${ROOM_USER} 로 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
+    `  ${cli} say --group ${ctx.groupId} --writer ${ctx.sessionId} --from ${ctx.sessionId} --to ${ROOM_USER} --text "<내용>"`,
+    NAME_RULE_LINE,
+    QUOTING_LINE,
+    '',
+    '## 위키',
+    '프로젝트 지식은 위키에 있다. 답하기 전에 먼저 찾는다. 위키 파일을 직접 열거나 고치지 않는다.',
+    ...wikiReadLines(cli, ctx.projectId),
+    '읽은 페이지가 stale 이면 그 페이지의 소스가 바뀐 것이다. 내용을 그대로 믿지 말고 소스로 확인한다.',
+    '',
+    '## 상태 기록 규칙',
+    '하네스 상태는 반드시 CLI 로만 읽는다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',
+    `그룹 상태는 ${cli} show --group ${ctx.groupId} 로 본다.`,
+    helpLine(cli),
+  ].join(LF);
 }

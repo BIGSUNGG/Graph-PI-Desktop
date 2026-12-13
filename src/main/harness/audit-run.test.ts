@@ -97,6 +97,7 @@ const ROLE_MODELS: RoleModels = {
   senior: { model: null, thinking: null },
   reviewer: { model: 'reviewer-model', thinking: null },
   knowledge: { model: null, thinking: null },
+  querier: { model: null, thinking: null },
   auditor: { model: 'auditor-model', thinking: 'high' },
 };
 

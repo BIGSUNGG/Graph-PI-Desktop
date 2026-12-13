@@ -5,8 +5,8 @@
  * 주입받아 순서와 실패 처리만 가진다(실제 연결은 `create-wire.ts`). 모든 실패는 throw 가 아니라 결과 객체다.
  */
 import { join } from 'node:path';
-import { hubName, nextDisplayName, sessionName, validateDisplayName, validateGroupName } from '../../shared/bots/names.ts';
-import type { Project, ProjectRepo, SessionRole } from '../../shared/contract/bots.ts';
+import { hubName, nextDisplayName, sessionName, toNameForm, validateDisplayName, validateGroupName } from '../../shared/bots/names.ts';
+import { SESSION_ROLE_LABELS, type Project, type ProjectRepo, type SessionRole } from '../../shared/contract/bots.ts';
 import { PRESET_KINDS } from '../../shared/contract/app.ts';
 import type { PresetKind } from '../../shared/contract/app.ts';
 import type { AgentCommandRecord, RouteRecord } from '../../shared/contract/harness.ts';
@@ -14,7 +14,7 @@ import type { OrcaWorktree } from '../../shared/contract/orca.ts';
 import { slugify } from '../../shared/slug.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
-import { hubFirstPrompt, hubSystemPrompt, roleFirstPrompt, roleSystemPrompt } from '../preset.ts';
+import { hubFirstPrompt, hubSystemPrompt, querierSystemPrompt, roleFirstPrompt, roleSystemPrompt } from '../preset.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import { normalizeRepoPath, repoPathKey } from '../state/projects.ts';
 
@@ -32,10 +32,10 @@ export const PROMPT_REQUIRED_MESSAGE = '지시가 비어 있습니다.';
 export const NO_HUB_MESSAGE = '이 그룹에는 허브 세션이 없습니다.';
 export const NOT_PROJECT_GROUP_MESSAGE = '프로젝트에 속한 그룹이 아닙니다.';
 
-const SESSION_ROLE_LIST: readonly SessionRole[] = ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'];
+const SESSION_ROLE_LIST: readonly Exclude<SessionRole, 'querier'>[] = ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'];
 
 export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId'>;
-export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId'>;
+export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId' | 'hubCwd' | 'sessionRoles' | 'sessionTerminals'>;
 
 // ── create-group ────────────────────────────────────────────────
 
@@ -137,6 +137,10 @@ export function planCreateSession(
   if (project.deleting !== null) return { ok: false, error: PROJECT_DELETING_REASON };
   if (group.hubSessionId === null) return { ok: false, error: NO_HUB_MESSAGE };
   const roleText = input.role ?? '';
+  // 질의자는 워크트리가 없어 create-session 대상이 아니다(허브 질의자는 create-query).
+  if (roleText === 'querier') {
+    return { ok: false, error: 'create-session 으로 질의자를 만들 수 없습니다. create-query 를 쓰세요' };
+  }
   const role = SESSION_ROLE_LIST.find((item) => item === roleText);
   if (role === undefined) return { ok: false, error: roleInvalidMessage(roleText) };
   const base = (input.value ?? '').trim();
@@ -223,6 +227,92 @@ export function createSessionInputOf(record: AgentCommandRecord): CreateSessionI
   return { role: record.args?.role, value: record.value, repo: record.args?.repo, target: record.target, prompt: record.args?.prompt, item: record.args?.item };
 }
 
+// ── create-query ────────────────────────────────────────────────
+
+/** `create-query` 는 이름(`--value`)과 질문(`--prompt`)만 받는다. 역할·저장소·워크트리·항목은 없다. */
+export type CreateQueryInput = { value: string | null; prompt: string | undefined };
+
+export type CreateQueryOk = {
+  ok: true;
+  /** 번호까지 정해진 표시 이름. */
+  displayName: string;
+  /** 방·탭에 보이는 이름 `<그룹>/<표시 이름>`. */
+  sessionName: string;
+  prompt: string;
+};
+export type CreateQueryPlan = CreateQueryOk | { ok: false; error: string };
+
+/** 같은 그룹에 기록된 세션 하나. 이름 충돌 판정에만 쓴다. */
+export type RecordedSession = { name: string; role: SessionRole };
+
+export const queryExistsMessage = (name: string): string =>
+  `이미 있는 질의자입니다: ${name}. say --to 로 이어서 물으세요`;
+export const queryNameTakenMessage = (name: string): string => `이미 있는 세션 이름입니다: ${name}. 다른 이름을 쓰세요`;
+export const notQuerierMessage = (target: string): string => `이 그룹의 질의자가 아닙니다: ${target}`;
+
+/**
+ * 질의자 만들기 판정. 허브가 있는 그룹에서만 만들고(1단계는 허브 질의자만), 이름은 같은 그룹의 기록된 세션과
+ * 겹칠 수 없다. 지워진 질의자의 이름은 다시 쓸 수 있다(기록에서 빠지므로).
+ */
+export function planCreateQuery(
+  input: CreateQueryInput,
+  group: Pick<GroupView, 'name' | 'hubSessionId'>,
+  project: Pick<ProjectView, 'deleting'>,
+  recorded: readonly RecordedSession[],
+): CreateQueryPlan {
+  if (project.deleting !== null) return { ok: false, error: PROJECT_DELETING_REASON };
+  if (group.hubSessionId === null) return { ok: false, error: NO_HUB_MESSAGE };
+  const base = (input.value ?? '').trim();
+  const nameError = validateDisplayName(base);
+  if (nameError !== null) return { ok: false, error: nameError };
+  const prompt = (input.prompt ?? '').trim();
+  if (prompt === '') return { ok: false, error: PROMPT_REQUIRED_MESSAGE };
+  const wanted = toNameForm(base).toLowerCase();
+  const clash = recorded.find((session) => toNameForm(session.name).toLowerCase() === wanted);
+  if (clash !== undefined) {
+    const full = sessionName(group.name, clash.name);
+    return { ok: false, error: clash.role === 'querier' ? queryExistsMessage(full) : queryNameTakenMessage(full) };
+  }
+  return { ok: true, displayName: base, sessionName: sessionName(group.name, base), prompt };
+}
+
+export function createQueryInputOf(record: AgentCommandRecord): CreateQueryInput {
+  return { value: record.value, prompt: record.args?.prompt };
+}
+
+/** 그룹에 기록된 세션 이름·역할. `sessionNames` 가 비었으면 역할 라벨로 이름을 대신한다(방 표시와 같은 규칙). */
+export function recordedSessionsOf(group: Pick<GroupView, 'sessionNames' | 'sessionRoles'>): RecordedSession[] {
+  return Object.entries(group.sessionRoles).map(([id, role]) => {
+    const saved = group.sessionNames[id];
+    return { name: saved !== undefined && saved.trim() !== '' ? saved : SESSION_ROLE_LABELS[role], role };
+  });
+}
+
+/** 질의자 터미널을 닫는다. 대상은 이 그룹의 질의자 세션 id 이거나 방 이름 `<그룹>/<이름>` 이다. */
+export async function executeRemoveQuery(deps: CreateExecDeps, group: GroupView, target: string): Promise<CreateOutcome> {
+  const sessionId = querierIdOf(group, target);
+  if (sessionId === null) return { ok: false, error: notQuerierMessage(target) };
+  const terminalId = group.sessionTerminals[sessionId];
+  if (terminalId === undefined) return { ok: false, error: '종료할 터미널을 찾을 수 없습니다' };
+  const closed = await deps.closeTerminal(terminalId);
+  if (!closed.ok) return { ok: false, error: closed.error };
+  await deps.groups.forgetSession(group.id, sessionId);
+  return { ok: true, result: '세션을 닫았습니다' };
+}
+
+function querierIdOf(group: Pick<GroupView, 'name' | 'sessionNames' | 'sessionRoles'>, target: string): string | null {
+  const wanted = target.trim();
+  if (wanted === '') return null;
+  if (group.sessionRoles[wanted] === 'querier') return wanted;
+  const lower = wanted.toLowerCase();
+  for (const [id, role] of Object.entries(group.sessionRoles)) {
+    if (role !== 'querier') continue;
+    const saved = group.sessionNames[id];
+    if (saved !== undefined && sessionName(group.name, saved).toLowerCase() === lower) return id;
+  }
+  return null;
+}
+
 // ── 실행 ────────────────────────────────────────────────────────
 
 export type CreateOutcome = { ok: true; result: string } | { ok: false; error: string };
@@ -240,6 +330,7 @@ export type CreateExecDeps = {
     | 'setSessionName'
     | 'setSessionTerminal'
     | 'setSessionWorktree'
+    | 'forgetSession'
   >;
   /** 폴더를 만든다(이미 있으면 `existed`). */
   ensureFolder(path: string): Promise<{ existed: boolean }>;
@@ -254,7 +345,7 @@ export type CreateExecDeps = {
   createWorktree(req: { repo: string; name: string; branch: string; base: string }): Promise<OrcaRunResult<OrcaWorktree | null>>;
   launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
   /** 시작한 터미널을 닫는다. 롤백·삭제와의 경합 정리에 쓴다. */
-  closeTerminal(terminalId: string): Promise<unknown>;
+  closeTerminal(terminalId: string): Promise<OrcaRunResult<void>>;
   /** 프로젝트·그룹이 아직 있고 삭제 중이 아니면 true. 삭제와 겹친 실행을 걸러 낸다(검토 04c R-03). */
   isOpen(projectId: string, groupId: string | null): boolean;
   cliPath(): string;
@@ -447,6 +538,53 @@ export async function executeCreateSession(
   }
 }
 
+/**
+ * 질의자 만들기 실행: 그룹 폴더에서 역할 세션을 띄우고 역할·이름·터미널만 기록한다.
+ * 워크트리를 만들지 않고 `setSessionWorktree` 도 쓰지 않는다. 실행이 실패하면 아무것도 기록하지 않는다.
+ */
+export async function executeCreateQuery(
+  deps: CreateExecDeps,
+  group: GroupView,
+  project: ProjectView,
+  plan: CreateQueryOk,
+): Promise<CreateOutcome> {
+  const hubSessionId = group.hubSessionId;
+  if (hubSessionId === null) return { ok: false, error: NO_HUB_MESSAGE };
+  try {
+    if (!deps.isOpen(project.id, group.id)) return { ok: false, error: DELETING_RACE_MESSAGE };
+    const sessionId = deps.newSessionId();
+    const launched = await deps.launch({
+      role: 'querier',
+      cwd: group.hubCwd,
+      title: plan.sessionName,
+      sessionId,
+      systemPrompt: (id) =>
+        querierSystemPrompt({
+          projectId: project.id,
+          groupId: group.id,
+          groupName: group.name,
+          displayName: plan.displayName,
+          hubSessionId,
+          sessionId: id,
+          cliPath: deps.cliPath(),
+          repos: project.repos.map((repo) => repo.path),
+        }),
+      firstPrompt: roleFirstPrompt(plan.prompt),
+    });
+    if (!launched.ok) return { ok: false, error: `질의자를 시작하지 못했습니다: ${launched.error}` };
+    if (!deps.isOpen(project.id, group.id)) {
+      await deps.closeTerminal(launched.result.terminalId).catch(() => undefined);
+      return { ok: false, error: DELETING_RACE_MESSAGE };
+    }
+    await deps.groups.setSessionRole(group.id, launched.result.sessionId, 'querier');
+    await deps.groups.setSessionName(group.id, launched.result.sessionId, plan.displayName);
+    await deps.groups.setSessionTerminal(group.id, launched.result.sessionId, launched.result.terminalId);
+    return { ok: true, result: `session=${launched.result.sessionId} name=${plan.sessionName}` };
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+}
+
 // ── 명령 실행기와의 연결 ────────────────────────────────────────
 
 /** `runCommands` 가 프로젝트 범위 규칙과 새 그룹·새 세션을 처리하려고 쓰는 읽기·실행 창구. */
@@ -462,6 +600,8 @@ export type CreateCommandDeps = {
   routesOf(groupId: string): Promise<readonly RouteRecord[]>;
   createGroup(project: ProjectView, plan: CreateGroupOk): Promise<CreateOutcome>;
   createSession(group: GroupView, project: ProjectView, plan: CreateSessionOk): Promise<CreateOutcome>;
+  createQuery(group: GroupView, project: ProjectView, plan: CreateQueryOk): Promise<CreateOutcome>;
+  removeQuery(group: GroupView, target: string): Promise<CreateOutcome>;
 };
 
 type CommandScope = { group: GroupView | null; project: ProjectView | null };
@@ -502,6 +642,15 @@ export async function runCreateCommand(record: AgentCommandRecord, deps: CreateC
       routes: await deps.routesOf(group.id),
     });
     return plan.ok ? deps.createSession(group, project, plan) : { ok: false, error: plan.error };
+  }
+  if (record.action === 'create-query') {
+    if (project === null || group === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    const plan = planCreateQuery(createQueryInputOf(record), group, project, recordedSessionsOf(group));
+    return plan.ok ? deps.createQuery(group, project, plan) : { ok: false, error: plan.error };
+  }
+  if (record.action === 'remove-query') {
+    if (project === null || group === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    return deps.removeQuery(group, record.target);
   }
   return null;
 }

@@ -74,6 +74,8 @@ export type GroupStore = {
   setSessionWorktree(groupId: string, sessionId: string, worktreeId: string): Promise<void>;
   /** 한 그룹의 세션 표시 이름만 쓴다. `setAlias('session', …)` 는 모든 그룹에 쓰므로 번호 이름에는 쓰지 않는다(결정 18). */
   setSessionName(groupId: string, sessionId: string, name: string): Promise<void>;
+  /** 역할 세션 기록(역할·이름·터미널·워크트리)을 지운다. 세션 파일은 남는다(`remove-query`). */
+  forgetSession(groupId: string, sessionId: string): Promise<void>;
   setHubRepo(groupId: string, repoId: string | null): Promise<void>;
   /** 그룹 편집(결정 24). 이름·메모만 바꾼다. 그룹 폴더(`hubCwd`)·허브 세션은 그대로다. */
   update(groupId: string, patch: { name: string; note: string }): Promise<void>;
@@ -216,6 +218,19 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
     async setSessionName(groupId, sessionId, name) {
       await mapGroup(groupId, (g) => ({ ...g, sessionNames: { ...g.sessionNames, [sessionId]: name } }));
     },
+    async forgetSession(groupId, sessionId) {
+      await mapGroup(groupId, (g) => {
+        const sessionRoles = { ...g.sessionRoles };
+        const sessionNames = { ...g.sessionNames };
+        const sessionTerminals = { ...g.sessionTerminals };
+        const sessionWorktrees = { ...g.sessionWorktrees };
+        delete sessionRoles[sessionId];
+        delete sessionNames[sessionId];
+        delete sessionTerminals[sessionId];
+        delete sessionWorktrees[sessionId];
+        return { ...g, sessionRoles, sessionNames, sessionTerminals, sessionWorktrees };
+      });
+    },
     async setHubRepo(groupId, repoId) {
       await mapGroup(groupId, (g) => ({ ...g, hubRepoId: repoId }));
     },
@@ -305,7 +320,7 @@ function roleMap(value: unknown): Record<string, SessionRole> {
   const out: Record<string, SessionRole> = {};
   if (typeof value !== 'object' || value === null) return out;
   for (const [id, role] of Object.entries(value)) {
-    if (role === 'planner' || role === 'architect' || role === 'implementer' || role === 'senior' || role === 'reviewer' || role === 'knowledge') out[id] = role;
+    if (role === 'planner' || role === 'architect' || role === 'implementer' || role === 'senior' || role === 'reviewer' || role === 'knowledge' || role === 'querier') out[id] = role;
   }
   return out;
 }

@@ -10,8 +10,9 @@ test('selectedProjectId: 저장된 프로젝트가 있으면 그것, 사라졌�
   assert.equal(selectedProjectId([], 'p1'), null);
 });
 
-test('roleSessionCount: 역할 세션만 센다(봇·허브·사용자는 제외, 결정 39)', () => {
+test('roleSessionCount: 역할 세션과 질의자를 센다(봇·허브·사용자는 제외, 결정 39)', () => {
   assert.equal(roleSessionCount([{ kind: 'bot' }, { kind: 'hub' }, { kind: 'hub' }, { kind: 'session' }, { kind: 'session' }, { kind: 'user' }]), 2);
+  assert.equal(roleSessionCount([{ kind: 'querier' }, { kind: 'session' }, { kind: 'hub' }]), 2);
   assert.equal(roleSessionCount([{ kind: 'bot' }, { kind: 'hub' }, { kind: 'user' }]), 0);
 });
 

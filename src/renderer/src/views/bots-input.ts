@@ -31,6 +31,8 @@ export function participantKindLabel(kind: RoomParticipant['kind']): string {
       return '허브';
     case 'session':
       return '세션';
+    case 'querier':
+      return '질의자';
     case 'user':
       return '사용자';
   }

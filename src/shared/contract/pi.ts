@@ -3,6 +3,7 @@
  * 근거: `Pi 세션 파일` 형식 — 첫 줄 header(id/cwd/parentSession), 이후 message 레코드.
  */
 import type { SessionState } from './app.ts';
+import type { SessionRole } from './bots.ts';
 
 export type TokenUsage = {
   input: number;
@@ -32,6 +33,11 @@ export type PiSession = {
   /** 감사 전용 세션(계보에서 AUDIT 배지). */
   isAudit: boolean;
   isHub: boolean;
+  /**
+   * 그룹에 기록된 역할(표시용). 그룹 기록에서 읽어 붙이고, 역할이 없으면 `null` 이다.
+   * 보드·사이드바·인스펙터가 질의자를 가르는 데 쓴다.
+   */
+  role?: SessionRole | null;
   filePath: string | null;
   pendingLaunch: boolean;
 };

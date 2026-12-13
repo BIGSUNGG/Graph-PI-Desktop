@@ -25,6 +25,8 @@ const ROLE_ARGS: Record<LaunchRole, readonly string[]> = {
   implementer: [],
   senior: [],
   reviewer: ['--exclude-tools', 'edit,write', '--no-mcp'],
+  // 질의자는 리뷰어와 같은 읽기 전용 인자를 쓴다. bash 로 파일을 바꾸는 것은 지시문으로만 막는다(한계).
+  querier: ['--exclude-tools', 'edit,write', '--no-mcp'],
   knowledge: ['--exclude-tools', 'edit', '--no-mcp'],
   auditor: ['--tools', AUDIT_TOOLS.join(','), '--no-extensions', '--no-mcp'],
 };

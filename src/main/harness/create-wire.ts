@@ -15,7 +15,7 @@ import { ensureFolderOnDisk, removeFolderIfEmptyOnDisk, repoIdOfPath, repoPathOf
 import type { GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import type { SettingsStore } from '../state/store.ts';
-import { executeCreateGroup, executeCreateSession } from './create-commands.ts';
+import { executeCreateGroup, executeCreateQuery, executeCreateSession, executeRemoveQuery } from './create-commands.ts';
 import type { CreateCommandDeps, CreateExecDeps } from './create-commands.ts';
 
 export type CreateWireInput = {
@@ -81,5 +81,7 @@ export function createCommandDeps(input: CreateWireInput): CreateCommandDeps {
     routesOf: async (groupId) => (await input.readSnapshot(groupId)).routes,
     createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
     createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
+    createQuery: (group, project, plan) => executeCreateQuery(exec, group, project, plan),
+    removeQuery: (group, target) => executeRemoveQuery(exec, group, target),
   };
 }

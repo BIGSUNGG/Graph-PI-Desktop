@@ -224,6 +224,13 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return group === null ? null : sessionTerminalOf(group, session);
   };
 
+  /** 그룹 기록의 역할을 세션에 붙인다(표시용). 프로젝트 봇처럼 그룹이 아닌 범위에서는 `null` 이다. */
+  const withRoles = <T extends PiSession>(groupId: string, list: T[]): T[] => {
+    const roles = groups.get(groupId)?.sessionRoles ?? {};
+    for (const session of list) session.role = roles[session.id] ?? null;
+    return list;
+  };
+
   /** Bots 방(프로젝트 단위 대화)의 합성·전송·전달. 프로젝트 범위 메시지의 유일한 전달자다. */
   const botsService = createBotsService(
     botsServiceDeps({
@@ -495,6 +502,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       excludedFor(groupId),
       { reuseScan },
     );
+    withRoles(groupId, result.sessions);
     for (const session of result.sessions) {
       sessions.set(session.id, { groupId, worktreeId: session.worktreeId });
     }
@@ -723,7 +731,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   // ── Pi 세션 ───────────────────────────────────────────────────
   handle('pi:sessions', async ({ groupId }) => {
     await rememberSessions(groupId);
-    return pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
+    const result = await pi.sessions(groupId, rootsOf(groupId), groups.get(groupId)?.hubSessionId ?? null, excludedFor(groupId));
+    return { ...result, sessions: withRoles(groupId, result.sessions) };
   });
 
   handle('pi:messages', async ({ sessionId, limit }) => {

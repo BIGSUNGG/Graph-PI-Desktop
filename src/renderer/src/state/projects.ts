@@ -14,10 +14,10 @@ export function selectedProjectId(projects: readonly Pick<Project, 'id'>[], last
 
 /**
  * 방 머리의 `세션 M`: 역할 세션(기획자·구현자·리뷰어) 수. 봇과 허브는 넣지 않는다 — 허브 수는 `그룹 N` 과 같아 중복이다(결정 39).
- * 사용자 참가자도 세션이 아니다.
+ * 사용자 참가자도 세션이 아니다. 질의자도 세션 수에 넣는다(터미널이 살아 있는 역할 세션이다).
  */
 export function roleSessionCount(participants: readonly Pick<RoomParticipant, 'kind'>[]): number {
-  return participants.filter((participant) => participant.kind === 'session').length;
+  return participants.filter((participant) => participant.kind === 'session' || participant.kind === 'querier').length;
 }
 
 export type BotPill = { tone: 'running' | 'idle' | 'failed'; label: string };

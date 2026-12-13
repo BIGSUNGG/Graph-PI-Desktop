@@ -4,14 +4,18 @@
  */
 import type { QuestionRecord } from './harness.ts';
 
-/** 허브가 `create-session` 으로 만드는 역할 세션. 6종으로 고정이다(ADR-0017 D4). */
+/**
+ * 허브가 만드는 역할 세션. 작업 세션 6종에 질의자 1종을 더한다(ADR-0017 D4).
+ * 질의자는 워크트리 없이 그룹 폴더에서 읽기 전용으로 돌고, `create-session` 이 아니라 `create-query` 로만 만든다.
+ */
 export type SessionRole =
   | 'planner'
   | 'architect'
   | 'implementer'
   | 'senior'
   | 'reviewer'
-  | 'knowledge';
+  | 'knowledge'
+  | 'querier';
 
 /** 역할 라벨. 표시 이름이 없는 세션의 방 이름 대체값이다(Q-A20). */
 export const SESSION_ROLE_LABELS: Record<SessionRole, string> = {
@@ -21,6 +25,7 @@ export const SESSION_ROLE_LABELS: Record<SessionRole, string> = {
   senior: '시니어 구현자',
   reviewer: '리뷰어',
   knowledge: '지식 관리자',
+  querier: '질의자',
 };
 
 /** pi `--thinking` 이 받는 단계(`pi --help` 실측). 모델 id 뒤 `:level` 접미사는 쓰지 않는다. */
@@ -28,7 +33,7 @@ export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhi
 
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-/** 앱 설정의 역할별 모델 슬롯. 세션 역할 6종과 봇·허브, 그리고 감사자 슬롯이다(ADR-0017 D8). 감사자는 세션 역할이 아니다. */
+/** 앱 설정의 역할별 모델 슬롯. 세션 역할 7종과 봇·허브, 그리고 감사자 슬롯이다(ADR-0017 D8). 감사자는 세션 역할이 아니다. */
 export type RoleSlot =
   | 'bot'
   | 'hub'
@@ -44,6 +49,7 @@ export const ROLE_SLOTS: readonly RoleSlot[] = [
   'senior',
   'reviewer',
   'knowledge',
+  'querier',
   'auditor',
 ];
 
@@ -63,6 +69,7 @@ export function emptyRoleModels(): RoleModels {
     senior: { model: null, thinking: null },
     reviewer: { model: null, thinking: null },
     knowledge: { model: null, thinking: null },
+    querier: { model: null, thinking: null },
     auditor: { model: null, thinking: null },
   };
 }
@@ -73,10 +80,13 @@ export type PiModel = { id: string };
 export type PiModelsResult = { ok: true; models: PiModel[] } | { ok: false; error: string };
 
 /** Bots 방 참가자. `name` 은 `-` 형식의 표시 이름이고 @ 입력도 같은 형식이다(결정 15). */
+/** 방 참가자 종류. 질의자는 역할 세션과 같은 세션이지만 목록·@ 표기에서 따로 구분한다. */
+export type RoomParticipantKind = 'user' | 'bot' | 'hub' | 'session' | 'querier';
+
 export type RoomParticipant = {
   id: string;
   name: string;
-  kind: 'user' | 'bot' | 'hub' | 'session';
+  kind: RoomParticipantKind;
   groupId: string | null;
 };
 

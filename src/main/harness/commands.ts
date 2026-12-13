@@ -120,9 +120,11 @@ export function planCommand(record: AgentCommandRecord, context: CommandContext)
       return name === ''
         ? { action: 'refuse', reason: '새 이름이 비어 있습니다' }
         : { action: 'rename-session', sessionId: record.target, name };
-    // 새 그룹·새 세션 요청은 `deps.create`(create-commands)가 실행한다. 그 연결이 없는 호출(그룹 범위 단순 실행기)에서는 조용히 성공시키지 않고 거부로 남긴다.
+    // 새 그룹·새 세션·질의자 요청은 `deps.create`(create-commands)가 실행한다. 그 연결이 없는 호출(그룹 범위 단순 실행기)에서는 조용히 성공시키지 않고 거부로 남긴다.
     case 'create-group':
     case 'create-session':
+    case 'create-query':
+    case 'remove-query':
       return { action: 'refuse', reason: `${record.action} 요청을 실행하는 기능이 연결되지 않았습니다` };
   }
 }
