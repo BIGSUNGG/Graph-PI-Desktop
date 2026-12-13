@@ -242,6 +242,16 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
   - 배치 재개 맵: `deliverNow` 가 배치마다 `Map<참가자 id, 재개로 받은 터미널 id>` 를 하나 만들어 메시지 전달(`deliverOne`)과 알림(`notifySender`)에 넘긴다. `transmit` 은 맵에 있는 참가자에게 `planSend` 대신 그 터미널로 `sendPrompt` 하고, 재개에 성공하면 `resume` 결과의 `terminalId` 를 맵에 넣는다. 단위 테스트(가짜 의존, `src/main/bots/service.test.ts`) 기준으로는 같은 배치에서 꺼진 봇이 메시지와 알림을 함께 받아도 재개가 한 번이다(그룹 경로 `deliverBatch` 의 `known` 과 같은 취지). 실제 Orca·Pi 에서는 확인하지 않았다. `tell` 은 단발이라 새 빈 맵을 쓴다.
   - 그룹 범위(`say --group`, `src/main/pi/deliver.ts` `deliverBatch`)는 이 알림을 하지 않는다(범위 밖 관측: [[90-reference/ux-ax-audit]] `범위 밖 관측 (AX-12)`).
 
+### 대화 화면 전송 (`pi:send`)
+
+채팅 화면과 보드 인라인 대화가 같은 채널을 쓴다(요청 `{ sessionId, text, mode? }` → `SendResult`, 보이는 규칙은 [[30-specs/SPEC-graph-pi-ade]] `### 3. 채팅` 5항).
+
+1. 같은 세션의 전송은 main 에서 한 줄로 세운다(`serialSend`, 키 `groupId:sessionId`). 다른 세션은 서로 막지 않는다. 줄 안에서 터미널 기록과 세션 상태를 다시 읽으므로 겹친 전송이 서로의 기록을 덮어쓰지 않는다(`ipc.ts`).
+2. `mode` 가 없으면 `send` 다. `send` 는 세션 상태가 실행 중이면 기록된 터미널로 바로 보내고, 아니면 `orca terminal read --terminal <핸들> --json` 의 `result.terminal.tail` 을 줄로 나눠 `isPiScreen`(`src/main/pi/screen.ts`, 순수 함수·단위 테스트)으로 판정한다. pi 입력창이면 같은 터미널로 보내고, 아니면 보내지 않고 `needsResume: { canDeliver, canResume }` 을 결과로 돌려준다. `canDeliver` 는 기록된 터미널이 있는가, `canResume` 은 RoleResumer 가 아는 세션(봇·허브·역할)이거나 세션 파일 경로가 있는가다. 읽기 실패는 `아님` 으로 본다(되살아난 셸에 글을 흘리지 않는 쪽).
+3. 사용자가 고른 `mode`: `deliver` 는 기록된 터미널로 그대로 보낸다(셸 명령이 될 수 있음을 사용자가 확인한 경우). `resume` 은 직렬 구간 안에서 다시 판정해 그 사이 pi 가 살아났으면 새 터미널 없이 보내고(`resumed` 없이 성공), 아니면 재개한다.
+4. 재개 경로 둘. 역할·봇·허브 세션은 `RoleResumer.resume` 이 같은 `--session-id` 로 다시 띄우고 그 터미널을 기록한다(`src/main/bots/resume.ts`). 사용자 세션은 `userResumeCommand`(`src/main/pi/launch.ts`)가 만든 `pi --session <세션 파일> @<프롬프트 파일>` 명령으로 새 터미널을 만들고 `groups.setSessionTerminal` 로 그 세션의 터미널을 바꾼다 — 기록이 끝난 뒤에만 성공으로 본다(다음 전송이 새 터미널로 간다). 옛 터미널은 닫지 않는다.
+5. 한계: 세션 상태는 파일 수정 시각의 120초 창으로 정해지므로 그 안에 pi 가 끝나면 묻지 않고, 종료 문구 없이 죽은 pi 는 pi 화면으로 오판한다. 재개 파일은 역할 세션 재개와 같은 폴더 규칙(`launchDirOf`)을 쓴다.
+
 ### 방 합성 (`buildRoom`)
 
 1. 입력: 프로젝트 상태의 `messages`·`questions`·`commands`, 프로젝트 소속 그룹마다의 그룹 상태 `messages`·`questions`·`commands`, **앱이 기록한 세션**(`recordedSessions` 결과, `pi.sessions` 전체가 아니다), 그룹 레코드(`sessionNames`·`sessionRoles`).
@@ -545,7 +555,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 구현 단계 실측으로 남기는 것 [미실측]
 
-- 영향 분석 7.C 5번: 허브 세션에 앱의 `pi:send`가 동작하는지. 시나리오 5단계는 **역할 세션** 터미널로만 보냈다(허브로 보내는 경로는 재지 않았다) [미실측].
+- 영향 분석 7.C 5번: 허브 세션에 앱의 `pi:send`가 동작하는지. 시나리오 5단계는 **역할 세션** 터미널로만 보냈다(허브로 보내는 경로는 재지 않았다) [미실측]. e2e(`e2e/chat-send.spec.ts` `터미널을 기록한 허브 세션에 대화 화면에서 보낸다`)는 가짜 Orca 로 확인한다.
 - 영향 분석 7.C 6번: 허브가 bash로 만든 워크트리가 그룹에 연결되어 보이는지(설계는 `create-session` 실행기가 `linkWorktree`를 호출하므로 앱이 만든 워크트리만 연결한다) [미실측]. 시나리오 3단계는 허브가 워크트리를 만들지 않음만 본다.
 - 아직 재지 않은 것 [미실측]: 워크트리 경로 → 저장소 매핑 필드, 하위 폴더가 상위 폴더 작업공간으로 인식되는지, 앱 프로세스에서 만든 터미널의 수명(`--keep-open` 없이; 시나리오는 끝까지 살아 있었고 삭제가 닫았다), pi가 일하는 도중 받은 입력의 처리(시나리오 5단계는 20초 쉰 뒤에 보낸다), 가짜 Orca 실행 파일로 e2e 성공 경로를 만들 수 있는지, 병합되지 않은 브랜치가 **있는** 실제 저장소에서의 `git branch --no-merged HEAD` 결과.
 - 시나리오(단위 20, 아래 [실측])로 **재서 닫은 것**: 정상 모델로 `--session-id` 재개(1b·3b), `repo hide` 뒤 폴더 삭제(8단계), `createTerminal`로 띄운 pi가 실제로 시작해 세션 파일을 남기는지(4단계).
@@ -1095,7 +1105,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - **실행 중 후보 3.** `runningSessions`는 터미널 핸들이 기록된 세션 수(봇·허브·역할 세션)였다. 세션이 실제로 일하는지는 재지 않는다.
 - **미커밋 1.** 삭제 미리보기가 새 워크트리 하나를 미커밋으로 보았다. 어떤 파일 때문인지는 지운 뒤라 확인하지 못했다.
 
-시나리오가 재지 못한 것 [미실측]: 허브 터미널로 보내는 `pi:send`, 꺼진 역할 세션의 재개(`tell`), 병합되지 않은 브랜치가 있는 삭제 미리보기(단위 테스트만), deepseek 모델. (`scenario-hub`·`scenario-loop`·`scenario-manual`은 작업 04g에서 다시 돌렸다.)
+시나리오가 재지 못한 것 [미실측]: 꺼진 역할 세션의 재개(`tell`), 병합되지 않은 브랜치가 있는 삭제 미리보기(단위 테스트만), deepseek 모델. (허브 터미널로 보내는 `pi:send` 는 e2e `e2e/chat-send.spec.ts` 가 가짜 Orca 로 확인한다.) (`scenario-hub`·`scenario-loop`·`scenario-manual`은 작업 04g에서 다시 돌렸다.)
 
 ## 구현 단계 기록 (작업 04g, 결정 42~48)
 

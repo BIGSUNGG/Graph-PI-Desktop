@@ -42,7 +42,7 @@ tags: [orca, pi, cli]
 | 워크트리 메타 | `orca worktree set`, `worktree show`, `worktree activate` | 사용 가능 |
 | 에이전트 실행 | `orca agent launch --agent <id> [--worktree] [--prompt] [--model] [--effort] [--surface chat\|terminal] [--focus]` | 사용 가능. `pi` 지정 실검증 완료(2026-11-22, 터미널 세션 생성) |
 | 터미널 생성 | `orca terminal create [--worktree] [--command] [--shell] [--title]` | 사용 가능 |
-| 터미널 읽기 | `orca terminal read [--terminal] [--cursor] [--limit] [--screen]` | 사용 가능 |
+| 터미널 읽기 | `orca terminal read [--terminal] [--cursor] [--limit] [--screen]` | 사용 가능. `--json` 응답은 `result.terminal = { handle, status: 'running', tail: string[], truncated, source: 'screen', … }` 이고 화면 줄이 `tail` **배열**로 온다(2026-12-13 확인). 앱은 `tail` 을 줄바꿈으로 이어 `output` 으로 쓰고, 그 끝이 pi 입력창인지 `isPiScreen` 으로 본다([[10-architecture/projects-and-bots#대화 화면 전송 (`pi:send`)]]). |
 | 터미널 입력 | `orca terminal send [--terminal] [--text] [--enter] [--interrupt] [--wait-submit <s>]` | 사용 가능 |
 | 터미널 대기 | `orca terminal wait --for exit\|tui-idle [--timeout-ms]` | 사용 가능 |
 | 터미널 닫기 | `orca terminal close --terminal <handle> [--tab]` | 실측 2026-12-08: 끝났거나 이미 닫은 핸들을 그냥 닫으면 종료 코드 0·`ok:true`·`ptyKilled:true`. 발급된 적 없거나 stale 인 핸들, 없어진 탭에 `--tab` 을 주면 종료 코드 1·`terminal_handle_stale`. 시나리오 정리는 후자를 '이미 닫힘'(`gone`)으로 세고 실패로 보지 않는다. |
