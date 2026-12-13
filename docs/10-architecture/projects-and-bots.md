@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-13
+updated: 2026-12-14
 tags: [architecture, project, bot, hub, room, harness, launch]
 ---
 
@@ -275,7 +275,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 질문 대기 수 (AI-04)
 
-`AppStatus.pendingQuestions = { byGroup, byProject }` 가 그룹·프로젝트별 `pending` 질문 수를 싣는다. 렌더러(사이드바 머리 배지, Bots 탭 수)는 이 값만 읽고 그룹마다 스냅샷을 읽지 않는다. 값이 없는 항목은 0 이다. 그룹 상태 파일의 스키마 버전이 앱과 달라 스냅샷이 `availability !== 'ok'` 이면 그 그룹의 질문은 카드가 없으므로 세지 않고 Bots 방 질문 줄에서도 뺀다(메시지·명령은 남는다). 프로젝트 상태 파일(봇 질문)은 이 규칙 밖이다. 정의(그룹 = 그 그룹의 `pending`, 프로젝트 = 프로젝트 범위 질문 + 소속 그룹 합)는 순수 모듈 `src/main/state/question-counts.ts` 한 곳에 있고 Bots 방(`bots/room.ts`)도 그 `countPending` 을 쓴다.
+`AppStatus.pendingQuestions = { byGroup, byProject }` 가 그룹·프로젝트별 `pending` 질문 수를 싣는다. 렌더러(사이드바 머리 배지, Bots 탭 수)는 이 값만 읽고 그룹마다 스냅샷을 읽지 않는다. 값이 없는 항목은 0 이다. 그룹 상태 파일의 스키마 버전이 앱과 달라 스냅샷이 `availability !== 'ok'` 이면 그 그룹의 질문은 카드가 없으므로 세지 않고 Bots 방 질문 줄에서도 뺀다(메시지·명령은 남는다). 프로젝트 상태 파일(봇 질문)은 이 규칙 밖이다. 삭제 중이거나 삭제에 실패한 프로젝트(`deleting !== null`)와 그 소속 그룹의 수는 `snapshot` 이 싣지 않아 그룹·프로젝트 머리와 `전체` 합계에서 빠지고, 저장한 수는 남겨 두어 삭제가 취소되면 다시 보인다. 정의(그룹 = 그 그룹의 `pending`, 프로젝트 = 프로젝트 범위 질문 + 소속 그룹 합)는 순수 모듈 `src/main/state/question-counts.ts` 한 곳에 있고 Bots 방(`bots/room.ts`)도 그 `countPending` 을 쓴다.
 
 | 갱신 지점 | 하는 일 |
 | --- | --- |
@@ -283,7 +283,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 | `harness:snapshot` | 그룹을 고르며 읽은 스냅샷으로 수를 갱신한다 |
 | `syncRoom`(3초 주기)·`harness:answer` 프로젝트 경로 | 프로젝트 상태 파일을 다시 읽어 프로젝트 범위 수를 갱신한다. `syncRoom` 은 읽기가 성공한 뒤에야 파일 서명을 기록하므로 읽기가 던지면 다음 주기에 다시 읽는다 |
 | `syncGroup`(3초 주기) | 그룹 상태 파일이 없어지면(앱 밖에서 지운 때) 그 그룹의 수를 0 으로 되돌리고 상태를 민다. 하네스 스냅샷은 밀지 않는다 |
-| `statusOf()` | 지금 있는 그룹·프로젝트로만 합을 만든다. 그룹을 옮기면 합이 새 프로젝트로 따라가고 지운 그룹은 빠진다 |
+| `statusOf()` | 지금 있는 그룹·프로젝트로만 합을 만든다. 삭제 중·삭제 실패 프로젝트(`deleting !== null`)와 그 소속 그룹은 뺀다. 그룹을 옮기면 합이 새 프로젝트로 따라가고 지운 그룹은 빠진다 |
 
 앱을 막 켠 때는 첫 동기화가 상태 파일을 읽기 전까지 0 이다. 상태 파일 변화는 3초 주기에서 알아채므로 앱 밖에서 남긴 질문은 확인 주기(3초)와 그 주기의 처리 시간 안에 보인다(주기는 그룹을 차례로 돌아 3초를 넘을 수 있다). 앱 안의 기록(답변·메시지·명령 전달)은 바로 반영한다. 그룹 정의(`groups.json`)가 있는 그룹만 센다 — 정의 없이 세션·하네스에서만 알게 된 `프로젝트 없음` 그룹(렌더러가 `editable: false` 로 그리는 파생 그룹)은 `statusOf` 의 그룹 목록에 없어 머리에 배지가 붙지 않는다.
 
