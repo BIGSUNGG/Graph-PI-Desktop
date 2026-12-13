@@ -181,9 +181,9 @@ window.MOCK = {
 
     { id: "s-bill-hub", title: "구독 결제 3레포 통합", wt: null, group: "g-billing", model: "anthropic/claude-sonnet-4.5", state: "running", started: "10:02", last: "10:58", tokens: 15600, parent: null },
     { id: "s-bill-web", title: "결제 화면 · 플랜 선택", wt: "wt-bill-web", group: "g-billing", model: "anthropic/claude-sonnet-4.5", state: "running", started: "10:10", last: "10:56", tokens: 27400, parent: "s-bill-hub" },
-    { id: "s-bill-api", title: "웹훅 검증 · 재시도", wt: "wt-bill-api", group: "g-billing", model: "openai/gpt-5", state: "done", started: "10:12", last: "10:50", tokens: 19800, parent: "s-bill-hub" },
-    { id: "s-bill-worker", title: "인보이스 워커", wt: "wt-bill-worker", group: "g-billing", model: "openai/gpt-5", state: "idle", started: "10:20", last: "10:40", tokens: 6100, parent: "s-bill-hub" },
-    { id: "s-bill-qa", title: "결제 실패 케이스", wt: "wt-bill-web", group: "g-billing", model: "google/gemini-2.5-pro", state: "done", started: "10:35", last: "10:47", tokens: 8300, parent: "s-bill-web" },
+    { id: "s-bill-api", title: "웹훅 검증 · 재시도", wt: "wt-bill-api", group: "g-billing", model: "openai/gpt-5", state: "done", started: "10:12", last: "10:50", tokens: 19800, parent: "s-bill-hub", term: "pi" },
+    { id: "s-bill-worker", title: "인보이스 워커", wt: "wt-bill-worker", group: "g-billing", model: "openai/gpt-5", state: "idle", started: "10:20", last: "10:40", tokens: 6100, parent: "s-bill-hub", term: "shell" },
+    { id: "s-bill-qa", title: "결제 실패 케이스", wt: "wt-bill-web", group: "g-billing", model: "google/gemini-2.5-pro", state: "done", started: "10:35", last: "10:47", tokens: 8300, parent: "s-bill-web", term: "none" },
 
     { id: "s-perf-hub", title: "API 성능 루프 관리", wt: null, group: "g-loop", model: "anthropic/claude-sonnet-4.5", state: "idle", started: "11:00", last: "11:58", tokens: 0, parent: null },
     { id: "s-perf-root", title: "성능 루프 감시", wt: "wt-perf-api", group: "g-loop", model: "anthropic/claude-sonnet-4.5", state: "idle", started: "11:02", last: "11:40", tokens: 4200, parent: null },
