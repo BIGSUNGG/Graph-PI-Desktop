@@ -20,7 +20,7 @@ import {
 import type { AgentCommandRecord, AgentMessageRecord, HarnessSnapshot, QuestionRecord } from '../../shared/contract/harness.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import { hubName, ROOM_BOT, ROOM_USER, sessionName } from '../../shared/bots/names.ts';
-import { countPending } from '../state/question-counts.ts';
+import { countPending, visibleQuestions } from '../state/question-counts.ts';
 
 export type RoomGroup = {
   id: string;
@@ -30,7 +30,7 @@ export type RoomGroup = {
   sessionRoles: Readonly<Record<string, SessionRole>>;
 };
 
-export type RoomSnapshot = Pick<HarnessSnapshot, 'messages' | 'questions' | 'commands'>;
+export type RoomSnapshot = Pick<HarnessSnapshot, 'availability' | 'messages' | 'questions' | 'commands'>;
 
 export type RoomInput = {
   project: Pick<Project, 'id' | 'botSessionId'>;
@@ -245,7 +245,7 @@ export function buildRoom(input: RoomInput): BotsRoomView {
     ...input.groups.map((group) => ({
       scope: group.id,
       group,
-      snapshot: input.groupSnapshots[group.id] ?? { messages: [], questions: [], commands: [] },
+      snapshot: input.groupSnapshots[group.id] ?? { availability: 'missing', messages: [], questions: [], commands: [] },
     })),
   ];
 
@@ -253,7 +253,10 @@ export function buildRoom(input: RoomInput): BotsRoomView {
     scopes.flatMap(({ scope, snapshot }) => pick(snapshot).map((record) => ({ scope, record })));
 
   const messages = scoped((snapshot) => snapshot.messages);
-  const questions = scoped((snapshot) => snapshot.questions);
+  // 그룹 질문은 카드가 그려지는 스냅샷(`availability === 'ok'`)에서만 줄로 만든다 — 방 수와 줄이 어긋나지 않게(D1·D3). 프로젝트 범위는 그대로 둔다(D2).
+  const questions: Scoped<QuestionRecord>[] = scopes.flatMap(({ scope, group, snapshot }) =>
+    (group === null ? snapshot.questions : visibleQuestions(snapshot)).map((record) => ({ scope, record })),
+  );
   const entries: RoomEntry[] = [
     ...messageEntries(messages, roster),
     ...questionEntries(questions, roster, (scope) => (scope === 'project' ? null : scope)),

@@ -225,6 +225,38 @@ test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 `전�
   }
 })
 
+// AI-04 후속: 상태 파일 스키마 버전이 앱과 다르면 그 그룹의 스냅샷은 카드용이 아니다(`availability === 'version-mismatch'`). 카드를 그리지 않으므로 그룹 머리·프로젝트 합·`전체` 줄의 수에도 넣지 않고, 방에도 질문 줄을 만들지 않는다. 같은 그룹의 메시지·명령은 남는다.
+test('버전이 다른 그룹의 질문은 그룹·프로젝트 머리와 `전체` 줄·방에 들어가지 않는다(AI-04)', async () => {
+  const fx = makeProjectFixture(SEED)
+  // g2 레코드의 schemaVersion 2 는 앱이 아는 1 과 달라 카드가 없다. p2 의 봇 질문(프로젝트 범위)은 그대로 센다(D2).
+  const mismatched = question({ groupId: 'g2' }, 'q-g2-v2', 1, 'pending') as Record<string, unknown>
+  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [{ ...mismatched, schemaVersion: 2 }])
+  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
+  const { app, page } = await launchProjectApp(fx)
+  try {
+    const wait = { timeout: 10_000 }
+    const groupBadge = page.locator('.grp[data-group="g2"] .grp-head .grp-q')
+    const projectBadge = page.locator('.proj-head[data-proj="p2"] .grp-q')
+    const allBadge = page.locator('#chat-all .grp-q')
+
+    // 그룹 줄이 그려진 것을 먼저 확인한다(빈 화면에서 0 단언이 통과하는 일을 막는다).
+    await expect(page.locator('.grp[data-group="g2"] .grp-head')).toContainText('결제', wait)
+
+    // 프로젝트를 고르면 그룹 상태 파일까지 읽는다. 수는 그 때 갱신되고 방에 질문 줄이 그려진다.
+    await page.locator('.proj-head[data-proj="p2"]').click()
+    await expect(projectBadge).toHaveText('질문 1', wait)
+    await expect(groupBadge).toHaveCount(0)
+
+    // 방에도 그 그룹의 질문 줄은 없고, `전체` 줄의 수도 프로젝트 합과 같다.
+    await expect(page.locator('#room-log [data-question-id="q-p2-bot"]')).toBeVisible(wait)
+    await expect(page.locator('#room-log [data-question-id="q-g2-v2"]')).toHaveCount(0)
+    await expect(allBadge).toHaveAttribute('data-question-count', '1', wait)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
+  }
+})
+
 // 긴 이름과 두 자리 수에서도 `질문 N` 은 머리 안에 온전히 보이고 ⋯·워크트리 수와 겹치지 않는다(사이드바 폭은 고정이다).
 const LONG = '긴이름'.repeat(20)
 const LONG_SEED: SeedOptions = {

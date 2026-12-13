@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { countPending, createQuestionCounts } from './question-counts.ts';
+import { countPending, createQuestionCounts, visibleQuestions } from './question-counts.ts';
 
 const q = (status: 'pending' | 'answered' | 'canceled') => ({ status });
 
@@ -15,6 +15,23 @@ const GROUPS = [
 test('pending 만 센다: 답한 질문·취소한 질문은 세지 않는다', () => {
   assert.equal(countPending([q('pending'), q('answered'), q('canceled'), q('pending')]), 2);
   assert.equal(countPending([]), 0);
+});
+
+test('버전이 맞지 않는 그룹 스냅샷의 질문은 세지 않고 프로젝트 합에도 더하지 않는다(AI-04 후속)', () => {
+  const counts = createQuestionCounts();
+  const questions = [q('pending'), q('pending')];
+  // 렌더러 `pendingQuestionsOf` 와 같은 문턱: 'ok' 가 아니면 그릴 카드가 없다.
+  assert.deepEqual(visibleQuestions({ availability: 'version-mismatch', questions }), []);
+  assert.deepEqual(visibleQuestions({ availability: 'missing', questions }), []);
+  assert.equal(visibleQuestions({ availability: 'ok', questions }).length, 2);
+
+  counts.setGroup('g-a', visibleQuestions({ availability: 'version-mismatch', questions }));
+  assert.equal(counts.setGroup('g-b', visibleQuestions({ availability: 'ok', questions: [q('pending')] })), true);
+  counts.setProject('p2', [q('pending')]);
+  assert.deepEqual(counts.snapshot(GROUPS, PROJECTS), {
+    byGroup: { 'g-b': 1 },
+    byProject: { p1: 1, p2: 1 },
+  });
 });
 
 test('그룹 수는 그 그룹의 pending 이고, 프로젝트 수는 프로젝트 범위 질문과 소속 그룹 수의 합이다', () => {

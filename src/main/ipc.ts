@@ -69,7 +69,7 @@ import { sessionTerminalOf, type GroupRecord, type GroupStore } from './state/gr
 import type { ProjectStore } from './state/projects.ts';
 import { createBannerTracker } from './state/banner.ts';
 import { createHarnessWatch } from './state/harness-watch.ts';
-import { createQuestionCounts } from './state/question-counts.ts';
+import { createQuestionCounts, visibleQuestions } from './state/question-counts.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
 import type { DeleteProjectDeps } from './projects/delete.ts';
 import type { GroupEditor } from './projects/group-edit.ts';
@@ -425,7 +425,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const ticket = questionCounts.beginGroup(groupId);
     const snapshot = await harness.readSnapshot(groupId);
     push({ type: 'harness', groupId, snapshot });
-    const countChanged = questionCounts.setGroup(groupId, snapshot.questions, ticket);
+    const countChanged = questionCounts.setGroup(groupId, visibleQuestions(snapshot), ticket);
     const harnessChanged = harnessWatch.changed(settings.get().lastGroupId, groupId, snapshot.availability);
     await pushStatusIf(countChanged || harnessChanged);
   };
@@ -899,7 +899,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   handle('harness:snapshot', async ({ groupId }) => {
     const ticket = questionCounts.beginGroup(groupId);
     const snapshot = await harness.readSnapshot(groupId);
-    await pushStatusIf(questionCounts.setGroup(groupId, snapshot.questions, ticket));
+    await pushStatusIf(questionCounts.setGroup(groupId, visibleQuestions(snapshot), ticket));
     // 화면이 스냅샷을 받은 뒤 대기 메시지를 전달한다(수용기준 24). 응답을 막지 않으려고 기다리지 않는다.
     void deliverMessages(groupId).catch(() => undefined);
     void deliverCommands(groupId).catch((error: unknown) => { console.error('[deliverCommands]', error); });

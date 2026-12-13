@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { AgentCommandRecord, AgentMessageRecord, QuestionRecord } from '../../shared/contract/harness.ts';
 import { buildRoom, recordedSessionId, type RoomGroup, type RoomInput, type RoomSnapshot } from './room.ts';
 
-const EMPTY: RoomSnapshot = { messages: [], questions: [], commands: [] };
+const EMPTY: RoomSnapshot = { availability: 'ok', messages: [], questions: [], commands: [] };
 
 function message(over: Partial<AgentMessageRecord> & Pick<AgentMessageRecord, 'id' | 'fromSessionId' | 'toSessionId'>): AgentMessageRecord {
   return {
@@ -362,6 +362,31 @@ test('질문은 보낸 이름과 함께 줄이 되고 답을 기다리는 수를
     ['로그인-화면/허브', 'g1', 'q3'],
   ]);
   assert.equal(room.pendingQuestions, 2);
+});
+
+test('버전이 다른 그룹 스냅샷의 질문은 줄과 수에서 빠지고, 같은 그룹의 메시지는 남는다(AI-04 후속)', () => {
+  const room = buildRoom(
+    input({
+      projectSnapshot: {
+        ...EMPTY,
+        questions: [{ ...question({ id: 'q-bot', sessionId: 'bot-1' }), groupId: undefined, projectId: 'p1' }],
+      },
+      groupSnapshots: {
+        g1: {
+          ...EMPTY,
+          availability: 'version-mismatch',
+          messages: [message({ id: 'm1', fromSessionId: 'hub-1', toSessionId: 'impl-1' })],
+          questions: [question({ id: 'q-g1', sessionId: 'hub-1' })],
+        },
+      },
+    }),
+  );
+  // 프로젝트 범위 질문은 그대로 보이고 센다(D2). 버전이 다른 그룹의 질문은 카드가 없으므로 줄에도 수에도 없다(D1·D3).
+  assert.deepEqual(
+    room.entries.map((entry) => `${entry.kind}:${entry.id}`),
+    ['message:g1/m1', 'question:project/q-bot'],
+  );
+  assert.equal(room.pendingQuestions, 1);
 });
 
 test('같은 시각의 줄은 합친 순서를 지키고 같은 id 가 범위마다 있어도 줄 id 가 겹치지 않는다', () => {
