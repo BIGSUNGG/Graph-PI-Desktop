@@ -136,3 +136,45 @@ test('createDirtyPoller: 그룹이 바뀌면 새 그룹의 맵을 따로 보내�
   assert.deepEqual(poller.latest('g1'), { 'wt-1': 'dirty' });
   assert.deepEqual(poller.latest('g2'), { 'wt-1': 'dirty' });
 });
+
+test('createDirtyPoller: 폴링 중에 요청한 즉시 틱은 끝난 직후 새 그룹을 한 번 더 훑는다', async () => {
+  const reads: string[] = [];
+  const pushed: string[] = [];
+  const pending: Array<() => void> = [];
+  let current = target('g1', { 'wt-1': 'C:/a' });
+  const poller = createDirtyPoller({
+    target: () => current,
+    read: async (path) => {
+      reads.push(path);
+      if (path === 'C:/a') await new Promise<void>((resolve) => pending.push(resolve));
+      return DIRTY;
+    },
+    push: (sent) => pushed.push(sent.groupId),
+  });
+  const first = poller.tick();
+  current = target('g2', { 'wt-2': 'C:/b' });
+  assert.equal(await poller.tick({ urgent: true }), false, '진행 중인 즉시 틱은 지금 훑지 않는다');
+  pending.shift()?.();
+  assert.equal(await first, true);
+  assert.deepEqual(reads, ['C:/a', 'C:/b'], '끝난 직후 새 그룹을 한 번 더 훑는다');
+  assert.deepEqual(pushed, ['g1', 'g2']);
+});
+
+test('createDirtyPoller: 주기 틱끼리는 여전히 겹치지 않고, 겹친 주기 틱은 따라 훑지 않는다', async () => {
+  const reads: string[] = [];
+  const pending: Array<() => void> = [];
+  const poller = createDirtyPoller({
+    target: () => target('g1', { 'wt-1': 'C:/a' }),
+    read: async (path) => {
+      reads.push(path);
+      await new Promise<void>((resolve) => pending.push(resolve));
+      return CLEAN;
+    },
+    push: () => undefined,
+  });
+  const first = poller.tick();
+  assert.equal(await poller.tick(), false);
+  pending.shift()?.();
+  assert.equal(await first, true);
+  assert.deepEqual(reads, ['C:/a'], '겹친 주기 틱은 한 번 더 훑지 않는다');
+});

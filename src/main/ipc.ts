@@ -182,7 +182,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     void dirtyPoller.tick();
   }, dirtyPollIntervalMs(process.env.GP_DIRTY_POLL_MS));
   dirtyTimer.unref();
-  // 첫 화면과 그룹 전환은 기다리지 않고 바로 훑는다.
+  // 첫 화면과 그룹 전환은 기다리지 않고 바로 훑는다. 폴링 중이면 끝난 직후 한 번 더 훑는다.
   void dirtyPoller.tick();
 
   /** 자동 삭제 대상으로 남은 그룹(미룬 그룹 포함)은 숨긴다: 사이드바·첫 실행 판단·질문 수·펌프가 보는 그룹은 이 목록이다. */
@@ -704,7 +704,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const before = settings.get().lastGroupId;
     const next = settings.set(patch);
     push({ type: 'status', status: await statusOf() });
-    if (next.lastGroupId !== before) void dirtyPoller.tick();
+    if (next.lastGroupId !== before) void dirtyPoller.tick({ urgent: true });
     return next;
   });
   // 렌더러가 보낸 값은 믿지 않는다: 요청이 없거나 `kind` 가 닫을 수 없는 종류면 `dismiss` 가 아무것도 기억하지 않는다.

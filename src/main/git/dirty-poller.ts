@@ -44,8 +44,11 @@ export type DirtyPollerDeps = {
 };
 
 export type DirtyPoller = {
-  /** 한 번 훑는다. 앞선 폴링이 아직 돌고 있으면 건너뛴다(결정 D3). 실제로 훑었으면 true. */
-  tick(): Promise<boolean>;
+  /**
+   * 한 번 훑는다. 앞선 폴링이 아직 돌고 있으면 주기 틱은 건너뛰고, `urgent` 틱은 그 폴링이 끝난 직후
+   * 한 번 더 훑는다(그룹 전환, 결정 D1). 이번에 훑었으면 true.
+   */
+  tick(options?: { urgent?: boolean }): Promise<boolean>;
   /** main 이 들고 있는 마지막 맵. 아직 훑지 않았거나 그룹이 없으면 null. */
   latest(groupId: string | null): WorktreeChangesMap | null;
 };
@@ -54,24 +57,39 @@ export function createDirtyPoller(deps: DirtyPollerDeps): DirtyPoller {
   const latestByGroup = new Map<string, WorktreeChangesMap>();
   const concurrency = deps.concurrency ?? DIRTY_POLL_CONCURRENCY;
   let running = false;
+  let pending = false;
 
-  const tick = async (): Promise<boolean> => {
-    if (running) return false;
+  /** 한 번 훑는다. 훑을 대상이 없으면 false. */
+  const poll = async (): Promise<boolean> => {
+    const target = deps.target();
+    if (target === null) return false;
+    const entries = [...target.worktrees.entries()];
+    const kinds = await mapLimit(entries, concurrency, ([, path]) => deps.read(path));
+    const changes: WorktreeChangesMap = {};
+    entries.forEach(([id], index) => {
+      changes[id] = kinds[index]?.kind ?? 'unchecked';
+    });
+    const last = latestByGroup.get(target.groupId);
+    if (last !== undefined && JSON.stringify(last) === JSON.stringify(changes)) return true;
+    latestByGroup.set(target.groupId, changes);
+    deps.push({ groupId: target.groupId, changes });
+    return true;
+  };
+
+  const tick = async (options: { urgent?: boolean } = {}): Promise<boolean> => {
+    if (running) {
+      // 주기 틱은 겹치지 않게 건너뛰지만, 진행 중에 요청된 즉시 틱은 끝난 뒤로 미룬다(그룹 전환, 결정 D1).
+      if (options.urgent === true) pending = true;
+      return false;
+    }
     running = true;
     try {
-      const target = deps.target();
-      if (target === null) return false;
-      const entries = [...target.worktrees.entries()];
-      const kinds = await mapLimit(entries, concurrency, ([, path]) => deps.read(path));
-      const changes: WorktreeChangesMap = {};
-      entries.forEach(([id], index) => {
-        changes[id] = kinds[index]?.kind ?? 'unchecked';
-      });
-      const last = latestByGroup.get(target.groupId);
-      if (last !== undefined && JSON.stringify(last) === JSON.stringify(changes)) return true;
-      latestByGroup.set(target.groupId, changes);
-      deps.push({ groupId: target.groupId, changes });
-      return true;
+      let polled = await poll();
+      while (pending) {
+        pending = false;
+        polled = (await poll()) || polled;
+      }
+      return polled;
     } finally {
       running = false;
     }
