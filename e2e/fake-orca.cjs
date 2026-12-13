@@ -9,15 +9,18 @@
  * 호출한 인자는 `GP_FAKE_ORCA_LOG` 파일에 한 줄(JSON 배열)씩 남긴다. 아는 명령만 응답한다:
  * `repo add` → 저장소 id, `terminal create` → 터미널 핸들, 나머지(`repo hide`·`terminal close`·`agent launch`…) → 빈 성공.
  * `agent launch` 는 프로젝트 없음 그룹의 허브를 띄울 때 부른다: 호출만 남기고 터미널은 만들지 않는다.
+ * `worktree create` 는 실제로 있는 폴더를 만들고 `{ worktree: { id, path, branch, displayName } }` 를 돌려주며, 같은 행을
+ * `GP_ORCA_FIXTURE` 스냅샷(`worktrees`)에 덧붙여 앱의 3초 폴링이 새 워크트리를 목록에 싣게 한다.
  *
  * 삭제 실패 주입(그룹 삭제 부분 실패 e2e): `GP_FAKE_ORCA_FAIL_RM=<워크트리 id>` 이거나 `GP_FAKE_ORCA_FAIL_RM_FILE` 이 가리키는
  * 파일의 내용이 그 id 면 `worktree rm --worktree <id>` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.
  * 파일은 호출마다 다시 읽으므로 테스트가 앱을 끄지 않고 주입을 풀 수 있다(빈 파일 = 주입 없음).
+ * 시작 실패 주입(첫 프롬프트로 pi 시작 실패 e2e): `GP_FAKE_ORCA_FAIL_LAUNCH=1` 이면 `agent launch` 가 거부 봉투를 찍고 0 이 아닌 코드로 끝난다.
  */
 'use strict'
 
-const { appendFileSync, existsSync, readFileSync } = require('node:fs')
-const { basename } = require('node:path')
+const { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
+const { basename, dirname, join } = require('node:path')
 
 // argv = [node, '<cwd>/repo.js', 'add', '--path', …]  →  ['repo', 'add', '--path', …]
 const args = [basename(process.argv[1] ?? '', '.js'), ...process.argv.slice(2)]
@@ -34,8 +37,32 @@ if (args[0] === 'worktree' && args[1] === 'rm' && failRm !== '' && value('--work
   console.log(JSON.stringify({ ok: false, error: { code: 'fake_refused', message: `가짜 Orca 가 ${failRm} 삭제를 거부했습니다` } }))
   process.exit(1)
 }
+if (args[0] === 'agent' && args[1] === 'launch' && process.env['GP_FAKE_ORCA_FAIL_LAUNCH'] === '1') {
+  console.log(JSON.stringify({ ok: false, error: { code: 'fake_launch_refused', message: '가짜 Orca 가 agent launch 를 거부했습니다' } }))
+  process.exit(1)
+}
 let result = {}
 if (args[0] === 'repo' && args[1] === 'add') result = { repo: { id: `fake-repo-${stamp}`, path: value('--path'), kind: 'folder' } }
 else if (args[0] === 'terminal' && args[1] === 'create') result = { terminal: { handle: `fake-term-${stamp}` } }
+else if (args[0] === 'worktree' && args[1] === 'create') {
+  const name = value('--name')
+  const fixture = process.env['GP_ORCA_FIXTURE'] ?? ''
+  // 워크트리 폴더는 픽스처 옆에 만들어 실제로 존재하게 한다(pi 시작 cwd 가 된다).
+  const root = fixture === '' ? process.cwd() : join(dirname(fixture), 'fake-worktrees')
+  const path = join(root, name)
+  mkdirSync(path, { recursive: true })
+  const worktree = { id: `fake-wt-${stamp}`, path, branch: value('--branch') || `feature/${name}`, displayName: name, repoId: 'rA' }
+  // 앱은 Orca 스냅샷을 3초마다 다시 읽는다 — 새 워크트리가 목록·선택 표시에 나타나려면 픽스처에 있어야 한다.
+  if (fixture !== '' && existsSync(fixture)) {
+    try {
+      const snapshot = JSON.parse(readFileSync(fixture, 'utf8'))
+      snapshot.worktrees = [...(snapshot.worktrees ?? []), worktree]
+      writeFileSync(fixture, JSON.stringify(snapshot))
+    } catch {
+      // 픽스처를 못 고쳐도 create 응답은 준다.
+    }
+  }
+  result = { worktree }
+}
 process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
 process.exit(0)

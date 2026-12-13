@@ -12,9 +12,11 @@
  *
  * 시작·추가 요청은 메인의 `pi:start`·`worktree:create` 처리기를 요청을 기록하는 것으로 바꿔 확인한다(진짜 세션·워크트리를 만들지 않는다).
  * 새 세션의 모델이 실제 Orca 호출 인자까지 가는지는 진짜 `pi:start` 처리기 + 가짜 Orca(`fakeOrca`)로 확인한다.
+ * 워크트리 추가의 "첫 프롬프트" 는 진짜 `worktree:create` 처리기 + 가짜 Orca 로, 만들기 다음에 시작하는지·모델·프롬프트가
+ * `agent launch` 인자에 실리는지·실패했을 때 대화상자가 열린 채 `닫기` 만 남는지를 확인한다(아래 마지막 세 테스트).
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import {
   launchProjectApp,
@@ -93,7 +95,7 @@ async function recordRequests(app: ElectronApplication): Promise<void> {
     ipcMain.removeHandler('worktree:create')
     ipcMain.handle('worktree:create', (_event, request: unknown) => {
       store['worktree:create']?.push(request)
-      return { ok: true, error: null }
+      return { ok: true, error: null, worktreeId: 'wt-fake', piError: null }
     })
   })
 }
@@ -316,4 +318,83 @@ test('앱이 시작할 때 목록을 한 번 미리 읽어 두어, 새 세션을
     // 대화상자는 같은 결과를 받았을 뿐 다시 읽지 않았다(메인이 첫 성공을 캐시한다).
     expect(piCalls()).toBe(1)
   })
+})
+
+/** 가짜 Orca 가 받은 `worktree create` 호출. */
+function worktreeCreates(fx: ProjectFixture): string[][] {
+  return readFakeOrcaCalls(fx).filter((args) => args[0] === 'worktree' && args[1] === 'create')
+}
+
+/** 가짜 Orca 스텁이 만드는 워크트리 경로(픽스처 옆 `fake-worktrees/<이름>`). */
+function fakeWorktreePath(fx: ProjectFixture, name: string): string {
+  return join(dirname(fx.orcaFixture), 'fake-worktrees', name)
+}
+
+/** 인자 목록의 `--worktree` 값으로 그 경로에 시작한 `agent launch` 만 고른다. */
+function launchesAt(fx: ProjectFixture, path: string): string[][] {
+  return agentLaunches(fx).filter((args) => args[args.indexOf('--worktree') + 1] === `path:${path}`)
+}
+
+test('워크트리 추가: 첫 프롬프트를 적으면 가짜 Orca 로 worktree create 다음 agent launch 가 돌고, 새 워크트리가 선택된다', async () => {
+  await withModelApp('ready', async ({ page, fx }) => {
+    await openWorktreeDialog(page)
+    const dialog = page.getByRole('dialog')
+    const combo = modelCombo(page)
+    await combo.locator('.combo-btn').click()
+    await expect(combo.getByRole('option', { name: FREE_ID })).toBeVisible()
+    await combo.getByRole('option', { name: FREE_ID }).click()
+
+    await dialog.getByLabel('이름', { exact: true }).fill('billing')
+    await dialog.getByLabel('첫 프롬프트', { exact: true }).fill('청구서 화면을 만들어 줘')
+    await dialog.getByRole('button', { name: '추가', exact: true }).click()
+    await expect(page.locator('#dialog')).toHaveCount(0)
+
+    // 워크트리를 먼저 만들고, 그 워크트리 경로에서 골랐던 모델·적은 프롬프트로 시작한다.
+    const path = fakeWorktreePath(fx, 'billing')
+    await expect.poll(() => launchesAt(fx, path).length, { timeout: 15_000 }).toBe(1)
+    const calls = readFakeOrcaCalls(fx)
+    const launchAt = calls.findIndex((args) => args[0] === 'agent' && args[1] === 'launch' && args[args.indexOf('--worktree') + 1] === `path:${path}`)
+    const createAt = calls.findIndex((args) => args[0] === 'worktree' && args[1] === 'create')
+    expect(createAt).toBeGreaterThanOrEqual(0)
+    expect(launchAt).toBeGreaterThan(createAt)
+    const launch = calls[launchAt] ?? []
+    expect(modelArg(launch)).toBe(FREE_ID)
+    expect(launch[launch.indexOf('--prompt') + 1]).toBe('청구서 화면을 만들어 줘')
+
+    // 새 워크트리는 다음 상태·스냅샷 갱신에 그룹 목록에 실린다. 화면을 한 번 전환해 상태를 받아 선택 표시(aria-current)를 본다.
+    await page.getByRole('tab', { name: '보드', exact: true }).click()
+    await expect(page.locator('.wt-row', { hasText: 'billing' })).toHaveAttribute('aria-current', 'true', { timeout: 15_000 })
+  }, { fakeOrca: true })
+})
+
+test('워크트리 추가: 첫 프롬프트를 비우면 워크트리만 만들고 pi 를 시작하지 않는다', async () => {
+  await withModelApp('ready', async ({ page, fx }) => {
+    await openWorktreeDialog(page)
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('이름', { exact: true }).fill('no-prompt')
+    await dialog.getByRole('button', { name: '추가', exact: true }).click()
+    await expect(page.locator('#dialog')).toHaveCount(0)
+
+    await expect.poll(() => worktreeCreates(fx).length).toBe(1)
+    // 처리기는 시작까지 마친 뒤 응답하므로, 대화상자가 닫힌 뒤 이 워크트리에서 시작한 호출은 없다.
+    expect(launchesAt(fx, fakeWorktreePath(fx, 'no-prompt'))).toHaveLength(0)
+  }, { fakeOrca: true })
+})
+
+test('워크트리 추가: 워크트리는 만들었는데 pi 시작이 실패하면 대화상자를 열어 두고 닫기만 남긴다', async () => {
+  await withModelApp('ready', async ({ page, fx }) => {
+    await openWorktreeDialog(page)
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('이름', { exact: true }).fill('broken')
+    await dialog.getByLabel('첫 프롬프트', { exact: true }).fill('실패해도 워크트리는 남는다')
+    await dialog.getByRole('button', { name: '추가', exact: true }).click()
+
+    await expect(dialog.getByRole('alert')).toHaveText(/^워크트리는 만들었지만 pi 를 시작하지 못했습니다: /)
+    // 워크트리는 실제로 만들어졌고, 같은 워크트리를 또 만들지 않도록 재제출 버튼(추가·취소)은 없다.
+    await expect.poll(() => worktreeCreates(fx).length).toBe(1)
+    await expect(dialog.getByRole('button', { name: '추가', exact: true })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: '취소', exact: true })).toHaveCount(0)
+    await dialog.getByRole('button', { name: '닫기', exact: true }).click()
+    await expect(page.locator('#dialog')).toHaveCount(0)
+  }, { fakeOrca: true, env: { GP_FAKE_ORCA_FAIL_LAUNCH: '1' } })
 })
