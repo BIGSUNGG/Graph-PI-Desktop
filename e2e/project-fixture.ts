@@ -45,6 +45,10 @@ export type SeedGroup = {
   projectId: string | null
   worktreeIds?: string[]
   note?: string
+  /** 역할 세션 기록(질의자 등)을 그대로 심는다. 없으면 빈 객체다. */
+  sessionRoles?: Record<string, 'planner' | 'architect' | 'implementer' | 'senior' | 'reviewer' | 'knowledge' | 'querier'>
+  sessionNames?: Record<string, string>
+  sessionTerminals?: Record<string, string>
 }
 
 export type SeedOptions = {
@@ -139,10 +143,10 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
       preset: 'manual',
       firstPrompt: '',
       worktreeNames: {},
-      sessionNames: {},
+      sessionNames: seed.sessionNames ?? {},
       projectId: seed.projectId,
-      sessionRoles: {},
-      sessionTerminals: {},
+      sessionRoles: seed.sessionRoles ?? {},
+      sessionTerminals: seed.sessionTerminals ?? {},
       hubRepoId: null,
     }
   })

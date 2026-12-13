@@ -152,6 +152,36 @@ test('다시 삭제를 누르면 남은 워크트리부터 이어서 지우고 �
   }
 })
 
+/** 질의자 하나(터미널 term-q)를 기록한 그룹. 그룹 삭제는 `sessionTerminals` 의 세션 터미널을 모두 닫는다. */
+const WITH_QUERIER: SeedOptions = {
+  ...SEED,
+  groups: () => [
+    {
+      id: 'g1',
+      name: '정산',
+      projectId: 'p1',
+      sessionRoles: { 'q-login': 'querier' },
+      sessionNames: { 'q-login': '로그인 조사' },
+      sessionTerminals: { 'q-login': 'term-q' },
+    },
+  ],
+}
+
+test('그룹을 지우면 질의자 터미널도 닫는다', async () => {
+  await withProjectApp(
+    WITH_QUERIER,
+    async (page, fx) => {
+      await openGroupDelete(page)
+      await page.locator('#dlg-ok').click()
+      await expect(page.locator('#dialog')).toBeHidden()
+      expect(
+        readFakeOrcaCalls(fx).some((call) => call[0] === 'terminal' && call[1] === 'close' && call.includes('term-q')),
+      ).toBe(true)
+    },
+    { fakeOrca: true },
+  )
+})
+
 /** 두 그룹: 정산(g1, 선택됨) · 결제(g2). 워크트리는 없다. */
 const TWO_GROUPS: SeedOptions = {
   ...SEED,
