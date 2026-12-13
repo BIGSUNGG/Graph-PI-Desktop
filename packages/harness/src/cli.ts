@@ -108,10 +108,20 @@ const COMMAND_ACTIONS = contractValues<AgentCommandAction>()([
   'rename-session',
   'create-group',
   'create-session',
+  'create-query',
+  'remove-query',
 ] as const);
 
 const PRESETS = contractValues<PresetKind>()(['feature', 'loop', 'manual'] as const);
-const SESSION_ROLES = contractValues<SessionRole>()(['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'] as const);
+const SESSION_ROLES = contractValues<SessionRole>()([
+  'planner',
+  'architect',
+  'implementer',
+  'senior',
+  'reviewer',
+  'knowledge',
+  'querier',
+] as const);
 
 /** 허브가 요청하는 보드 조작 이름을 계약 값으로 좁힌다(오타를 조용히 저장하지 않는다). */
 function commandAction(value: string): AgentCommandAction {
@@ -567,6 +577,8 @@ const ACTION_FLAGS: Record<AgentCommandAction, ActionFlags> = {
   'rename-session': { scope: 'group', required: ['target'], optional: ['value'] },
   'create-group': { scope: 'project', required: ['value', 'preset', 'prompt'], optional: [] },
   'create-session': { scope: 'group', required: ['role', 'value', 'repo', 'prompt'], optional: ['target', 'item'] },
+  'create-query': { scope: 'group', required: ['value', 'prompt'], optional: [] },
+  'remove-query': { scope: 'group', required: ['target'], optional: [] },
 };
 
 /** action 마다 달라지는 값 플래그. 이 밖의 플래그(--session·--id 등 공통)는 건드리지 않는다. */
@@ -577,6 +589,10 @@ function commandFlagLines(command: CommandName, args: Args): string[] | null {
   const action = enumFlag(args, 'action', COMMAND_ACTIONS);
   if (action === null) return null;
   const rule = ACTION_FLAGS[action];
+  // 질의자는 워크트리가 없는 역할이라 create-session 으로 만들 수 없다(SPEC-bots 질의자 세션).
+  if (action === 'create-session' && enumFlag(args, 'role', SESSION_ROLES) === 'querier') {
+    return ['create-session 으로 질의자를 만들 수 없습니다. create-query 를 쓰세요', helpLine(command)];
+  }
   const scope = args.flags.has('project') ? 'project' : 'group';
   if (rule.scope !== scope) {
     return [`${action} 는 --${rule.scope} 범위 명령입니다 (--${scope} 로는 쓸 수 없습니다)`, helpLine(command)];
@@ -738,20 +754,22 @@ function auditStamp(args: Args): {
 
 type EnvFor = <T extends HarnessRecord['type']>(type: T) => HarnessEnvelope & { type: T };
 
-/** 보드 조작 `command` 의 추가 인자 — create-group·create-session 만 갖는다. */
+/** 보드 조작 `command` 의 추가 인자 — create-group·create-session·create-query 만 갖는다(create-query 는 prompt 뿐). */
 function commandArgsOf(args: Args, action: AgentCommandAction): AgentCommandArgs | undefined {
-  if (action !== 'create-group' && action !== 'create-session') return undefined;
+  if (action !== 'create-group' && action !== 'create-session' && action !== 'create-query') return undefined;
   const out: AgentCommandArgs = {};
-  const preset = enumFlag(args, 'preset', PRESETS);
-  if (preset !== null) out.preset = preset;
+  if (action !== 'create-query') {
+    const preset = enumFlag(args, 'preset', PRESETS);
+    if (preset !== null) out.preset = preset;
+    const role = enumFlag(args, 'role', SESSION_ROLES);
+    if (role !== null) out.role = role;
+    const repo = one(args, 'repo');
+    if (repo !== null) out.repo = repo;
+    const item = one(args, 'item');
+    if (item !== null) out.item = item;
+  }
   const prompt = one(args, 'prompt');
   if (prompt !== null) out.prompt = prompt;
-  const role = enumFlag(args, 'role', SESSION_ROLES);
-  if (role !== null) out.role = role;
-  const repo = one(args, 'repo');
-  if (repo !== null) out.repo = repo;
-  const item = one(args, 'item');
-  if (item !== null) out.item = item;
   return out;
 }
 

@@ -173,6 +173,57 @@ test('create-session 은 --role·--value·--repo·--prompt 가 필요하고 --gr
   assert.deepEqual(line.args, { role: 'implementer', repo: 'C:/work/web', prompt: '구현한다' });
 });
 
+test('create-query 는 --value·--prompt 만 받고 args 에 prompt 를 남긴다', () => {
+  const data = tempData('create-query');
+  const base = ['command', '--group', 'g1', '--writer', 'hub1', '--action', 'create-query'];
+  const cases: { argv: string[]; pattern: RegExp }[] = [
+    { argv: [...base, '--prompt', '어디 있나'], pattern: /--value 값이 필요합니다/u },
+    { argv: [...base, '--value', '로그인 조사'], pattern: /--prompt 값이 필요합니다/u },
+    { argv: [...base, '--value', 'x', '--prompt', 'y', '--role', 'reviewer'], pattern: /--role 는 create-query 에서 쓰지 않습니다/u },
+    { argv: [...base, '--value', 'x', '--prompt', 'y', '--target', 'wt1'], pattern: /--target 는 create-query 에서 쓰지 않습니다/u },
+  ];
+  for (const { argv, pattern } of cases) {
+    const failed = run(data, argv);
+    assert.equal(failed.status, 2, argv.join(' '));
+    assert.match(failed.stderr, pattern, argv.join(' '));
+  }
+  assert.deepEqual(readdirSync(data), []);
+
+  const ok = run(data, [...base, '--value', '로그인 조사', '--prompt', '로그인 코드가 어디 있나']);
+  assert.equal(ok.status, 0, ok.stderr);
+  const line = readLines(join(data, 'groups', 'g1', 'state.jsonl'))[0] as unknown as AgentCommandRecord;
+  assert.equal(line.action, 'create-query');
+  assert.equal(line.value, '로그인 조사');
+  assert.deepEqual(line.args, { prompt: '로그인 코드가 어디 있나' });
+});
+
+test('remove-query 는 --target 만 받고 결과가 보드 조작 기록으로 남는다', () => {
+  const data = tempData('remove-query');
+  const base = ['command', '--group', 'g1', '--writer', 'hub1', '--action', 'remove-query'];
+  const extra = run(data, [...base, '--target', 'q1', '--value', 'x']);
+  assert.equal(extra.status, 2);
+  assert.match(extra.stderr, /--value 는 remove-query 에서 쓰지 않습니다/u);
+  assert.deepEqual(readdirSync(data), []);
+
+  const ok = run(data, [...base, '--target', 'q1']);
+  assert.equal(ok.status, 0, ok.stderr);
+  const line = readLines(join(data, 'groups', 'g1', 'state.jsonl'))[0] as unknown as AgentCommandRecord;
+  assert.equal(line.action, 'remove-query');
+  assert.equal(line.target, 'q1');
+  assert.equal('args' in line, false);
+});
+
+test('create-session 은 --role querier 를 받지 않는다', () => {
+  const data = tempData('session-querier');
+  const failed = run(data, [
+    'command', '--group', 'g1', '--action', 'create-session', '--role', 'querier', '--value', '조사',
+    '--repo', 'C:/work/web', '--prompt', '조사한다',
+  ]);
+  assert.equal(failed.status, 2);
+  assert.match(failed.stderr, /create-query 를 쓰세요/u);
+  assert.deepEqual(readdirSync(data), []);
+});
+
 test('기존 보드 조작은 그대로 --target 이 필요하고 새 플래그를 쓰지 않는다', () => {
   const data = tempData('legacy');
   const missing = run(data, ['command', '--group', 'g1', '--action', 'remove-worktree']);

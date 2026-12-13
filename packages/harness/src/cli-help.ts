@@ -288,18 +288,23 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       `command --group <id> --action <action> --target <id> [--value "<새 이름>"]`,
       `command --project <id> --action create-group --value "<그룹 이름>" --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
       `command --group <id> --action create-session --role planner|architect|implementer|senior|reviewer|knowledge --value "<표시 이름>" --repo "<저장소>" [--item <List 항목 id>] [--target <워크트리 id>] --prompt "<지시>"`,
+      `command --group <id> --action create-query --value "<이름>" --prompt "<질문>"`,
+      `command --group <id> --action remove-query --target <질의자 세션 id 또는 그룹/이름>`,
     ],
     flags: [
       [
         '--action <action>',
-        'remove-worktree | rename-worktree | remove-session | rename-session | create-group | create-session (필수)',
+        'remove-worktree | rename-worktree | remove-session | rename-session | create-group | create-session | create-query | remove-query (필수)',
       ],
       ['--target <id>', '대상 워크트리 또는 세션 id (create-group 에서는 쓰지 않고, create-session 에서는 기존 워크트리를 쓸 때만)'],
       ['--item <id>', 'create-session 이 맡은 과업 List 항목 id. 있으면 그 항목의 최신 경로가 허용한 역할만 만들 수 있다'],
       ['--value <text>', 'rename 일 때 새 이름, create-group 은 그룹 이름, create-session 은 세션 표시 이름'],
       ['--preset <kind>', 'create-group 의 프리셋: feature | loop | manual (필수)'],
       ['--prompt <text>', 'create-group 은 그룹 허브의 첫 프롬프트, create-session 은 세션에 줄 지시 (필수)'],
-      ['--role <role>', 'create-session 의 역할: planner | architect | implementer | senior | reviewer | knowledge (필수)'],
+      [
+        '--role <role>',
+        'create-session 의 역할: planner | architect | implementer | senior | reviewer | knowledge (필수). 질의자는 create-query 로 만든다',
+      ],
       ['--repo <path>', 'create-session 이 일할 프로젝트 저장소 경로 (필수)'],
     ],
     examples: [
