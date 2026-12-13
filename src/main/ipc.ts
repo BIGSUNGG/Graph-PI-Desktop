@@ -735,6 +735,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   /**
    * `pi:send` 한 번. `send` 는 실행 중이 아니면 터미널 화면을 보고 판정하고, `deliver`·`resume` 은 사용자가 고른 방식이다.
    * 직렬 구간 안에서만 부른다(터미널 기록을 여기서 다시 읽는다). 근거: docs/10-architecture/projects-and-bots.md §대화 화면 전송(`pi:send`).
+   * `beforeSend` 는 줄을 서기 전의 기록된 터미널이다 — 기다리는 사이 앞선 호출이 재개했는지 가릴 기준.
    */
   const deliverSend = async (
     groupId: string,
@@ -742,10 +743,17 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     worktreeId: string | null,
     prompt: string,
     mode: SendMode,
+    beforeSend: string | null,
   ): Promise<SendResult> => {
     const recorded = terminalIdFor(groupId, { id: sessionId, worktreeId });
     if (mode === 'deliver') {
       if (recorded === null) return fail('터미널을 찾을 수 없습니다');
+      const sent = await orca.sendPrompt(recorded, prompt);
+      return sent.ok ? { ok: true, error: null } : fail(sent.error);
+    }
+    // `재개` 를 기다리는 사이 앞선 호출이 이미 재개했다(기록된 터미널이 바뀌었다).
+    // 그 터미널은 방금 띄운 pi 라 화면 판정 없이 그리로 보낸다 — 같은 세션 파일에 pi 가 둘 뜨지 않는다.
+    if (mode === 'resume' && recorded !== null && recorded !== beforeSend) {
       const sent = await orca.sendPrompt(recorded, prompt);
       return sent.ok ? { ok: true, error: null } : fail(sent.error);
     }
@@ -803,7 +811,11 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     // 참조가 해석됐으면 본문 뒤에 레포·브랜치·워크트리·경로 블록을 붙인다(acceptance 30행).
     const prompt = promptWithRefs(text, validation.resolutions, orca.get());
     // 터미널 기록은 같은 세션의 앞 전송이 끝난 뒤에 다시 읽는다(세션별 직렬).
-    return serialSend(sessionId, () => deliverSend(ref.groupId, sessionId, ref.worktreeId, prompt, mode ?? 'send'));
+    // 줄을 서기 전의 기록은 지금 잡아 둔다 — 기다리는 사이 앞 호출이 재개하면 이 호출은 재개하지 않는다.
+    const beforeSend = terminalIdFor(ref.groupId, { id: sessionId, worktreeId: ref.worktreeId });
+    return serialSend(sessionId, () =>
+      deliverSend(ref.groupId, sessionId, ref.worktreeId, prompt, mode ?? 'send', beforeSend),
+    );
   });
 
   handle('pi:start', async (request): Promise<StartSessionResult> => {

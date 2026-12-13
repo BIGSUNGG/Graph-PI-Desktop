@@ -246,9 +246,9 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 채팅 화면과 보드 인라인 대화가 같은 채널을 쓴다(요청 `{ sessionId, text, mode? }` → `SendResult`, 보이는 규칙은 [[30-specs/SPEC-graph-pi-ade]] `### 3. 채팅` 5항).
 
-1. 같은 세션의 전송은 main 에서 한 줄로 세운다(`serialSend`, 키 `groupId:sessionId`). 다른 세션은 서로 막지 않는다. 줄 안에서 터미널 기록과 세션 상태를 다시 읽으므로 겹친 전송이 서로의 기록을 덮어쓰지 않는다(`ipc.ts`).
+1. 같은 세션의 전송은 main 에서 한 줄로 세운다(`serialSend`, 키 `sessionId`). 다른 세션은 서로 막지 않는다. 줄 안에서 터미널 기록과 세션 상태를 다시 읽으므로 겹친 전송이 서로의 기록을 덮어쓰지 않는다(`ipc.ts`).
 2. `mode` 가 없으면 `send` 다. `send` 는 세션 상태가 실행 중이면 기록된 터미널로 바로 보내고, 아니면 `orca terminal read --terminal <핸들> --json` 의 `result.terminal.tail` 을 줄로 나눠 `isPiScreen`(`src/main/pi/screen.ts`, 순수 함수·단위 테스트)으로 판정한다. pi 입력창이면 같은 터미널로 보내고, 아니면 보내지 않고 `needsResume: { canDeliver, canResume }` 을 결과로 돌려준다. `canDeliver` 는 기록된 터미널이 있는가, `canResume` 은 RoleResumer 가 아는 세션(봇·허브·역할)이거나 세션 파일 경로가 있는가다. 읽기 실패는 `아님` 으로 본다(되살아난 셸에 글을 흘리지 않는 쪽).
-3. 사용자가 고른 `mode`: `deliver` 는 기록된 터미널로 그대로 보낸다(셸 명령이 될 수 있음을 사용자가 확인한 경우). `resume` 은 직렬 구간 안에서 다시 판정해 그 사이 pi 가 살아났으면 새 터미널 없이 보내고(`resumed` 없이 성공), 아니면 재개한다.
+3. 사용자가 고른 `mode`: `deliver` 는 기록된 터미널로 그대로 보낸다(셸 명령이 될 수 있음을 사용자가 확인한 경우). `resume` 도 직렬 구간 안에서 다시 판정한다. 줄을 서기 **전에** 잡아 둔 기록된 터미널(`beforeSend`)과 지금 기록이 다르면(앞선 호출이 이미 재개해 새 터미널을 기록했다) 화면을 보지 않고 그 터미널로 보내며 `resumed` 없이 성공한다 — 같은 세션 파일에 pi 가 둘 뜨지 않는다. 기록이 그대로면 화면이 pi 입력창일 때 새 터미널 없이 보내고, 아니면 재개한다. `send`·`deliver` 는 이 비교를 하지 않는다.
 4. 재개 경로 둘. 역할·봇·허브 세션은 `RoleResumer.resume` 이 같은 `--session-id` 로 다시 띄우고 그 터미널을 기록한다(`src/main/bots/resume.ts`). 사용자 세션은 `userResumeCommand`(`src/main/pi/launch.ts`)가 만든 `pi --session <세션 파일> @<프롬프트 파일>` 명령으로 새 터미널을 만들고 `groups.setSessionTerminal` 로 그 세션의 터미널을 바꾼다 — 기록이 끝난 뒤에만 성공으로 본다(다음 전송이 새 터미널로 간다). 옛 터미널은 닫지 않는다.
 5. 한계: 세션 상태는 파일 수정 시각의 120초 창으로 정해지므로 그 안에 pi 가 끝나면 묻지 않고, 종료 문구 없이 죽은 pi 는 pi 화면으로 오판한다. 재개 파일은 역할 세션 재개와 같은 폴더 규칙(`launchDirOf`)을 쓴다.
 

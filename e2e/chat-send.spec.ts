@@ -669,6 +669,48 @@ test('재개가 실패하면 `재개 실패` 상태를 보이고 입력을 남�
   )
 })
 
+test('`재개하고 보내기` 가 같은 세션에 두 번 동시에 와도 터미널은 한 번만 띄우고 나머지 글은 앞 호출이 띄운 터미널로 보낸다', async () => {
+  await withApp(
+    PROJECT_SEED,
+    (fx) => {
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
+      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', worktreeTerminals: { wt1: 'term-wt' } })
+    },
+    async (page, fx) => {
+      // 세션 목록을 먼저 읽게 한다(보내기는 앱이 아는 세션만 받는다).
+      await page.getByRole('tab', { name: '대화' }).click()
+      await page.locator('#view-chat .chat-item[title="wt1"]').click()
+      // 채팅 입력창과 상세 인라인 대화가 거의 동시에 `재개하고 보내기` 를 누른 상황: IPC 두 번을 나란히 보낸다.
+      const results = await page.evaluate(async (sessionId) => {
+        const api = (window as unknown as { api: { invoke: (channel: string, request: unknown) => Promise<unknown> } }).api
+        return await Promise.all([
+          api.invoke('pi:send', { sessionId, text: '첫 번째 글', mode: 'resume' }),
+          api.invoke('pi:send', { sessionId, text: '두 번째 글', mode: 'resume' }),
+        ])
+      }, 'wt-sess')
+      // 둘 다 성공이다 — 뒤 호출은 재개하지 않고(`resumed` 없음) 앞 호출이 띄운 터미널로 보냈다.
+      expect(results).toEqual([
+        { ok: true, error: null, resumed: true },
+        { ok: true, error: null },
+      ])
+      const calls = readFakeOrcaCalls(fx)
+      // 터미널은 한 번만 뜨다: 같은 세션 파일에 pi 가 둘뜨지 않는다.
+      expect(calls.filter((args) => args[0] === 'terminal' && args[1] === 'create')).toHaveLength(1)
+      const handle = sessionTerminals(fx)['wt-sess'] ?? ''
+      expect(handle).toMatch(/^fake-term-/)
+      // 뒤 호출의 글은 새 터미널로 보내진다(`terminal send` 한 번).
+      const sends = calls.filter((args) => args[0] === 'terminal' && args[1] === 'send')
+      expect(sends).toHaveLength(1)
+      const sent = sends[0] ?? []
+      expect(sent[sent.indexOf('--terminal') + 1]).toBe(handle)
+      expect(sent[sent.indexOf('--text') + 1]).toContain('두 번째 글')
+    },
+    {},
+    { 'term-wt': ENDED_SCREEN },
+  )
+})
+
 test('보드 인라인 대화도 끝난 세션이면 같은 확인을 띄우고, 취소하면 입력을 남긴다', async () => {
   await withApp(
     PROJECT_SEED,
