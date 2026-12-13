@@ -11,11 +11,20 @@
  * 데이터·세션·Orca 는 격리 폴더와 픽스처(e2e/project-fixture.ts)를 쓴다.
  *
  * 시작·추가 요청은 메인의 `pi:start`·`worktree:create` 처리기를 요청을 기록하는 것으로 바꿔 확인한다(진짜 세션·워크트리를 만들지 않는다).
+ * 새 세션의 모델이 실제 Orca 호출 인자까지 가는지는 진짜 `pi:start` 처리기 + 가짜 Orca(`fakeOrca`)로 확인한다.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { launchProjectApp, makeProjectFixture, writeFakePiCli, type SeedOptions } from './project-fixture.ts'
+import {
+  launchProjectApp,
+  makeProjectFixture,
+  readFakeOrcaCalls,
+  writeFakePiCli,
+  type LaunchOptions,
+  type ProjectFixture,
+  type SeedOptions,
+} from './project-fixture.ts'
 import { chooseOption, selectorOptions } from './selector.ts'
 
 /** `pi --list-models` 머리글 + 모델 줄(`:free` 접미사 1줄 포함). */
@@ -41,9 +50,9 @@ const SEED: SeedOptions = {
 }
 
 type PiMode = 'held' | 'ready' | 'missing'
-type Ctx = { app: ElectronApplication; page: Page; release: () => void; piCalls: () => number }
+type Ctx = { app: ElectronApplication; page: Page; fx: ProjectFixture; release: () => void; piCalls: () => number }
 
-async function withModelApp(pi: PiMode, run: (ctx: Ctx) => Promise<void>): Promise<void> {
+async function withModelApp(pi: PiMode, run: (ctx: Ctx) => Promise<void>, launch: LaunchOptions = {}): Promise<void> {
   const fx = makeProjectFixture(SEED)
   const signalFile = join(fx.base, 'pi-signal')
   const logFile = join(fx.base, 'pi-calls.log')
@@ -55,10 +64,11 @@ async function withModelApp(pi: PiMode, run: (ctx: Ctx) => Promise<void>): Promi
     mkdirSync(emptyAppData, { recursive: true })
     const fakeCli = writeFakePiCli(join(fx.base, 'fake-pi-cli.js'), { table: TABLE, logFile, ...(pi === 'held' ? { signalFile } : {}) })
     const launched = await launchProjectApp(fx, {
-      env: { GP_PI_BIN: pi === 'missing' ? join(fx.base, 'missing-cli.js') : fakeCli, APPDATA: emptyAppData },
+      ...launch,
+      env: { ...launch.env, GP_PI_BIN: pi === 'missing' ? join(fx.base, 'missing-cli.js') : fakeCli, APPDATA: emptyAppData },
     })
     app = launched.app
-    await run({ app, page: launched.page, release, piCalls })
+    await run({ app, page: launched.page, fx, release, piCalls })
   } finally {
     // 기다리는 가짜 pi 가 남지 않게 신호 파일을 먼저 만든다.
     release()
@@ -253,6 +263,46 @@ test('워크트리 추가: 기본값으로 추가하면 요청 모델은 null �
     await expect(page.locator('#dialog')).toHaveCount(0)
     expect(await sentRequests(app, 'worktree:create')).toMatchObject([{ model: null }, { groupId: 'g1', name: 'payments', model: FREE_ID }])
   })
+})
+
+/** 가짜 Orca 가 받은 `agent launch` 호출(새 세션 시작만 부른다). */
+function agentLaunches(fx: ProjectFixture): string[][] {
+  return readFakeOrcaCalls(fx).filter((args) => args[0] === 'agent' && args[1] === 'launch')
+}
+
+/** 인자 목록의 `--model` 바로 다음 값(없으면 null). */
+function modelArg(args: string[]): string | null {
+  const at = args.indexOf('--model')
+  return at < 0 ? null : args[at + 1] ?? null
+}
+
+test('새 세션: 목록에서 고른 모델이 진짜 pi:start 처리기를 지나 가짜 Orca 의 agent launch --model 값이 된다', async () => {
+  await withModelApp('ready', async ({ page, fx }) => {
+    await openSessionDialog(page)
+    const select = page.locator('#dlg-s-model')
+    expect(await selectorOptions(page, select)).toEqual([DEFAULT_LABEL, ...IDS])
+    await chooseOption(select, FREE_ID)
+
+    await page.locator('#dialog').getByRole('button', { name: '시작', exact: true }).click()
+    // 시작이 성공하면 대화상자가 닫힌다(실패면 오류를 띄우고 열려 있다).
+    await expect(page.locator('#dialog')).toHaveCount(0)
+    await expect.poll(() => agentLaunches(fx).length).toBe(1)
+    const launch = agentLaunches(fx)[0] ?? []
+    expect(launch[launch.indexOf('--agent') + 1]).toBe('pi')
+    expect(modelArg(launch)).toBe(FREE_ID)
+  }, { fakeOrca: true })
+})
+
+test('새 세션: pi 기본값으로 시작하면 가짜 Orca 의 agent launch 인자에 --model 이 없다', async () => {
+  await withModelApp('ready', async ({ page, fx }) => {
+    await openSessionDialog(page)
+    await expect(page.locator('#dlg-s-model')).toHaveText(DEFAULT_LABEL)
+
+    await page.locator('#dialog').getByRole('button', { name: '시작', exact: true }).click()
+    await expect(page.locator('#dialog')).toHaveCount(0)
+    await expect.poll(() => agentLaunches(fx).length).toBe(1)
+    expect(modelArg(agentLaunches(fx)[0] ?? [])).toBeNull()
+  }, { fakeOrca: true })
 })
 
 test('앱이 시작할 때 목록을 한 번 미리 읽어 두어, 새 세션을 열면 읽는 중 없이 목록이 있고 다시 읽지 않는다', async () => {

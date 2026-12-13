@@ -22,9 +22,9 @@ export async function launchAgent(req: LaunchAgentRequest): Promise<OrcaRunResul
   const agent = req.agent ?? DEFAULT_AGENT
   // 실검증된 호출 형태: `agent launch --agent pi --worktree path:<abs>`.
   const args = ['agent', 'launch', '--agent', agent, '--worktree', `path:${req.cwd}`, '--prompt', req.prompt]
-  // 실측: `agent launch --agent pi --model …` 는 invalid_argument 로 거부된다
-  // ("Agent pi does not support launch-time model selection"). pi 는 자기 설정의 모델을 쓴다.
-  if (agent !== 'pi' && req.model !== undefined && req.model !== null && req.model !== '') {
+  // 실측: `agent launch --agent pi --model <id>` 는 Orca 1.4.282 에서 성공한다
+  // (docs/10-architecture/projects-and-bots.md 7.C 4번). `--effort` 는 지정하지 않는다.
+  if (req.model !== undefined && req.model !== null && req.model !== '') {
     args.push('--model', req.model)
   }
   const res = await orcaJson<unknown>(args, { timeoutMs: LAUNCH_TIMEOUT_MS })
