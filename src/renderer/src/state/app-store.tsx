@@ -253,7 +253,11 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
 
   useEffect(() => {
     const client = readApi();
-    if (client === null) return;
+    // 브리지가 없으면 읽을 것도 없다. 적재 끝으로 두어 본문이 영영 숨는 일이 없게 한다(기본 설정으로 그린다).
+    if (client === null) {
+      dispatch({ type: 'startupLoaded' });
+      return;
+    }
     let alive = true;
     const load = async (): Promise<void> => {
       try {
