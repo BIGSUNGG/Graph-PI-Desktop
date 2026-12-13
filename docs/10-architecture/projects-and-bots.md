@@ -275,7 +275,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 질문 대기 수 (AI-04)
 
-`AppStatus.pendingQuestions = { byGroup, byProject }` 가 그룹·프로젝트별 `pending` 질문 수를 싣는다. 렌더러(사이드바 머리 배지, Bots 탭 수)는 이 값만 읽고 그룹마다 스냅샷을 읽지 않는다. 값이 없는 항목은 0 이다. 정의(그룹 = 그 그룹의 `pending`, 프로젝트 = 프로젝트 범위 질문 + 소속 그룹 합)는 순수 모듈 `src/main/state/question-counts.ts` 한 곳에 있고 Bots 방(`bots/room.ts`)도 그 `countPending` 을 쓴다.
+`AppStatus.pendingQuestions = { byGroup, byProject }` 가 그룹·프로젝트별 `pending` 질문 수를 싣는다. 렌더러(사이드바 머리 배지, Bots 탭 수)는 이 값만 읽고 그룹마다 스냅샷을 읽지 않는다. 값이 없는 항목은 0 이다. 그룹 상태 파일의 스키마 버전이 앱과 달라 스냅샷이 `availability !== 'ok'` 이면 그 그룹의 질문은 카드가 없으므로 세지 않고 Bots 방 질문 줄에서도 뺀다(메시지·명령은 남는다). 프로젝트 상태 파일(봇 질문)은 이 규칙 밖이다. 정의(그룹 = 그 그룹의 `pending`, 프로젝트 = 프로젝트 범위 질문 + 소속 그룹 합)는 순수 모듈 `src/main/state/question-counts.ts` 한 곳에 있고 Bots 방(`bots/room.ts`)도 그 `countPending` 을 쓴다.
 
 | 갱신 지점 | 하는 일 |
 | --- | --- |
