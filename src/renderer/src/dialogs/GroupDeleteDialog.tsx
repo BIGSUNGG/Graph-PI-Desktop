@@ -9,7 +9,7 @@
  */
 import { Button } from '@astryxdesign/core';
 import { useEffect, useState, type ReactElement } from 'react';
-import { useApp } from '../state/hooks.ts';
+import { useApp, useSessions } from '../state/hooks.ts';
 import {
   deleteRowsOf,
   dirtyWarning,
@@ -65,6 +65,8 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
   const [outcomes, setOutcomes] = useState<RowOutcomes>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 질의자는 워크트리가 없어 행 목록에 없지만, 그룹을 지을 때 터미널도 함께 닫힌다(진행 중 칩으로 알린다). */
+  const queriers = useSessions(props.groupId).filter((session) => session.role === 'querier').length;
 
   // 열릴 때 한 번만 묻는다(다시 삭제할 때는 묻지 않는다). 언마운트 뒤에 온 답은 버린다.
   useEffect(() => {
@@ -136,7 +138,15 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
         <p {...stylex.props(dlg.text)}>
           <b>{snapshot.name}</b> 그룹을 삭제할까요?
         </p>
-        <p {...stylex.props(dlg.text)}>이 그룹의 워크트리 {present.length}개가 Orca에서 함께 삭제됩니다. 세션 기록은 히스토리에 남습니다.</p>
+        <p {...stylex.props(dlg.text)}>이 그룹의 워크트리 {present.length}개가 Orca에서 함께 삭제됩니다. 세션과 질의자 세션 기록은 히스토리에 남습니다.</p>
+        {queriers === 0 ? null : (
+          <p>
+            <span className={pillClassName()} data-querier-count="true">
+              <span className={pillDotClassName()} />
+              질의자 {queriers}개
+            </span>
+          </p>
+        )}
         {rows.length === 0 ? (
           <span className={cx('muted', atoms.muted)}>워크트리 없음</span>
         ) : (

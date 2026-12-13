@@ -128,7 +128,7 @@ export function InspectorView(): ReactElement {
     <aside className={cx('inspector', insp.inspector)} aria-label="인스펙터" data-inspector-scope={isHub ? 'group' : 'session'}>
       <div className={cx('insp-head', insp.head)}>
         <h2 {...stylex.props(insp.headTitle)}>{title}</h2>
-        <span className={pillClassName()}>{isHub ? '허브' : '세션'}</span>
+        <span className={pillClassName()}>{isHub ? '허브' : session?.role === 'querier' ? '질의자' : '세션'}</span>
         {slots.length === 0 ? null : <SlotBadges slots={slots} kinds={slotKinds} />}
       </div>
       <p className={cx('sub', atoms.sub)}>
@@ -147,6 +147,11 @@ export function InspectorView(): ReactElement {
           </span>
         )}
       </p>
+      {session?.role === 'querier' ? (
+        <p className={cx('insp-note', atoms.sub)} data-querier-note="true">
+          읽기 전용: edit·write 도구는 제외·차단되지만, bash 를 통한 파일 변경은 지시문으로만 막습니다. · 워크트리 없음
+        </p>
+      ) : null}
       {session === null ? null : <InlineChat session={session} worktrees={worktrees} />}
       <div
         className={cx('sup-tabs insp-tabs', insp.tabs)}

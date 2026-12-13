@@ -83,6 +83,11 @@ export const boardStyles = stylex.create({
     letterSpacing: '-0.01em',
   },
   groupMeta: { fill: colorVars['--color-text-secondary'], fontSize: 9.5 },
+  querierColumn: {
+    fill: colorVars['--color-background-surface'],
+    stroke: colorVars['--color-border'],
+    strokeWidth: 1,
+  },
   sessionCard: {
     fill: colorVars['--color-background-surface'],
     stroke: colorVars['--color-border'],

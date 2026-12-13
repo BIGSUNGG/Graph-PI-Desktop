@@ -43,7 +43,7 @@ function PreviewBody(props: { preview: ProjectDeletePreview }): ReactElement {
   return (
     <>
       <p {...stylex.props(dlg.text)}>
-        그룹 {preview.groups}개와 워크트리 {preview.worktrees}개가 Orca에서 함께 삭제되고 봇·허브·세션이 끝납니다.
+        그룹 {preview.groups}개와 워크트리 {preview.worktrees}개가 Orca에서 함께 삭제되고 봇·허브·질의자·세션이 끝납니다.
       </p>
       <div className={cx('stats', dlg.stats)}>
         <span className={pillClassName()}>
@@ -286,7 +286,7 @@ export function ProjectDeleteDialog(props: {
           <PreviewBody preview={preview} />
         )}
         <p className="hintx" id="dlg-pdel-recheck">
-          삭제를 누르면 봇·허브·세션을 먼저 멈추고 목록을 다시 확인합니다.
+          삭제를 누르면 봇·허브·질의자·세션을 먼저 멈추고 목록을 다시 확인합니다.
         </p>
         <div className={cx('field', atoms.field)}>
           <TextInput

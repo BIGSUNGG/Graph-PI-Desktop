@@ -12,6 +12,7 @@ import {
   tokenK,
   type BoardHubNode,
   type BoardLayout,
+  type BoardSessionNode,
   type BoardWorktreeNode,
   type GroupView,
   type LayoutInput,
@@ -213,4 +214,71 @@ test('clipText·shortModel·tokenK·clockOf 는 화면 표기 규칙을 지킨�
   // 시각은 로컬 타임존에 따라 값이 달라지므로 형식만 고정한다.
   assert.match(clockOf('2026-11-24T10:00:00.000Z'), /^\d{2}:\d{2}$/)
   assert.equal(clockOf('날짜 아님'), '')
+})
+
+test('layoutBoard: 질의자는 허브 옆 질의 열로 서고 허브 폭이 그만큼 줄어든다', () => {
+  const wtA = worktree('wt-a', 'C:/repo/alpha')
+  const sessions = [
+    session('hub', { isHub: true, title: '알파 관리', worktreeId: 'C:/groups/g1' }),
+    session('a', { worktreeId: 'C:/repo/alpha' }),
+    session('q1', { title: '로그인 조사', role: 'querier' }),
+    session('q2', { title: '결제 조사', role: 'querier', startedAt: '2026-11-24T10:05:00.000Z' }),
+  ]
+  const layout = layoutBoard({ groups: [GROUP], worktrees: [wtA], sessions, collapsed: {} })
+  const hub = hubNodeOf(layout)
+  // 같은 입력에서 질의자만 빼면 허브가 질의 열 폭만큼 넓다.
+  const withoutQueriers = layoutBoard({
+    groups: [GROUP],
+    worktrees: [wtA],
+    sessions: sessions.filter((one) => one.role !== 'querier'),
+    collapsed: {},
+  })
+  const querierSpace = BOARD_METRICS.querierW + BOARD_METRICS.querierGap
+  assert.equal(hubNodeOf(withoutQueriers).width - hub.width, querierSpace)
+
+  const column = layout.nodes.find((node) => node.kind === 'querier')
+  assert.ok(column !== undefined && column.kind === 'querier')
+  assert.equal(column.count, 2)
+  assert.equal(column.x, hub.x + hub.width + BOARD_METRICS.querierGap)
+  assert.equal(column.y, BOARD_METRICS.pad)
+  assert.equal(
+    column.height,
+    BOARD_METRICS.querierHead + 2 * (BOARD_METRICS.querierCardH + BOARD_METRICS.querierRowGap),
+  )
+
+  // 질의자 카드는 워크트리 행이 아니라 질의 열 안에 선다.
+  const cards = layout.nodes.filter(
+    (node): node is BoardSessionNode => node.kind === 'session' && node.querier === true,
+  )
+  assert.deepEqual(cards.map((node) => node.session.id), ['q1', 'q2'])
+  for (const card of cards) {
+    assert.equal(card.columnX, column.x)
+    assert.equal(card.columnWidth, column.width)
+  }
+  // 워크트리 열의 세션 수에는 질의자가 들어가지 않는다(질의 열에만 있다).
+  const worktreeNodes = layout.nodes.filter((node): node is BoardWorktreeNode => node.kind === 'worktree')
+  assert.deepEqual(worktreeNodes.map((node) => node.sessionCount), [1])
+})
+
+test('layoutBoard: 워크트리가 없어도 질의자만 있으면 허브와 질의 열을 함께 그린다', () => {
+  const sessions = [
+    session('hub', { isHub: true, title: '알파 관리' }),
+    session('q1', { title: '로그인 조사', role: 'querier' }),
+  ]
+  const layout = layoutBoard({ groups: [GROUP], worktrees: [], sessions, collapsed: {} })
+  const hub = hubNodeOf(layout)
+  const withoutQueriers = layoutBoard({
+    groups: [GROUP],
+    worktrees: [],
+    sessions: [session('hub', { isHub: true, title: '알파 관리' })],
+    collapsed: {},
+  })
+  assert.equal(
+    hubNodeOf(withoutQueriers).width - hub.width,
+    BOARD_METRICS.querierW + BOARD_METRICS.querierGap,
+  )
+  const column = layout.nodes.find((node) => node.kind === 'querier')
+  assert.ok(column !== undefined && column.kind === 'querier')
+  assert.equal(column.count, 1)
+  assert.equal(layout.nodes.filter((node) => node.kind === 'session').length, 1)
 })

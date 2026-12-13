@@ -31,6 +31,7 @@ const ROLE_LABELS: Record<RoleSlot, string> = {
   senior: '시니어 구현자',
   reviewer: '리뷰어',
   knowledge: '지식 관리자',
+  querier: '질의자',
   auditor: '감사자',
 };
 

@@ -13,6 +13,12 @@ export const BOARD_METRICS = {
   rowH: 36,
   chipH: 18,
   hubH: 52,
+  /** 질의자 열(목업 `var Q`). 허브 오른쪽 작은 세션 열이다. */
+  querierW: 132,
+  querierHead: 22,
+  querierCardH: 30,
+  querierRowGap: 6,
+  querierGap: 10,
 } as const;
 
 /** 계약 `Group`(shared/contract/app.ts:11) 과 구조가 같다. 보드는 허브 세션 id 만 있으면 그린다. */
@@ -59,6 +65,16 @@ export type BoardGroupNode = {
   worktreeCount: number;
 };
 
+/** 질의자 열 배경. 허브 카드 오른쪽에 붙고, 카드는 세션 노드로 그린다. */
+export type BoardQuerierNode = {
+  kind: 'querier';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  count: number;
+};
+
 /** 세션 노드의 `x`·`y` 는 원 중심(목업 :1320-1322). */
 export type BoardSessionNode = {
   kind: 'session';
@@ -69,9 +85,11 @@ export type BoardSessionNode = {
   columnX: number;
   columnWidth: number;
   depth: number;
+  /** 질의 카드는 워크트리 세션과 다른 작은 카드로 그린다. */
+  querier?: boolean;
 };
 
-export type BoardNode = BoardGroupNode | BoardHubNode | BoardWorktreeNode | BoardSessionNode;
+export type BoardNode = BoardGroupNode | BoardHubNode | BoardWorktreeNode | BoardQuerierNode | BoardSessionNode;
 
 /** 목업이 그리는 5종 선. 색·점선은 EdgeLayer 가 종류별로 고른다. */
 export type BoardEdgeKind = 'group-worktree' | 'worktree-parent' | 'parent-session' | 'audit' | 'cross';
@@ -150,6 +168,7 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
   const groupSessions = input.sessions.filter((session) => session.groupId === activeGroup.id);
   const byId = new Map<string, PiSession>(groupSessions.map((session) => [session.id, session]));
   const hub = findHub(activeGroup, groupSessions);
+  const queriers = groupSessions.filter((session) => session.role === 'querier');
   // 접힌 그룹은 허브만 남긴다(목업 사이드바의 그룹 접힘과 같은 의미).
   const worktrees =
     input.collapsed[activeGroup.id] === true
@@ -158,17 +177,33 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
 
   if (worktrees.length === 0) {
     if (hub === null) return EMPTY_BOARD;
+    const { pad, querierW, querierGap, querierHead, querierCardH, querierRowGap } = BOARD_METRICS;
+    const querierSpace = queriers.length > 0 ? querierW + querierGap : 0;
+    const querierX = pad + (900 - pad * 2 - querierSpace) + querierGap;
     return {
       nodes: [
         {
           kind: 'hub',
           session: hub,
-          x: BOARD_METRICS.pad,
-          y: BOARD_METRICS.pad,
-          width: 900 - BOARD_METRICS.pad * 2,
+          x: pad,
+          y: pad,
+          width: 900 - pad * 2 - querierSpace,
           height: BOARD_METRICS.hubH,
           repoCount: 0,
         },
+        ...(queriers.length === 0
+          ? []
+          : [
+              {
+                kind: 'querier' as const,
+                x: querierX,
+                y: pad,
+                width: querierW,
+                height: querierHead + queriers.length * (querierCardH + querierRowGap),
+                count: queriers.length,
+              },
+            ]),
+        ...querierSessionNodes(queriers, querierX, pad, querierW),
       ],
       edges: [],
       markers: [],
@@ -190,7 +225,11 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
     topBottom,
     topCenter,
     childTop,
-  } = placeColumns(worktrees, groupSessions, byId, hub);
+    querierX,
+    querierY,
+    querierWidth,
+    querierHeight,
+  } = placeColumns(worktrees, groupSessions, byId, hub, queriers);
 
   const positions = new Map<string, Position>();
   for (const column of all) {
@@ -351,6 +390,17 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
       repoCount: worktrees.length,
     });
   }
+  if (queriers.length > 0) {
+    nodes.push({
+      kind: 'querier',
+      x: querierX,
+      y: querierY,
+      width: querierWidth,
+      height: querierHeight,
+      count: queriers.length,
+    });
+    nodes.push(...querierSessionNodes(queriers, querierX, querierY, querierWidth));
+  }
   for (const column of all) {
     nodes.push({
       kind: 'worktree',
@@ -380,6 +430,7 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
 
   let maxBottom: number = BOARD_METRICS.pad;
   if (hub !== null) maxBottom = Math.max(maxBottom, hubBottom);
+  if (queriers.length > 0) maxBottom = Math.max(maxBottom, querierY + querierHeight);
   for (const column of all) maxBottom = Math.max(maxBottom, column.y + column.height);
 
   return {
@@ -390,6 +441,21 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
     width: Math.max(totalWidth, boxRight + BOARD_METRICS.pad),
     height: Math.max(Math.max(maxBottom, bottomExtra) + BOARD_METRICS.pad, boxBottom + BOARD_METRICS.pad),
   };
+}
+
+/** 질의 카드 노드. 목업 `boardQuerierSvg` 의 카드 좌표(열 머리 22px, 카드 30+6 간격)를 옮겼다. */
+function querierSessionNodes(sessions: PiSession[], x: number, y: number, width: number): BoardSessionNode[] {
+  const { querierHead, querierCardH, querierRowGap } = BOARD_METRICS;
+  return sessions.map((session, index) => ({
+    kind: 'session',
+    session,
+    x: x + 15,
+    y: y + querierHead + index * (querierCardH + querierRowGap) + 11,
+    columnX: x,
+    columnWidth: width,
+    depth: 0,
+    querier: true,
+  }));
 }
 
 type Placed = {
@@ -405,6 +471,10 @@ type Placed = {
   topBottom: number;
   topCenter: number;
   childTop: number;
+  querierX: number;
+  querierY: number;
+  querierWidth: number;
+  querierHeight: number;
 };
 
 /** 목업 `renderBoard` 의 컬럼 배치부(mock/index.html:1306-1322). */
@@ -413,8 +483,9 @@ function placeColumns(
   sessions: PiSession[],
   byId: Map<string, PiSession>,
   hub: PiSession | null,
+  queriers: PiSession[],
 ): Placed {
-  const { pad, colW, gap, head, hubH } = BOARD_METRICS;
+  const { pad, colW, gap, head, hubH, querierW, querierGap, querierHead, querierCardH, querierRowGap } = BOARD_METRICS;
   const rootWorktree =
     worktrees.find((worktree) =>
       worktrees.some((candidate) => candidate.parentWorktreeId === worktree.id),
@@ -455,7 +526,8 @@ function placeColumns(
   }
 
   const all: Column[] = rootColumn === null ? columns : [rootColumn, ...columns];
-  const hubWidth = totalWidth - pad * 2;
+  const querierSpace = queriers.length > 0 ? querierW + querierGap : 0;
+  const hubWidth = totalWidth - pad * 2 - querierSpace;
   return {
     all,
     columns,
@@ -470,6 +542,10 @@ function placeColumns(
       rootColumn !== null ? rootColumn.y + rootColumn.height : hub !== null ? pad + hubH : 0,
     topCenter: rootColumn !== null ? rootColumn.x + rootColumn.width / 2 : pad + hubWidth / 2,
     childTop,
+    querierX: pad + hubWidth + querierGap,
+    querierY: pad,
+    querierWidth: querierW,
+    querierHeight: queriers.length === 0 ? 0 : querierHead + queriers.length * (querierCardH + querierRowGap),
   };
 }
 
@@ -497,7 +573,7 @@ function rowsOf(
   const rows: SessionRow[] = [];
   let y = startY;
   const list = sessions.filter(
-    (session) => !session.isHub && belongsToWorktree(session.worktreeId, worktree.path),
+    (session) => !session.isHub && session.role !== 'querier' && belongsToWorktree(session.worktreeId, worktree.path),
   );
   const tree = forest(list, byId, () => true);
   for (const entry of tree) {
@@ -516,7 +592,7 @@ function rowsEnd(rows: SessionRow[], fallback: number): number {
 /** 목업 `sessionForest`(mock/index.html:777-801). 사이드바도 이 함수를 쓴다. */
 export function sessionRows(sessions: PiSession[], worktreePath: string | null): SessionTreeRow[] {
   const byId = new Map<string, PiSession>(sessions.map((session) => [session.id, session]));
-  const list = sessions.filter((session) => !session.isHub && belongsToWorktree(session.worktreeId, worktreePath));
+  const list = sessions.filter((session) => !session.isHub && session.role !== 'querier' && belongsToWorktree(session.worktreeId, worktreePath));
   return forest(list, byId, () => true);
 }
 

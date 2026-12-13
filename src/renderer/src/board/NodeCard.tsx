@@ -14,6 +14,7 @@ import type {
   BoardGroupNode,
   BoardHubNode,
   BoardNode,
+  BoardQuerierNode,
   BoardSessionNode,
   BoardWorktreeNode,
   SlotKind,
@@ -36,6 +37,7 @@ import {
   type SlotState,
 } from '../state/selectors.ts';
 import { SLOT_LEVEL_COLOR } from '../state/slot-badges.tsx';
+import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 
 /** SVG 는 표현 속성에 `var()` 를 못 쓰므로 색은 `style` 로 넣는다(값은 Astryx 토큰). */
 const C = {
@@ -163,7 +165,68 @@ export function NodeCard(props: { node: BoardNode }): ReactElement {
   if (node.kind === 'group') return <GroupBox node={node} />;
   if (node.kind === 'hub') return <HubCard node={node} />;
   if (node.kind === 'worktree') return <WorktreeCard node={node} />;
+  if (node.kind === 'querier') return <QuerierColumn node={node} />;
+  if (node.querier === true) return <QuerierCard node={node} />;
   return <SessionCard node={node} />;
+}
+
+/** 질의자 열 배경. 목업 `boardQuerierSvg` 의 카드 틀 + 머리글만 옮겼다. */
+function QuerierColumn(props: { node: BoardQuerierNode }): ReactElement {
+  const node = props.node;
+  return (
+    <g className="wt-col q-col" data-querier-column="true">
+      <title>질의자 {node.count}개 · 워크트리 없음</title>
+      <rect
+        className={cx('wt-card', boardStyles.wtCard, boardStyles.querierColumn)}
+        x={node.x}
+        y={node.y}
+        width={node.width}
+        height={node.height}
+        rx={10}
+      />
+      <text x={node.x + 10} y={node.y + 15} style={{ fill: C.dim }} fontSize={9}>
+        질의 (워크트리 없음)
+      </text>
+    </g>
+  );
+}
+
+/** 질의 카드. 목업처럼 작은 카드에 이름·상태만 그린다(워크트리·모델·토큰 없음). */
+function QuerierCard(props: { node: BoardSessionNode }): ReactElement {
+  const node = props.node;
+  const session = node.session;
+  const { harness, selection } = useApp();
+  const selected = selection.kind === 'session' && selection.sessionId === session.id;
+  const attention = readAttention(session, harness);
+  const stroke = STATE_STROKE[session.state];
+
+  return (
+    <g
+      className={cx(selected ? 'node is-sel' : 'node', boardStyles.node)}
+      data-session={session.id}
+      data-attention={attention.attention ? 'true' : 'false'}
+      data-question={attention.waiting ? 'true' : 'false'}
+      data-querier="true"
+    >
+      <title>{attentionTitle(session, attention)}</title>
+      <rect
+        className={cx('q-card', boardStyles.sessionCard, selected && boardStyles.sessionCardSel)}
+        x={node.columnX + 6}
+        y={node.y - 11}
+        width={node.columnWidth - 12}
+        height={26}
+        rx={7}
+      />
+      <circle cx={node.x} cy={node.y} r={4} style={{ fill: STATE_FILL[session.state] }} stroke={stroke} strokeWidth={1.2} />
+      <text x={node.x + 9} y={node.y + 3} style={{ fill: C.text }} fontSize={9.5}>
+        {clipText(session.title, 13)}
+      </text>
+      <text x={node.x + 9} y={node.y + 13} style={{ fill: C.dim }} fontSize={8}>
+        {session.pendingLaunch ? '시작 중' : SESSION_STATE_LABEL[session.state]}
+      </text>
+      {attention.attention ? <circle cx={node.columnX + node.columnWidth - 12} cy={node.y - 1} r={2.6} style={{ fill: C.warning }} /> : null}
+    </g>
+  );
 }
 
 /**

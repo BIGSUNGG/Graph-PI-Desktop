@@ -73,10 +73,13 @@ export function Sidebar(): ReactElement {
   const sessions = useSessions(activeGroup === null ? null : activeGroup.id);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [hoveredWt, setHoveredWt] = useState<string | null>(null);
+  const [closedQueriers, setClosedQueriers] = useState<Record<string, boolean>>({});
 
   const pending = new Set(pendingQuestionsOf(harness, null).map((question) => question.sessionId));
   const aggregate = groupAggregate(harness, sessions);
   const hub = sessions.find((session) => session.isHub) ?? null;
+  /** 워크트리가 없는 질의자 세션. 워크트리 행과 따로 '질의 (워크트리 없음)' 묶음으로 보여준다. */
+  const queriers = sessions.filter((session) => session.role === 'querier');
   /** 수용기준 11: 그룹 워크트리 경로 목록. 외부 세션 행은 `외부` 라벨을 단다. */
 
   /** 어떤 워크트리에도 속하지 않는 세션(허브 제외). */
@@ -84,7 +87,7 @@ export function Sidebar(): ReactElement {
     const placed = new Set(
       list.flatMap((worktree) => sessionRows(sessions, worktree.path).map((row) => row.session.id)),
     );
-    return sessions.filter((session) => !session.isHub && !placed.has(session.id));
+    return sessions.filter((session) => !session.isHub && session.role !== 'querier' && !placed.has(session.id));
   };
 
   const renderWorktree = (worktree: WorktreeView): ReactElement => {
@@ -184,6 +187,7 @@ export function Sidebar(): ReactElement {
           <span className="badge external muted">외부</span>
         ) : null}
         {session.isAudit ? <span className={cx('audit-badge', s.auditBadge)}>AUDIT</span> : null}
+        {session.role === 'querier' ? <span className="badge querier">질의자</span> : null}
         {cross === null ? null : (
           <span className={cx('sess-parent-mark', s.parentMark)} title={`상위: ${cross.title}`}>
             ↖
@@ -286,6 +290,29 @@ export function Sidebar(): ReactElement {
           }}
         />
         <div className={cx('grp-body', s.groupBody, isClosed && s.hidden)}>
+          {queriers.length === 0 ? null : (
+            <div className={cx('wt-item q-bundle', s.worktreeItem)} key="queriers">
+              <button
+                className={cx('wt-row', s.worktreeRow)}
+                type="button"
+                aria-expanded={closedQueriers[group.id] !== true}
+                onClick={() => {
+                  setClosedQueriers((current) => ({ ...current, [group.id]: current[group.id] !== true }));
+                }}
+              >
+                <span className={cx('wt-chev', s.worktreeChevron)} aria-hidden="true">
+                  {closedQueriers[group.id] === true ? '▸' : '▾'}
+                </span>
+                <span className={cx('wt-name', s.worktreeName)}>질의 (워크트리 없음)</span>
+                <b className={cx('', s.groupCount)}>{queriers.length}</b>
+              </button>
+              {closedQueriers[group.id] === true ? null : (
+                <div className={cx('wt-sess', s.sessions)}>
+                  {queriers.map((session) => renderSession(session, '', null))}
+                </div>
+              )}
+            </div>
+          )}
           {groupWorktrees.length === 0 ? (
             <div className={cx('wt-sess-empty', s.sessionEmpty)}>
               {isActive ? '워크트리 없음' : '그룹을 선택하면 워크트리를 읽습니다'}
