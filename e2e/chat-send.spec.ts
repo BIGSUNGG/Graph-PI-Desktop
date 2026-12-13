@@ -132,7 +132,7 @@ async function withApp(
     await run(page, fx, app)
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 }
 
@@ -803,22 +803,22 @@ test('`재개하고 보내기` 가 같은 세션에 두 번 동시에 와도 터
           api.invoke('pi:send', { sessionId, text: '두 번째 글', mode: 'resume' }),
         ])
       }, 'wt-sess')
-      // 둘 다 성공이다 — 뒤 호출은 재개하지 않고(`resumed` 없음) 앞 호출이 띄운 터미널로 보냈다.
-      expect(results).toEqual([
-        { ok: true, error: null, resumed: true },
-        { ok: true, error: null },
-      ])
+      // 둘 다 성공이다 — 먼저 줄을 선 호출만 재개하고, 나머지는 재개하지 않고(`resumed` 없음) 그 터미널로 보냈다.
+      // 두 IPC 중 어느 쪽이 먼저 줄을 서는지는 정하지 않는다(부하에 따라 바뀐다).
+      expect(results).toHaveLength(2)
+      expect(results).toEqual(expect.arrayContaining([{ ok: true, error: null, resumed: true }, { ok: true, error: null }]))
+      const deliveredText = (results[0] as { resumed?: boolean }).resumed === true ? '두 번째 글' : '첫 번째 글'
       const calls = readFakeOrcaCalls(fx)
       // 터미널은 한 번만 뜨다: 같은 세션 파일에 pi 가 둘뜨지 않는다.
       expect(calls.filter((args) => args[0] === 'terminal' && args[1] === 'create')).toHaveLength(1)
       const handle = sessionTerminals(fx)['wt-sess'] ?? ''
       expect(handle).toMatch(/^fake-term-/)
-      // 뒤 호출의 글은 새 터미널로 보내진다(`terminal send` 한 번).
+      // 재개하지 않은 호출의 글은 새 터미널로 보내진다(`terminal send` 한 번).
       const sends = calls.filter((args) => args[0] === 'terminal' && args[1] === 'send')
       expect(sends).toHaveLength(1)
       const sent = sends[0] ?? []
       expect(sent[sent.indexOf('--terminal') + 1]).toBe(handle)
-      expect(sent[sent.indexOf('--text') + 1]).toContain('두 번째 글')
+      expect(sent[sent.indexOf('--text') + 1]).toContain(deliveredText)
     },
     {},
     { 'term-wt': ENDED_SCREEN },

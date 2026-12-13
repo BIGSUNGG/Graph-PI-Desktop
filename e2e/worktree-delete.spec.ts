@@ -146,7 +146,7 @@ test('UX-12: 미커밋 파일이 있는 워크트리의 삭제 확인에 `미커
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
     await app.close()
-    rmSync(seed.base, { recursive: true, force: true })
+    rmSync(seed.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -171,7 +171,7 @@ test('UX-12: 미커밋 워크트리의 확인을 취소하고 깨끗한 워크�
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
     await app.close()
-    rmSync(seed.base, { recursive: true, force: true })
+    rmSync(seed.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -217,7 +217,7 @@ test('UX-12: 열려 있는 확인이 다른 워크트리의 확인으로 바뀌�
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
     await app.close()
-    rmSync(seed.base, { recursive: true, force: true })
+    rmSync(seed.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -233,7 +233,7 @@ test('UX-12: 변경이 없는 워크트리의 삭제 확인에는 미커밋 경�
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
     await app.close()
-    rmSync(seed.base, { recursive: true, force: true })
+    rmSync(seed.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -249,7 +249,7 @@ test('UX-12: git 저장소가 아니어서 읽지 못하면 깨끗하다고 하�
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
     await app.close()
-    rmSync(seed.base, { recursive: true, force: true })
+    rmSync(seed.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -286,7 +286,7 @@ test('UX-12: 확인이 끝나기 전에는 삭제를 누를 수 없고, 끝나�
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
     await app.close()
-    rmSync(seed.base, { recursive: true, force: true })
+    rmSync(seed.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -304,6 +304,6 @@ test('UX-12: main 이 확인을 거부하면 그 사유와 함께 확인하지 �
     await expect(dialog.locator('.btn.danger')).toBeEnabled()
   } finally {
     await app.close()
-    rmSync(seed.base, { recursive: true, force: true })
+    rmSync(seed.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })

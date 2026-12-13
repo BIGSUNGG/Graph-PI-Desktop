@@ -37,7 +37,7 @@ async function launchApp() {
 /** 임시 데이터 디렉터리를 매번 지운다(테스트가 사용자 그룹 상태를 오염시키지 않게). */
 async function closeApp(app: Awaited<ReturnType<typeof electron.launch>>, dataDir: string): Promise<void> {
   await app.close();
-  await rm(dataDir, { recursive: true, force: true });
+  await rm(dataDir, { recursive: true, force: true, maxRetries: 10 });
 }
 
 test('4개 화면 탭을 차례로 누르면 각 뷰 섹션이 보인다', async () => {

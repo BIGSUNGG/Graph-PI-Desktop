@@ -111,7 +111,7 @@ test('실제 PTY 세션이 보드 노드로 나타난다', async () => {
   // Windows 는 방금 닫은 프로세스의 핸들이 잠시 남는다 — 정리 실패가 결과를 뒤집지 않게 한다.
   for (const dir of [repo, data, sessions]) {
     try {
-      rmSync(dir, { recursive: true, force: true })
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10 })
     } catch {
       /* 잠금 해제 대기 — 테스트 결과와 무관하다 */
     }

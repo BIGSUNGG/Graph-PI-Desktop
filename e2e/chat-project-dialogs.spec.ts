@@ -308,7 +308,7 @@ test('삭제 대상이 바뀌면 대화상자를 닫지 않고 새 목록과 알
     await expect(page.locator('#dialog')).toBeHidden()
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 

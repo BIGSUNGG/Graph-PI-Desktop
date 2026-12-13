@@ -68,7 +68,7 @@ test('프로젝트에 속하지 않은 그룹은 시작할 때 지워지고, 배
     await expect(removed).toHaveCount(0)
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -167,7 +167,7 @@ test('projects.json 이 없는데 프로젝트에 속한 그룹이 있으면 자
     expect(existsSync(join(fx.data, 'projects.json'))).toBe(false)
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -182,6 +182,6 @@ test('projects.json 이 없어도 projectId 가 없는 옛 그룹만 있으면 �
     await expect.poll(() => groupIds(fx)).toEqual([])
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })

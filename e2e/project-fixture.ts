@@ -268,7 +268,7 @@ export async function withProjectApp(
     await run(page, fx)
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 }
 

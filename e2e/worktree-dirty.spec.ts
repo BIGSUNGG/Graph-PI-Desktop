@@ -119,7 +119,7 @@ test('미커밋 표시: 추적하지 않는 파일이 생기면 사이드바와 
     await expect(card).not.toContainText('· 미커밋')
   } finally {
     await app.close()
-    rmSync(base, { recursive: true, force: true })
+    rmSync(base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -137,6 +137,6 @@ test('미커밋 표시: git 저장소가 아닌 폴더는 폴링이 돈 뒤에�
     await expect(page.locator('[data-wt="wt-2"]')).not.toContainText('· 미커밋')
   } finally {
     await app.close()
-    rmSync(base, { recursive: true, force: true })
+    rmSync(base, { recursive: true, force: true, maxRetries: 10 })
   }
 })

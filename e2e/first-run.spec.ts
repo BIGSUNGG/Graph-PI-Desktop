@@ -44,7 +44,7 @@ async function withApp(
     await run(opened.page, fx, opened.app)
   } finally {
     await opened?.app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 }
 

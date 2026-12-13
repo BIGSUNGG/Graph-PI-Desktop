@@ -214,7 +214,7 @@ async function withApp(run: (page: Page, fx: Fixture, app: ElectronApplication) 
     await run(page, fx, app)
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 }
 
@@ -579,7 +579,7 @@ test('다중 선택 답은 보내는 중 잠기고 성공하면 카드가 사라
     await expect(card.getByRole('alert')).toHaveCount(0)
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -671,7 +671,7 @@ test('인스펙터 카드에서 답을 보내지 못하면 오류를 alert 로 �
     await expect(submit).toBeFocused()
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -837,7 +837,7 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     expect(latest.get('q3')).toBe('answered')
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -858,7 +858,7 @@ test('프로젝트가 없으면 안내만 보이고 입력은 막힌다', async 
     await expect(page.locator('.sidebar')).toContainText('프로젝트가 없습니다')
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -919,7 +919,7 @@ test('대화 화면의 `전체` 방도 보내는 중과 결과를 role=status �
     await expect(send).toBeEnabled()
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -987,6 +987,6 @@ test('보내는 중에 다른 프로젝트로 옮겨도 그 방은 잠기지 않
     await expect(status).toHaveClass('status err')
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })

@@ -103,7 +103,7 @@ test('실행 중 세션이 있으면 개수를 알리되 삭제는 막지 않는
     expect(readFakeOrcaCalls(fx).filter((call) => call[0] === 'worktree')).toEqual([])
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -148,7 +148,7 @@ test('다시 삭제를 누르면 남은 워크트리부터 이어서 지우고 �
     expect(removedIds(fx)).toEqual(['wt1', 'wt2', 'wt2', 'wt3']) // 첫째는 다시 지우지 않는다.
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 

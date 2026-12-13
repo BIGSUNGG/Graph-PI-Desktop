@@ -189,7 +189,7 @@ test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가
     await expect(projectBadge('p1')).toHaveCount(0)
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -221,7 +221,7 @@ test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 `전�
     await expect(allBadge).toHaveCount(0, wait)
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
 
@@ -281,6 +281,6 @@ test('긴 그룹·프로젝트 이름과 두 자리 수에서도 `질문 N` 배�
     }
   } finally {
     await app.close()
-    rmSync(fx.base, { recursive: true, force: true })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })
