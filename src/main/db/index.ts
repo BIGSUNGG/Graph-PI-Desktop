@@ -2,7 +2,7 @@
  * 히스토리 인덱스 서비스. SQLite(`node:sqlite` DatabaseSync) + FTS5 한 파일.
  *
  * 근거
- * - `.crew/handoff/mvp-implementation-map.md` §P3: 목록(최근 활동)·본문 검색(30일 이전 포함)·진행률.
+ * - `docs/30-specs/SPEC-graph-pi-ade.md` §히스토리 브라우저: 목록(최근 활동)·본문 검색(30일 이전 포함)·진행률.
  * - acceptance 32: "30일 이전 세션 본문 검색 결과" → 스캔은 전체 기간, 목록 필터만 `in_window`.
  *
  * 원칙

@@ -4,7 +4,7 @@
  * 근거
  * - `docs/30-specs/SPEC-graph-pi-ade.md` §데이터: 그룹·선택·패널 높이는 "앱 로컬 설정으로만 저장"한다.
  *   그래서 설정은 SQLite 인덱스가 아니라 이 JSON 파일이 소유한다(A12 기본값).
- * - `.crew/handoff/mvp-implementation-map.md` §P10: `src/main/state/store.ts` 가 마지막 화면·그룹·패널 높이를 저장.
+ * - `docs/30-specs/SPEC-graph-pi-ade.md` §데이터: `src/main/state/store.ts` 가 마지막 화면·그룹·패널 높이를 저장.
  *
  * 원칙
  * - 읽기 실패/깨진 JSON 은 기본값으로 떨어진다(throw 금지).

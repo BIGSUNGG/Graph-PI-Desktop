@@ -2,7 +2,7 @@
  * 히스토리 인덱스 DDL. SQLite 한 파일에 세션·메시지·전문 검색(FTS5)을 둔다.
  *
  * 근거
- * - `.crew/handoff/mvp-implementation-map.md` §P3: `main/db/schema.ts` 가 테이블·FTS5·트리거 DDL 을 소유한다.
+ * - `docs/30-specs/SPEC-graph-pi-ade.md` §데이터: `main/db/schema.ts` 가 테이블·FTS5·트리거 DDL 을 소유한다.
  * - `docs/30-specs/SPEC-graph-pi-ade.md` §데이터: "인덱스는 앱 데이터 폴더의 SQLite 한 파일".
  * - `node:sqlite`(host Node 24)에서 FTS5 가 동작함을 부모가 실측했다 → 외부 의존성 없이 FTS5 를 쓴다.
  *

@@ -1,6 +1,6 @@
 /**
  * Orca CLI(`orca … --json`) 응답 타입. CLI 원형을 그대로 옮기고 앱이 쓰는 필드만 남긴다.
- * 근거: docs/90-reference/orca-cli-and-pi-sessions.md, `.crew/handoff/mvp-implementation-map.md`.
+ * 근거: docs/90-reference/orca-cli-and-pi-sessions.md.
  */
 
 export type OrcaEnvelope<T> =
