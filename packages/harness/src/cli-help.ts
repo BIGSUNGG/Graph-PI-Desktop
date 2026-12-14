@@ -97,7 +97,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       ['--goal-id <goalId>', '--id 대신 쓸 대상 Goal id (complete·abort·revision-bump)'],
       [
         '--summary <text>',
-        'complete 의 완료 요약 — 현재 revision 을 승인한 Audit 이 없으면 완료는 거부된다',
+        'complete 의 완료 요약 — 현재 revision 을 승인한 Audit 이 없으면 완료는 거부된다(복구용 명령)',
       ],
       ['--reason <text>', 'abort 의 중단 사유 (생략 가능)'],
       [

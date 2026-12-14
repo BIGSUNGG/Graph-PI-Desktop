@@ -744,6 +744,7 @@ test('gate 하나라도 통과하지 못하면 rejected 다', () => {
 
 test('정책 함수가 배럴로 노출된다', () => {
   assert.equal(typeof barrel.canCompleteGoal, 'function');
+  assert.equal(typeof barrel.completeApprovedGoal, 'function');
   assert.equal(typeof barrel.itemGate, 'function');
   assert.equal(typeof barrel.loopBoundReached, 'function');
   assert.equal(typeof barrel.auditVerdict, 'function');

@@ -64,7 +64,7 @@ import {
   stalePages,
   writePage,
 } from './wiki/store.ts';
-import { cancelGoal, completeGoal } from './state/goal.ts';
+import { cancelGoal } from './state/goal.ts';
 import type { LoopResult } from './state/loop.ts';
 import { recordMeasurement, stopLoop } from './state/loop.ts';
 import { finishAudit } from './state/audit.ts';
@@ -75,11 +75,11 @@ import {
   pinCommit,
   requiresGroupAudit,
 } from './policy/audit-policy.ts';
-import { bumpGoalRevision, canCompleteGoal } from './policy/goal-policy.ts';
+import { bumpGoalRevision } from './policy/goal-policy.ts';
 import { initialRoute, latestRouteFor, riskyPathError } from './policy/route-policy.ts';
 import { settleAudit } from './policy/settle.ts';
+import { completeApprovedGoal } from './policy/complete.ts';
 import { freezeChildGoals } from './policy/list-policy.ts';
-import { advanceAfterGoal } from './policy/list-run.ts';
 import { loopBoundReached, loopOutcome, onLoopOutcome } from './policy/loop-policy.ts';
 
 type Args = { command: string; flags: Map<string, string[]>; positionals: string[] };
@@ -1123,7 +1123,7 @@ function pinRevisionFlag(args: Args, revision: number): void {
   args.flags.set('revision', [String(revision)]);
 }
 
-/** `goal complete` — 승인된 Audit 이 없으면 거부한다(§10.1, §38). */
+/** `goal complete` — 승인된 Audit 의 완료 전이를 직접 부르는 복구 명령이다(§10.1, §38). 감사 정산은 같은 경로를 자동으로 부른다. */
 async function goalComplete(ctx: Ctx): Promise<number> {
   const id = goalIdFlag(ctx.args);
   // 필수 인자 누락은 사용법 오류다 — validateUsage 가 먼저 거르지만 여기서도 상태 오류(1)로 오분류하지 않는다.
@@ -1133,43 +1133,20 @@ async function goalComplete(ctx: Ctx): Promise<number> {
   const goal = snapshot.goals.find((candidate) => candidate.id === id);
   if (goal === undefined) return fail(`Goal 을 찾을 수 없습니다: ${id}`);
 
-  const verdict = canCompleteGoal(goal, snapshot.audits);
-  if (!verdict.ok) return fail(verdict.reason);
+  // 승인 Audit 정산과 같은 경로를 쓴다 — 이전 정책으로 승인만 받은 active Goal 의 복구 명령이다.
+  const completed = completeApprovedGoal(snapshot, goal, new Date().toISOString());
+  if (!completed.ok) return fail(completed.reason);
 
-  // 계약 latestAuditId 는 화면의 최신 Audit 표시용이라 승인 근거를 여기서 고정한다.
-  const completed = completeGoal(
-    { ...goal, latestAuditId: verdict.auditId },
-    { summary: one(ctx.args, 'summary') ?? '' },
-  );
-  if (!completed.ok) return fail(completed.error);
-
-  // 완료된 Goal 은 아카이브에 남긴다(수용기준 54). 상태·Audit 이력은 그대로 보존된다.
-  const seq = await appendNext(ctx.store, ctx.groupId, {
-    ...completed.record,
-    archivedAt: new Date().toISOString(),
-  });
-  process.stdout.write(
-    `ok goal ${completed.record.id} seq=${seq} status=${completed.record.status} audit=${verdict.auditId}\n`,
-  );
-
-  // List 항목이 있는 Goal 이면 항목을 닫고 다음 항목을 자동 배정한다(수용기준 38-44).
-  const at = new Date().toISOString();
-  const advance = advanceAfterGoal({
-    items: snapshot.listItems,
-    goals: snapshot.goals.map((candidate) =>
-      candidate.id === completed.record.id ? completed.record : candidate,
-    ),
-    goal: completed.record,
-    at,
-  });
-  for (const record of advance.records) {
-    const listSeq = await appendNext(ctx.store, ctx.groupId, record);
-    process.stdout.write(
-      `ok list ${record.id} seq=${listSeq} state=${record.state} closed=${record.completedAt === null ? 'no' : 'yes'}\n`,
-    );
+  const auditId = completed.goal.latestAuditId ?? '';
+  for (const record of completed.records) {
+    const seq = await appendNext(ctx.store, ctx.groupId, record);
+    printRecord(record, seq, {
+      goal: `audit=${auditId}`,
+      list: `closed=${record.type === 'list_item' && record.completedAt !== null ? 'yes' : 'no'}`,
+    });
   }
-  if (advance.blocked !== null) {
-    process.stdout.write(`blocked list ${advance.blocked.itemId} reason=${advance.blocked.reason}\n`);
+  if (completed.blocked !== null) {
+    process.stdout.write(`blocked list ${completed.blocked.itemId} reason=${completed.blocked.reason}\n`);
   }
   return 0;
 }
@@ -1443,6 +1420,31 @@ async function goalSubmit(ctx: Ctx): Promise<number> {
  * Audit verdict 로 Goal 상태를 옮겨 새 레코드로 덧붙인다(§52, §53).
  * 승인·거부·불가능·오류 외의 기록(진행 중·판정 없음)은 Goal 을 건드리지 않는다.
  */
+/**
+ * Goal·List·Loop 레코드를 CLI 한 줄로 출력한다 — `goal complete` 와 감사 정산이 같은 형식을 쓴다.
+ * Loop 는 id·seq·status 만 쓰고, Goal·List 의 꼬리말은 호출부가 뜻을 알고 넘긴다.
+ */
+function printRecord(
+  record: HarnessRecord,
+  seq: number,
+  tail: { goal?: string; list?: string },
+): void {
+  if (record.type === 'goal') {
+    process.stdout.write(`ok goal ${record.id} seq=${seq} status=${record.status} ${tail.goal ?? ''}\n`);
+  } else if (record.type === 'list_item') {
+    process.stdout.write(`ok list ${record.id} seq=${seq} state=${record.state} ${tail.list ?? ''}\n`);
+  } else if (record.type === 'loop') {
+    process.stdout.write(`ok loop ${record.id} seq=${seq} status=${record.status}\n`);
+  }
+}
+
+/** 정산이 만든 List 항목의 꼬리말 — 닫힘·다음 항목·보완 항목을 구분한다. */
+function listTail(record: ListItemRecord, complementId: string): string {
+  if (record.completedAt !== null) return 'closed=yes';
+  if (record.state === 'active') return 'activated=yes';
+  return `complement=${complementId}`;
+}
+
 async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<number> {
   if (audit.state !== 'finished' || audit.verdict === null) return 0;
 
@@ -1486,20 +1488,20 @@ async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<nu
   for (const draft of settled.records) {
     const record = draft.type === 'route' && krId !== null ? { ...draft, krId } : draft;
     const seq = await appendNext(ctx.store, ctx.groupId, record);
-    if (record.type === 'goal') {
-      process.stdout.write(
-        `ok goal ${record.id} seq=${seq} status=${record.status} pause=${record.pauseReason ?? 'none'} verdict=${audit.verdict}
-`,
-      );
-    } else if (record.type === 'list_item') {
-      process.stdout.write(`ok list ${record.id} seq=${seq} state=${record.state} complement=${owner?.id ?? ''}
-`);
-    } else if (record.type === 'route') {
+    printRecord(record, seq, {
+      goal: `pause=${record.type === 'goal' ? record.pauseReason ?? 'none' : 'none'} verdict=${audit.verdict}`,
+      list: record.type === 'list_item' ? listTail(record, owner?.id ?? '') : '',
+    });
+    if (record.type === 'route') {
       process.stdout.write(
         `ok route ${record.id} seq=${seq} item=${record.listItemId} path=${record.path} roles=${record.roles.join(',')} trigger=${record.trigger}${record.krId === null ? '' : ` kr=${record.krId}`}
 `,
       );
     }
+  }
+  if (settled.completion.reason !== null) {
+    process.stdout.write(`incomplete goal ${audit.goalId} reason=${settled.completion.reason}
+`);
   }
   return 0;
 }

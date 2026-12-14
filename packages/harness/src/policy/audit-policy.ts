@@ -148,7 +148,7 @@ export function applyAuditVerdict(
 
   switch (verdict) {
     case 'approved':
-      // 승인은 완료 근거만 제공한다 — 완료 전이는 `goal complete` 가 따로 판정한다(§57).
+      // 승인 판정은 전이 근거만 남긴다 — 완료 전이는 정산이 `completeApprovedGoal` 로 한 번에 한다(§10.1).
       return { ...base, status: 'active', pauseReason: null };
     case 'rejected':
       // 거부되면 상한이 남은 Loop 를 계속 돌릴 수 있도록 active 로 돌아간다(§52).

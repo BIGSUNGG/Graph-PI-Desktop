@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HarnessSnapshot } from '../../../src/shared/contract/index.ts';
+import { auditRecord } from './records.ts';
 import { createHarnessStore } from './store.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
@@ -173,5 +174,77 @@ test('감사 중인 Goal 의 소유 세션은 쓰기를 거부당한다', () => 
   assert.throws(
     () => run(data, ['todo', '--group', 'g1', '--session', 's1', '--text', '몰래 쓰기']),
     /감사 중에는 쓰기를 할 수 없습니다/,
+  );
+});
+
+test('승인된 감사는 별도 goal complete 없이 Goal 을 완료하고 List 를 진행한다', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'harness-approve-'));
+  const itemId = idOf(run(data, ['list', '--group', 'g1', '--writer', 'hub', '--title', '로그인 API']), 'list_item');
+  const nextId = idOf(run(data, ['list', '--group', 'g1', '--writer', 'hub', '--title', '다음 주기']), 'list_item');
+  const goalId = idOf(
+    run(data, ['goal', '--group', 'g1', '--writer', 'hub', '--objective', '로그인 API 완성', '--check', '테스트', '--parent-list-item', itemId]),
+    'goal',
+  );
+
+  run(data, ['audit', 'start', '--group', 'g1', '--writer', 'audit-agent', '--goal', goalId]);
+  const finished = run(data, [
+    'audit', 'finish', '--group', 'g1', '--writer', 'audit-agent', '--goal', goalId,
+    '--verdict', 'approved', '--summary', '통과',
+  ]);
+  assert.match(finished, new RegExp(`ok goal ${goalId} .*status=complete`));
+  assert.match(finished, /closed=yes/);
+  assert.match(finished, /activated=yes/);
+
+  const shown = await snapshot(data);
+  const goal = shown.goals.find((candidate) => candidate.id === goalId);
+  assert.equal(goal?.status, 'complete');
+  assert.equal(goal?.completedRevision, goal?.revision);
+  assert.notEqual(shown.listItems.find((item) => item.id === itemId)?.completedAt, null);
+  assert.equal(shown.listItems.find((item) => item.id === nextId)?.state, 'active');
+});
+
+test('승인만 받고 남은 active Goal 은 goal complete 로 복구한다', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'harness-recover-'));
+  const goalId = idOf(run(data, ['goal', '--group', 'g1', '--writer', 'hub', '--objective', '복구', '--check', '테스트']), 'goal');
+
+  // 예전 정책이 남긴 상태: 승인 Audit 은 기록됐지만 Goal 은 active 로 남아 있다.
+  const store = createHarnessStore({ dataDir: data });
+  const seq = await store.nextSeqFor('g1');
+  await store.append(
+    'g1',
+    auditRecord(
+      {
+        goalId,
+        scope: 'session',
+        auditSessionId: null,
+        state: 'finished',
+        skipReason: null,
+        skippedBy: null,
+        skippedAt: null,
+        verdict: 'approved',
+        cause: null,
+        commitHash: null,
+        worktreeState: null,
+        criteriaResults: [{ criterion: '테스트', result: 'pass', evidence: '통과' }],
+        evidenceSummary: '통과',
+        report: null,
+        model: null,
+        revision: 1,
+        createdAt: '2026-12-14T00:00:00.000Z',
+        finishedAt: '2026-12-14T00:00:00.000Z',
+        durationMs: 0,
+      },
+      { groupId: 'g1', id: 'audit-recover', seq, writer: 'audit-agent', at: '2026-12-14T00:00:00.000Z' },
+    ),
+  );
+
+  const completed = run(data, ['goal', 'complete', '--group', 'g1', '--writer', 'hub', '--id', goalId, '--summary', '복구 완료']);
+  assert.match(completed, /status=complete/);
+  assert.equal((await snapshot(data)).goals.find((candidate) => candidate.id === goalId)?.status, 'complete');
+
+  // 같은 완료를 다시 주장하면 상태 전이가 거부된다.
+  assert.throws(
+    () => run(data, ['goal', 'complete', '--group', 'g1', '--writer', 'hub', '--id', goalId]),
+    /진행 중인 Goal 만/,
   );
 });

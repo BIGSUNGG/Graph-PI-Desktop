@@ -1,8 +1,10 @@
 /**
  * 감사 정산(ADR-0017 D7). 레코드 생성 순서는 [Goal 전이, 보완 항목, 경로, 차단이면 마지막에 Goal paused].
+ * 승인은 `completeApprovedGoal` 로 완료·List 진행·Loop 종료까지 한 번에 만든다(§10.1).
  * 저장은 호출부가 한다. `needsKr` 면 CLI 가 KR 을 만든 뒤 route 의 `krId` 를 채운다.
  */
 import type {
+  AuditRecord,
   GoalRecord,
   HarnessRecord,
   HarnessSnapshot,
@@ -11,6 +13,7 @@ import type {
 } from '../../../../src/shared/contract/harness.ts';
 import { makeEnvelope } from '../envelope.ts';
 import { applyAuditVerdict, complementItemFor, needsComplement } from './audit-policy.ts';
+import { completeApprovedGoal } from './complete.ts';
 import { latestRouteFor, nextRoute } from './route-policy.ts';
 
 export type SettleIds = {
@@ -24,7 +27,20 @@ export type SettleResult = {
   records: HarnessRecord[];
   /** `true` 면 호출부가 KR 을 만들고 그 id 를 route 에 남겨야 한다. */
   needsKr: boolean;
+  /** 승인 정산의 완료 결과. `reason` 이 있으면 Goal 은 active 로 남는다. */
+  completion: { reason: string | null; blocked: { itemId: string; reason: string } | null };
 };
+
+/** 정산 중인 Audit 을 snapshot 에 반영한다 — 호출부 snapshot 에는 아직 finished·approved 로 없을 수 있다. */
+function withSettlingAudit(snapshot: HarnessSnapshot, audit: AuditRecord): HarnessSnapshot {
+  if (!snapshot.audits.some((candidate) => candidate.id === audit.id)) {
+    return { ...snapshot, audits: [...snapshot.audits, audit] };
+  }
+  return {
+    ...snapshot,
+    audits: snapshot.audits.map((candidate) => (candidate.id === audit.id ? audit : candidate)),
+  };
+}
 
 function maxSeq(snapshot: HarnessSnapshot): number {
   let seq = 0;
@@ -65,7 +81,7 @@ export function settleAudit(
 ): SettleResult {
   const goal = snapshot.goals.find((candidate) => candidate.id === audit.goalId);
   if (goal === undefined || audit.state !== 'finished' || audit.verdict === null) {
-    return { records: [], needsKr: false };
+    return { records: [], needsKr: false, completion: { reason: null, blocked: null } };
   }
 
   const failedCriteria = audit.criteriaResults
@@ -76,10 +92,23 @@ export function settleAudit(
     failedCriteria,
   });
   // 완료·중단된 Goal 은 늦은 판정으로 되돌리지 않는다(applyAuditVerdict 와 같은 규칙).
-  if (next === goal) return { records: [], needsKr: false };
+  if (next === goal) return { records: [], needsKr: false, completion: { reason: null, blocked: null } };
 
   let seq = maxSeq(snapshot);
   const records: HarnessRecord[] = [{ ...next, seq: ++seq }];
+
+  if (audit.verdict === 'approved') {
+    const completed = completeApprovedGoal(withSettlingAudit(snapshot, audit), next, at);
+    if (!completed.ok) {
+      return { records, needsKr: false, completion: { reason: completed.reason, blocked: null } };
+    }
+    let completionSeq = maxSeq(snapshot);
+    return {
+      records: completed.records.map((record) => ({ ...record, seq: ++completionSeq })),
+      needsKr: false,
+      completion: { reason: null, blocked: completed.blocked },
+    };
+  }
 
   const previous = latestRouteFor(snapshot, goal.parentListItemId ?? '');
   const route = nextRoute(previous, audit);
@@ -122,5 +151,5 @@ export function settleAudit(
     }
   }
 
-  return { records, needsKr: route?.trigger === 'knowledge' };
+  return { records, needsKr: route?.trigger === 'knowledge', completion: { reason: null, blocked: null } };
 }

@@ -8,6 +8,7 @@ import type {
   GoalRecord,
   HarnessSnapshot,
   ListItemRecord,
+  LoopRecord,
   RouteRecord,
 } from '../../../../src/shared/contract/harness.ts';
 import { HARNESS_SCHEMA_VERSION } from '../../../../src/shared/contract/harness.ts';
@@ -131,6 +132,40 @@ function auditFixture(overrides: Partial<AuditRecord> = {}): AuditRecord {
   };
 }
 
+function loopFixture(overrides: Partial<LoopRecord> = {}): LoopRecord {
+  return {
+    type: 'loop',
+    id: 'loop-1',
+    groupId: 'g1',
+    seq: 5,
+    at: AT,
+    schemaVersion: HARNESS_SCHEMA_VERSION,
+    writer: 's1',
+    goalId: 'goal-1',
+    sessionId: 's1',
+    target: '테스트 시간',
+    measureCmd: 'npm test',
+    direction: 'min',
+    currentValue: 120,
+    bestValue: 120,
+    iteration: 3,
+    maxIterations: 20,
+    timeLimitSeconds: null,
+    tokenLimit: null,
+    tokensUsed: 0,
+    status: 'paused',
+    pauseKind: 'audit',
+    stopReason: 'metric_target',
+    measureExitCode: 0,
+    measureStderr: null,
+    measuredAt: AT,
+    history: [],
+    startedAt: AT,
+    updatedAt: AT,
+    ...overrides,
+  };
+}
+
 function snapshotOf(parts: Partial<HarnessSnapshot>): HarnessSnapshot {
   return {
     availability: 'ok',
@@ -224,21 +259,147 @@ test('차단 정산은 마지막에 Goal 을 paused(blocked) 로 둔다', () => 
   assert.deepEqual(route.roles, []);
 });
 
-test('승인 정산은 Goal 전이만 만들고 경로·보완을 만들지 않는다', () => {
+test('승인 정산은 Goal complete·다음 List 항목·감사 대기 Loop 를 함께 만든다', () => {
+  // 이 정산 audit 은 snapshot 에 running 으로만 있다 — 정산이 스스로 finished 승인으로 반영한다.
+  const snapshot = snapshotOf({
+    goals: [goalFixture()],
+    listItems: [itemFixture(), itemFixture({ id: 'item-2', goalId: null, queueOrder: 2, state: 'queued', activatedAt: null })],
+    audits: [auditFixture({ state: 'running', verdict: null, cause: null })],
+    loops: [loopFixture()],
+  });
+  const audit = auditFixture({
+    verdict: 'approved',
+    cause: null,
+    criteriaResults: [{ criterion: '복귀 시 안내', result: 'pass', evidence: '안내 확인' }],
+  });
+
+  const { records, needsKr, completion } = settleAudit(snapshot, audit, AT, {
+    routeId: 'route-2',
+    complementItemId: 'item-3',
+  });
+
+  assert.equal(needsKr, false);
+  assert.deepEqual(
+    records.map((record) => record.type),
+    ['goal', 'list_item', 'list_item', 'loop'],
+  );
+
+  const goal = records[0] as GoalRecord;
+  assert.equal(goal.status, 'complete');
+  assert.equal(goal.completedRevision, 1);
+  assert.equal(goal.latestAuditId, 'audit-1');
+  assert.equal(goal.archivedAt, AT);
+
+  const closed = records[1] as ListItemRecord;
+  assert.equal(closed.id, 'item-1');
+  assert.equal(closed.completedAt, AT);
+
+  const activated = records[2] as ListItemRecord;
+  assert.equal(activated.id, 'item-2');
+  assert.equal(activated.state, 'active');
+  assert.equal(activated.activatedAt, AT);
+
+  const loop = records[3] as LoopRecord;
+  assert.equal(loop.status, 'done');
+  assert.equal(loop.pauseKind, null);
+  assert.equal(loop.stopReason, 'audit_approved');
+
+  assert.deepEqual(completion, { reason: null, blocked: null });
+  const seqs = records.map((record) => record.seq);
+  assert.ok(seqs.every((seq, index) => seq > 5 && (index === 0 || seq > (seqs[index - 1] ?? 0))));
+});
+
+test('승인 정산은 snapshot 에 없는 audit 이어도 Goal 을 완료한다', () => {
   const snapshot = snapshotOf({ goals: [goalFixture()], listItems: [itemFixture()] });
-  const { records, needsKr } = settleAudit(
+  const { records } = settleAudit(
+    snapshot,
+    auditFixture({
+      verdict: 'approved',
+      cause: null,
+      criteriaResults: [{ criterion: '복귀 시 안내', result: 'pass', evidence: '안내 확인' }],
+    }),
+    AT,
+    { routeId: 'route-2', complementItemId: 'item-2' },
+  );
+
+  assert.equal((records[0] as GoalRecord).status, 'complete');
+  assert.equal(records[0]?.type, 'goal');
+});
+
+test('이미 완료된 Goal 의 늦은 승인은 레코드를 만들지 않는다', () => {
+  const snapshot = snapshotOf({
+    goals: [goalFixture({ status: 'complete', completedAt: AT, completedRevision: 1 })],
+    listItems: [itemFixture({ completedAt: AT, completedRevision: 1 })],
+  });
+  const settled = settleAudit(
     snapshot,
     auditFixture({ verdict: 'approved', cause: null }),
     AT,
     { routeId: 'route-2', complementItemId: 'item-2' },
   );
 
-  assert.equal(needsKr, false);
+  assert.deepEqual(settled.records, []);
+  assert.deepEqual(settled.completion, { reason: null, blocked: null });
+});
+
+test('개정이 어긋난 승인은 Goal 을 active 로 두고 사유를 남긴다', () => {
+  const snapshot = snapshotOf({ goals: [goalFixture({ revision: 2 })], listItems: [itemFixture()] });
+  const { records, completion } = settleAudit(
+    snapshot,
+    auditFixture({ verdict: 'approved', cause: null, revision: 1 }),
+    AT,
+    { routeId: 'route-2', complementItemId: 'item-2' },
+  );
+
   assert.deepEqual(
     records.map((record) => record.type),
     ['goal'],
   );
   assert.equal((records[0] as GoalRecord).status, 'active');
+  assert.notEqual(completion.reason, null);
+});
+
+test('완료 조건이 없는 Goal 은 승인돼도 완료하지 않는다', () => {
+  const snapshot = snapshotOf({
+    goals: [goalFixture({ acceptanceCriteria: [] })],
+    listItems: [itemFixture()],
+  });
+  const { records, completion } = settleAudit(
+    snapshot,
+    auditFixture({ verdict: 'approved', cause: null }),
+    AT,
+    { routeId: 'route-2', complementItemId: 'item-2' },
+  );
+
+  assert.deepEqual(
+    records.map((record) => record.type),
+    ['goal'],
+  );
+  assert.equal((records[0] as GoalRecord).status, 'active');
+  assert.match(String(completion.reason), /조건/);
+});
+
+test('다음 항목을 배정할 수 없으면 Goal 은 완료하고 차단 사유를 남긴다', () => {
+  const snapshot = snapshotOf({
+    goals: [goalFixture(), goalFixture({ id: 'goal-9', status: 'aborted', completedAt: null })],
+    listItems: [itemFixture(), itemFixture({ id: 'item-2', goalId: null, queueOrder: 2, state: 'queued', activatedAt: null })],
+  });
+  const { records, completion } = settleAudit(
+    snapshot,
+    auditFixture({ verdict: 'approved', cause: null }),
+    AT,
+    { routeId: 'route-2', complementItemId: 'item-3' },
+  );
+
+  assert.deepEqual(
+    records.map((record) => record.type),
+    ['goal', 'list_item'],
+  );
+  assert.equal((records[0] as GoalRecord).status, 'complete');
+  assert.equal((records[1] as ListItemRecord).completedAt, AT);
+  assert.equal(completion.reason, null);
+  assert.equal(completion.blocked?.itemId, 'item-2');
+  assert.match(String(completion.blocked?.reason), /중단/);
 });
 
 test('끝나지 않은 감사나 없는 Goal 은 아무 레코드도 만들지 않는다', () => {

@@ -237,8 +237,9 @@ test('규칙 7: audit skip 은 --by 가 없으면 작성자를 생략 주체로 
 test('규칙 8: 완료·중단된 Goal 은 중단으로 덮어쓰지 않는다(exit 1)', async () => {
   const dir = data();
   seedGoal(dir);
-  run(dir, ['audit', '--group', 'g1', '--writer', 'audit-agent', '--goal', 'goal_1', '--gate', 'passed', '--summary', '통과']);
-  run(dir, ['goal', 'complete', '--group', 'g1', '--writer', 'hub', '--id', 'goal_1', '--summary', '완료']);
+  // 승인 정산이 곧 완료다 — 예전처럼 `goal complete` 를 따로 부르지 않는다(§10.1).
+  const finished = run(dir, ['audit', '--group', 'g1', '--writer', 'audit-agent', '--goal', 'goal_1', '--gate', 'passed', '--summary', '통과']);
+  assert.match(finished, /status=complete/);
   const completeLines = stateLines(dir);
 
   const onComplete = runFail(dir, ['goal', 'abort', '--group', 'g1', '--writer', 'hub', '--id', 'goal_1', '--reason', '중단']);
