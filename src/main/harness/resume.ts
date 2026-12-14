@@ -31,6 +31,17 @@ export const TRUNCATED_TAIL = ' (긴 답은 줄였습니다 — 전체 답은 �
 const PROMPT_HEAD = '질문에 답변이 기록되었습니다 — ';
 const PROMPT_TAIL = '. 이 답을 기준으로 계속 진행하세요.';
 const PAIR_SEPARATOR = ' · ';
+/** 답이 없을 때 쓰는 고정문의 첫 문장. 남은 질문 수를 붙일 때 `RESUME_PROMPT` 대신 이 뼈대를 쓴다. */
+const NO_ANSWER_HEAD = '질문에 답변이 기록되었습니다';
+
+/**
+ * 꼬리 문장. 남은 질문이 있으면 "계속 진행" 대신 그 수를 알려 모두 답한 뒤 진행하게 한다(0 이면 기존 문장).
+ */
+function resumeTail(remaining: number): string {
+  return remaining > 0
+    ? `. 아직 답을 기다리는 질문이 ${remaining}건 남았습니다 — 모두 답을 받은 뒤 진행하세요.`
+    : PROMPT_TAIL;
+}
 
 /** 문자열이 아니면 '' 로 다룬다. 구버전·손상 레코드에서 throw 하면 답은 이미 기록됐는데 재개만 실패한다. */
 function asText(value: unknown): string {
@@ -99,14 +110,22 @@ function answerLabels(question: QuestionRecord, header: string): string[] {
  * 이 답을 기준으로 계속 진행하세요.` 형태이며, 답이 없는 항목은 `(답 없음)` 으로 남긴다.
  * `answer` 가 null 이면 기존 고정 문장을 그대로 쓴다.
  *
+ * `remaining` 은 같은 세션에서 이 질문 말고 아직 답을 기다리는 질문 수다(ipc 가 기록 전 스냅샷에서 센다).
+ * 0 보다 크면 "계속 진행" 대신 그 수를 알려 모두 답한 뒤 진행하게 한다. 정수가 아니거나 음수면 0 으로 본다.
+ *
  * 제어 문자 불변식: 이 결과는 PTY 입력으로 그대로 들어간다. 문장에 끼는 동적 값(header·질문·label)은
  * 전부 `oneLine` 을 거치고 고정 문구는 리터럴이므로, 결과에 제어 문자는 남지 않는다. 동적 값을
  * 새로 넣을 때도 반드시 `oneLine` 을 거치게 한다(별도 후처리 없이 지키는 단일 관문).
  */
-export function resumePrompt(question: QuestionRecord): string {
+export function resumePrompt(question: QuestionRecord, remaining = 0): string {
+  // 수는 레코드에서 세지만 방어적으로 정수·양수만 받는다(재개 자체를 막지 않는다).
+  const pending = Number.isInteger(remaining) && remaining > 0 ? remaining : 0;
+  const tail = resumeTail(pending);
   // questions 가 배열이 아니면(손상 레코드) 기존 고정 문장으로 대신한다.
   const questions = Array.isArray(question.questions) ? question.questions : [];
-  if (question.answer === null || questions.length === 0) { return RESUME_PROMPT; }
+  if (question.answer === null || questions.length === 0) {
+    return pending === 0 ? RESUME_PROMPT : `${NO_ANSWER_HEAD}${tail}`;
+  }
   const pairs = questions.map((item, index) => {
     // header·question 이 문자열이 아니면 '' 로 다룬다(throw 하면 재개가 통째로 실패한다).
     const header = asText(item?.header);
@@ -115,13 +134,13 @@ export function resumePrompt(question: QuestionRecord): string {
     const answer = labels.length === 0 ? NO_ANSWER : labels.join(', ');
     return `「${title}」: ${answer}`;
   });
-  const sentence = `${PROMPT_HEAD}${pairs.join(PAIR_SEPARATOR)}${PROMPT_TAIL}`;
+  const sentence = `${PROMPT_HEAD}${pairs.join(PAIR_SEPARATOR)}${tail}`;
   if (sentence.length <= MAX_PROMPT_CHARS) { return sentence; }
   // 상한을 넘으면 뒤쪽 답부터 버린다: 본문을 예산만큼만 앞에서 자르고(가장 단순·결정적) 꼬리를 붙인다.
-  // 예산 = 상한 - 고정 문구 - 꼬리 - 잘랐다는 표시('…') 1자.
-  const budget = MAX_PROMPT_CHARS - PROMPT_HEAD.length - PROMPT_TAIL.length - TRUNCATED_TAIL.length - 1;
+  // 예산 = 상한 - 고정 문구 - 꼬리(남은 질문 수 자릿수 포함) - 잘랐다는 표시('…') 1자.
+  const budget = MAX_PROMPT_CHARS - PROMPT_HEAD.length - tail.length - TRUNCATED_TAIL.length - 1;
   const body = clipBody(pairs.join(PAIR_SEPARATOR), budget);
-  return `${PROMPT_HEAD}${body}${PROMPT_TAIL}${TRUNCATED_TAIL}`;
+  return `${PROMPT_HEAD}${body}${tail}${TRUNCATED_TAIL}`;
 }
 
 export type ResumeOrca = {

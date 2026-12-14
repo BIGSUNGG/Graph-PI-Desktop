@@ -324,7 +324,7 @@ const FAKE_ORCA_GROUPS = ['repo', 'terminal', 'worktree', 'project', 'orchestrat
  * (`NODE_OPTIONS` 로 끼워 넣는 길은 Electron 이 환경 변수를 지워서 막혀 있다. 실측.)
  * 호출 기록은 `<base>/fake-orca.log`(한 줄에 인자 배열 하나)다.
  */
-function installFakeOrca(fx: ProjectFixture): string {
+export function installFakeOrca(fx: { base: string }): string {
   const dir = join(fx.base, 'fake-orca-cwd')
   mkdirSync(dir, { recursive: true })
   const script = join(process.cwd(), 'e2e', 'fake-orca.cjs').replaceAll('\\', '/')
@@ -332,12 +332,12 @@ function installFakeOrca(fx: ProjectFixture): string {
   return dir
 }
 
-export function fakeOrcaLog(fx: ProjectFixture): string {
+export function fakeOrcaLog(fx: { base: string }): string {
   return join(fx.base, 'fake-orca.log')
 }
 
 /** 가짜 Orca 가 받은 호출들(인자 배열). */
-export function readFakeOrcaCalls(fx: ProjectFixture): string[][] {
+export function readFakeOrcaCalls(fx: { base: string }): string[][] {
   const log = fakeOrcaLog(fx)
   if (!existsSync(log)) return []
   return readFileSync(log, 'utf8')

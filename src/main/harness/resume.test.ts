@@ -386,3 +386,47 @@ test('전송이 실패하면 그 사유를 그대로 돌려준다', async () => 
   assert.equal(result.ok, false)
   assert.equal(result.error, '단말이 닫혔습니다')
 })
+
+test('같은 세션에 남은 대기 질문이 있으면 꼬리가 그 수를 붙인다(AX-11)', () => {
+  const sentence = resumePrompt(record({ answer: { 헤더: ['첫 번째'] } }), 3)
+  assert.equal(
+    sentence,
+    '질문에 답변이 기록되었습니다 — 「헤더」: 첫 번째. 아직 답을 기다리는 질문이 3건 남았습니다 — 모두 답을 받은 뒤 진행하세요.',
+  )
+  assertSingleLine(sentence)
+  assertNoControl(sentence)
+})
+
+test('remaining 을 생략하거나 0 이면 기존 꼬리 문장 그대로다(AX-11)', () => {
+  const expected = '질문에 답변이 기록되었습니다 — 「헤더」: 첫 번째. 이 답을 기준으로 계속 진행하세요.'
+  assert.equal(resumePrompt(record({ answer: { 헤더: ['첫 번째'] } })), expected)
+  assert.equal(resumePrompt(record({ answer: { 헤더: ['첫 번째'] } }), 0), expected)
+})
+
+test('remaining 이 정수가 아니거나 음수면 0 처럼 다룬다(AX-11)', () => {
+  const question = record({ answer: { 헤더: ['첫 번째'] } })
+  const expected = '질문에 답변이 기록되었습니다 — 「헤더」: 첫 번째. 이 답을 기준으로 계속 진행하세요.'
+  for (const remaining of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(resumePrompt(question, remaining), expected, String(remaining))
+  }
+})
+
+test('답이 없어 고정문을 쓸 때도 남은 질문 수를 붙인다(AX-11)', () => {
+  assert.equal(
+    resumePrompt(record({ answer: null }), 2),
+    '질문에 답변이 기록되었습니다. 아직 답을 기다리는 질문이 2건 남았습니다 — 모두 답을 받은 뒤 진행하세요.',
+  )
+  assert.equal(resumePrompt(record({ answer: null }), 0), RESUME_PROMPT)
+})
+
+test('남은 질문이 있는 긴 답도 2000자 이하이고 꼬리와 줄임 안내가 남는다(AX-11)', () => {
+  const questions = Array.from({ length: 12 }, (_, i) => item({ header: `질문-${i + 1}` }))
+  const answer = Object.fromEntries(questions.map((q) => [q.header, ['가'.repeat(400)]]))
+  const sentence = resumePrompt(record({ questions, answer }), 7)
+  assert.ok(sentence.length <= MAX_PROMPT_CHARS, `길이=${sentence.length}`)
+  assert.equal(sentence.endsWith(TRUNCATED_TAIL), true, JSON.stringify(sentence.slice(-80)))
+  assert.equal(sentence.includes('아직 답을 기다리는 질문이 7건 남았습니다 — 모두 답을 받은 뒤 진행하세요.'), true)
+  assert.equal(sentence.includes('이 답을 기준으로 계속 진행하세요.'), false)
+  assertSingleLine(sentence)
+  assertNoControl(sentence)
+})

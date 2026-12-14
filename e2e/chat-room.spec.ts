@@ -3,12 +3,14 @@
  *
  * pi·Orca 를 부르지 않는다: 데이터·세션 폴더·Orca 스냅샷은 격리 폴더와 픽스처(`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`·
  * `GP_ORCA_FIXTURE`)를 쓰고, `GP_ORCA_BIN` 은 없는 파일을 가리켜 전달이 결정적으로 실패하게 한다(실제 터미널에 쓰지 않는다).
+ * 재개문처럼 전달 자체를 봐야 하는 검사만 가짜 Orca(`installFakeOrca`, `fakeOrcaLog`)를 쓴다.
  * 방 내용은 하네스 상태 파일(`projects/<id>/state.jsonl`, `groups/<id>/state.jsonl`)에 미리 심은 기록에서 계산된다.
  */
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { fakeOrcaLog, installFakeOrca, readFakeOrcaCalls } from './project-fixture.ts'
 
 type Fixture = { base: string; data: string; sessions: string; orcaFixture: string; missingOrca: string }
 
@@ -177,16 +179,20 @@ function makeFixture(): Fixture {
   return fx
 }
 
-async function launch(fx: Fixture): Promise<{ app: ElectronApplication; page: Page }> {
+async function launch(fx: Fixture, options: { fakeOrca?: boolean } = {}): Promise<{ app: ElectronApplication; page: Page }> {
+  // 가짜 Orca 는 앱의 cwd 에 스텁을 둔다. 앱 경로는 cwd 와 상관없이 절대 경로로 준다(`launchProjectApp` 과 같은 방식).
+  const fakeCwd = options.fakeOrca === true ? installFakeOrca(fx) : undefined
   const app = await electron.launch({
-    args: ['.'],
+    args: [fakeCwd === undefined ? '.' : process.cwd()],
+    ...(fakeCwd === undefined ? {} : { cwd: fakeCwd }),
     env: {
       ...process.env,
       GRAPH_PI_DATA_DIR: fx.data,
       GRAPH_PI_WORKSPACES_DIR: join(fx.base, 'ws'),
       PI_SESSIONS_DIR: fx.sessions,
       GP_ORCA_FIXTURE: fx.orcaFixture,
-      GP_ORCA_BIN: fx.missingOrca,
+      GP_ORCA_BIN: fakeCwd === undefined ? fx.missingOrca : process.execPath,
+      GP_FAKE_ORCA_LOG: fakeOrcaLog(fx),
       NODE_ENV: 'production',
     },
   })
@@ -204,10 +210,14 @@ async function releaseGate(app: ElectronApplication, key: string): Promise<void>
   }, key)
 }
 
-async function withApp(run: (page: Page, fx: Fixture, app: ElectronApplication) => Promise<void>, seed?: (fx: Fixture) => void): Promise<void> {
+async function withApp(
+  run: (page: Page, fx: Fixture, app: ElectronApplication) => Promise<void>,
+  seed?: (fx: Fixture) => void,
+  options: { fakeOrca?: boolean } = {},
+): Promise<void> {
   const fx = makeFixture()
   seed?.(fx)
-  const { app, page } = await launch(fx)
+  const { app, page } = await launch(fx, options)
   try {
     // 시작 선택이 그룹의 세션이면 대화 화면은 그 세션 대화를 보인다(결정 5·11). 이 파일의 방 검사는 `전체` 로 방을 연다.
     await page.locator('#chat-all').click()
@@ -355,6 +365,36 @@ test('방의 질문 카드에서 선택지를 누르면 답이 기록되고 카�
   })
 })
 
+/** 가짜 Orca 가 받은 `terminal send` 의 본문들(답을 기록한 뒤 나가는 재개문). */
+function resumeTexts(fx: Fixture): string[] {
+  return readFakeOrcaCalls(fx)
+    .filter((args) => args[0] === 'terminal' && args[1] === 'send')
+    .map((args) => args[args.indexOf('--text') + 1] ?? '')
+}
+
+test('답을 기록하면 재개문에 같은 세션의 남은 질문 수를 붙이고, 마지막 답에는 붙이지 않는다(AX-11)', async () => {
+  await withApp(
+    async (page, fx) => {
+      await expect(page.locator('#room-log .room-q [data-question-id]')).toHaveCount(2)
+
+      await page.locator('#room-log .room-q [data-question-id="q1"]').getByRole('button', { name: /api/ }).click()
+      await expect.poll(() => resumeTexts(fx).length).toBe(1)
+      expect(resumeTexts(fx)[0]).toContain('아직 답을 기다리는 질문이 1건 남았습니다 — 모두 답을 받은 뒤 진행하세요.')
+      expect(resumeTexts(fx)[0]).not.toContain('이 답을 기준으로 계속 진행하세요.')
+
+      await page.locator('#room-log .room-q [data-question-id="q2"]').getByRole('button', { name: /web/ }).click()
+      await expect.poll(() => resumeTexts(fx).length).toBe(2)
+      expect(resumeTexts(fx)[1]).toContain('이 답을 기준으로 계속 진행하세요.')
+      expect(resumeTexts(fx)[1]).not.toContain('남았습니다')
+    },
+    (fx) => {
+      // 같은 세션(bot-1)의 대기 질문을 하나 더 심는다. q1 에 답하면 남은 질문은 q2 하나다.
+      appendFileSync(join(fx.data, 'projects', 'p1', 'state.jsonl'), `${JSON.stringify(question({ projectId: 'p1' }, 'q2', 4, 'bot-1'))}
+`)
+    },
+    { fakeOrca: true },
+  )
+})
 test('설명이 없는 선택지는 라벨만 보이고 설명이 있는 선택지는 "라벨 — 설명" 그대로다(AI-02)', async () => {
   const options: QuestionOption[] = [
     { label: 'web', description: '프런트엔드' },

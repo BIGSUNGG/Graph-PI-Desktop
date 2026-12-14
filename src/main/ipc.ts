@@ -61,7 +61,7 @@ import { botsServiceDeps } from './bots/wire.ts';
 import { botSessionName } from '../shared/bots/names.ts';
 import type { CreateCommandDeps } from './harness/create-commands.ts';
 import { resumePrompt } from './harness/resume.ts';
-import { answeredQuestion } from './harness/question-records.ts';
+import { answeredQuestion, pendingSiblings } from './harness/question-records.ts';
 import { deliverBatch } from './pi/deliver.ts';
 import { listPiModels } from './pi/models.ts';
 import { buildCandidates } from './refs/candidates.ts';
@@ -1031,12 +1031,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (answered === null) return fail('질문을 찾을 수 없습니다');
     // 답변은 기록만 하고 끝나지 않는다 — 질문한 세션이 이어서 진행해야 한다(SPEC-hub §26).
     if (answered.scope.kind === 'project') {
-      const failure = await resumeProjectAsker(answered.scope.projectId, answered.question);
+      const failure = await resumeProjectAsker(answered.scope.projectId, answered.question, answered.remaining);
       await refreshProjectQuestions(answered.scope.projectId);
       push({ type: 'bots', projectId: answered.scope.projectId });
       return answerResult(failure);
     }
-    const failure = await resumeAfterAnswer(answered.scope.groupId, answered.question);
+    const failure = await resumeAfterAnswer(answered.scope.groupId, answered.question, answered.remaining);
     await pushHarness(answered.scope.groupId);
     const owner = groups.get(answered.scope.groupId)?.projectId ?? null;
     if (owner !== null) push({ type: 'bots', projectId: owner });
@@ -1208,40 +1208,51 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   async function answerQuestion(
     request: AnswerQuestionRequest,
-  ): Promise<{ scope: { kind: 'group'; groupId: string } | { kind: 'project'; projectId: string }; question: QuestionRecord } | null> {
+  ): Promise<{
+    scope: { kind: 'group'; groupId: string } | { kind: 'project'; projectId: string };
+    question: QuestionRecord;
+    remaining: number;
+  } | null> {
     if (request.projectId !== undefined) {
       const snapshot = await harness.readProjectSnapshot(request.projectId);
       const question = snapshot.questions.find((item) => item.id === request.questionId);
       if (question === undefined) return null;
+      // 남은 대기 질문 수는 이미 읽은 기록 전 스냅샷에서 센다(추가 읽기 없음, AX-11).
+      const remaining = pendingSiblings(snapshot.questions, question);
       const answered = answeredQuestion(question, snapshot.questions, request.answer, new Date().toISOString());
       await harness.appendProject(request.projectId, answered);
-      return { scope: { kind: 'project', projectId: request.projectId }, question: answered };
+      return { scope: { kind: 'project', projectId: request.projectId }, question: answered, remaining };
     }
     for (const group of groups.list()) {
       const snapshot = await harness.readSnapshot(group.id);
       const question = snapshot.questions.find((item) => item.id === request.questionId);
       if (question === undefined) continue;
+      const remaining = pendingSiblings(snapshot.questions, question);
       const answered = answeredQuestion(question, snapshot.questions, request.answer, new Date().toISOString());
       await harness.append(group.id, answered);
-      return { scope: { kind: 'group', groupId: group.id }, question: answered };
+      return { scope: { kind: 'group', groupId: group.id }, question: answered, remaining };
     }
     return null;
   }
 
-  /** 프로젝트 범위 질문(봇의 `ask`)에 답한 뒤 질문한 세션을 이어서 움직인다. 실패하면 사유를 돌려준다. */
-  async function resumeProjectAsker(projectId: string, question: QuestionRecord): Promise<string | null> {
+  /**
+   * 프로젝트 범위 질문(봇의 `ask`)에 답한 뒤 질문한 세션을 이어서 움직인다. 실패하면 사유를 돌려준다.
+   * `remaining` 은 같은 세션에 남은 대기 질문 수다 — 남았는데도 보내야 하므로 수만 문장에 싣는다.
+   */
+  async function resumeProjectAsker(projectId: string, question: QuestionRecord, remaining: number): Promise<string | null> {
     if (question.sessionId === null) return null;
-    return botsService.tell(projectId, question.sessionId, resumePrompt(question));
+    return botsService.tell(projectId, question.sessionId, resumePrompt(question, remaining));
   }
 
   /**
    * 답이 기록되면 질문한 세션을 다시 움직인다(SPEC-hub §26). 프로젝트의 세션 재개 경로(`botsService.tell`)가
    * 살아 있는 터미널로 보내거나 기록된 세션 id 로 재개한다.
    */
-  async function resumeAfterAnswer(groupId: string, question: QuestionRecord): Promise<string | null> {
+  async function resumeAfterAnswer(groupId: string, question: QuestionRecord, remaining: number): Promise<string | null> {
     if (question.sessionId === null) return null;
     // 세션이 `show` 로 질문을 다시 찾지 않아도 되게, 기록된 답을 그대로 문장에 담는다(AX-08).
-    const prompt = resumePrompt(question);
+    // 남은 질문 수를 빼면 다 답한 줄 알고 진행한다(AX-11).
+    const prompt = resumePrompt(question, remaining);
     // 세션은 앱이 기록한 id 로만 움직인다(결정 35). 사용자가 직접 띄운 세션을 같은 폴더 기준으로 집지 않는다.
     const projectId = groups.get(groupId)?.projectId ?? null;
     if (projectId === null) return null;
