@@ -529,3 +529,11 @@ test('querierSystemPrompt 도 명령 인자 따옴표 규칙과 CLI 경로를 �
     assert.ok(!/[$!`]/.test(line), `셸이 해석하는 글자가 있다: ${line}`);
   }
 });
+
+test('feature 단계 1 은 결정마다 ask 를 하나씩 남기고 모든 답 전에는 세션을 만들지 않게 한다(AX-11)', () => {
+  const step = presetInstruction('feature').find((line) => line.startsWith('1) ')) ?? '';
+  assert.ok(step.includes('1) 명세 질문:'), `단계 표지가 바뀌었다: ${step}`);
+  assert.ok(step.includes('결정마다 `ask` 를 하나씩 모두 남긴다'), `한 번에 묶어 보내라는 옛 문구가 남았다: ${step}`);
+  assert.equal(step.includes('한 번에 보낸다'), false);
+  assert.ok(step.includes('모든 답이 기록되기 전에는 워크트리·세션을 만들지 않는다'));
+});
