@@ -27,7 +27,7 @@ const RUN_LIMIT_MS = 25 * 60_000
 const PUMP_MS = 3000
 /** 대기 질문을 처음 본 뒤 답하기까지 두는 시간(앱에서 사용자가 읽고 고르는 시간을 흉내 낸다). */
 const ANSWER_DELAY_MS = 5000
-const STUCK = Symbol('stuck')
+export const STUCK = Symbol('stuck')
 /** `finally` 정리의 한 단계(Orca 새로고침·저장소 등록 해제·역할 터미널 닫기)가 기다리는 최대 시간. 넘기면 정리 실패로 세고 다음 단계로 넘어간다. */
 const CLEANUP_STEP_MS = 2 * 60_000
 /** 허브를 새로 실행하려면 전체 마감까지 남아 있어야 하는 최소 시간. */
@@ -145,6 +145,110 @@ const withDeadline = (work, ms) =>
     )
   })
 
+/**
+ * 전체 마감 도우미. `now` 를 주입할 수 있어 `check:scenario-project` 가 가짜 시계로 마감 도달을 검사한다.
+ * `guarded` 는 남은 시간 안에 일이 안 끝나면 STUCK 을 돌려주고 `onFailure(사유)` 를 한 번 부른다.
+ * `step` 은 마감 안에 못 끝나면 던진다(준비 단계 — 결과를 만들 수 없다).
+ */
+export function createDeadline({ totalLimitMs, now = Date.now, onFailure = () => {} }) {
+  const endsAt = now() + totalLimitMs
+  const remaining = () => endsAt - now()
+  const guarded = async (what, work) => {
+    const outcome = await withDeadline(work, Math.max(1000, remaining()))
+    if (outcome === STUCK) onFailure(`${what} 이(가) 전체 시간 제한 안에 끝나지 않았습니다`)
+    return outcome
+  }
+  const step = async (what, work) => {
+    const outcome = await withDeadline(work, Math.max(1000, remaining()))
+    need(outcome !== STUCK, `${what} 이(가) 전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분) 안에 끝나지 않았습니다`)
+    return outcome
+  }
+  return { endsAt, remaining, guarded, step }
+}
+
+/**
+ * 절전/정지 감지: 짧은 주기(기본 5초) 타이머가 벽시계 간격을 재서, 예상 간격보다 한 번에 60초 넘게 건너뛰면 기록한다.
+ * `now` 를 주입할 수 있어 `check:scenario-project` 가 가짜 시계로 90초 건너뛰기를 검사한다. 타이머는 unref 로 프로세스 종료를 막지 않는다.
+ */
+export function createSuspendDetector({ now = Date.now, tickMs = 5000, thresholdMs = 60_000 } = {}) {
+  const suspended = { count: 0, ms: 0 }
+  let last = null
+  let timer = null
+  const tick = () => {
+    const current = now()
+    if (last === null) {
+      last = current
+      return
+    }
+    const skipped = current - last - tickMs
+    last = current
+    if (skipped > thresholdMs) {
+      suspended.count += 1
+      suspended.ms += skipped
+    }
+  }
+  return {
+    suspended,
+    tick,
+    start() {
+      last = now()
+      timer = setInterval(tick, tickMs)
+      timer.unref?.()
+    },
+    stop() {
+      if (timer !== null) clearInterval(timer)
+      timer = null
+    },
+  }
+}
+
+/**
+ * Windows 에서 실행 동안 유휴 절전을 막는다(`roleMode === 'real'` 일 때만 쓴다).
+ * PowerShell 자식 하나가 SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) 를 걸고 부모 node 가 끝날 때까지 기다린다.
+ * 명시적 절전 요청은 못 막으므로 절전 감지와 함께 쓴다. 시스템 전원 설정은 바꾸지 않는다.
+ */
+export function startSleepGuard({ platform = process.platform, pid = process.pid, spawnFn = spawn, log = () => {} } = {}) {
+  if (platform !== 'win32') return { stop: () => {} }
+  const script = [
+    'Add-Type @"',
+    'using System;',
+    'using System.Runtime.InteropServices;',
+    'public static class GpdSleepGuard {',
+    '  [DllImport("kernel32.dll")]',
+    '  public static extern uint SetThreadExecutionState(uint esFlags);',
+    '}',
+    '"@',
+    '[void][GpdSleepGuard]::SetThreadExecutionState(0x80000001)',
+    `Wait-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue`,
+  ].join(NL)
+  let child
+  try {
+    child = spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { stdio: 'ignore', windowsHide: true })
+  } catch (error) {
+    log(`유휴 절전 방지 시작 실패: ${oneLine(error instanceof Error ? error.message : String(error))}`)
+    return { stop: () => {} }
+  }
+  let logged = false
+  const onError = (error) => {
+    if (logged) return
+    logged = true
+    log(`유휴 절전 방지 실패: ${oneLine(error instanceof Error ? error.message : String(error))}`)
+  }
+  child.on?.('error', onError)
+  child.unref?.()
+  return {
+    stop: () => {
+      if (child.pid === undefined || child.exitCode !== null) return
+      try {
+        if (platform === 'win32') execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+        else child.kill('SIGKILL')
+      } catch {
+        // 이미 끝난 프로세스다.
+      }
+    },
+  }
+}
+
 /** 질문 하나의 답: 옵션 중 `hints`(저장소 이름·경로) 를 담은 것이 있으면 그것, 없으면 첫 옵션, 옵션이 없으면 '기본안'. */
 export const pickOption = (question, hints) => {
   const options = question.options ?? []
@@ -243,8 +347,16 @@ export async function runProjectScenario(opts) {
   const firstText = opts.firstText ?? '지시를 시작해라.'
   const continueText = opts.continueText ?? '질문 답변이 기록되었다. 답변은 모두 승인이다. `show` 로 답변을 확인한 뒤 같은 질문을 다시 묻지 말고 프리셋 흐름대로 이어서 진행해라.'
   const isDone = opts.isDone ?? (() => false)
-  const deadline = Date.now() + totalLimitMs
-  const remaining = () => deadline - Date.now()
+  let failure = null
+  const deadline = createDeadline({
+    totalLimitMs,
+    onFailure: (reason) => {
+      if (failure !== null) return
+      failure = reason
+      log(`${label} ${failure}`)
+    },
+  })
+  const remaining = deadline.remaining
 
   // ── 임시 환경. 앱 모듈은 환경 변수를 호출 때마다 읽으므로 import 전에 정한다.
   const root = mkdtempSync(join(tmpdir(), `gpd-scn-${label}-`))
@@ -343,7 +455,7 @@ export async function runProjectScenario(opts) {
     botProjectOf: (sessionId) => projects.list().find((project) => project.botSessionId === sessionId)?.id ?? null,
     worktrees: () => orca.get().worktrees,
     repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
-    routesOf: async () => [],
+    routesOf: async (groupId) => (await readSnapshot(groupId)).routes,
     createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
     createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
   }
@@ -355,25 +467,13 @@ export async function runProjectScenario(opts) {
   const processed = []
   /** 역할 세션 터미널 정리 결과. `finally` 에서 채우고, 돌려주는 결과가 같은 객체를 가리킨다. */
   const cleanup = { closed: 0, gone: 0, failed: 0 }
-  let failure = null
-  /**
-   * 전체 마감(`remaining()`) 안에서만 기다린다. 마감을 넘기면 `failure` 를 남기고 STUCK 을 돌려준다 — 멈춘 일은 버려지고 `finally` 정리는 그대로 실행된다.
-   * 일이 던지는 오류는 그대로 던진다.
-   */
-  const guarded = async (what, work) => {
-    const outcome = await withDeadline(work, Math.max(1000, remaining()))
-    if (outcome === STUCK && failure === null) {
-      failure = `${what} 이(가) 전체 시간 제한 안에 끝나지 않았습니다`
-      log(`${label} ${failure}`)
-    }
-    return outcome
-  }
-  /** 준비 단계용: 마감 안에 못 끝나면 시나리오를 오류로 끝낸다(결과를 만들 수 없다). 정리는 `finally` 가 한다. */
-  const step = async (what, work) => {
-    const outcome = await withDeadline(work, Math.max(1000, remaining()))
-    need(outcome !== STUCK, `${what} 이(가) 전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분) 안에 끝나지 않았습니다`)
-    return outcome
-  }
+  // 전체 마감(`remaining()`) 안에서만 기다린다. 마감을 넘기면 `failure` 를 남기고 STUCK 을 돌려준다 — 멈춘 일은 버려지고 `finally` 정리는 그대로 실행된다.
+  // 일이 던지는 오류는 그대로 던진다. 준비 단계(`step`)는 마감 안에 못 끝나면 시나리오를 오류로 끝낸다(결과를 만들 수 없다).
+  const guarded = deadline.guarded
+  const step = deadline.step
+  const suspend = createSuspendDetector()
+  suspend.start()
+  const sleepGuard = roleMode === 'real' ? startSleepGuard({ log: (line) => log(`${label} ${line}`) }) : { stop: () => {} }
   try {
     const snapshot = await step('Orca 연결 확인(orca.refresh)', orca.refresh())
     need(snapshot.reachable, 'Orca 에 연결되지 않았습니다. Orca 를 켜고 다시 실행하세요.')
@@ -628,7 +728,7 @@ export async function runProjectScenario(opts) {
             need(sent.ok, `세션 ${sessionId} 에 메시지를 못 보냈습니다: ${sent.ok ? '' : sent.error}`)
           },
           waitFor: async (predicate, ms) => {
-            const until = Math.min(Date.now() + ms, deadline)
+            const until = Math.min(Date.now() + ms, deadline.endsAt)
             while (Date.now() < until && failure === null) {
               if (predicate(readJsonl(stateFile))) return true
               await sleep(PUMP_MS)
@@ -655,6 +755,12 @@ export async function runProjectScenario(opts) {
     failure ??= roles !== null && roles.fakeFailures.length > 0 ? `가짜 역할 세션 실패: ${roles.fakeFailures[0]}` : null
 
     const finalSnapshot = await readSnapshot(groupId)
+    suspend.stop()
+    if (suspend.suspended.count > 0) {
+      const minutes = Math.max(1, Math.round(suspend.suspended.ms / 60_000))
+      failure = `시스템 절전으로 실행이 ${minutes}분 멈췄습니다 — 이 실행의 판정은 무효`
+      log(`${label} ${failure}`)
+    }
     const last = turns[turns.length - 1]
     const orcaWorktrees = newOrcaWorktrees(worktreesBefore, listWorktreeRows(), repoIds)
     return {
@@ -679,11 +785,14 @@ export async function runProjectScenario(opts) {
       hubEnd,
       timedOut,
       failure,
+      suspended: { ...suspend.suspended },
       cleanup,
       orcaWorktrees,
       tail: last?.tail ?? '',
     }
   } finally {
+    suspend.stop()
+    sleepGuard.stop()
     // 정리의 각 단계는 `CLEANUP_STEP_MS` 안에서만 기다린다. 넘기면 정리 실패로 세고 다음 단계를 계속한다(멈춘 일은 버려지고 프로세스가 끝나며 정리된다).
     const cleanupStep = async (what, work, countErrors = false) => {
       try {

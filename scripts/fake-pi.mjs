@@ -81,7 +81,9 @@ async function waitAnswered(id, ms) {
 
 /** create-session 명령들을 요청하고 앱이 처리할 때까지 기다린 뒤 만들어진 세션 id 를 요청 순서대로 돌려준다. */
 async function createSessions(requests) {
-  const ids = requests.map(({ name, repo, prompt }) => idOf(scoped('command', '--action', 'create-session', '--role', 'implementer', '--value', name, '--repo', repo, '--prompt', prompt)))
+  const ids = requests.map(({ name, repo, prompt, item }) =>
+    idOf(scoped('command', '--action', 'create-session', '--role', 'implementer', '--value', name, '--repo', repo, ...(item === undefined ? [] : ['--item', item]), '--prompt', prompt)),
+  )
   const until = Date.now() + 5 * 60_000
   for (;;) {
     const mine = show('command').filter((record) => ids.includes(record.id))
@@ -97,9 +99,14 @@ async function createSessions(requests) {
 
 /** 질문에 답이 기록된 뒤: 저장소마다 세션을 만들고, 프론트엔드 세션에 목업 질문을 올려 답을 기다린다. */
 async function afterAnswer() {
+  // 경로 검사(create-session --item)가 스냅샷의 route 를 읽는지 확인한다: 항목과 경로를 먼저 기록하고 한 세션을 그 항목에 묶는다.
+  const item = idOf(scoped('list', '--title', '가짜 항목'))
+  scoped('route', '--item', item, '--path', 'normal', '--reason', '가짜 경로')
   const requests = repos.map((repo, index) => {
     const front = /frontend/iu.test(repo) || (!/backend/iu.test(repo) && index === 1)
-    return front ? { name: '가짜프론트', repo, prompt: '프론트엔드 세션: 로그인 화면 목업을 만든다', front } : { name: '가짜백엔드', repo, prompt: '백엔드 세션: 로그인 API 를 만든다', front }
+    return front
+      ? { name: '가짜프론트', repo, prompt: '프론트엔드 세션: 로그인 화면 목업을 만든다', front }
+      : { name: '가짜백엔드', repo, prompt: '백엔드 세션: 로그인 API 를 만든다', front, item }
   })
   const sessions = await createSessions(requests)
   const frontAt = requests.findIndex((request) => request.front)

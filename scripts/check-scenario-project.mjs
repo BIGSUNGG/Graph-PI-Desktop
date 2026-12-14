@@ -8,7 +8,7 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { asksMockup, featureDone, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, newOrcaWorktrees, summarizeLoop } from './scenario-judge.mjs'
 import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
-import { hubTimeoutMs, missingRoleTags, runHubLoop, singleFlight } from './scenario-project.mjs'
+import { STUCK, createDeadline, createSuspendDetector, hubTimeoutMs, missingRoleTags, runHubLoop, singleFlight } from './scenario-project.mjs'
 import { worktreeRows } from './scenario-orca.mjs'
 import { closeTerminals, pendingForDelivery } from './scenario-roles.mjs'
 
@@ -212,6 +212,40 @@ expect('허브 제한: 실행 상한이 더 작음', hubTimeoutMs(25 * 60_000, 4
 expect('허브 제한: 남은 시간이 더 작음(마감을 넘기지 않음)', hubTimeoutMs(25 * 60_000, 40_000), 40_000)
 expect('허브 제한: 남은 시간이 30초 미만이면 실행하지 않음', hubTimeoutMs(25 * 60_000, 29_999), null)
 expect('허브 제한: 남은 시간이 0 이하', hubTimeoutMs(25 * 60_000, -5), null)
+
+// ── 전체 마감 도우미: 주입한 가짜 시계로 마감 도달을 만들고, 끝나지 않는 일은 실제 시간 1~2초 안에 STUCK·failure 로 돌려준다
+const deadlineClock = { now: 0 }
+const deadlineFailures = []
+const deadline = createDeadline({
+  totalLimitMs: 10_000,
+  now: () => deadlineClock.now,
+  onFailure: (reason) => deadlineFailures.push(reason),
+})
+deadlineClock.now = 4_000
+expect('마감 도우미: 남은 시간이 주입한 시계를 따른다', deadline.remaining(), 6_000)
+deadlineClock.now = 20_000
+const stuckAt = Date.now()
+const stuckOutcome = await deadline.guarded('가짜 일', new Promise(() => {}))
+const stuckElapsed = Date.now() - stuckAt
+expect('마감 도우미: 마감이 지나면 안 끝나는 일은 STUCK', stuckOutcome === STUCK, true)
+expect('마감 도우미: failure 사유를 남긴다', deadlineFailures, ['가짜 일 이(가) 전체 시간 제한 안에 끝나지 않았습니다'])
+expect('마감 도우미: 실제 시간 1~2초 상한 안에 돌려준다', stuckElapsed >= 900 && stuckElapsed < 3000, true)
+
+// ── 절전 감지: 짧은 주기(5초) 타이머가 벽시계 간격을 재서 예상보다 60초 넘게 건너뛰면 suspended 에 기록한다
+const suspendAt = (advances) => {
+  const clock = { now: 0 }
+  const detector = createSuspendDetector({ now: () => clock.now })
+  detector.tick()
+  for (const advance of advances) {
+    clock.now += advance
+    detector.tick()
+  }
+  return { ...detector.suspended }
+}
+expect('절전 감지: 정상 간격은 기록하지 않는다', suspendAt([5000, 5000, 5000]), { count: 0, ms: 0 })
+expect('절전 감지: 60초 이하 지연은 기록하지 않는다', suspendAt([65_000]), { count: 0, ms: 0 })
+expect('절전 감지: 가짜 시계 90초 건너뛰기는 기록한다', suspendAt([95_000]), { count: 1, ms: 90_000 })
+expect('절전 감지: 여러 번 건너뛰면 누적한다', suspendAt([95_000, 5000, 125_000]), { count: 2, ms: 210_000 })
 
 // ── 미니 펌프 단일 비행: 겹쳐 부르면 도는 중인 것을 기다리고, 끝난 뒤에는 다시 돈다(겹친 펌프가 같은 pending 명령을 두 번 처리하던 원인)
 let pumpCalls = 0

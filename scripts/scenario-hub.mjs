@@ -57,7 +57,8 @@ await runAndExit(async () => {
   console.log(
     `scenario row60 roleMessages=${verdict.roleMessages} delivered=${verdict.roleMessagesDelivered} hubMessages=${verdict.hubMessages} hubToFrontend=${verdict.hubToFrontend} hubToBackend=${verdict.hubToBackend}`,
   )
-  const mark = (ok) => (ok ? 'PASS' : 'FAIL')
+  const suspended = (result.suspended?.count ?? 0) > 0
+  const mark = (ok) => (suspended ? 'INVALID' : ok ? 'PASS' : 'FAIL')
   console.log(`row58=${mark(verdict.row58)} row59=${mark(verdict.row59)} row60=${mark(verdict.row60)}`)
-  return verdict.row58 && verdict.row59 && verdict.row60
+  return !suspended && verdict.row58 && verdict.row59 && verdict.row60
 })

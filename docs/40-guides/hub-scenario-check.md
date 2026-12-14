@@ -1,7 +1,7 @@
 ---
 type: guide
 status: active
-updated: 2026-12-13
+updated: 2026-12-15
 tags: [guide, harness, scenario, acceptance]
 ---
 
@@ -59,10 +59,16 @@ tags: [guide, harness, scenario, acceptance]
 - 한계: 허브·역할 세션이 모두 실제 모델이라 한 번의 관찰이 매번 같다는 보장은 없다. 허브가 도는 중 답을 5초 뒤에 하므로 질문이 여러 번 나오면 시간이 더 걸린다.
 - 끝나면(통과·실패 모두) 시나리오가 만든 워크트리(`orca worktree rm --delete-branch`, `--force` 없음)·터미널·저장소 등록(`repo hide`)·pi 세션 폴더와 임시 폴더만 치운다. 지우지 못한 워크트리는 `scenario cleanup 남김 worktree <경로>` 로 남기고, 실패했거나 임시 저장소 등록에 실패하면 임시 폴더를 남기고 경로를 출력한다. 폴더 이름은 실행마다 달라서 Orca 의 `<작업공간>/<저장소 폴더 이름>/` 이 사용자 폴더와 섞이지 않는다. Orca 에는 `repo rm` 이 없어 저장소 등록은 `hiddenAt` 이 붙은 채로 남는다. 펌프의 허브 워크트리 삭제는 앱과 같은 경로(`force`)를 쓰고, 정리 단계는 `--force` 를 쓰지 않는다. 역할 세션 터미널은 `orca terminal close` 로 닫고, 이미 닫힌 핸들(`terminal_handle_stale`)은 `gone` 으로 세고, 그 밖의 닫기 실패만 `failed` 로 세어 시나리오를 FAIL 로 만든다. 폴더 작업공간 등록 해제·역할 터미널 정리는 각각 2분을 넘기면 멈춘 것으로 보고 `failed` 로 센 뒤 다음 정리로 넘어간다(동기 `orca` 호출 자체에는 제한이 없다). 실제 역할 세션이 만든 워크트리를 정리가 지우지 못하면 `scenario cleanup 남김 worktree <경로>` 로 남으니 그 경로를 Orca 에서 직접 지운다.
 
+## 경로 판정·절전
+
+- 경로 판정(`create-session --item`)은 스냅샷에서 읽는다: `scenario-project.mjs` 의 `createCommands.routesOf` 는 앱과 같이 `async (groupId) => (await readSnapshot(groupId)).routes` 다. `--live` 가짜 허브는 List 항목과 route(normal)를 먼저 기록한 뒤 기본 항목으로 `create-session --item` 을 내 그 명령이 `done` 인지 본다.
+- 절전·정지 감지: 실행 동안 5초 주기 타이머가 벽시계 간격을 재서 예상보다 한 번에 60초 넘게 건너뛰면 결과의 `suspended: { count, ms }` 에 기록하고 `failure` 를 `시스템 절전으로 실행이 N분 멈췄습니다 — 이 실행의 판정은 무효` 로 남긴다. 허브 시나리오는 이 경우 행 출력을 `row58=INVALID row59=INVALID row60=INVALID` 로 내고 종료 코드 1 로 끝난다(판정 규칙은 그대로라 다른 시나리오는 `failure` 로 FAIL 이다).
+- Windows 에서 `roleMode === 'real'` 인 실행 동안만 PowerShell 자식 하나가 `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` 를 걸고 부모 node 가 끝날 때까지 기다리며, `finally` 에서 자식을 정리한다. 유휴 절전만 막고 명시적 절전 요청은 막지 못하므로 절전 감지와 함께 쓰며, 시스템 전원 설정은 바꾸지 않는다.
+
 ## 모델 없이 기계 검증
 
 ```bash
-npm run check:scenario-project            # 터미널 허브 메시지 전달·행 60 입력 조건·판정 순수 함수(Loop 3경우·Feature·Manual 두 그룹 경계·터미널 정리 실패)와 허브 실행 루프(마감으로 건너뛴 이어 실행 → failure)만, Orca·모델 불필요
+npm run check:scenario-project            # 터미널 허브 메시지 전달·행 60 입력 조건·판정 순수 함수(Loop 3경우·Feature·Manual 두 그룹 경계·터미널 정리 실패)·허브 실행 루프(마감으로 건너뛴 이어 실행 → failure)·가짜 시계 마감 도우미(STUCK·failure, 실제 1~2초 상한)·절전 감지(90초 건너뛰기 기록, 정상 간격 미기록)만, Orca·모델 불필요
 npm run check:scenario-project -- --live  # 가짜 pi(허브·역할 세션)로 시나리오 3개를 끝까지(실제 Orca 필요, 모델 호출 없음)
 ```
 
