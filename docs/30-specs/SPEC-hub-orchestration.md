@@ -239,6 +239,7 @@ Goal·List·Loop·Audit은 세션의 작업을 결과 단위로 관리하고, �
 - 허브 Goal은 그룹의 List 전체를 소유하는 최상위 Goal이다. 허브 List 항목은 Goal이 아니며, 허브 Goal의 완료 조건은 "모든 항목 완료 + 통합 기록 존재 + 원래 목표의 요구가 하위 결과에 매핑됨"이다. 모든 항목이 완료되고 통합 기록이 남으면 허브 에이전트가 허브 Goal의 완료를 주장한다.
 - 완료 조건이 없으면 Goal을 만들 수 없고, 완료를 주장할 수 없다.
 - 완료를 주장하면 Goal이 `auditing`이 되고 자식이 없으면 세션 Audit, 자식이 있으면 상위 세션 Audit이 만들어진다. 감사 중에는 소유 세션이 새 작업을 시작하지 않는다. Audit 승인 → `complete`; 거부 → `active`로 돌아가고 실패한 완료 조건을 표시; 불가능 → `aborted`; 감사 인프라 오류 → verdict가 아니며 `paused`와 오류를 표시한다. 오류 재시도 정책은 미정이다.
+- Audit 승인이 기록되면 정산이 한 번에 Goal을 `complete`로 옮기고, 그 Goal이 속한 List 항목을 닫아 대기 중인 다음 항목을 활성화하며, 목표에 닿아 감사를 기다리던 Loop(`paused`, `audit`)를 `done`으로 끝낸다. 승인한 Audit의 revision이 Goal의 현재 revision과 다르거나 완료 조건이 없으면 완료하지 않고 사유를 남긴다. `goal complete`는 같은 전이를 직접 부르는 복구용 명령이고, 이미 끝난 Goal에는 다시 쓰지 않는다.
 - 허브·세션은 `goal submit --id <goalId>` 로 완료를 주장한다. 이 명령은 감사 레코드를 만들지 않고 Goal 만 `auditing` 으로 옮기며, 앱이 검증과 감사 세션 시작을 맡는다. `audit start` 로 감사 레코드를 먼저 만드는 옛 경로는 남아 있지만 새 흐름은 `goal submit` 이다.
 - Goal 은 선택적 자동 검증 명령(`goal --verify "<명령>"`)을 가진다. 앱은 감사 세션을 띄우기 전에 그 명령을 대상 워크트리에서 실행하고(제한 600초), 실패하면 감사 모델을 부르지 않고 `rejected`·원인 `impl` 감사 레코드를 남긴다. 검증 출력은 감사 레코드에 남기고 통과해도 감사 증거로 쓴다.
 - 경로 시도 횟수는 항목당 4회까지다. 4회째 구현 시도는 시니어 구현자이고, 5회째부터 다음 경로로 승격한다. 전체 경로 시도(재시도 포함)는 8회를 넘으면 차단(`paused`, 사유 `blocked`)이다. 상한 값은 [[20-decisions/ADR-0017-hub-router]] U3 이며 설정 화면에 노출하지 않는다.
@@ -634,7 +635,7 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 - [x] [보장] Goal은 완료 조건이 하나 이상 있어야 만들어지고, 완료 조건이 바뀌면 revision이 올라가 이전 Audit 승인이 무효가 된다. — 근거: packages/harness/src/cli.ts(goal 생성 시 --check 필수), packages/harness/src/policy/goal-policy.ts(bumpGoalRevision), [[2026-11-25]]
 - [x] [보장] 허브 List 항목에 하위 Goal이 0개면 완료되지 않고 차단으로 표시된다. — 근거: packages/harness/src/policy/audit-gate.test.ts(itemGate), [[2026-11-25]]
 - [x] [보장] 허브 항목의 `childGoalIds`는 배정 완료 시 고정되고, `supersededByGoalId`로 대체된 Goal은 유효 집합에서 빠지며, 완료 후 revision 변경은 완료를 되돌리지 않는다. — 근거: packages/harness/src/policy/audit-gate.test.ts(freezeChildGoals), [[2026-11-25]]
-- [x] [보장] Goal은 Audit 승인으로만 `complete`가 되고, 승인 없는 Goal은 List 다음 항목을 활성화하지 않는다. — 근거: packages/harness/src/policy/goal-policy.ts, packages/harness/src/cli.ts(goal complete), [[2026-11-25]]
+- [x] [보장] Goal은 Audit 승인으로만 `complete`가 되고, 승인 없는 Goal은 List 다음 항목을 활성화하지 않는다. — 근거: packages/harness/src/policy/goal-policy.ts, packages/harness/src/policy/complete.ts, packages/harness/src/policy/settle.ts, [[2026-11-25]]
 - [x] [보장] 자식 Goal이 없는 세션 Goal 완료를 주장하면 세션 Audit이 만들어지고, 그 세션의 Audit 탭에 표시된다. 보드·사이드바에는 독립 Audit 카드가 없고, 계보의 감사 세션은 `Audit` 배지가 붙은 자식 세션으로 표시된다. — 근거: packages/harness/src/policy/audit-gate.test.ts(requiresSessionAudit), src/main/harness/audit-run.ts, [[2026-11-25]]
 - [x] [보장] 자식 Goal이 있는 세션 Goal은 직계 자식 Goal의 Audit이 모두 승인·생략된 뒤 상위 세션 Audit을 시작하고, 자기 작업과 자식 결과를 통합 검사한다. 감사 에이전트가 생략하면 상위 Goal은 complete가 되며 사유가 남는다. — 근거: packages/harness/src/policy/audit-gate.test.ts(부모 감사 게이트), [[2026-11-25]]
 - [x] [보장] 그룹 Audit은 그룹 Goal의 직계 하위 Goal(`parentGoalId`)의 최신 Audit이 모두 승인·생략된 뒤에만 시작할 수 있고, 감사 에이전트가 생략하면 그룹 Goal은 complete가 되며 생략 사유가 남는다. — 근거: packages/harness/src/policy/audit-gate.test.ts(그룹 감사 판정), [[2026-11-25]]
@@ -643,7 +644,7 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 - [x] [보장] Goal이 `auditing`이면 소유 세션의 새 작업이 거부되고, Audit은 시작 시 커밋 해시를 고정한다. — 근거: packages/harness/src/policy/audit-policy.ts(auditWriteRefused·pinCommit), [[2026-11-25]]
 - [x] [보장] Audit 거부 시 Goal이 `active`로 돌아가 실패 조건이 표시되고, 상한이 남은 Loop는 계속된다. — 근거: packages/harness/src/policy/audit-policy.ts(applyAuditVerdict), [[2026-11-25]]
 - [x] [보장] Audit 불가능은 Goal `aborted`, 감사 오류는 Goal `paused`로 표시된다. — 근거: packages/harness/src/policy/audit-policy.ts(applyAuditVerdict), [[2026-11-25]]
-- [x] [보장] 세션 List는 Audit 승인 후 다음 항목을 자동 활성화하고, `aborted`가 나오면 자동 진행을 멈춘다. — 근거: packages/harness/src/policy/list-run.ts, packages/harness/src/policy/list-run.test.ts, `node packages/harness/src/cli.ts goal complete` 관찰(item-1 closed, item-2 activated), [[2026-11-25]]
+- [x] [보장] 세션 List는 Audit 승인 후 다음 항목을 자동 활성화하고, `aborted`가 나오면 자동 진행을 멈춘다. — 근거: packages/harness/src/policy/list-run.ts, packages/harness/src/policy/list-run.test.ts, packages/harness/src/policy/settle.ts(승인 정산이 닫기·활성화를 만든다), [[2026-11-25]]
 - [x] [보장] 허브 List 항목 하나가 여러 하위 Goal로 fan-out되고, 유효 하위 Goal이 모두 승인되어야 다음 항목이 배정된다. 대체되지 않은 `aborted`가 있으면 차단된다. — 근거: packages/harness/src/policy/list-policy.ts(validChildGoals·freezeChildGoals), list-run.test.ts, [[2026-11-25]]
 - [x] [보장] 하위 Goal에 부모 허브 항목 ID가 남고, 허브 Audit 탭에 하위 verdict와 그룹 통합 판정이 표시된다. — 근거: packages/harness/src/policy/audit-policy.ts, src/renderer/src/inspector/AuditTab.tsx(하위 verdict), [[2026-11-25]]
 - [x] [보장] Loop는 측정값·회차·상한·종료 이유를 표시하고, 측정값이 없으면 Audit 승인을 종료 조건으로 쓴다. — 근거: src/renderer/src/inspector/LoopTab.tsx, scripts/scenario-loop.mjs(loops=12 관찰), [[2026-11-25]]

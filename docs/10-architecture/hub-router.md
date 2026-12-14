@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-12
+updated: 2026-12-14
 tags: [hub, router, harness, audit, route, session]
 ---
 
@@ -44,7 +44,8 @@ R2 기준으로 하네스가 제공하는 표면이다. 앱 쪽 실행기는 R3 
 | `create-session --item` | `create-session --group <id> --role <role> [--item <listItemId>] ...` | `--item` 이 있으면 그 항목 최신 경로 roles ∪ {knowledge} 밖의 역할을 거부한다. |
 | `routeOfGoal` / `latestRouteFor` | `(snapshot, goal) → RouteRecord \| null`, `(snapshot, itemId) → RouteRecord \| null` | Goal·항목의 최신 경로를 찾는다. |
 | `nextRoute` | `(previous: RouteRecord \| null, audit: AuditRecord) → RouteDraft \| null` | 거부된 감사의 다음 경로를 계산한다. 승인·불가능·오류는 `null`. |
-| `settleAudit` | `(snapshot, audit, at, ids) → { records, needsKr }` | 감사 정산 레코드를 순서대로 만든다. `needsKr` 면 CLI 가 KR 을 만든 뒤 route 에 `krId` 를 채운다. |
+| `settleAudit` | `(snapshot, audit, at, ids) → { records, needsKr, completion }` | 감사 정산 레코드를 순서대로 만든다. 승인은 `completeApprovedGoal` 로 Goal 완료·List 진행·감사 대기 Loop 종료를 만들고, `completion.reason`·`completion.blocked` 에 결과를 담는다. 거부·불가능·오류는 Goal 전이·보완·경로 규칙 그대로다. |
+| `completeApprovedGoal` | `(snapshot, goal, at) → { ok, ... }` | 승인 Audit 이 있으면 Goal `complete`·다음 List 항목·Loop `done` 레코드를 한 벌로 만든다. `goal complete` 복구 명령과 승인 정산이 같이 쓴다. |
 | `auditSlotFor` / `rolesForPath` | `(path) → 'reviewer' \| 'auditor'`, `(path, pathAttempt) → SessionRole[]` | 경로별 감사 슬롯·역할 표. 규칙은 이 두 함수에만 있다. |
 
 ## 의존 관계
@@ -57,7 +58,8 @@ R2 기준으로 하네스가 제공하는 표면이다. 앱 쪽 실행기는 R3 
 - `src/shared/contract/harness.ts` — `RouteRecord`·`RoutePath`·`RouteRisk`·`FailureCause`, `HarnessSnapshot.routes`, `GoalRecord.verifyCmd`, `AuditRecord.cause`
 - `src/shared/contract/bots.ts` — `SessionRole` 6종, `RoleSlot` 9칸(감사자 포함)
 - `packages/harness/src/policy/route-policy.ts` — 경로·역할·재시도 상수와 `nextRoute`
-- `packages/harness/src/policy/settle.ts` — 감사 정산
+- `packages/harness/src/policy/settle.ts` — 감사 정산(승인은 `completeApprovedGoal` 로 완료까지)
+- `packages/harness/src/policy/complete.ts` — 승인 정산의 Goal 완료·List 진행·Loop 종료 레코드
 - `packages/harness/src/cli.ts` — `route`·`goal submit`·`audit finish --cause`·`create-session --item`
 - `src/main/harness/audit-run.ts` — 검증 → 감사 세션 시작 (R3)
 - `src/main/harness/verify.ts` — 검증 명령 실행 (R3)
