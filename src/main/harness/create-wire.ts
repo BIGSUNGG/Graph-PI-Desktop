@@ -7,7 +7,6 @@ import { randomUUID } from 'node:crypto';
 import { addWikiWriter } from '../../../packages/harness/src/wiki/store.ts';
 import { artifactDirOf } from './artifact-paths.ts';
 import type { HarnessSnapshot } from '../../shared/contract/harness.ts';
-import { wikiGuardPath } from '../ipc.ts';
 import type { OrcaService } from '../orca/index.ts';
 import { launchRoleSession } from '../pi/launch.ts';
 import { dataDir } from '../paths.ts';
@@ -32,6 +31,8 @@ export type CreateWireInput = {
   orca: OrcaService;
   cliPath(): string;
   readSnapshot(groupId: string): Promise<HarnessSnapshot>;
+  /** 가드 확장 경로. 앱은 `wikiGuardPath()`, 앱 밖(시나리오)은 null 을 넘긴다(electron 없이 이 모듈을 불러오기 위해). */
+  guardExtension?: string | null;
 };
 
 /** Orca 에서 이 경로의 저장소 id 를 찾는다. 없으면 등록하고 다시 찾는다. */
@@ -61,7 +62,7 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     },
     createWorktree: (req) => orca.createWorktree(req),
     launch: (req) =>
-      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: input.guardExtension ?? null, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
     isOpen(projectId, groupId) {
       const project = projects.get(projectId);

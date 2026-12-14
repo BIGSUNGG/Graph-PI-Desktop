@@ -6,11 +6,11 @@
 import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { asksMockup, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, newOrcaWorktrees, summarizeLoop } from './scenario-judge.mjs'
+import { asksMockup, featureDone, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, newOrcaWorktrees, summarizeLoop } from './scenario-judge.mjs'
 import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
-import { hubTimeoutMs, runHubLoop } from './scenario-project.mjs'
+import { hubTimeoutMs, missingRoleTags, runHubLoop } from './scenario-project.mjs'
 import { worktreeRows } from './scenario-orca.mjs'
-import { closeTerminals } from './scenario-roles.mjs'
+import { closeTerminals, pendingForDelivery } from './scenario-roles.mjs'
 
 let checked = 0
 const failures = []
@@ -52,8 +52,10 @@ expect('loop(g) 그룹 세션 5개', rowsOf(judgeLoop(loopResult(b, 6, 5))), [fa
 expect('loop(h) 실패 사유가 있으면 모두 FAIL', rowsOf(judgeLoop({ ...loopResult(b), failure: '펌프가 끝나지 않았습니다' })), [false, false])
 expect('loop(f) 하위 Goal 5개·Loop 6개', rowsOf(judgeLoop(loopResult([...b.filter((record) => record.id !== 'g6'), goal('g6', null)]))), [true, false])
 
-// ── 판정: Feature (수용기준 문장 그대로: 58 첫 답 직전 / 59 워크트리 2·역할 세션·프론트 목업 질문 / 60 역할 세션 사이 message)
+// ── 판정: Feature (수용기준 문장 그대로: 58 첫 답 직전 / 59 워크트리 2·역할 세션·프론트 목업 질문 / 60 허브가 쓴 message 가 두 세션에 전달)
 const say = (from, to, writer = from, status = 'delivered') => ({ type: 'message', id: `m-${from}-${to}-${writer}-${status}`, fromSessionId: from, toSessionId: to, writer, status })
+// 행 60 의 근거는 허브가 쓴 메시지다(writer·from 이 허브). 세션은 받는 쪽에만 있으면 된다.
+const hubSay = (to, status = 'delivered') => say('hub', to, 'hub', status)
 const repos = [
   { tag: 'backend', name: 'r-backend', dir: 'C:/x/r-backend' },
   { tag: 'frontend', name: 'r-frontend', dir: 'C:/x/r-frontend' },
@@ -64,9 +66,9 @@ const featureResult = (patch = {}) => ({
   repos,
   group: { hubSessionId: 'hub', worktreeIds: ['w1', 'w2'], worktreePaths: { w1: 'C:/ws/r-backend/wt-backend', w2: 'C:\\ws\\r-frontend\\wt-frontend' } },
   beforeFirstAnswer: { questions: 1, pendingQuestions: 1, createSessionCommands: 0, worktrees: 0 },
-  answers: [{ id: 'q1', sessionId: null, source: 'in-run' }],
+  answers: [{ id: 'q1', sessionId: 'hub', source: 'in-run' }],
   roleLaunches: [launch('sb', 'backend'), launch('sf', 'frontend')],
-  records: [{ type: 'question', id: 'q1', status: 'answered', writer: 'hub' }, mockQuestion(), say('sf', 'sb')],
+  records: [{ type: 'question', id: 'q1', status: 'answered', writer: 'hub' }, mockQuestion(), hubSay('sf'), hubSay('sb')],
   failure: null,
   ...patch,
 })
@@ -91,9 +93,9 @@ expect(
 )
 expect('feature 59 프론트 역할 세션 실행 기록 없음', featureRows(featureResult({ roleLaunches: [launch('sb', 'backend')] })), [true, false, false])
 expect('feature 59 백엔드 역할 세션 실행 기록 없음', featureRows(featureResult({ roleLaunches: [launch('sf', 'frontend')] })), [true, false, false])
-expect('feature 59 목업 질문 없음', featureRows(withRecords(say('sf', 'sb'))), [true, false, true])
-expect('feature 59 목업 질문이 백엔드 세션 것', featureRows(withRecords(mockQuestion({ sessionId: 'sb' }), say('sf', 'sb'))), [true, false, true])
-expect('feature 59 목업 질문을 프론트 세션이 직접 씀', featureRows(withRecords(mockQuestion({ sessionId: undefined, writer: 'sf' }), say('sf', 'sb'))), [true, true, true])
+expect('feature 59 목업 질문 없음', featureRows(withRecords(hubSay('sf'), hubSay('sb'))), [true, false, true])
+expect('feature 59 목업 질문이 백엔드 세션 것', featureRows(withRecords(mockQuestion({ sessionId: 'sb' }), hubSay('sf'), hubSay('sb'))), [true, false, true])
+expect('feature 59 목업 질문을 프론트 세션이 직접 씀', featureRows(withRecords(mockQuestion({ sessionId: undefined, writer: 'sf' }), hubSay('sf'), hubSay('sb'))), [true, true, true])
 expect('feature 59 답변 기록 없음', featureRows(featureResult({ answers: [] })), [true, false, true])
 // 목업 질문은 질문 항목(header·question)에서만 찾는다. 답·옵션 같은 다른 필드의 '목업' 글자는 인정하지 않는다.
 expect('asksMockup header', asksMockup({ questions: [{ header: '목업 확인', question: 'x' }] }), true)
@@ -103,21 +105,49 @@ expect('asksMockup 답에만', asksMockup({ questions: [{ header: 'a', question:
 expect('asksMockup 질문 항목 없음', asksMockup({ type: 'question' }), false)
 expect(
   'feature 59 목업 글자가 옵션에만 있는 질문',
-  featureRows(withRecords(mockQuestion({ questions: [{ header: '확인', question: '진행할까요?', options: [{ label: '목업' }] }] }), say('sf', 'sb'))),
+  featureRows(
+    withRecords(
+      mockQuestion({ questions: [{ header: '확인', question: '진행할까요?', options: [{ label: '목업' }] }] }),
+      hubSay('sf'),
+      hubSay('sb'),
+    ),
+  ),
   [true, false, true],
 )
-expect('feature 59 목업 글자가 답에만 있는 질문', featureRows(withRecords(mockQuestion({ questions: [{ header: '확인' }], answer: '목업 진행' }), say('sf', 'sb'))), [true, false, true])
-// 행 60: 한 역할 세션 → 다른 역할 세션 message (writer·from 이 보낸 세션)
-expect('feature 60 백엔드→프론트도 인정', featureRows(withRecords(mockQuestion(), say('sb', 'sf'))), [true, true, true])
-expect('feature 60 허브→세션 메시지만(이전 완화 판정)', featureRows(withRecords(mockQuestion(), say('hub', 'sb'), say('hub', 'sf'))), [true, true, false])
-expect('feature 60 자기 자신에게', featureRows(withRecords(mockQuestion(), say('sf', 'sf'))), [true, true, false])
-expect('feature 60 역할 세션→사용자', featureRows(withRecords(mockQuestion(), say('sf', '사용자'))), [true, true, false])
-expect('feature 60 허브가 대신 적은 메시지(writer 다름)', featureRows(withRecords(mockQuestion(), say('sf', 'sb', 'hub'))), [true, true, false])
+expect(
+  'feature 59 목업 글자가 답에만 있는 질문',
+  featureRows(withRecords(mockQuestion({ questions: [{ header: '확인' }], answer: '목업 진행' }), hubSay('sf'), hubSay('sb'))),
+  [true, false, true],
+)
+// 행 60: 허브가 쓴 message(fromSessionId·writer 가 허브)가 프론트엔드와 백엔드에 각각 delivered 로 1건 이상.
+expect('feature 60 허브→두 세션 모두', featureRows(withRecords(mockQuestion(), hubSay('sf'), hubSay('sb'))), [true, true, true])
+expect('feature 60 허브→프론트만', featureRows(withRecords(mockQuestion(), hubSay('sf'))), [true, true, false])
+expect('feature 60 허브→백엔드만', featureRows(withRecords(mockQuestion(), hubSay('sb'))), [true, true, false])
+expect('feature 60 세션 사이 메시지만(예전 완화 판정)', featureRows(withRecords(mockQuestion(), say('sf', 'sb'), say('sb', 'sf'))), [true, true, false])
+expect('feature 60 허브가 대신 적은 메시지(writer 다름)', featureRows(withRecords(mockQuestion(), say('hub', 'sf', 'sf'), say('hub', 'sb', 'sf'))), [true, true, false])
+expect('feature 60 허브가 자기 자신에게', featureRows(withRecords(mockQuestion(), say('hub', 'hub', 'hub'), hubSay('sb'))), [true, true, false])
+expect('feature 60 허브→사용자', featureRows(withRecords(mockQuestion(), say('hub', '사용자', 'hub'), hubSay('sb'))), [true, true, false])
 expect('feature 60 메시지 없음', featureRows(withRecords(mockQuestion())), [true, true, false])
-// 전달됐는지(status): 보낸 message 중 1건이라도 delivered 여야 한다. failed·pending 만 있으면 중계가 일어나지 않았다.
-expect('feature 60 failed 만', featureRows(withRecords(mockQuestion(), say('sf', 'sb', 'sf', 'failed'))), [true, true, false])
-expect('feature 60 pending 만', featureRows(withRecords(mockQuestion(), say('sf', 'sb', 'sf', 'pending'))), [true, true, false])
-expect('feature 60 pending 과 delivered', featureRows(withRecords(mockQuestion(), say('sb', 'sf', 'sb', 'pending'), say('sf', 'sb'))), [true, true, true])
+// 전달됐는지(status): 허브가 쓴 message 가 delivered 여야 한다. failed·pending 만 있으면 전달이 일어나지 않았다.
+expect('feature 60 failed 만', featureRows(withRecords(mockQuestion(), hubSay('sf', 'failed'), hubSay('sb', 'failed'))), [true, true, false])
+expect('feature 60 pending 만', featureRows(withRecords(mockQuestion(), hubSay('sf', 'pending'), hubSay('sb', 'pending'))), [true, true, false])
+expect('feature 60 한쪽 pending', featureRows(withRecords(mockQuestion(), hubSay('sf'), hubSay('sb', 'pending'))), [true, true, false])
+expect('feature 60 pending 과 delivered', featureRows(withRecords(mockQuestion(), hubSay('sf', 'pending'), hubSay('sb'))), [true, true, false])
+expect('feature 60 같은 메시지가 전달로 바뀜', featureRows(withRecords(mockQuestion(), hubSay('sf', 'pending'), hubSay('sf', 'delivered'), hubSay('sb'))), [true, true, true])
+// ── 터미널 허브의 멈춤 조건(`isDone`): 행 59·60 이 기록만으로 충족됐는가
+const sessionCommand = (sessionId, worktreeId) => ({ type: 'command', id: `c-${sessionId}`, action: 'create-session', status: 'done', result: `session=${sessionId} name=${sessionId} worktree=${worktreeId}` })
+const doneRecords = (...extra) => [sessionCommand('sb', 'w1'), sessionCommand('sf', 'w2'), mockQuestion(), hubSay('sf'), hubSay('sb'), ...extra]
+const doneGroup = featureResult().group
+expect('featureDone 정상', featureDone(doneRecords(), doneGroup, repos), true)
+expect('featureDone 허브가 한쪽에만 전달', featureDone([sessionCommand('sb', 'w1'), sessionCommand('sf', 'w2'), mockQuestion(), hubSay('sf')], doneGroup, repos), false)
+expect(
+  'featureDone 허브가 역할 세션이 아닌 두 곳에 전달',
+  featureDone([sessionCommand('sb', 'w1'), sessionCommand('sf', 'w2'), mockQuestion(), hubSay('sb'), hubSay('다른 세션')], doneGroup, repos),
+  false,
+)
+expect('featureDone 프론트 목업 질문 없음', featureDone([sessionCommand('sb', 'w1'), sessionCommand('sf', 'w2'), say('sf', 'sb'), hubSay('sf'), hubSay('sb')], doneGroup, repos), false)
+expect('featureDone 답한 질문 없음', featureDone([sessionCommand('sb', 'w1'), sessionCommand('sf', 'w2'), mockQuestion({ status: 'pending' }), hubSay('sf'), hubSay('sb')], doneGroup, repos), false)
+expect('featureDone 워크트리 둘 다 백엔드', featureDone(doneRecords(), { ...doneGroup, worktreePaths: { w1: 'C:/ws/r-backend/a', w2: 'C:/ws/r-backend/b' } }, repos), false)
 // 정리 실패: 역할 세션 터미널을 닫지 못했으면 모든 행이 FAIL
 expect('feature 터미널 정리 실패', featureRows(featureResult({ cleanup: { closed: 1, failed: 1 } })), [false, false, false])
 expect('feature 터미널 정리 성공', featureRows(featureResult({ cleanup: { closed: 2, failed: 0 } })), [true, true, true])
@@ -235,6 +265,18 @@ expect('터미널 정리: 터미널이 없음', (await closeWith({})).counts, { 
 // ── 판정: Loop 의 정리 실패
 expect('loop 터미널 정리 실패', rowsOf(judgeLoop({ ...loopResult(b), cleanup: { closed: 1, failed: 1 } })), [false, false])
 
+// ── 터미널 허브: 허브 앞으로 온 대기 메시지를 허브 터미널로 보내야 세션 보고가 허브에 닿는다(앱과 같은 `deliverBatch` 경로)
+const msg = (to, status = 'pending') => ({ id: `m-${to}-${status}`, toSessionId: to, status })
+expect('메시지 전달: pi -p 허브에는 허브 앞 메시지를 보내지 않는다', pendingForDelivery([msg('hub'), msg('sb')], 'hub', false).map((item) => item.toSessionId), ['sb'])
+expect('메시지 전달: 터미널 허브에는 허브 앞 메시지도 보낸다', pendingForDelivery([msg('hub'), msg('sb')], 'hub', true).map((item) => item.toSessionId), ['hub', 'sb'])
+expect('메시지 전달: 이미 전달된 것은 다시 보내지 않는다', pendingForDelivery([msg('hub', 'delivered')], 'hub', true), [])
+expect('메시지 전달: 허브가 아닌 세션은 모드와 무관하게 보낸다', pendingForDelivery([msg('sb')], 'hub', false).length, 1)
+
+// ── 행 60 입력 조건: 두 역할 세션이 다 뜨기 전에는 허브에 입력을 넣지 않는다(없는 세션에 보고를 시켜도 기록이 안 남는다)
+expect('행 60 입력: 프론트엔드 세션만 있음', missingRoleTags([{ repo: 'frontend' }], ['backend', 'frontend']), ['backend'])
+expect('행 60 입력: 두 세션 다 있음', missingRoleTags([{ repo: 'backend' }, { repo: 'frontend' }], ['backend', 'frontend']), [])
+expect('행 60 입력: 세션 없음', missingRoleTags([], ['backend', 'frontend']), ['backend', 'frontend'])
+expect('행 60 입력: 저장소 태그가 없는 시나리오는 기다리지 않음', missingRoleTags([], ['']), [])
 // ── 2) 가짜 pi 로 시나리오 끝까지(실제 Orca)
 const LIVE = [
   // 허브는 역할 세션(가짜 pi 자식 프로세스)과 세션 사이 메시지·실행 중 답변까지 본다. 허브가 도는 동안 답했다는 것은 답변 출처가 in-run 이라는 뜻이다.

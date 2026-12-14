@@ -43,6 +43,12 @@ export async function closeTerminals(ids, close, log) {
 }
 
 const FAKE_PI = join(process.cwd(), 'scripts/fake-pi.mjs')
+/**
+ * 이번 틱에 전달할 대기 메시지. 허브가 터미널에서 도는 모드(`hubInTerminal`)면 허브가 받는 메시지도 넘긴다 —
+ * 그 허브는 살아 있는 터미널이 있어 앱과 같은 경로로 받는다. `pi -p` 허브는 터미널이 없어 건너뛴다(재개하면 허브가 둘이 된다).
+ */
+export const pendingForDelivery = (messages, hubSessionId, hubInTerminal) =>
+  messages.filter((message) => message.status === 'pending' && (hubInTerminal || message.toSessionId !== hubSessionId))
 const oneLine = (text) => String(text).split('\n').join(' ').slice(0, 300)
 const rootsOf = (group) => {
   const worktrees = group.worktreeIds.map((id) => group.worktreePaths[id] ?? '').filter((path) => path !== '')
@@ -60,10 +66,10 @@ const killTree = async (pid) => {
 
 /**
  * 역할 세션 실행기. `launch` 는 `exec.launch` 의 역할 세션 자리(허브·봇이 아닌 것)에 넣고, `deliverPending` 은 펌프가 틱마다 부른다.
- * @param {{ mode: 'real' | 'fake', orca: any, pi: any, projects: any, groups: any, settings: any, sessionsDir: string, cliPath: string, log: (line: string) => void }} ctx
+ * @param {{ mode: 'real' | 'fake', hubInTerminal?: boolean, orca: any, pi: any, projects: any, groups: any, settings: any, sessionsDir: string, cliPath: string, log: (line: string) => void }} ctx
  */
 export async function createRoleRunner(ctx) {
-  const { mode, orca, pi, projects, groups, settings, sessionsDir, cliPath, log } = ctx
+  const { mode, hubInTerminal = false, orca, pi, projects, groups, settings, sessionsDir, cliPath, log } = ctx
   const { launchRoleSession } = await import('../src/main/pi/launch.ts')
   const { createRoleResumer } = await import('../src/main/bots/resume.ts')
   const { deliverBatch } = await import('../src/main/pi/deliver.ts')
@@ -117,7 +123,8 @@ export async function createRoleRunner(ctx) {
   }
 
   const launch = async (req) => {
-    const result = await launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, createTerminal }, req)
+    // 가드 확장은 넣지 않는다: 시나리오는 앱이 아니고, `undefined` 를 넘기면 인자 검사에서 터진다(`string | null`).
+    const result = await launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: null, createTerminal }, req)
     if (result.ok) {
       launched.push({ role: req.role, sessionId: result.result.sessionId, cwd: req.cwd, terminalId: result.result.terminalId, title: req.title, resume: req.resume !== undefined })
     }
@@ -163,15 +170,15 @@ export async function createRoleRunner(ctx) {
   }
 
   /**
-   * 앱 `deliverMessages` 와 같은 `deliverBatch`(src/main/pi/deliver.ts)로 대기 메시지를 전달한다. 허브가 받는 메시지는 건너뛴다 —
-   * 시나리오의 허브는 `pi -p` 로 도는 프로세스라 터미널이 없고, 재개하면 허브가 두 개가 된다(대기로 남는다).
+   * 앱 `deliverMessages` 와 같은 `deliverBatch`(src/main/pi/deliver.ts)로 대기 메시지를 전달한다. 허브가 받는 메시지는
+   * `pi -p` 허브(터미널 없음)에만 건너뛴다 — 재개하면 허브가 두 개가 된다. 터미널 허브는 받는다.
    * 돌려주는 값: 이번 틱에 상태를 바꾼 메시지 수.
    */
   const deliverPending = async (groupId) => {
     const group = groups.get(groupId)
     if (group === null || group.projectId === null) return 0
     const snapshot = await readSnapshot(groupId)
-    const pending = snapshot.messages.filter((message) => message.status === 'pending' && message.toSessionId !== group.hubSessionId)
+    const pending = pendingForDelivery(snapshot.messages, group.hubSessionId, hubInTerminal)
     if (pending.length === 0) return 0
     await deliverBatch({
       groupId,
@@ -192,11 +199,17 @@ export async function createRoleRunner(ctx) {
   }
 
   /** 답이 기록된 질문이 역할 세션 것이면 앱처럼 그 세션에 답변 재개 문장을 보낸다(`resumeAfterAnswer`). 허브 질문은 보내지 않는다(`-p` 가 직접 읽는다). */
-  const tellAnswer = async (groupId, record) => {
+  /**
+   * 질문 답을 받는 세션에 보낸다. `remaining` 은 그 세션에 아직 답을 기다리는 질문 수다 — 앱(`ipc.ts` answerQuestion)이 같은 값을 `resumePrompt` 에 넣는다(AX-11).
+   * `pi -p` 허브는 스스로 기록을 읽으므로 보내지 않는다. 터미널에서 도는 허브(`hubInTerminal`)는 살아 있는 터미널이 있어 그 터미널로 보낸다.
+   */
+  const tellAnswer = async (groupId, record, remaining = 0) => {
     const group = groups.get(groupId)
-    const terminalId = group?.sessionTerminals?.[record.sessionId]
-    if (group === null || terminalId === undefined || record.sessionId === group.hubSessionId) return
-    const sent = await sendPrompt(terminalId, resumePrompt(record))
+    if (group === null) return
+    if (record.sessionId === group.hubSessionId && !hubInTerminal) return
+    const terminalId = terminalOf(groupId, record.sessionId)
+    if (terminalId === null) return
+    const sent = await sendPrompt(terminalId, resumePrompt(record, remaining))
     if (!sent.ok) log(`답변을 세션 ${record.sessionId} 에 못 보냈습니다: ${sent.error}`)
   }
 

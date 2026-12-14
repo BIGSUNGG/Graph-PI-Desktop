@@ -105,6 +105,48 @@ export function roleMessages(records, sessionIds) {
   )
 }
 
+/**
+ * 허브가 보낸 message 레코드: 보낸 세션(from)과 기록한 쪽(writer)이 허브이고, 받는 세션이 `sessionIds` 안에 있다.
+ * 허브가 대신 적은 것(writer≠from)과 사용자·봇이 받는 것은 세지 않는다. 같은 id 의 상태 전이는 마지막 레코드만 센다.
+ */
+export function hubMessages(records, hubSessionId, sessionIds) {
+  const ids = new Set(sessionIds)
+  return latestById(records, 'message').filter(
+    (record) => record.fromSessionId === hubSessionId && record.writer === hubSessionId && ids.has(record.toSessionId) && record.toSessionId !== hubSessionId,
+  )
+}
+
+/**
+ * 터미널 허브를 멈출 조건: 행 59·60 이 기록만으로 충족됐는가(설계 `isDone`).
+ * 실행 중 수집값(`roleLaunches`·`answers`)이 없으므로 create-session 결과의 워크트리 id 로 역할 세션을 저장소에 가르고,
+ * 답은 질문 레코드의 `status` 로 센다. 워크트리·세션·프론트 목업 질문·답과 허브가 두 세션에 전달한 message 가 모두 있어야 참이다.
+ */
+export function featureDone(records, group, repos = []) {
+  const created = latestById(records, 'command').filter((record) => sessionIdOf(record) !== null)
+  const repoOfSession = (command) => repoTagOfPath(group.worktreePaths?.[/worktree=(\S+)/u.exec(command.result ?? '')?.[1] ?? ''], repos)
+  const sessionsOf = (tag) => created.filter((command) => repoOfSession(command) === tag).map(sessionIdOf)
+  const backendSessions = sessionsOf('backend')
+  const frontendSessions = sessionsOf('frontend')
+  const worktreeTags = (group.worktreeIds ?? []).map((id) => repoTagOfPath(group.worktreePaths?.[id], repos))
+  const questions = latestById(records, 'question')
+  const mockQuestion = questions.some(
+    (record) => (frontendSessions.includes(record.sessionId) || frontendSessions.includes(record.writer)) && asksMockup(record),
+  )
+  const hubSessionId = typeof group.hubSessionId === 'string' ? group.hubSessionId : null
+  const fromHub = hubSessionId === null ? [] : hubMessages(records, hubSessionId, [...backendSessions, ...frontendSessions])
+  const deliveredTo = (sessions) => fromHub.some((record) => record.status === 'delivered' && sessions.includes(record.toSessionId))
+  return (
+    worktreeTags.includes('backend') &&
+    worktreeTags.includes('frontend') &&
+    backendSessions.length >= 1 &&
+    frontendSessions.length >= 1 &&
+    mockQuestion &&
+    questions.some((record) => record.status === 'answered') &&
+    deliveredTo(frontendSessions) &&
+    deliveredTo(backendSessions)
+  )
+}
+
 /** 질문 레코드의 질문 항목(`questions[].header`·`questions[].question`)에 '목업' 이 있다. 레코드의 다른 필드(답·옵션 등)는 보지 않는다. */
 export function asksMockup(record) {
   return (Array.isArray(record.questions) ? record.questions : []).some(
@@ -117,8 +159,9 @@ export function asksMockup(record) {
  * 행 58: 첫 답을 기록하기 직전 질문 레코드가 있고, 그 시점에 create-session 명령이 0건이고 그룹 워크트리가 0개다.
  * 행 59: 답이 기록된 뒤 백엔드·프론트엔드 저장소에 워크트리가 각각 1개 이상(합 2개 이상)이고, 두 저장소에 역할 세션이 실제로 실행됐고(실행 기록),
  *        프론트엔드 세션이 남긴 목업 question 레코드(질문 항목의 header·question 에 '목업')가 있다(앱 표시 경로는 question 레코드).
- * 행 60: 한 역할 세션이 다른 역할 세션에게 보낸 message 레코드가 있고 그 중 1건 이상이 전달됐다(`status === 'delivered'`).
- *        writer·from 이 보낸 세션, to 가 다른 세션이다. failed·pending 만 있으면 FAIL 이다(중계가 일어나지 않았다).
+ * 행 60: 허브가 보낸 message 레코드가 프론트엔드 세션과 백엔드 세션에 각각 1건 이상 전달됐다(`status === 'delivered'`).
+ *        보낸 세션(from)·기록한 쪽(writer)이 허브이고 받는 세션이 그 저장소의 역할 세션이다. 한쪽에만 갔거나 failed·pending 만 있으면 FAIL 이다.
+ *        역할 세션끼리 오간 message(`roleMessages`)는 참고 값으로만 센다.
  *        양쪽 채팅의 에이전트 라벨은 렌더러 단위 테스트(`src/renderer/src/chat/live.test.ts`)가 증거다(이 판정은 레코드만 본다).
  */
 export function judgeFeature(result) {
@@ -135,6 +178,9 @@ export function judgeFeature(result) {
     (record) => record.type === 'question' && (frontendSessions.includes(record.sessionId) || frontendSessions.includes(record.writer)) && asksMockup(record),
   )
   const between = roleMessages(result.records, [...backendSessions, ...frontendSessions])
+  const hubSessionId = typeof group.hubSessionId === 'string' ? group.hubSessionId : null
+  const fromHub = hubSessionId === null ? [] : hubMessages(result.records, hubSessionId, [...backendSessions, ...frontendSessions])
+  const hubTo = (sessions) => fromHub.filter((record) => record.status === 'delivered' && sessions.includes(record.toSessionId)).length
   const answered = (result.answers ?? []).length
   const ok = clean(result)
   return {
@@ -150,10 +196,13 @@ export function judgeFeature(result) {
     mockQuestion,
     roleMessages: between.length,
     roleMessagesDelivered: between.filter((record) => record.status === 'delivered').length,
+    hubMessages: fromHub.length,
+    hubToFrontend: hubTo(frontendSessions),
+    hubToBackend: hubTo(backendSessions),
     row58: ok && before !== null && before.questions >= 1 && before.createSessionCommands === 0 && before.worktrees === 0,
     row59:
       ok && answered >= 1 && backendWorktrees >= 1 && frontendWorktrees >= 1 && backendSessions.length >= 1 && frontendSessions.length >= 1 && mockQuestion,
-    row60: ok && between.some((record) => record.status === 'delivered'),
+    row60: ok && hubTo(frontendSessions) >= 1 && hubTo(backendSessions) >= 1,
   }
 }
 

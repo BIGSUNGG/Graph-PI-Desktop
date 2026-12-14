@@ -1,5 +1,5 @@
 // scenario-hub·loop·manual 이 함께 쓰는 "프로젝트 → 그룹 → 허브" 시나리오 도우미. 실행 파일이 아니다(`scenario-*.mjs` 가 부른다).
-// 실제 앱과 같은 길로 프로젝트·그룹을 만들고, 허브만 실제 모델(`pi -p`)로 돌리고, 허브가 남긴 명령은 앱 실행기(`runCommands`)가 처리한다.
+// 실제 앱과 같은 길로 프로젝트·그룹을 만들고, 허브는 실제 모델로 돌린다(`pi -p`, 또는 `hubSessions: 'real'` 이면 역할 세션처럼 터미널에서). 허브가 남긴 명령은 앱 실행기(`runCommands`)가 처리한다.
 // 미니 펌프(결정 I-6)는 허브가 도는 동안 3초마다 명령 처리·대기 질문 답변(첫 선택지, 본 뒤 5초 지나서)·세션 사이 메시지 전달을 한다.
 // 기본은 세션(planner·implementer·reviewer)을 돌리지 않는다: `create-session` 은 실제 Orca 워크트리를 만들지만 세션 시작은 인자만 기록한다.
 // `roleSessions: 'real'`(scenario-hub 만)이면 역할 세션도 실제로 띄운다(`scripts/scenario-roles.mjs`). 역할 모델은 앱 설정의 역할 모델 경로로 넘긴다.
@@ -174,6 +174,12 @@ const runPi = ({ args, dir, text, timeoutMs }) =>
   })
 
 /**
+ * 아직 뜨지 않은 역할 세션의 저장소 태그. 행 60 입력은 두 역할 세션이 모두 있어야 의미가 있으므로 그 게이트가 된다.
+ * `launches` 는 `roleLaunches()` 모양([{ repo }] — `repo` 는 저장소 tag 또는 null).
+ */
+export const missingRoleTags = (launches, tags) => tags.filter((tag) => tag !== '').filter((tag) => !launches.some((entry) => entry.repo === tag))
+
+/**
  * 프로젝트 하나·그룹 하나를 만들고 허브를 돌린다.
  *
  * opts:
@@ -187,18 +193,24 @@ const runPi = ({ args, dir, text, timeoutMs }) =>
  *   nudgeText     허브가 정상 종료했는데 `isDone` 이 아직 거짓이고 이어 갈 질문·메시지도 없을 때 한 번씩 더 보낼 메시지(없으면 거기서 끝)
  *   answerQuestions  false 면 질문에 답하지 않고 끝낸다(Manual). true 면 허브가 도는 동안에도 대기 질문에 답한다(`answerDelayMs` 뒤, 기본 5초)
  *   maxContinuations 이어 실행 최대 횟수(기본 6). 허브가 끝난 뒤에도 남은 질문에 답하고 이어 실행하는 것은 대비책이다
- *   isDone(records)  참이면 이어 실행을 멈춘다(기록 줄 배열을 받는다)
+ *   isDone(records, group)  참이면 이어 실행을 멈춘다(기록 줄 배열과 그룹 상태를 받는다). 터미널 허브는 프로세스가 끝나지 않으므로 이것이 멈출 조건이다
  *   repoFiles     임시 저장소(하나)에 둘 파일 { 경로: 내용 }
  *   repos         저장소를 여럿 둘 때 [{ tag, files }]. tag 는 폴더 이름 접미사(`-backend`)이며 판정이 저장소를 가르는 데 쓴다. 있으면 `repoFiles` 는 무시한다
  *   roleSessions  'real' 이면 역할 세션도 실제로 띄운다(Orca 터미널 + pi, `SCENARIO_ROLES=fake` 면 가짜 pi). 허브·봇은 늘 `pi -p`/기록만이다
+ *   hubSessions   'real' 이면 허브도 역할 세션처럼 실제 터미널에서 돈다(앱과 같은 길). 이때 허브는 `pi -p` 로 돌지 않고 터미널에 살아 있으므로,
+ *                 기다림은 `isDone` 또는 전체 마감으로 끝나고 그 이유를 `hubEnd` 에 남긴다. `roleSessions` 도 함께 켜진 것으로 본다
  *   totalLimitMs  전체 시간 상한(기본 60분). 준비(Orca 새로고침·프로젝트·그룹 만들기)·허브 실행·펌프·답변·전달·afterHub 의 모든 기다림이 이 마감 안에서만 기다린다(`guarded`·`step`)
  *   runLimitMs    허브 실행 한 번의 상한(기본 25분). 전체 상한보다 길 수 없다
- *   afterHub(ctx) 허브 실행 루프가 끝난 뒤 한 번 부르는 훅(역할 세션 사이 메시지를 일으킬 때 쓴다). ctx 는 `afterHubContext` 참고.
- *                 마지막 허브 실행이 시간초과이거나 종료 코드가 0 이 아니면 부르지 않는다(끝나지 않은 허브 뒤에 메시지를 기다려 봐야 시간만 쓴다)
+ *   afterHub(ctx) 역할 세션이 모두 뜬 뒤 한 번 부르는 훅(역할 세션 사이 메시지를 일으킬 때 쓴다). ctx 는 `afterHubContext` 참고.
+ *                 `pi -p` 허브면 허브 실행 루프가 끝난 뒤 부르고, 마지막 허브 실행이 시간초과이거나 종료 코드가 0 이 아니면 부르지 않는다
+ *                 (끝나지 않은 허브 뒤에 메시지를 기다려 봐야 시간만 쓴다). 터미널 허브(`hubSessions: 'real'`)면 두 역할 세션이 모두 뜬 뒤에 부른다 —
+ *                 그 허브는 끝나지 않으므로 주입 시점을 세션 수로 잡는다(행 60 입력은 그 뒤에만 보낸다)
  *
  * 돌려주는 값: { label, root, dataDir, repoDir, repos, firstPrompt, project, group, records, commands, processed, launches, roleMode, roleLaunches,
- *               beforeFirstAnswer, answers, hub, turns, timedOut, failure, cleanup, orcaWorktrees, tail }
+ *               beforeFirstAnswer, answers, hub, turns, hubEnd, timedOut, failure, cleanup, orcaWorktrees, tail }
  *   turns[]  허브 실행마다 { n, kind, exit, timedOut, tail, questions, pendingQuestions, createSessionCommands, worktrees, answered } — 그 실행이 끝난 시점의 값(answered 는 그 실행 중·직후에 답한 수)
+ *            터미널 허브(`hubSessions: 'real'`)는 `pi -p` 실행이 없어 비어 있다
+ *   hubEnd  터미널 허브를 멈춘 이유: 'done'(isDone 충족)·'timeout'(전체 마감)·'failure'(실패 사유). `pi -p` 허브면 null
  *   beforeFirstAnswer  첫 답을 기록하기 직전 { questions, pendingQuestions, createSessionCommands, worktrees }. 답한 적이 없으면 null
  *   failure  펌프가 전체 시간 안에 못 끝났거나 가짜 역할 세션이 실패했을 때의 사유. 없으면 null — 시나리오는 이것이 null 이어야 PASS 다
  *   cleanup  역할 세션 터미널 정리 결과 { closed, gone, failed }(finally 에서 채운다). failed 가 0 이 아니면 시나리오는 FAIL 이다.
@@ -259,7 +271,7 @@ export async function runProjectScenario(opts) {
   const { createExecDeps } = await import('../src/main/harness/create-wire.ts')
   const { readSnapshot, appendAnswer } = await import('../src/main/harness/bridge.ts')
   const { answeredQuestion } = await import('../src/main/harness/question-records.ts')
-  const { launchRoleSession } = await import('../src/main/pi/launch.ts')
+  const { launchDirOf, launchRoleSession } = await import('../src/main/pi/launch.ts')
   const { createPiService } = await import('../src/main/pi/index.ts')
   const { createOrcaService } = await import('../src/main/orca/index.ts')
   const { createGroupStore } = await import('../src/main/state/groups.ts')
@@ -286,6 +298,7 @@ export async function runProjectScenario(opts) {
       {
         dataDir: dataDir(),
         roleModels: settings.get().roleModels,
+        guardExtension: null,
         createTerminal: async (terminal) => {
           launches.push({ role: req.role, sessionId: req.sessionId, cwd: terminal.cwd, command: terminal.command })
           return { ok: true, result: { terminalId: `stub-${req.role}-${launches.length}` } }
@@ -294,11 +307,18 @@ export async function runProjectScenario(opts) {
       req,
     )
   const wireInput = { projects, groups, settings, orca, cliPath: () => cliPath }
-  // 역할 세션 실행기: scenario-hub 만 켠다. 허브·봇은 늘 기록만 한다(허브는 `pi -p` 로 따로 돈다).
-  const roleMode = opts.roleSessions === 'real' && process.env['SCENARIO_ROLES'] !== 'fake' ? 'real' : 'stub'
+  // 역할 세션 실행기: `roleSessions: 'real'`(그리고 허브를 터미널로 띄우는 `hubSessions: 'real'`)만 켠다. 그 밖의 세션은 늘 기록만 한다.
+  // `SCENARIO_ROLES=fake` 면 터미널 자리에 가짜 pi 를 띄운다(Orca 없이 기계만 검증하는 `check:scenario-project --live`).
+  const wantsReal = opts.roleSessions === 'real' || opts.hubSessions === 'real'
+  let roleMode = wantsReal ? 'real' : 'stub'
+  if (roleMode === 'real' && process.env['SCENARIO_ROLES'] === 'fake') roleMode = 'fake'
+  // 허브도 역할 세션처럼 터미널에서 돈다(앱과 같은 길). `pi -p` 로 도는 기본 모드에서는 허브를 기록만 한다.
+  const hubInTerminal = opts.hubSessions === 'real'
   const roles =
-    roleMode === 'stub' ? null : await createRoleRunner({ mode: roleMode, orca, pi, projects, groups, settings, sessionsDir, cliPath, log: (line) => log(`${label} ${line}`) })
-  const launchOne = (req) => (roles !== null && req.role !== 'hub' && req.role !== 'bot' ? roles.launch(req) : recordedLaunch(req))
+    roleMode === 'stub'
+      ? null
+      : await createRoleRunner({ mode: roleMode, hubInTerminal, orca, pi, projects, groups, settings, sessionsDir, cliPath, log: (line) => log(`${label} ${line}`) })
+  const launchOne = (req) => (roles !== null && (hubInTerminal || (req.role !== 'hub' && req.role !== 'bot')) ? roles.launch(req) : recordedLaunch(req))
   const exec = { ...createExecDeps(wireInput), launch: launchOne }
   const createCommands = {
     project: (projectId) => projects.get(projectId),
@@ -360,24 +380,26 @@ export async function runProjectScenario(opts) {
     const group0 = groups.get(groupId)
     need(group0 !== null && group0.projectId === project.id && group0.hubSessionId === match[2], '그룹 레코드가 프로젝트·허브 세션과 맞지 않습니다')
     const hubLaunch = launches.find((launch) => launch.role === 'hub' && launch.sessionId === group0.hubSessionId)
-    need(hubLaunch !== undefined, '허브 시작 인자가 기록되지 않았습니다')
-    const argsFirst = parseArgs(hubLaunch.command)
+    // `pi -p` 허브는 기록된 시작 인자로 이어 실행한다. 터미널 허브는 인자가 필요 없다 — 살아 있는 터미널로 계속 돈다. 대신 두 모드 모두 앱이 쓴 프롬프트 파일을 읽는다.
+    need(hubInTerminal || hubLaunch !== undefined, '허브 시작 인자가 기록되지 않았습니다')
+    const argsFirst = hubLaunch === undefined ? [] : parseArgs(hubLaunch.command)
     const argsResume = withoutFirstPrompt(argsFirst)
-    const fileAfter = (flag) => {
-      const at = argsFirst.indexOf(flag)
-      return at >= 0 ? argsFirst[at + 1] : null
-    }
     const readText = (path) => (typeof path === 'string' && existsSync(path) ? readFileSync(path, 'utf8') : '')
+    const launchDir = launchDirOf(dataDir(), group0.hubSessionId)
     const hub = {
       sessionId: group0.hubSessionId,
       cwd: group0.hubCwd,
       args: argsFirst,
-      systemPrompt: readText(fileAfter('--append-system-prompt')),
-      firstPromptText: readText((argsFirst.find((arg) => arg.startsWith('@')) ?? '').slice(1)),
+      terminalId: group0.hubTerminalId ?? null,
+      systemPrompt: readText(join(launchDir, 'system.md')),
+      firstPromptText: readText(join(launchDir, 'first.md')),
     }
+    need(!hubInTerminal || hub.terminalId !== null, '터미널 허브의 터미널 id 가 그룹 레코드에 없습니다')
     const stateFile = groupStateFile(groupId)
     const hints = repoSpecs.flatMap((spec) => [spec.name, spec.dir, spec.dir.replaceAll('\\', '/')])
-    log(`${label} project=${project.id} group=${groupId} hub=${hub.sessionId} cwd=${hub.cwd} roles=${roleMode} repos=${repoSpecs.map((spec) => spec.name).join(',')}`)
+    log(
+      `${label} project=${project.id} group=${groupId} hub=${hub.sessionId} cwd=${hub.cwd} hubMode=${hubInTerminal ? 'terminal' : 'pi-p'} roles=${roleMode} repos=${repoSpecs.map((spec) => spec.name).join(',')}`,
+    )
 
     // ── 미니 펌프(결정 I-6): 허브가 남긴 pending 명령을 앱 실행기가 처리하고, 허브가 도는 동안에도 대기 질문에 답하고, 역할 세션이 있으면 메시지를 전달한다.
     const commandPump = async () => {
@@ -445,7 +467,9 @@ export async function runProjectScenario(opts) {
         const appended = await appendAnswer(groupId, answered)
         need(appended.ok, `질문 답을 적지 못했습니다: ${appended.error}`)
         answers.push({ id: record.id, sessionId: record.sessionId ?? null, source })
-        if (roles !== null) await roles.tellAnswer(groupId, answered)
+        // 앱은 아직 대기 중인 다른 질문의 수를 재개 지시에 넣는다(`pendingSiblingCount`). 터미널 허브가 그것으로 더 물을지 정한다.
+        const left = record.sessionId === null || record.sessionId === undefined ? 0 : siblings.filter((item) => item.id !== record.id && item.sessionId === record.sessionId && item.status === 'pending').length
+        if (roles !== null) await roles.tellAnswer(groupId, answered, left)
       }
       return due.length
     }
@@ -461,7 +485,7 @@ export async function runProjectScenario(opts) {
       return handled
     }
 
-    /** 허브 한 번 실행: 도는 동안 3초마다 펌프를 돌리고, 끝난 뒤 남은 명령을 비운다. */
+    /** 허브 한 번 실행(`pi -p` 모드): 도는 동안 3초마다 펌프를 돌리고, 끝난 뒤 남은 명령을 비운다. */
     const runHub = async ({ args, text, timeoutMs }) => {
       let finished = false
       const run = runPi({ args, dir: hub.cwd, text, timeoutMs }).then((result) => {
@@ -497,9 +521,38 @@ export async function runProjectScenario(opts) {
     const tagOfCwd = (cwd) => repoSpecs.find((spec) => norm(basename(dirname(cwd))) === norm(spec.name))?.tag ?? null
     const roleLaunches = () =>
       roles === null ? [] : roles.launched.filter((entry) => !entry.resume).map(({ role, sessionId, cwd, terminalId }) => ({ role, sessionId, cwd, terminalId, repo: tagOfCwd(cwd) }))
+    const missingTags = () => missingRoleTags(roleLaunches(), repoSpecs.map((spec) => spec.tag))
 
-    // ── 허브 실행 루프(`runHubLoop`): Orca·pi 에 닿는 일만 여기서 넘긴다.
-    const { turns, timedOut } = await runHubLoop({
+    /** 두 역할 세션(시나리오 저장소마다 하나)이 다 뜰 때까지 펌프를 돌리며 기다린다 — 터미널 허브에 입력을 넣을 조건(행 60). */
+    const waitForRoleSessions = async () => {
+      while (missingTags().length > 0 && failure === null && remaining() > 0) {
+        await pumpOnce()
+        await sleep(PUMP_MS)
+      }
+      for (const tag of missingTags()) log(`${label} ${tag} 역할 세션이 뜨지 않았습니다`)
+      return missingTags().length === 0
+    }
+
+    /**
+     * 터미널 허브는 프로세스가 끝나지 않는다: `isDone`(판정 조건)이 참이 될 때까지 펌프를 돌리고, 전체 마감이면 멈춘다.
+     * 돌려주는 값이 `hubEnd` 다('done'·'timeout'·'failure') — 허브를 멈춘 이유를 결과에 남긴다.
+     */
+    const pumpUntilDone = async () => {
+      for (;;) {
+        await pumpOnce()
+        if (failure !== null) return 'failure'
+        if (isDone(readJsonl(stateFile), groups.get(groupId), repoSpecs)) return 'done'
+        if (remaining() <= 0) return 'timeout'
+        await sleep(PUMP_MS)
+      }
+    }
+
+    // ── 허브 실행: `pi -p` 모드는 실행 루프(`runHubLoop`)를 돌고, 터미널 허브는 이미 살아 있으므로 아래 afterHub 뒤에 펌프만 돈다.
+    let hubEnd = null
+    let turns = []
+    let timedOut = false
+    if (!hubInTerminal) {
+      const looped = await runHubLoop({
       label,
       firstText,
       continueText,
@@ -516,19 +569,22 @@ export async function runProjectScenario(opts) {
         fail: (reason) => {
           failure ??= reason
         },
-        isDone: () => isDone(readJsonl(stateFile)),
+        isDone: () => isDone(readJsonl(stateFile), groups.get(groupId), repoSpecs),
         answerCount: () => answers.length,
         answerAfterExit: () => guarded('질문 답변(answerNow, 허브 종료 뒤)', answerNow(0, 'after-exit')),
         runHub: (kind, text, timeoutMs) => runHub({ args: kind === 'first' ? argsFirst : argsResume, text, timeoutMs }),
         turnOf,
       },
-    })
+      })
+      turns = looped.turns
+      timedOut = looped.timedOut
+    }
 
-
-    // ── 허브가 끝난 뒤 시나리오가 일으킬 일(허브 시나리오: 프론트 세션이 백엔드 세션에 API 정보를 묻는다). 펌프는 그동안에도 돈다.
+    // ── 허브가 끝난 뒤(터미널 허브면 두 역할 세션이 뜬 뒤) 시나리오가 일으킬 일. 펌프는 그동안에도 돈다.
     const lastTurn = turns[turns.length - 1]
-    // 허브가 시간초과이거나 비정상 종료(exit≠0)했으면 afterHub 를 건너뛴다. 끝나지 않은 허브 뒤에 메시지를 기다려 봐야 시간만 쓰고, 판정은 있는 기록으로 한다.
-    const hubEndedClean = lastTurn !== undefined && !lastTurn.timedOut && lastTurn.exit === 0
+    // `pi -p` 허브가 시간초과이거나 비정상 종료(exit≠0)했으면 afterHub 를 건너뛴다. 끝나지 않은 허브 뒤에 메시지를 기다려 봐야 시간만 쓰고, 판정은 있는 기록으로 한다.
+    // 터미널 허브는 프로세스가 끝나지 않으므로 살아 있는 것으로 본다 — 기다림은 `isDone`·전체 마감이 정한다.
+    const hubEndedClean = hubInTerminal || (lastTurn !== undefined && !lastTurn.timedOut && lastTurn.exit === 0)
     if (opts.afterHub !== undefined && !hubEndedClean && failure === null) log(`${label} 허브가 정상 종료하지 않아(exit=${lastTurn?.exit ?? '없음'}${lastTurn?.timedOut ? ' 시간초과' : ''}) afterHub 를 건너뜁니다`)
     if (opts.afterHub !== undefined && hubEndedClean && !timedOut && failure === null) {
       const stop = { value: false }
@@ -539,6 +595,8 @@ export async function runProjectScenario(opts) {
         }
       })()
       try {
+        // 터미널 허브는 끝나지 않으므로 주입 시점을 '두 역할 세션이 모두 뜬 때'로 잡는다(행 60 입력은 두 세션이 있어야 의미가 있다).
+        if (hubInTerminal) await guarded('두 역할 세션 기다리기', waitForRoleSessions())
         const hook = await guarded('afterHub 훅', opts.afterHub({
           groupId,
           cliPath,
@@ -571,6 +629,12 @@ export async function runProjectScenario(opts) {
         await background
       }
     }
+    // 터미널 허브를 멈출 때까지 펌프를 돌린다(입력을 넣은 뒤에 허브가 일하는 시간). 끝난 이유는 `hubEnd` 에 남긴다.
+    if (hubInTerminal) {
+      hubEnd = await pumpUntilDone()
+      if (hubEnd === 'timeout') timedOut = true
+      log(`${label} 터미널 허브를 멈췄습니다(hubEnd=${hubEnd})`)
+    }
     if (remaining() <= 0 && failure === null) failure = `전체 시간 제한(${Math.round(totalLimitMs / 60_000)}분)을 넘겼습니다`
     failure ??= roles !== null && roles.fakeFailures.length > 0 ? `가짜 역할 세션 실패: ${roles.fakeFailures[0]}` : null
 
@@ -596,6 +660,7 @@ export async function runProjectScenario(opts) {
       answers,
       hub,
       turns,
+      hubEnd,
       timedOut,
       failure,
       cleanup,
@@ -654,6 +719,7 @@ export function printEvidence(result) {
   )
   console.log(`scenario answers ${result.answers.map((answer) => `${answer.id}(${answer.source})`).join(',') || '없음'}`)
   console.log(`scenario roles mode=${result.roleMode} launches=${result.roleLaunches.map((entry) => `${entry.role}:${entry.repo ?? '-'}:${entry.sessionId}`).join(',') || '없음'}`)
+  console.log(`scenario hub mode=${result.hub?.terminalId == null ? 'pi-p' : 'terminal'} end=${result.hubEnd ?? '없음'}`)
   if (result.failure !== null) console.log(`scenario failure=${result.failure}`)
   console.log(`scenario cleanup closed=${result.cleanup.closed} gone=${result.cleanup.gone} failed=${result.cleanup.failed}`)
   console.log(`scenario commands ${result.processed.map((item) => `${item.action}:${item.status}`).join(',') || '없음'}`)

@@ -9,8 +9,9 @@
 // 허브(manual): 첫 프롬프트에 대기 문구(첫 요청 없음)가 있으면 아무것도 하지 않고, 아니면 질문 하나만 올리고 끝난다.
 // 허브(feature): 질문을 올리고 **실행 중에** 답이 기록될 때까지 기다린다(미니 펌프의 실행 중 답변 검증) → 저장소마다 세션을 만든다
 //   → 프론트엔드 세션에 목업 질문(`ask --session`)을 올리고 답을 기다린다.
-// 역할 세션: `[에이전트 메시지]` 로 온 본문이 'API 정보 요청' 이면 보낸 세션에 'API 계약' 으로 답한다. 'API 정보' 와 `백엔드 세션 id: <id>` 가 든 지시를 받으면
-//   그 백엔드 세션에 'API 정보 요청' 을 `say` 로 보낸다. 그 밖에는 아무것도 하지 않는다(답장에 답장하는 무한 대화를 막는다).
+// 역할 세션: `[에이전트 메시지]` 로 온 본문이 'API 정보 요청' 이면 보낸 세션에 'API 계약' 으로 답한다. 'API 정보' 와 `세션 id: <id>` 가 든 지시를 받으면
+//   그 세션(허브)에 'API 정보 요청' 을 `say` 로 보낸다. 그 밖에는 아무것도 하지 않는다(답장에 답장하는 무한 대화를 막는다).
+// 허브(feature·터미널 모드): 세션이 보낸 보고(`[에이전트 메시지]`)를 받으면 만들어진 세션마다 'API 계약' 을 `say` 로 돌려보낸다(행 60 근거).
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 
@@ -48,12 +49,12 @@ if (!system.includes('## 세션 생성')) {
   // ── 역할 세션
   let stage = 'idle'
   const received = /^\[에이전트 메시지\] 보낸 세션: .*?\((\S+?)\) — 답장/u.exec(text.trim())
-  const backend = /백엔드 세션 id: (\S+)/u.exec(text)?.[1]
+  const target = /세션 id: (\S+)/u.exec(text)?.[1]
   if (received !== null && text.includes('API 정보 요청')) {
     scoped('say', '--from', writer, '--to', received[1], '--text', 'API 계약: POST /api/login')
     stage = 'replied'
-  } else if (received === null && text.includes('API 정보') && backend !== undefined) {
-    scoped('say', '--from', writer, '--to', backend, '--text', 'API 정보 요청')
+  } else if (received === null && text.includes('API 정보') && target !== undefined) {
+    scoped('say', '--from', writer, '--to', target, '--text', 'API 정보 요청')
     stage = 'requested'
   }
   console.log(`fake-pi role stage=${stage}`)
@@ -110,6 +111,8 @@ async function afterAnswer() {
 
 const questions = show('question')
 const created = show('command').filter((record) => record.action === 'create-session')
+// 세션(프론트엔드)이 허브에게 보낸 보고가 허브 터미널로 전달되면 가짜 허브가 다시 돈다. 그때는 새 세션을 만들지 않고 계약만 돌려보낸다.
+const received = /^\[에이전트 메시지\]/u.test(text.trim())
 let stage = 'idle'
 if (preset === 'manual') {
   // 첫 요청이 없는 Manual 그룹(첫 프롬프트에 대기 문구): 입력을 기다린다 — 질문도 세션도 만들지 않는다.
@@ -120,7 +123,14 @@ if (preset === 'manual') {
     stage = 'asked'
   }
 } else if (preset === 'feature') {
-  if (questions.length === 0) {
+  if (received) {
+    // 행 60 근거: 허브가 쓴 message 가 만들어 둔 세션(프론트엔드·백엔드)에 모두 delivered 가 되도록 세션마다 보낸다.
+    for (const record of created) {
+      const sessionId = /^session=(\S+)/u.exec(record.result ?? '')?.[1]
+      if (sessionId !== undefined) scoped('say', '--from', writer, '--to', sessionId, '--text', 'API 계약: POST /api/login')
+    }
+    stage = 'relayed'
+  } else if (questions.length === 0) {
     const id = ask()
     stage = 'asked'
     if (await waitAnswered(id, 5 * 60_000)) {

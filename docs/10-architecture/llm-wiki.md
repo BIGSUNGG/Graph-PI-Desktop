@@ -45,7 +45,7 @@ tags: [architecture, wiki, knowledge, harness, permission, stale]
 | --- | --- | --- |
 | `shared/contract/bots.ts` | 역할·모델 슬롯 계약 | `SessionRole` 에 `knowledge` 추가, `ROLE_SLOTS` 6개(`bots.ts:8`, `:26`) |
 | `harness/create-commands.ts` | `create-session` 실행 | 역할 검증 목록에 `knowledge`(`:35`), 세션 id 생성 뒤 **launch 전에** `addWikiWriter`(`:377`). launch 가 실패해도 작성자 id 는 남는다(다음 시도에서 재사용하지 않는 id) |
-| `harness/create-wire.ts` | 명령 의존성 조립 | `launch` 에 `wikiGuardPath()` 를, `addWikiWriter` 에 `dataDir()` 를 넘긴다(`:52`, `:61`) |
+| `harness/create-wire.ts` | 명령 의존성 조립 | `launch` 에 `input.guardExtension`(앱은 `wikiGuardPath()`, 시나리오는 null)을, `addWikiWriter` 에 `dataDir()` 를 넘긴다. `ipc.ts` 를 import 하지 않아 `electron` 없이도 불러온다 |
 | `ipc.ts` | 경로 단일 출처 | `wikiGuardPath()` = `app.getAppPath()/packages/harness/src/wiki/guard.ts`(`:91`) |
 | `pi/launch.ts` | pi 인자 조립 | `role !== 'knowledge'` 이고 `guardExtension` 이 있으면 `-e <guard>` 를 넣는다(`:54-56`). 지식 관리자에는 붙지 않는다 |
 | `projects/wire.ts`, `index.ts` | 서비스 의존성 주입 | 프로젝트 서비스 경로에만 `guardExtension` 을 인자로 주입한다(`projects/wire.ts:61`, `index.ts:104`) — 이 파일은 `electron` 없이 도는 단위 테스트가 import 한다 |
