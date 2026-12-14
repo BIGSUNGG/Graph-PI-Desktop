@@ -375,6 +375,22 @@ test('봇 지시문: 도구 제한, create-group 사용법, say --to 사용자 �
   assert.ok(botFirstPrompt(ctx).includes('기다려라'), '봇 첫 입력은 요청을 기다린다');
 });
 
+test('봇 지시문의 질의자 절: 만드는 조건·재사용·정리 요청 때만 닫기·사용자 전달 (Q4·Q7, 브리프 11)', () => {
+  const text = botSystemPrompt(makeBot());
+  for (const part of [
+    '파일을 바꾸지 않는 질문·조사는 질의자(create-query)로 맡기고, 파일을 바꿔야 하면 create-group 으로 그룹을 만든다',
+    '--action create-query',
+    '후속 질문은 새로 만들지 말고 그 질의자에게 say 로 보낸다',
+    '--to "Bot/<이름>"',
+    '사용자가 정리를 요청할 때만 remove-query',
+    'Bot/<이름> 과 그룹 <그룹>/<이름>',
+    'say --to 사용자',
+  ]) {
+    assert.ok(text.includes(part), `질의자 안내 누락: ${part}`);
+  }
+  assert.ok(!text.includes('그때마다 새로 만들고'), '질의자를 매번 새로 만들고 답 뒤에 지우라는 옛 규칙이 남아 있다');
+});
+
 test('역할 세션 지시문: 허브에 결과 보고, 사용자 답은 say --to 사용자, 도구 제한 없음', () => {
   for (const role of ['planner', 'implementer', 'reviewer'] as const) {
     const ctx = makeRole({ role });
