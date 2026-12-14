@@ -40,6 +40,22 @@ const MIN_HUB_RUN_MS = 30_000
 export const hubTimeoutMs = (runLimitMs, remainingMs) => (remainingMs < MIN_HUB_RUN_MS ? null : Math.min(runLimitMs, remainingMs))
 
 /**
+ * 겹쳐 부른 일을 하나만 돌린다: 도는 중에 부르면 진행 중인 Promise 를 그대로 돌려주고, 끝난 뒤 부르면 새로 돈다.
+ * 미니 펌프가 두 곳(afterHub background·waitForRoleSessions)에서 겹쳐 같은 pending 명령을 두 번 처리하던 것을 막는다.
+ */
+export const singleFlight = (fn) => {
+  let running = null
+  return (...args) =>
+    (running ??= (async () => {
+      try {
+        return await fn(...args)
+      } finally {
+        running = null
+      }
+    })())
+}
+
+/**
  * 허브 실행 루프: 질문이 있으면 답하고 이어 실행 → 보낼 메시지가 있으면 이어 실행 → 끝나지 않았으면 nudge.
  * 부수효과는 모두 `io` 로 받는다 — `check-scenario-project` 가 가짜 `io` 로 Orca·pi 없이 이 루프를 돌려 본다.
  *
@@ -474,8 +490,8 @@ export async function runProjectScenario(opts) {
       return due.length
     }
 
-    /** 펌프 한 틱. 돌려주는 값은 처리한 명령 수(드레인 루프가 0 이면 멈춘다). */
-    const pumpOnce = async () => {
+    /** 펌프 한 틱. 돌려주는 값은 처리한 명령 수(드레인 루프가 0 이면 멈춘다). 겹쳐 불러도 한 번만 돈다. */
+    const pumpOnce = singleFlight(async () => {
       if (failure !== null) return 0
       // 명령 처리 안의 읽기·Orca 새로고침도 마감 안에서만 기다린다(`runCommands` 는 `commandPump` 안에서 따로 끊는다).
       const pumped = await guarded('펌프의 명령 읽기', commandPump())
@@ -483,7 +499,7 @@ export async function runProjectScenario(opts) {
       if (answerQuestions && failure === null) await guarded('질문 답변(answerNow)', answerNow(answerDelayMs, 'in-run'))
       if (roles !== null && failure === null) await guarded('역할 세션 메시지 전달(deliverPending)', roles.deliverPending(groupId))
       return handled
-    }
+    })
 
     /** 허브 한 번 실행(`pi -p` 모드): 도는 동안 3초마다 펌프를 돌리고, 끝난 뒤 남은 명령을 비운다. */
     const runHub = async ({ args, text, timeoutMs }) => {

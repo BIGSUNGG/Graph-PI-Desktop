@@ -8,7 +8,7 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { asksMockup, featureDone, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, newOrcaWorktrees, summarizeLoop } from './scenario-judge.mjs'
 import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
-import { hubTimeoutMs, missingRoleTags, runHubLoop } from './scenario-project.mjs'
+import { hubTimeoutMs, missingRoleTags, runHubLoop, singleFlight } from './scenario-project.mjs'
 import { worktreeRows } from './scenario-orca.mjs'
 import { closeTerminals, pendingForDelivery } from './scenario-roles.mjs'
 
@@ -212,6 +212,25 @@ expect('허브 제한: 실행 상한이 더 작음', hubTimeoutMs(25 * 60_000, 4
 expect('허브 제한: 남은 시간이 더 작음(마감을 넘기지 않음)', hubTimeoutMs(25 * 60_000, 40_000), 40_000)
 expect('허브 제한: 남은 시간이 30초 미만이면 실행하지 않음', hubTimeoutMs(25 * 60_000, 29_999), null)
 expect('허브 제한: 남은 시간이 0 이하', hubTimeoutMs(25 * 60_000, -5), null)
+
+// ── 미니 펌프 단일 비행: 겹쳐 부르면 도는 중인 것을 기다리고, 끝난 뒤에는 다시 돈다(겹친 펌프가 같은 pending 명령을 두 번 처리하던 원인)
+let pumpCalls = 0
+let releasePump = null
+const pump = singleFlight(() => {
+  pumpCalls += 1
+  return new Promise((resolve) => {
+    releasePump = resolve
+  })
+})
+const pumpFirst = pump()
+const pumpSecond = pump()
+expect('펌프 겹침: 도는 중에 두 번 불러도 안쪽은 한 번만 실행', pumpCalls, 1)
+releasePump('a')
+expect('펌프 겹침: 겹친 두 호출이 같은 결과를 받는다', [await pumpFirst, await pumpSecond], ['a', 'a'])
+const pumpThird = pump()
+expect('펌프 겹침: 끝난 뒤 다시 부르면 다시 실행', pumpCalls, 2)
+releasePump('b')
+expect('펌프 겹침: 다시 돈 결과를 돌려준다', await pumpThird, 'b')
 
 // ── 허브 실행 루프(`runHubLoop`)를 가짜 io 로 돌린다: 전체 마감 때문에 허브 실행을 건너뛰면 몇 번째든 failure 가 선다(거짓 PASS 보다 거짓 FAIL)
 // remainingMs: 루프가 마감을 볼 때마다 차례로 돌려줄 남은 시간(ms). 다 쓰면 마지막 값을 되풀이한다. runs: 실행마다 { status, timedOut, pending }.
