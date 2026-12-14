@@ -4,9 +4,9 @@
  * 인스펙터·방 참가자·@ 전달·프로젝트 삭제가 모두 그 기록(`project.querySessions`)을 따른다.
  * 세션 파일·프로젝트 기록·명령 줄을 직접 심고 앱이 읽는 경로만 확인한다(가짜 Orca 의 호출 기록 포함).
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   launchProjectApp,
   makeProjectFixture,
@@ -101,6 +101,42 @@ function settledLine(file: string): { status: string; result: string | null } {
 
 function sentCalls(fx: ProjectFixture): string[][] {
   return readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')
+}
+
+/** pi 입력창이 떠 있는 화면(맨 아래 경계선 뒤에 재개 안내가 없다). */
+const LIVE_SCREEN = ['─'.repeat(40), '  model: gpt-5  cwd: nimbus', '▌ ']
+/** pi 가 끝난 터미널의 셸 화면 — 글을 보내면 명령으로 실행된다. */
+const SHELL_SCREEN = ['PS C:\\work\\nimbus> ']
+
+/** 세션 파일의 수정 시각을 늦추다 — 120초 실행 중 창 밖으로 밀어 `실행 중 아님` 상태를 만든다. */
+function ageSession(fx: ProjectFixture, id: string, minutesAgo: number): void {
+  const dir = join(fx.sessions, SLUG)
+  const name = readdirSync(dir).find((file) => file.endsWith(`_${id}.jsonl`))
+  if (name === undefined) throw new Error(`세션 파일을 찾지 못했습니다: ${id}`)
+  const when = new Date(Date.now() - minutesAgo * 60_000)
+  utimesSync(join(dir, name), when, when)
+}
+
+/** 가짜 Orca 의 `terminal read` 가 돌려줄 화면을 심고, 그 파일을 가리키는 env 를 준다. */
+function screenEnv(fx: ProjectFixture, screens: Record<string, string[]>): Record<string, string> {
+  const file = join(fx.base, 'screens.json')
+  writeFileSync(file, JSON.stringify(screens))
+  return { GP_FAKE_ORCA_READ_FILE: file }
+}
+
+/** 가짜 Orca 가 `terminal_handle_stale` 로 거부할 핸들을 심고, 그 파일을 가리키는 env 를 준다. */
+function staleEnv(fx: ProjectFixture, handles: string[]): Record<string, string> {
+  const file = join(fx.base, 'stale.json')
+  writeFileSync(file, JSON.stringify(handles))
+  return { GP_FAKE_ORCA_STALE_FILE: file }
+}
+
+/** 사이드바에서 봇 질의자를 골라 대화 화면 입력창을 준다. */
+async function openBotQuerierChat(page: Page): Promise<Locator> {
+  await page.locator('[data-project-queriers="p1"] .wt-sess').getByText('Bot/의존성조사').click()
+  const box = page.locator('#view-chat textarea')
+  await expect(box).toBeEditable({ timeout: 20_000 })
+  return box
 }
 
 test('프로젝트 봇 질의자는 사이드바 `질의` 묶음·인스펙터에 Bot/<이름> 으로 보이고 보드에는 서지 않는다', async () => {
@@ -256,5 +292,98 @@ test('프로젝트 봇의 remove-query 가 질의자를 지우고 터미널을 �
       .toBe(true)
   } finally {
     await app2.close()
+  }
+})
+
+test('실행 중으로 보이지 않아도 봇 질의자의 기록된 터미널이 pi 화면이면 묻지 않고 보낸다', async () => {
+  const { fx } = projectQuerierFixture()
+  ageSession(fx, 'p-q1', 5)
+  const env = screenEnv(fx, { 'term-pq': LIVE_SCREEN })
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true, env })
+  try {
+    const box = await openBotQuerierChat(page)
+    await box.fill('의존성 확인')
+    await box.press('Enter')
+    await expect(page.locator('#view-chat .composer .status')).toHaveText('전달됨 · 터미널 입력 대기')
+    await expect(page.locator('#dialog')).toHaveCount(0)
+    expect(sentCalls(fx).some((args) => args.includes('term-pq') && args.join(' ').includes('의존성 확인'))).toBe(true)
+  } finally {
+    await app.close()
+  }
+})
+
+test('봇 질의자의 기록된 터미널이 셸이면 묻고 `터미널에 그대로 보내기` 를 준다', async () => {
+  const { fx } = projectQuerierFixture()
+  ageSession(fx, 'p-q1', 5)
+  const env = screenEnv(fx, { 'term-pq': SHELL_SCREEN })
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true, env })
+  try {
+    const box = await openBotQuerierChat(page)
+    await box.fill('의존성 확인')
+    await box.press('Enter')
+    const dialog = page.locator('#dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: '터미널에 그대로 보내기' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: '재개하고 보내기' })).toBeVisible()
+
+    await dialog.getByRole('button', { name: '터미널에 그대로 보내기' }).click()
+    await expect(page.locator('#view-chat .composer .status')).toHaveText('전달됨 · 터미널 입력 대기')
+    expect(sentCalls(fx).some((args) => args.includes('term-pq'))).toBe(true)
+  } finally {
+    await app.close()
+  }
+})
+
+test('봇 질의자의 `재개하고 보내기` 가 동시에 두 번 와도 터미널은 한 번만 띄운다', async () => {
+  const { fx } = projectQuerierFixture()
+  ageSession(fx, 'p-q1', 5)
+  const env = screenEnv(fx, { 'term-pq': SHELL_SCREEN })
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true, env })
+  try {
+    await expect(page.locator('[data-project-queriers="p1"]')).toBeVisible({ timeout: 20_000 })
+    const results = await page.evaluate(async (sessionId) => {
+      const api = (window as unknown as { api: { invoke: (channel: string, request: unknown) => Promise<unknown> } }).api
+      return await Promise.all([
+        api.invoke('pi:send', { sessionId, text: '첫 번째 글', mode: 'resume' }),
+        api.invoke('pi:send', { sessionId, text: '두 번째 글', mode: 'resume' }),
+      ])
+    }, 'p-q1')
+    // 먼저 줄을 선 호출만 재개하고, 나머지는 그 터미널로 보낸다(`resumed` 없음).
+    expect(results).toHaveLength(2)
+    expect(results).toEqual(expect.arrayContaining([{ ok: true, error: null, resumed: true }, { ok: true, error: null }]))
+
+    const creates = readFakeOrcaCalls(fx).filter(
+      (args) => args[0] === 'terminal' && args[1] === 'create' && args[args.indexOf('--title') + 1] === 'Bot/의존성조사',
+    )
+    expect(creates).toHaveLength(1)
+    const handle = readProjects(fx)[0]?.querySessions['p-q1']?.terminalId ?? ''
+    expect(handle).toMatch(/^fake-term-/)
+    // 재개하지 않은 호출의 글은 새 터미널로 간다(터미널 send 한 번).
+    const sends = sentCalls(fx)
+    expect(sends).toHaveLength(1)
+    expect(sends[0]).toContain('--terminal')
+    expect(sends[0]?.[(sends[0] ?? []).indexOf('--terminal') + 1]).toBe(handle)
+  } finally {
+    await app.close()
+  }
+})
+
+test('실행 중인 봇 질의자의 기록된 터미널이 닫혔으면 기록을 지우고 재개만 권한다', async () => {
+  const { fx } = projectQuerierFixture()
+  // 세션 파일 시각이 지금이라 실행 중으로 보인다 — 그 상태에서 보내기가 닫힘으로 실패한다.
+  const env = { ...screenEnv(fx, {}), ...staleEnv(fx, ['term-pq']) }
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true, env })
+  try {
+    const box = await openBotQuerierChat(page)
+    await box.fill('의존성 확인')
+    await box.press('Enter')
+    const dialog = page.locator('#dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: '재개하고 보내기' })).toBeVisible()
+    // 닫힌 터미널은 기록에서 지웠으므로 `그대로 보내기` 선택지를 주지 않는다.
+    await expect(dialog.getByRole('button', { name: '터미널에 그대로 보내기' })).toHaveCount(0)
+    expect(readProjects(fx)[0]?.querySessions['p-q1']?.terminalId).toBe(null)
+  } finally {
+    await app.close()
   }
 })

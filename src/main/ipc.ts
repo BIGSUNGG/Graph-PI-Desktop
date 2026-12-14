@@ -802,13 +802,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   /**
    * 기록된 터미널의 화면 판정. 닫힌 핸들이면 그 기록을 지우고 `gone` 이다 — 닫힘은 전송 시점에만 판정한다(D1·D2).
    * 읽기 실패는 핸들을 모른다는 오류만 닫힘으로 본다(타임아웃 같은 실패는 예전처럼 `아님`).
-   * 지우는 일은 직렬 구간(이 함수의 호출부)에서만 한다.
+   * 지우는 일은 직렬 구간(이 함수의 호출부)에서만 한다. 기록이 그룹이면 `groups.forgetTerminal`, 프로젝트 질의자면
+   * `projects.setQuerySession(terminalId: null)` 이다 — 그래서 지우는 함수를 받는다(질의자세션 2단계).
    */
-  const screenAt = async (groupId: string, terminalId: string): Promise<'pi' | 'other' | 'gone'> => {
+  const screenAt = async (forget: (terminalId: string) => Promise<void>, terminalId: string): Promise<'pi' | 'other' | 'gone'> => {
     const read = await readTerminal(terminalId);
     const closed = read.ok ? read.result.state === 'exited' : isStaleHandleError(read.error);
     if (closed) {
-      await groups.forgetTerminal(groupId, terminalId).catch(() => undefined);
+      await forget(terminalId);
       return 'gone';
     }
     if (!read.ok) return 'other';
@@ -819,13 +820,17 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    * 전송 실패가 닫힌 터미널 때문인가. 핸들을 모른다는 오류는 그대로 확정이고, 쓰기 불가(`terminal_not_writable`)는
    * read 가 종료(`exited`)를 확인할 때만 닫힘이다 — 다른 실패(타임아웃 등)는 닫힘으로 보지 않는다(D1).
    */
-  const sendGone = async (groupId: string, terminalId: string, error: string): Promise<boolean> => {
+  const sendGone = async (forget: (terminalId: string) => Promise<void>, terminalId: string, error: string): Promise<boolean> => {
     if (isStaleHandleError(error)) {
-      await groups.forgetTerminal(groupId, terminalId).catch(() => undefined);
+      await forget(terminalId);
       return true;
     }
-    return isNotWritableError(error) && (await screenAt(groupId, terminalId)) === 'gone';
+    return isNotWritableError(error) && (await screenAt(forget, terminalId)) === 'gone';
   };
+
+  /** 그룹 세션의 터미널 기록을 지운다. */
+  const forgetGroupTerminal = (groupId: string) => (terminalId: string): Promise<void> =>
+    groups.forgetTerminal(groupId, terminalId).catch(() => undefined);
 
   const closedTerminal = '터미널이 닫혀 보내지 못했습니다';
 
@@ -844,12 +849,13 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     beforeSend: string | null,
   ): Promise<SendResult> => {
     let recorded = terminalIdFor(groupId, { id: sessionId, worktreeId });
+    const forget = forgetGroupTerminal(groupId);
 
     /** 그 터미널로 보낸다. 닫힌 터미널이면 기록을 지우고 `null`(보내지 못함)을 돌려준다. */
     const deliver = async (terminalId: string): Promise<SendResult | null> => {
       const sent = await orca.sendPrompt(terminalId, prompt);
       if (sent.ok) return { ok: true, error: null };
-      if (!(await sendGone(groupId, terminalId, sent.error))) return fail(sent.error);
+      if (!(await sendGone(forget, terminalId, sent.error))) return fail(sent.error);
       recorded = null;
       return null;
     };
@@ -873,7 +879,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       // 기록이 낡았다(닫힌 터미널) — 보낼 곳이 없으니 새 터미널로 재개를 묻는다(그대로 보내기 선택지 없음).
       return { ok: false, error: null, needsResume: { canDeliver: false, canResume } };
     }
-    const screen = recorded === null ? 'gone' : await screenAt(groupId, recorded);
+    const screen = recorded === null ? 'gone' : await screenAt(forget, recorded);
     if (screen === 'gone') recorded = null;
     if (screen === 'pi' && recorded !== null) return (await deliver(recorded)) ?? fail(closedTerminal);
     // 끝난 세션의 터미널은 셸이다 — 글을 보내면 명령으로 실행된다. 보내지 않고 사용자에게 묻는다.
@@ -912,28 +918,68 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   };
 
   /**
-   * 그룹 밖 질의자에게 보내기(질의자세션 2단계). 실행 중 판정은 프로젝트 폴더 스캔에서 읽고, 끝났거나 터미널이 없으면
-   * 사용자에게 재개 여부를 묻는 `pi:send` 의 `needsResume` 흐름을 그대로 쓴다. 재개 기록은 RoleResumer 가 `querySessions` 에 한다.
+   * 그룹 밖 질의자에게 보내기(질의자세션 2단계). 판정 순서는 `deliverSend` 와 같다 — 실행 중이면 기록된 터미널로,
+   * 아니면 화면을 읽어 pi 면 그대로 보내고 셸·닫힘이면 재개를 묻는다. 기록·지움은 `querySessions` 가 정본이고,
+   * 지금 기록은 직렬 구간 안에서 다시 읽는다(기다리는 사이 재개가 터미널을 바꿔 놓았을 수 있다).
+   * `beforeSend` 는 줄을 서기 전의 기록된 터미널이다 — 앞선 호출이 재개했는지 가릴 기준(같은 세션에 pi 가 둘 뜨지 않게).
    */
-  const sendToProjectQuery = async (project: Project, sessionId: string, prompt: string, mode: SendMode): Promise<SendResult> => {
-    const entry = project.querySessions[sessionId];
-    if (entry === undefined) return fail('세션을 찾을 수 없습니다');
-    const send = async (terminalId: string): Promise<SendResult> => {
+  const sendToProjectQuery = async (
+    projectId: string,
+    sessionId: string,
+    prompt: string,
+    mode: SendMode,
+    beforeSend: string | null,
+  ): Promise<SendResult> => {
+    const entryNow = () => projects.get(projectId)?.querySessions[sessionId] ?? null;
+    const recorded = (): string | null => entryNow()?.terminalId ?? null;
+    // 닫힌 터미널 기록을 지운다 — 이름은 `querySessions` 가 정본이라 그대로 둔다.
+    const forget = async (): Promise<void> => {
+      const name = entryNow()?.name;
+      if (name === undefined) return;
+      await projects.setQuerySession(projectId, sessionId, { name, terminalId: null }).catch(() => undefined);
+    };
+    if (entryNow() === null) return fail('세션을 찾을 수 없습니다');
+
+    /** 그 터미널로 보낸다. 닫힌 터미널이면 기록을 지우고 `null`(보내지 못함)을 돌려준다. */
+    const deliver = async (terminalId: string): Promise<SendResult | null> => {
       const sent = await orca.sendPrompt(terminalId, prompt);
       if (sent.ok) return { ok: true, error: null };
-      if (!isStaleHandleError(sent.error)) return fail(sent.error);
-      await projects.setQuerySession(project.id, sessionId, { name: entry.name, terminalId: null }).catch(() => undefined);
-      return fail(closedTerminal);
+      if (!(await sendGone(forget, terminalId, sent.error))) return fail(sent.error);
+      return null;
     };
-    if (mode === 'deliver') return entry.terminalId === null ? fail('터미널을 찾을 수 없습니다') : send(entry.terminalId);
-    if (mode === 'resume') {
-      const resumed = await resumer.resume({ projectId: project.id, sessionId, cwd: null, prompt });
-      return resumed.ok ? { ok: true, error: null, resumed: true } : fail(resumed.error);
+
+    if (mode === 'deliver') {
+      const terminal = recorded();
+      if (terminal === null) return fail('터미널을 찾을 수 없습니다');
+      return (await deliver(terminal)) ?? fail(closedTerminal);
     }
+    // `재개` 를 기다리는 사이 앞선 호출이 재개했으면 그 터미널로 보낸다(재개를 또 하지 않는다).
+    const terminal = recorded();
+    if (mode === 'resume' && terminal !== null && terminal !== beforeSend) {
+      return (await deliver(terminal)) ?? fail(closedTerminal);
+    }
+    const project = projects.get(projectId);
+    if (project === null) return fail('프로젝트를 찾을 수 없습니다');
+    // 실행 중 판정은 프로젝트 폴더 스캔에서 읽는다(실행 중 판정은 stateOf 창).
     const found = await pi.sessions(project.id, [project.folder], project.botSessionId, [], { reuseScan: true }).catch(() => null);
     const running = found?.sessions.some((session) => session.id === sessionId && session.state === 'running') ?? false;
-    if (running && entry.terminalId !== null) return send(entry.terminalId);
-    return { ok: false, error: null, needsResume: { canDeliver: false, canResume: true } };
+    if (running) {
+      const now = recorded();
+      if (now === null) return fail('터미널을 찾을 수 없습니다');
+      const sent = await deliver(now);
+      if (sent !== null) return sent;
+      // 기록이 낡았다(닫힌 터미널) — 보낼 곳이 없으니 새 터미널로 재개를 묻는다(그대로 보내기 선택지 없음).
+      return { ok: false, error: null, needsResume: { canDeliver: false, canResume: true } };
+    }
+    const screen = terminal === null ? 'gone' : await screenAt(forget, terminal);
+    // 닫힌 터미널은 `screenAt` 이 `querySessions` 에서 지웠다.
+    const afterScreen = recorded();
+    if (screen === 'pi' && afterScreen !== null) return (await deliver(afterScreen)) ?? fail(closedTerminal);
+    // 끝난 세션의 터미널은 셸이다 — 글을 보내면 명령으로 실행된다. 보내지 않고 사용자에게 묻는다.
+    // 닫힌 터미널은 기록에서 지웠으므로 `그대로 보내기` 선택지도 주지 않는다(canDeliver:false).
+    if (mode === 'send') return { ok: false, error: null, needsResume: { canDeliver: afterScreen !== null, canResume: true } };
+    const resumed = await resumer.resume({ projectId: project.id, sessionId, cwd: null, prompt });
+    return resumed.ok ? { ok: true, error: null, resumed: true } : fail(resumed.error);
   };
 
   handle('pi:send', async ({ sessionId, text, mode }): Promise<SendResult> => {
@@ -945,7 +991,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       const validation = resolveTokens(tokenizeRefs(text), await buildCandidates({ snapshot: orca.get(), groupRoots: [], head: '' }));
       if (!validation.ok) return fail('미해석 참조가 있어 보낼 수 없습니다');
       const granted = promptWithRefs(text, validation.resolutions, orca.get());
-      return serialSend(sessionId, () => sendToProjectQuery(owner.project, sessionId, granted, mode ?? 'send'));
+      const beforeSend = owner.terminalId;
+      return serialSend(sessionId, () => sendToProjectQuery(owner.project.id, sessionId, granted, mode ?? 'send', beforeSend));
     }
     const validation = resolveTokens(tokenizeRefs(text), await candidates(ref.groupId));
     if (!validation.ok) return fail('미해석 참조가 있어 보낼 수 없습니다');
