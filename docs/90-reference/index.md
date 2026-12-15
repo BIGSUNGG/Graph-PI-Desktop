@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-13
+updated: 2026-12-15
 tags: []
 ---
 
@@ -17,6 +17,7 @@ tags: []
 | [[90-reference/astryx-skill]] | active | Astryx 소비자 스킬을 `.pi/skills/astryx/SKILL.md` 로 가져온 출처(github.com/meta/astryx, 커밋 `8902bda`)와 제외한 기여자용 스킬 2개·이유 |
 | [[90-reference/ux-ax-audit]] | active | UI/UX·AI 상호작용·AX·접근성 점검표와 개선 항목 레지스터(근거·설계·검증·커밋·리뷰) + 2차 감사(프로젝트·봇 이후: 대기 12건 재판정 유지 9·폐기 3, 새 항목 10건, UX-13 첫 실행 기본 화면·UX-15 모델 목록 출처 통일 처리 기록) + UX-04 보드 확대·이동 구현(`e06316d`) + UX-15 후속 `후속-새세션모델` 해결(`e5001da`) + UX-13 후속 `후속-첫실행깜박임` 처리(`4bbe477`) |
 | [[90-reference/pi-extension-api]] | active | pi 1.6.1 `tool_call` 차단(`{ block: true }`)·`-e` 로드(`--no-extensions` 에서도 명시 경로 로드)·실패 시 세션 시작 실패와 이 저장소 가드 사용 근거 |
+| [[90-reference/llm-wiki-v2-research]] | draft | LLM Wiki 개편용 외부 사례·메모리 논문·로컬 검색 기술·평가 방법 조사와 후보별 라이선스 비교 |
 
 ## 작성 규칙
 
