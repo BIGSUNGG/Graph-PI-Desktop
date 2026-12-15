@@ -1,7 +1,7 @@
 ---
 type: meta
 status: active
-updated: 2026-11-17
+updated: 2026-12-16
 tags: []
 ---
 
@@ -41,7 +41,7 @@ slug 는 ASCII kebab-case 소문자.
 - 문서를 추가·갱신하면 해당 폴더 `index.md` 에 링크 + 한 줄 요약을 넣는다.
 - `status`: draft(작성 중) / active(현재 유효) / done(완료된 작업 기록) / superseded(대체됨).
 - `superseded` 는 대체 문서 링크가 필수다.
-- ADR 은 삭제·본문 수정 없이 `superseded` 로 표시하고 새 ADR 번호를 발급한다.
+- ADR 수명주기는 [[conventions#문서 생애주기]] 를 따른다.
 - 30줄 넘는 문서는 frontmatter 를 제외한 본문 첫 5줄 안에 "한 줄 요약"을 둔다. 관련 문서 링크는 문서 끝이나 첫 절에 둔다.
 
 규칙의 단일 기준은 [[conventions]] 다. 충돌하면 [[conventions]] 를 따르고 이 문서를 고친다.

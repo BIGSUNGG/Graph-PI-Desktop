@@ -1,14 +1,15 @@
 ---
 type: adr
-status: active
-updated: 2026-12-12
+status: superseded
+updated: 2026-12-16
 tags: [adr, launch, pi, orca, terminal]
 ---
 
 # ADR-0012 봇·허브·역할 세션은 `orca terminal create --command pi …` 로 시작한다
 
-- 상태: active
+- 상태: superseded
 - 날짜: 2026-12-06
+- 대체: [[ADR-0021-embedded-terminal-and-tab-layout|ADR-0021]](내장 터미널 실행), [[ADR-0022-agent-runtime-dependency-with-launcher|ADR-0022]](런처)
 
 ## 맥락 (Context)
 

@@ -1,15 +1,16 @@
 ---
 type: adr
-status: active
-updated: 2026-11-22
+status: superseded
+updated: 2026-12-16
 tags: [orca, pi, roadmap]
 ---
 
 # ADR-0004 MVP는 Orca와 Pi를 병행하고, 이후 Orca를 제거한 뒤 Pi 런타임을 포크한다
 
 - 한 줄 요약: MVP는 [[SPEC-graph-pi-ade]] 범위, 이후 Orca 전면 제거, 그 다음 업스트림 Pi 런타임 포크(업데이트를 계속 받는 형태).
-- 상태: active
+- 상태: superseded
 - 날짜: 2026-11-22
+- 대체: [[ADR-0020-external-terminal-manager-removal|ADR-0020]], [[ADR-0022-agent-runtime-dependency-with-launcher|ADR-0022]]
 
 ## 맥락 (Context)
 

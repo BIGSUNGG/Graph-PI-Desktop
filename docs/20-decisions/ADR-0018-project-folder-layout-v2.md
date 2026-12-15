@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-12-15
+updated: 2026-12-16
 tags: [adr, project, folder, layout, worktree, wiki]
 ---
 
@@ -9,6 +9,7 @@ tags: [adr, project, folder, layout, worktree, wiki]
 
 - 상태: active
 - 날짜: 2026-12-15
+- 관련: [[ADR-0020-external-terminal-manager-removal|ADR-0020]], [[ADR-0025-first-run-reset-marker|ADR-0025]]
 
 ## 맥락 (Context)
 
