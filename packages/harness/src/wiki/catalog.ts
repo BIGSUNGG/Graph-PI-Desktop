@@ -202,7 +202,7 @@ export type StatusSummary = {
   folderName?: string;
 };
 
-function statusLabel(group: GroupStatus): string {
+export function statusLabel(group: GroupStatus): string {
   if (group.last === 'deleted') {
     return group.reflected ? '반영 완료(삭제됨)' : '삭제됨·미반영';
   }
@@ -211,7 +211,7 @@ function statusLabel(group: GroupStatus): string {
   return '진행 중';
 }
 
-function lastChange(group: GroupStatus, entry: StatusSummary | undefined): string {
+export function lastChange(group: GroupStatus, entry: StatusSummary | undefined): string {
   const date = (iso: string | null | undefined): string => (iso ?? group.lastChangeAt).slice(0, 10);
   if (group.last === 'deleted') return `${date(group.deletedAt)} 그룹 삭제`;
   if (group.last === 'reflected') return `${date(group.reflectedAt)} 반영 완료`;
@@ -220,14 +220,14 @@ function lastChange(group: GroupStatus, entry: StatusSummary | undefined): strin
   return `${date(group.startedAt)} 그룹 생성`;
 }
 
-function statusSummary(group: GroupStatus, entry: StatusSummary | undefined): string {
+export function statusSummary(group: GroupStatus, entry: StatusSummary | undefined): string {
   const show = group.last === 'created' || group.last === 'reflected' || (group.last === 'deleted' && group.reflected);
   if (!show) return '-';
   const text = entry?.summary?.trim();
   return text !== undefined && text !== '' ? text : '-';
 }
 
-function statusRecord(group: GroupStatus, entry: StatusSummary | undefined): string {
+export function statusRecord(group: GroupStatus, entry: StatusSummary | undefined): string {
   if (group.last === 'deleted') {
     return group.reflected ? `[[work-${groupKey(group.groupId)}]]` : '-';
   }

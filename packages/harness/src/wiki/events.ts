@@ -60,7 +60,7 @@ export type GroupEvent = {
   groupId: string;
   name: string;
   state: GroupState;
-  by: { actor: 'app' };
+  by: { actor: 'app' } | EventBy;
   mergeGroupId?: string;
   mergeHubSessionId?: string;
   pages?: string[];
