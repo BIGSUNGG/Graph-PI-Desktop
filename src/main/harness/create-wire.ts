@@ -62,6 +62,8 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
       const branch = main?.branch.replace(/^refs\/heads\//, '') ?? '';
       return branch === '' ? null : branch;
     },
+    worktrees: () => orca.get().worktrees,
+    repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
     createWorktree: (req) => orca.createWorktree(req),
     launch: (req) =>
       launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: input.guardExtension ?? null, createTerminal: (terminal) => orca.createTerminal(terminal) }, req),

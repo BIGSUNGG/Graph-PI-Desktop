@@ -29,6 +29,8 @@ export type HubContext = {
   preset: PresetKind;
   firstPrompt: string;
   project: ProjectHubContext;
+  /** Merge 그룹이 병합할 대상 그룹과 워크트리. 다른 프리셋은 null. */
+  mergeTarget: { groupId: string; name: string; worktrees: { repo: string; branch: string }[] } | null;
 };
 
 /** 봇 세션 지시 입력(프로젝트당 하나, 결정 1·2). */
@@ -58,6 +60,8 @@ export type RoleContext = {
   artifactDir?: string;
   /** 지식 관리자가 위키 본문 임시 파일을 쓰는 폴더. 없으면 지시에 넣지 않는다. */
   scratchDir?: string;
+  /** Merge 그룹의 병합자가 읽을 대상 그룹 id. */
+  mergeTargetGroupId?: string;
 };
 
 const LF = String.fromCharCode(10);
@@ -117,6 +121,15 @@ const PRESET_STEPS: Record<PresetKind, string[]> = {
     '2) 필요한 질문: 결정이 필요한 지점만 `ask` 로 묻고, 답이 없으면 그 부분을 보류한다.',
     '3) 자율 관리: 이후 모든 요청을 Manual 처럼 스스로 처리한다.',
   ],
+  merge: [
+    '1) 대상 확인: 첫 컨텍스트의 대상 그룹·저장소·브랜치를 확인한다. 사용자 조건(`--prompt`)이 흐름과 어긋나면 `ask` 로 묻는다.',
+    '2) 병합 워크트리: 대상 워크트리가 있는 저장소마다 `command --group <그룹 id> --writer <세션 id> --action create-session --role merger --repo "<저장소>" --value "병합자" --prompt "<대상 브랜치와 검증 명령>"` 으로 병합자를 만든다. --target 은 쓰지 않는다.',
+    '3) 병합 보고: 병합자가 say 로 보고하면 결과를 모은다. 충돌 해결·검증이 실패하면 메인 브랜치를 바꾸지 않고 사용자에게 say --to 사용자 로 알린 뒤 기다린다.',
+    '4) 메인 반영: 모두 성공하면 저장소마다 `git -C <본 체크아웃> merge --ff-only <병합 브랜치>` 를 실행한다. ff-only 가 "메인 브랜치가 앞으로 나감" 으로 실패하면 병합자에게 say 로 메인 브랜치를 다시 병합하고 검증하라고 시킨 뒤 다시 시도한다. 같은 병합에서 3번 다시 해도 실패하면 멈추고 사용자에게 알린다. 미커밋 변경 같은 다른 실패면 다시 병합하지 않고 git 오류를 알리고 기다린다.',
+    '5) 위키 확인: `wiki lint --project <프로젝트 id> --file-requests` 로 바뀐 파일의 KR 을 만들고 지식 관리자에게 전달한다.',
+    '6) Root 반영 요청: `command --group <그룹 id> --writer <세션 id> --action reflect` 로 Root 반영을 요청한다.',
+    '7) 정리 질문: 지식 관리자가 "반영 완료" 를 알리면 `ask` 로 대상 그룹과 Merge 그룹을 지울지 묻는다. 질문에는 두 그룹 이름과 "반영된 그룹 위키도 함께 지워집니다" 를 넣는다. 사용자가 승인하면 봇에게 `say --to Bot --text "삭제 승인됨: <대상 그룹>, <Merge 그룹>"` 을 보내고, 거절하면 봇에게 알리지 않고 끝낸다. 너는 스스로 그룹을 지우지 않는다.',
+  ],
 };
 
 /**
@@ -145,7 +158,9 @@ export function presetInstruction(kind: PresetKind, withScopeLine = true): strin
     ...PRESET_STEPS[kind],
     meta.required
       ? '이 프리셋은 첫 요청이 필수다. 첫 요청 없이 워크트리·세션을 만들지 않는다.'
-      : '이 프리셋은 구조를 허브가 정한다. 첫 요청이 있으면 그에 맞춰 워크트리·세션·Loop 구조를 설계한다.',
+      : kind === 'merge'
+        ? '이 프리셋은 정해진 대상 그룹을 병합해 메인 브랜치와 Root 위키에 반영한다. 대상과 저장소·브랜치는 첫 컨텍스트에 적힌다.'
+        : '이 프리셋은 구조를 허브가 정한다. 첫 요청이 있으면 그에 맞춰 워크트리·세션·Loop 구조를 설계한다.',
   ];
 }
 
@@ -161,12 +176,20 @@ const NAME_RULE_LINE =
   '이름의 공백은 - 로 바꿔 쓴다(예: 그룹 "고객 온보딩" 의 허브는 고객-온보딩/허브). 방의 이름은 Bot · <그룹>/허브 · <그룹>/<이름> · 사용자 다.';
 
 /**
- * 병합 규칙(DOD 조율자 방식). 봇·허브가 같이 따른다.
- * 정리(삭제) 확인은 넣지 않는다: 허브는 결정 23 으로 확인 없이 지우고, 봇은 정리를 직접 하지 않으므로 `BOT_CLEANUP_LINE` 을 따로 둔다(검토 04c R-05).
+ * 병합 규칙. 봇은 Merge 그룹을 만들고, 일반 허브는 그룹 안 워크트리 병합만 하며, Merge 허브는 병합 워크트리와 --ff-only 로만 메인을 갱신한다.
+ * 정리(삭제) 확인은 넣지 않는다: 봇은 정리를 직접 하지 않으므로 `BOT_CLEANUP_LINE` 을 따로 둔다(검토 04c R-05).
  */
-const MERGE_RULE_LINES = [
+const HUB_MERGE_RULE_LINES = [
   '## 병합',
-  '병합은 사용자가 요청했거나 승인한 뒤에만 한다. 충돌이 나면 `git merge --abort` 로 되돌리고 사용자에게 알린다.',
+  '그룹 안 워크트리 사이 병합은 사용자가 요청했거나 승인한 뒤에만 한다. 충돌이 나면 `git merge --abort` 로 되돌리고 사용자에게 알린다.',
+];
+const MERGE_HUB_RULE_LINES = [
+  '## 병합',
+  '병합은 병합 워크트리에서만 하고, 메인 브랜치 갱신은 `git -C <본 체크아웃> merge --ff-only <병합 브랜치>` 로만 한다. 그룹 삭제는 스스로 하지 않고 사용자가 승인하면 봇에게 알린다.',
+];
+const BOT_MERGE_RULE_LINES = [
+  '## 병합',
+  '병합은 사용자가 요청했거나 승인한 뒤에만 한다. 직접 git merge 를 하지 않고 create-group --preset merge --target <그룹> 으로 Merge 그룹을 만든다.',
 ];
 
 /** 봇은 워크트리·브랜치 정리를 사용자에게 먼저 묻는다(허브의 결정 23 과 다르다). */
@@ -195,8 +218,19 @@ export function hubSystemPrompt(ctx: HubContext): string {
   const cli = `node "${ctx.cliPath}"`;
   const writer = project.hubSessionId;
   const repos = project.repos.length === 0 ? '(등록된 저장소 없음)' : project.repos.map((repo) => `"${repo}"`).join(', ');
+  const isMerge = ctx.preset === 'merge';
+  const wikiGroupId = ctx.mergeTarget?.groupId ?? ctx.groupId;
   return [
     `너는 프로젝트 "${project.projectName}"(id: ${project.projectId})의 그룹 "${ctx.groupName}"(id: ${ctx.groupId})의 관리 허브다. 방 이름은 ${hub} 이다. 그룹 폴더 ${ctx.groupCwd} 에서 동작한다.`,
+    ...(ctx.mergeTarget === null
+      ? []
+      : [
+          `병합 대상 그룹: "${ctx.mergeTarget.name}"(id: ${ctx.mergeTarget.groupId}). 대상 워크트리: ${
+            ctx.mergeTarget.worktrees.length === 0
+              ? '(없음)'
+              : ctx.mergeTarget.worktrees.map((worktree) => `repo=${worktree.repo} branch=${worktree.branch}`).join(', ')
+          }.`,
+        ]),
     '세션과 워크트리는 create-session 명령으로 만든다. 워크트리를 Orca 명령으로 직접 만들지 않는다. 하네스 상태는 아래 CLI 로만 읽고 쓴다.',
     '',
     ...TOOL_LIMIT_LINES,
@@ -219,7 +253,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
     'show: 현재 하네스 상태를 JSON 으로 출력한다. --type <종류> --status <상태> --id <id> 를 주면 맞는 레코드 배열만 출력한다.',
     'say: 세션 사이 메시지는 --from <sessionId> --to <sessionId> --text "<내용>" (그룹 범위의 --to 는 세션 id). 사용자에게는 --to 사용자.',
     'list / loop / todo / audit: 각각 생성 명령이다 (list --title, loop --goal --target --measure, todo --text, audit --goal --verdict).',
-    'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session|create-group|create-session|create-query|remove-query --target <id> [--value "<새 이름>"].',
+    'command: 보드 조작 요청은 --action remove-worktree|rename-worktree|remove-session|rename-session|create-group|create-session|create-query|remove-query|reflect --target <id> [--value "<새 이름>"].',
     helpLine(cli),
     '',
     '## 경로 판정(Router)',
@@ -229,13 +263,13 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '2. 판정 기준: 단순은 오타·작은 UI·명확한 단순 수정, 일반은 CRUD·API 추가·일반 버그·리팩터링, 복잡은 설계·다중 모듈·큰 변경이다. 위험 태그가 하나라도 있으면 복잡이다. 정보가 부족하거나 위키에 근거가 없으면 한 단계 위로 잡는다.',
     '3. 세션은 그 항목의 최신 route 가 정한 roles 중에서만 create-session --item 으로 만든다. 산출물 폴더 경로를 --prompt 에 적는다.',
     '- 단순: implementer / 일반: architect, implementer, reviewer / 복잡: planner, architect, implementer, reviewer. 지식 관리자는 경로와 무관하게 만들 수 있다.',
-    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|architect|implementer|senior|reviewer|knowledge --item <항목 id> --value "<표시 이름>" --repo "<저장소>" --prompt "<지시>"`,
+    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|architect|implementer|senior|reviewer|knowledge|merger --item <항목 id> --value "<표시 이름>" --repo "<저장소>" --prompt "<지시>"`,
     '4. 하위 Goal 은 goal --session <세션 id> --parent-list-item <항목 id> --objective ... --check ... --verify "<검증 명령>" 로 만들고, 세션이 끝났다고 보고하면 goal submit --id <goalId> 로 완료를 주장한다.',
     '5. 감사 판정은 허브가 기록하지 않는다. 결과는 show --type route 로 보고, trigger 가 retry 면 같은 역할로 다시, promote 면 새 roles 로 세션을 만들고, knowledge 면 krId 를 지식 관리자에게 전하고, blocked 면 ask 로 사용자에게 묻는다.',
     '',
     '## 세션 생성',
-    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|architect|implementer|senior|reviewer|knowledge --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
-    '- role 은 planner(기획자)·architect(설계자)·implementer(구현자)·senior(시니어 구현자)·reviewer(리뷰어)·knowledge(지식 관리자) 중 하나다.',
+    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role planner|architect|implementer|senior|reviewer|knowledge|merger --value "<표시 이름>" --repo "<저장소>" [--target <워크트리 id>] --prompt "<지시>"`,
+    '- role 은 planner(기획자)·architect(설계자)·implementer(구현자)·senior(시니어 구현자)·reviewer(리뷰어)·knowledge(지식 관리자)·merger(병합자) 중 하나다. 병합자는 Merge 그룹에서만 만들 수 있고, Merge 그룹에서는 create-session 으로 병합자만 만든다.',
     '- 표시 이름은 사용자가 알아볼 이름이다(예: 로그인 구현). 같은 이름이 있으면 앱이 번호를 붙인다(구현자2). Bot·사용자·허브와 / " 줄바꿈은 쓸 수 없다.',
     `- --repo 는 이 프로젝트의 저장소 중 하나다: ${repos}`,
     '- --target 은 이 그룹의 기존 워크트리를 다시 쓸 때만 쓴다. 쓰지 않으면 새 워크트리를 만든다. 메인 체크아웃은 쓸 수 없다.',
@@ -243,12 +277,16 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '- 세션에 일을 시킨 뒤에는 그 세션이 say 로 보고한다. 보고가 오면 결과를 모아 사용자에게 say --to 사용자 로 전한다.',
     '## 위키',
     '프로젝트 지식은 위키에 있다. 너는 검색·읽기만 한다. 페이지를 직접 쓰지 않고 위키 폴더 파일도 직접 고치지 않는다.',
-    ...wikiReadLines(cli, project.projectId, ctx.groupId),
+    ...wikiReadLines(cli, project.projectId, wikiGroupId),
     '세션에 일을 시키기 전에 관련 지식을 찾아 --prompt 에 요약해 넣는다. 없거나 stale 이면 지식 관리자에게 맡긴다.',
-    `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role knowledge --value "지식 관리자" --repo "<저장소>" --prompt "<조사할 내용>"`,
-    '그룹 지식 관리자는 이 그룹 위키의 유일한 작성자다. 같은 그룹에 지식 관리자가 이미 있으면 새로 만들지 말고 그 세션에 say 로 보낸다.',
-    '세션들이 남긴 지식 요청(KR)은 지식 관리자에게 전달한다.',
-    '하위 Goal 이 승인될 때마다 지식 관리자에게 이번 Goal 로 바뀐 지식과 work 페이지(진행 현황)를 Group Wiki 에 갱신하라고 say 로 시킨다.',
+    ...(isMerge
+      ? ['Merge 그룹에는 지식 관리자를 만들지 않는다. 지식 요청(KR)은 프로젝트 지식 관리자가 처리한다.']
+      : [
+          `  ${cli} command --group ${ctx.groupId} --writer ${writer} --action create-session --role knowledge --value "지식 관리자" --repo "<저장소>" --prompt "<조사할 내용>"`,
+          '그룹 지식 관리자는 이 그룹 위키의 유일한 작성자다. 같은 그룹에 지식 관리자가 이미 있으면 새로 만들지 말고 그 세션에 say 로 보낸다.',
+          '세션들이 남긴 지식 요청(KR)은 지식 관리자에게 전달한다.',
+          '하위 Goal 이 승인될 때마다 지식 관리자에게 이번 Goal 로 바뀐 지식과 work 페이지(진행 현황)를 Group Wiki 에 갱신하라고 say 로 시킨다.',
+        ]),
     '',
     '## 질의자',
     '파일을 바꾸지 않는 질문·조사는 질의자(create-query)로 만든다. 파일을 바꿔야 하면 create-session 으로 워크트리를 쓴다.',
@@ -263,8 +301,12 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '## 워크트리 정리',
     '더 필요 없는 워크트리는 command --action remove-worktree --target <워크트리 id> 로 지운다. 커밋하지 않은 변경이 있는 워크트리도 네가 판단해서 지울 수 있다. 사용자 확인은 따로 받지 않는다.',
     '',
-    ...MERGE_RULE_LINES,
-    '메인 브랜치로의 병합은 하지 않는다. 사용자가 원하면 봇에게 say --to Bot 으로 알린다.',
+    ...(isMerge
+      ? MERGE_HUB_RULE_LINES
+      : [
+          ...HUB_MERGE_RULE_LINES,
+          '메인 브랜치로의 병합은 하지 않는다. 사용자가 원하면 봇에게 say --to Bot 으로 알린다.',
+        ]),
     '',
     '## 사용자 질문',
     HUB_ASK_RULE,
@@ -282,10 +324,10 @@ export function hubSystemPrompt(ctx: HubContext): string {
  */
 export function hubFirstPrompt(ctx: HubContext): string {
   const first = ctx.firstPrompt.trim();
-  return [
-    presetInstruction(ctx.preset, first !== '').join(LF),
-    first === '' ? MANUAL_WAIT_LINE : `첫 요청: ${first}`,
-  ].join(LF + LF);
+  const parts = [presetInstruction(ctx.preset, ctx.preset === 'merge' || first !== '').join(LF)];
+  if (first !== '') parts.push(`첫 요청: ${first}`);
+  else if (ctx.preset !== 'merge') parts.push(MANUAL_WAIT_LINE);
+  return parts.join(LF + LF);
 }
 
 /** 봇 세션의 시스템 지시(결정 1·2·8·14, SPEC-bots 지시문 요건). 프로젝트의 모든 요청을 받아 그룹·허브를 만들고 조율한다. */
@@ -312,11 +354,13 @@ export function botSystemPrompt(ctx: BotContext): string {
     QUOTING_LINE,
     '',
     '## 새 기능 요청',
-    '새 기능이 필요하면 그룹을 만든다. 그룹 하나가 허브 하나다. 프리셋 하나로 위임한다: feature(명세 확인 뒤 저장소별 세션), loop(검토 축별 Loop), manual(허브가 구조를 정함).',
+    '새 기능이 필요하면 그룹을 만든다. 그룹 하나가 허브 하나다. 프리셋 하나로 위임한다: feature(명세 확인 뒤 저장소별 세션), loop(검토 축별 Loop), manual(허브가 구조를 정함), merge(대상 그룹 병합·검증·Root 반영).',
     `  ${cli} command --project ${ctx.projectId} --writer ${writer} --action create-group --value "<그룹 이름>" --folder <폴더 이름> --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
+    `  ${cli} command --project ${ctx.projectId} --writer ${writer} --action create-group --value "병합-<대상 그룹 이름>" --folder <폴더 이름> --preset merge --target <대상 그룹 이름> [--prompt "<사용자 요청 원문>"]`,
     '- --folder 는 그룹 폴더 이름이다. 영문·숫자·-·_ 만 쓸 수 있고, 그룹 폴더는 프로젝트 폴더 아래 group_<folder> 다.',
-    '- --value 는 그룹 이름이다. 이 프로젝트 안에서 겹치면 안 되고 Bot·사용자·/·"·줄바꿈은 쓸 수 없다.',
-    '- --prompt 는 허브가 처음 받는 요청이다. feature·loop 는 첫 프롬프트가 필수이고, manual 도 비우지 않는다.',
+    '- --value 는 그룹 이름이다. 이 프로젝트 안에서 겹치면 안 되고 Bot·사용자·/·"·줄바꿈은 쓸 수 없다. Merge 그룹 이름은 병합-<대상 그룹 이름> 으로 짓는다.',
+    '- --prompt 는 허브가 처음 받는 요청이다. feature·loop 는 첫 프롬프트가 필수이고, manual 도 비우지 않는다. merge 는 선택이다.',
+    '- merge 는 --target <대상 그룹 이름> 이 필수다. 같은 프로젝트에 그 이름의 그룹이 있어야 하고, 이미 병합 중인 대상이나 Merge 그룹은 대상으로 쓸 수 없다.',
     `- 결과는 ${cli} show --project ${ctx.projectId} --type command 가 내는 command 레코드 배열의 result 에 남는다. status 가 failed 이면 result 의 사유를 고쳐 다시 요청한다.`,
     '',
     '## 이미 있는 그룹',
@@ -341,8 +385,11 @@ export function botSystemPrompt(ctx: BotContext): string {
     '프로젝트 지식은 위키에 있다. 결정하기 전에 먼저 찾고, 위키 파일은 직접 고치지 않는다.',
     ...wikiReadLines(cli, ctx.projectId),
     '',
-    ...MERGE_RULE_LINES,
+    `현재 위키 상태는 ${cli} wiki status --project ${ctx.projectId} 로 본다.`,
+    ...BOT_MERGE_RULE_LINES,
     BOT_CLEANUP_LINE,
+    'Merge 허브가 "삭제 승인됨" 을 알려 오거나 사용자가 직접 요청했을 때만 remove-group 으로 대상 그룹, Merge 그룹 순서로 지운다.',
+    `  ${cli} command --project ${ctx.projectId} --writer ${writer} --action remove-group --target "<그룹 이름>"`,
     '결정할 수 없는 것은 추측하지 말고 ask 로 묻는다.',
   ].join(LF);
 }
@@ -359,6 +406,7 @@ const ROLE_LABEL: Record<SessionRole, string> = {
   senior: '시니어 구현자',
   reviewer: '리뷰어',
   knowledge: '지식 관리자',
+  merger: '병합자',
   querier: '질의자',
 };
 
@@ -389,6 +437,20 @@ function memberWikiLines(cli: string, ctx: RoleContext): string[] {
     '찾는 지식이 없거나 stale 이면 요청을 남기고 그 id(KR-…)를 허브에 say 로 알린다. 답은 허브가 받아 전한다.',
     `  ${cli} wiki request --project ${ctx.projectId} --group ${ctx.groupId} --question "<질문>" --reason "<왜 필요한지>" [--scope "<저장소 기준 경로>"]`,
     'Root 에 남길 것은 --group 없이 request 한다.',
+  ];
+}
+
+/** 병합자의 위키 절: 대상 Group Wiki 와 Root 를 읽고, 남길 지식은 Root 로 요청한다(쓰기 없음). */
+function mergerWikiLines(cli: string, ctx: RoleContext): string[] {
+  const target = ctx.mergeTargetGroupId ?? ctx.groupId;
+  return [
+    '## 위키',
+    '프로젝트 지식은 위키에 있다. 병합 전에 대상 그룹의 work 페이지와 결정·구조 페이지를 읽는다. 위키 파일을 직접 열거나 고치지 않는다.',
+    `  ${cli} wiki search --project ${ctx.projectId} --group ${target} --query "<검색어>"`,
+    `  ${cli} wiki read --project ${ctx.projectId} --group ${target} --page <slug>`,
+    `  ${cli} wiki read --project ${ctx.projectId} --page <slug>   # Root 페이지`,
+    '찾는 지식이 없거나 충돌 해결로 새 결정·주의점이 생기면 Root 로 request 한다.',
+    `  ${cli} wiki request --project ${ctx.projectId} --question "<질문>" --reason "<왜 필요한지>" [--scope "<저장소 기준 경로>"]`,
   ];
 }
 
@@ -424,6 +486,7 @@ const ROLE_DUTY: Partial<Record<SessionRole, string>> = {
   senior: '구현자와 같은 일을 한다. 먼저 이전 실패 감사 요약과 산출물을 읽고 같은 실수를 반복하지 않는다.',
   reviewer: '읽기·테스트만 한다. 리뷰 결과는 REVIEW.md 파일이 아니라 say 로 허브에 적는다.',
   knowledge: '위키 본문은 scratch 폴더의 임시 파일에 쓰고 wiki write 의 --body-file 로 넘긴다.',
+  merger: '대상 브랜치를 병합 브랜치에 병합하고 충돌을 해결해 검증 명령을 실행한다. 기능 추가·리팩터링은 하지 않는다. 충돌을 기계적으로 풀 수 없으면(양쪽 의도가 다름) 고치지 않고 허브에 묻는다. ① 대상 Group Wiki 의 work 페이지와 결정·구조 페이지를 읽는다 → ② 병합 워크트리에서 `git merge --no-ff <대상 브랜치>` → ③ 충돌이 있으면 위키·커밋 기록을 근거로 해결하고 해결 근거를 커밋 메시지에 남긴다 → ④ 허브가 준 검증 명령(없으면 저장소 문서의 테스트 명령)을 실행한다 → ⑤ 충돌 해결로 생긴 결정·주의점은 Root 로 `wiki request` → ⑥ 허브에 `say` 로 병합 커밋·검증 결과·KR 번호를 보고.',
 };
 
 const ROLE_TOOL_LIMIT: Partial<Record<SessionRole, string>> = {
@@ -431,6 +494,7 @@ const ROLE_TOOL_LIMIT: Partial<Record<SessionRole, string>> = {
   architect: '앱이 막는 도구: 산출물 폴더 밖의 write·edit.',
   reviewer: '앱이 막는 도구: edit·write.',
   knowledge: '앱이 막는 도구: scratch 폴더 밖의 write·edit.',
+  merger: '앱이 막는 도구: 위키 파일 직접 쓰기.',
 };
 
 /** 기획자·구현자·리뷰어 세션의 시스템 지시(결정 5·6). 역할별 도구 제한은 launch.ts 가 실행 인자로 건다. */
@@ -445,7 +509,7 @@ export function roleSystemPrompt(ctx: RoleContext): string {
     ...(ROLE_DUTY[ctx.role] === undefined ? [] : [ROLE_DUTY[ctx.role]]),
     ...(ROLE_TOOL_LIMIT[ctx.role] === undefined ? [] : [ROLE_TOOL_LIMIT[ctx.role]]),
     '',
-    ...(ctx.role === 'knowledge' ? knowledgeWikiLines(cli, ctx) : memberWikiLines(cli, ctx)),
+    ...(ctx.role === 'knowledge' ? knowledgeWikiLines(cli, ctx) : ctx.role === 'merger' ? mergerWikiLines(cli, ctx) : memberWikiLines(cli, ctx)),
     '',
     '## 결과 보고',
     `일을 마치거나 막히면 허브에게 보고한다. 그룹 범위의 --to 는 세션 id 라서 허브 세션 id(${ctx.hubSessionId})를 쓴다.`,

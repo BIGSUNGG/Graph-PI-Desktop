@@ -16,12 +16,12 @@ function withTempFile(run: (file: string) => void): void {
   }
 }
 
-test('파일이 없으면 기본값이고 roleModels 는 10칸 모두 pi 기본값(null)이다', () => {
+test('파일이 없으면 기본값이고 roleModels 는 11칸 모두 pi 기본값(null)이다', () => {
   withTempFile((file) => {
     const settings = createSettingsStore(file).get();
     assert.equal(settings.view, DEFAULT_SETTINGS.view);
     assert.deepEqual(settings.roleModels, emptyRoleModels());
-    assert.deepEqual(Object.keys(settings.roleModels), ['bot', 'hub', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'querier', 'auditor']);
+    assert.deepEqual(Object.keys(settings.roleModels), ['bot', 'hub', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'merger', 'querier', 'auditor']);
   });
 });
 
@@ -74,10 +74,22 @@ test('roleModels sanitize: 알 수 없는 값은 null, 올바른 값은 유지, 
       senior: { model: null, thinking: null },
       reviewer: { model: 'anthropic/claude-haiku-5-5', thinking: 'max' },
       knowledge: { model: null, thinking: null },
+      merger: { model: null, thinking: null },
       querier: { model: null, thinking: null },
       auditor: { model: null, thinking: null },
     });
     assert.ok(!('stranger' in settings.roleModels));
+  });
+});
+
+test('merger 슬롯을 저장·재읽기하고 merger 가 없는 옛 설정 파일도 null 로 채운다', () => {
+  withTempFile((file) => {
+    writeFileSync(file, JSON.stringify({ roleModels: { reviewer: { model: 'm', thinking: 'low' } } }), 'utf8');
+    assert.deepEqual(createSettingsStore(file).get().roleModels.merger, { model: null, thinking: null });
+    const store = createSettingsStore(file);
+    const roleModels = store.set({ roleModels: { ...store.get().roleModels, merger: { model: 'anthropic/claude-haiku-5-5', thinking: 'xhigh' } } }).roleModels;
+    assert.deepEqual(roleModels.merger, { model: 'anthropic/claude-haiku-5-5', thinking: 'xhigh' });
+    assert.deepEqual(createSettingsStore(file).get().roleModels.merger, { model: 'anthropic/claude-haiku-5-5', thinking: 'xhigh' });
   });
 });
 

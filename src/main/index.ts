@@ -10,7 +10,7 @@ import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
 import { createLooseGroupCleanup } from './projects/loose-cleanup.ts';
 import { removeWorktreeForCleanup } from './projects/worktree-remove.ts';
-import { projectServiceDeps, removeFolderOnDisk } from './projects/wire.ts';
+import { projectServiceDeps, removeFolderOnDisk, repoPathOfRepoId } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
 import { listPiModels } from './pi/models.ts';
@@ -113,7 +113,13 @@ void app.whenReady().then(async () => {
 
   const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath() });
   const projectService = createProjectService(serviceDeps);
-  const projectHub = createProjectHub({ ...serviceDeps, projects, groups });
+  const projectHub = createProjectHub({
+    ...serviceDeps,
+    projects,
+    groups,
+    worktrees: () => orca.get().worktrees,
+    repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
+  });
   const groupFolderOfId = (groupId: string): string | null => groups.get(groupId)?.hubCwd ?? null;
   const projectFolderOfId = (projectId: string): string | null => projects.get(projectId)?.folder ?? null;
   const harness = {

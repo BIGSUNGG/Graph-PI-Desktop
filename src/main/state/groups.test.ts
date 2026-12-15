@@ -116,6 +116,24 @@ test('setSessionRole·setSessionTerminal·setSessionWorktree·setHubRepo 는 해
   }
 });
 
+test('Merge 그룹의 mergeTarget 과 병합자 역할은 저장·재읽기되고 손상된 mergeTarget 은 null 이다', async () => {
+  const { file, cleanup } = tempFile();
+  try {
+    const store = createGroupStore(file);
+    const merge = await store.create({ ...BASE, preset: 'merge', mergeTarget: { groupId: 'g-target' } });
+    await store.setSessionRole(merge.id, 'sess-merger', 'merger');
+    const reopened = createGroupStore(file);
+    assert.equal(reopened.get(merge.id)?.preset, 'merge');
+    assert.deepEqual(reopened.get(merge.id)?.mergeTarget, { groupId: 'g-target' });
+    assert.equal(reopened.get(merge.id)?.sessionRoles['sess-merger'], 'merger');
+
+    writeFileSync(file, JSON.stringify({ version: 1, groups: [{ ...merge, mergeTarget: { groupId: 7 } }] }), 'utf8');
+    assert.equal(createGroupStore(file).get(merge.id)?.mergeTarget, null);
+  } finally {
+    cleanup();
+  }
+});
+
 test('forgetTerminal: 그 터미널을 세션·워크트리·허브 기록에서만 지운다', async () => {
   const { file, cleanup } = tempFile();
   try {

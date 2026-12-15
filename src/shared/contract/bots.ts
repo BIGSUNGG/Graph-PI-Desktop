@@ -15,6 +15,7 @@ export type SessionRole =
   | 'senior'
   | 'reviewer'
   | 'knowledge'
+  | 'merger'
   | 'querier';
 
 /** 역할 라벨. 표시 이름이 없는 세션의 방 이름 대체값이다(Q-A20). */
@@ -25,6 +26,7 @@ export const SESSION_ROLE_LABELS: Record<SessionRole, string> = {
   senior: '시니어 구현자',
   reviewer: '리뷰어',
   knowledge: '지식 관리자',
+  merger: '병합자',
   querier: '질의자',
 };
 
@@ -49,6 +51,7 @@ export const ROLE_SLOTS: readonly RoleSlot[] = [
   'senior',
   'reviewer',
   'knowledge',
+  'merger',
   'querier',
   'auditor',
 ];
@@ -69,6 +72,7 @@ export function emptyRoleModels(): RoleModels {
     senior: { model: null, thinking: null },
     reviewer: { model: null, thinking: null },
     knowledge: { model: null, thinking: null },
+    merger: { model: null, thinking: null },
     querier: { model: null, thinking: null },
     auditor: { model: null, thinking: null },
   };

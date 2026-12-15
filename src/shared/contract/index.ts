@@ -277,6 +277,14 @@ export const PRESETS: readonly PresetMeta[] = [
     placeholder: '예: 이 그룹에서 진행할 작업을 설명해. (선택)',
     flow: ['허브가 구조 결정', '필요한 질문', '자율 관리'],
   },
+  {
+    id: 'merge',
+    name: 'Merge',
+    desc: '대상 그룹의 워크트리 브랜치를 병합 전용 워크트리에서 병합·검증한 뒤 메인 브랜치에 반영합니다.',
+    required: false,
+    placeholder: '예: 대상 그룹의 변경을 검증하고 메인에 반영해. (선택)',
+    flow: ['대상 확인', '병합·충돌 해결', '검증·메인 반영', 'Root 위키 반영', '정리 질문'],
+  },
 ];
 
 // 값까지 함께 내보낸다: PRESETS·PRESET_KINDS·DEFAULT_SETTINGS·EMPTY_* 는 런타임 값이다.

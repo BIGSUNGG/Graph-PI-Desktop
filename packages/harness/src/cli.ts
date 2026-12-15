@@ -107,9 +107,11 @@ const COMMAND_ACTIONS = contractValues<AgentCommandAction>()([
   'create-session',
   'create-query',
   'remove-query',
+  'reflect',
+  'remove-group',
 ] as const);
 
-const PRESETS = contractValues<PresetKind>()(['feature', 'loop', 'manual'] as const);
+const PRESETS = contractValues<PresetKind>()(['feature', 'loop', 'manual', 'merge'] as const);
 const SESSION_ROLES = contractValues<SessionRole>()([
   'planner',
   'architect',
@@ -117,6 +119,7 @@ const SESSION_ROLES = contractValues<SessionRole>()([
   'senior',
   'reviewer',
   'knowledge',
+  'merger',
   'querier',
 ] as const);
 
@@ -606,10 +609,12 @@ const ACTION_FLAGS: Record<AgentCommandAction, ActionFlags> = {
   'rename-worktree': { scope: 'group', required: ['target'], optional: ['value'] },
   'remove-session': { scope: 'group', required: ['target'], optional: ['value'] },
   'rename-session': { scope: 'group', required: ['target'], optional: ['value'] },
-  'create-group': { scope: 'project', required: ['value', 'folder', 'preset', 'prompt'], optional: [] },
+  'create-group': { scope: 'project', required: ['value', 'folder', 'preset'], optional: ['prompt', 'target'] },
   'create-session': { scope: 'group', required: ['role', 'value', 'repo', 'prompt'], optional: ['target', 'item'] },
   'create-query': { scope: 'both', required: ['value', 'prompt'], optional: [] },
   'remove-query': { scope: 'both', required: ['target'], optional: [] },
+  reflect: { scope: 'group', required: [], optional: [] },
+  'remove-group': { scope: 'project', required: ['target'], optional: [] },
 };
 
 /** action 마다 달라지는 값 플래그. 이 밖의 플래그(--session·--id 등 공통)는 건드리지 않는다. */
@@ -640,6 +645,13 @@ function commandFlagLines(command: CommandName, args: Args): string[] | null {
     const folder = one(args, 'folder');
     if (folder !== null && !/^[A-Za-z0-9_-]+$/.test(folder)) {
       return ['--folder 는 영문, 숫자, -, _ 만 쓸 수 있습니다.', helpLine(command)];
+    }
+    const preset = enumFlag(args, 'preset', PRESETS);
+    if (preset === 'merge') {
+      if (blank(one(args, 'target'))) return ['--target 값이 필요합니다 (create-group)', helpLine(command)];
+    } else if (preset !== null) {
+      if (blank(one(args, 'prompt'))) return ['--prompt 값이 필요합니다 (create-group)', helpLine(command)];
+      if (!blank(one(args, 'target'))) return ['--target 는 merge 프리셋에서만 씁니다', helpLine(command)];
     }
   }
   return null;

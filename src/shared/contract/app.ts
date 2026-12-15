@@ -134,9 +134,9 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** 목업 `MOCK.presets`(:15-19). 그룹 생성 다이얼로그의 3분기. */
-export type PresetKind = 'feature' | 'loop' | 'manual';
+export type PresetKind = 'feature' | 'loop' | 'manual' | 'merge';
 
-export const PRESET_KINDS: readonly PresetKind[] = ['feature', 'loop', 'manual'];
+export const PRESET_KINDS: readonly PresetKind[] = ['feature', 'loop', 'manual', 'merge'];
 
 /** 목업 `MOCK.models`(:9-14) 는 하드코딩 목록이다. 앱은 Pi 설정에서 읽지 않고 이 목록을 쓴다. */
 export type ModelChoice = { id: string; label: string };

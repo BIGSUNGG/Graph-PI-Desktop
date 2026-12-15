@@ -35,6 +35,7 @@ function makeContext(overrides: Partial<HubContext> = {}): HubContext {
     cliPath: 'C:/app/packages/harness/src/cli.ts',
     preset: 'feature',
     firstPrompt: '로그인·회원가입을 백엔드에 구현해.',
+    mergeTarget: null,
     project: {
       projectId: 'p_nimbus',
       projectName: 'Nimbus 웹',
@@ -134,7 +135,7 @@ test('presetInstruction 은 프리셋마다 비어 있지 않은 지시 배열�
     for (const line of lines) assert.ok(line.trim() !== '', `${kind}: 빈 지시문`);
   }
   const kinds: PresetKind[] = [...PRESET_KINDS];
-  assert.deepEqual(kinds, ['feature', 'loop', 'manual']);
+  assert.deepEqual(kinds, ['feature', 'loop', 'manual', 'merge']);
 });
 
 // ---- 허브·봇·역할 세션 지시문(SPEC-bots 지시문 요건). 전문 스냅샷이 아니라 핵심 계약 문장만 includes 로 고정한다. ----
@@ -251,7 +252,7 @@ test('허브 지시문은 Router 절에서 경로를 먼저 기록하고 그 rol
     '## 경로 판정(Router)',
     'route --group g_alpha1',
     '--item <항목 id> --path simple|normal|complex',
-    'create-session --role planner|architect|implementer|senior|reviewer|knowledge --item <항목 id>',
+    'create-session --role planner|architect|implementer|senior|reviewer|knowledge|merger --item <항목 id>',
     'goal --session <세션 id> --parent-list-item <항목 id>',
     'goal submit --id <goalId>',
     'show --type route',
@@ -366,7 +367,8 @@ test('봇 지시문: 도구 제한, create-group 사용법, say --to 사용자 �
   assert.ok(text.includes('--prompt "<첫 프롬프트>"'), '첫 프롬프트 인자 누락');
   assert.ok(text.includes('say --to 사용자'), 'say --to 사용자 의무 누락');
   assert.ok(text.includes('--to "<그룹>/허브"'), '기존 그룹 허브 이름 누락');
-  assert.ok(text.includes('git merge --abort'), '병합 규칙 누락');
+  assert.ok(text.includes('create-group --preset merge --target'), '병합 규칙 누락');
+  assert.ok(text.includes('직접 git merge 를 하지 않고'), '직접 병합 금지 규칙 누락');
   assert.ok(text.includes('--project p_nimbus') && text.includes('--writer bot-session-1'), '범위·writer 누락');
   assert.ok(text.includes('show --project p_nimbus --type command'), '명령 결과 확인은 show 필터(--type command) 로 안내해야 한다');
   assert.ok(text.includes('show --project p_nimbus 로 본다'), '현재 상태는 필터 없는 show --project 로 본다');
@@ -543,4 +545,72 @@ test('feature 단계 1 은 결정마다 ask 를 하나씩 남기고 모든 답 �
   assert.ok(step.includes('결정마다 `ask` 를 하나씩 모두 남긴다'), `한 번에 묶어 보내라는 옛 문구가 남았다: ${step}`);
   assert.equal(step.includes('한 번에 보낸다'), false);
   assert.ok(step.includes('모든 답이 기록되기 전에는 워크트리·세션을 만들지 않는다'));
+});
+
+test('Merge 허브: mergeTarget 컨텍스트와 병합 단계·병합자 생성·ff-only·reflect·정리 질문을 안내한다', () => {
+  const ctx = makeContext({
+    preset: 'merge',
+    groupName: '병합-로그인',
+    firstPrompt: '',
+    mergeTarget: {
+      groupId: 'g_login',
+      name: '로그인',
+      worktrees: [{ repo: 'C:/repos/web', branch: 'feat/login' }],
+    },
+  });
+  const system = hubSystemPrompt(ctx);
+  assert.ok(system.includes('병합 대상 그룹: "로그인"(id: g_login)'));
+  assert.ok(system.includes('repo=C:/repos/web branch=feat/login'));
+  assert.ok(system.includes('병합 워크트리에서만'));
+  assert.ok(system.includes('merge --ff-only <병합 브랜치>'));
+  assert.ok(system.includes('Merge 그룹에는 지식 관리자를 만들지 않는다'));
+  assert.ok(system.includes('--role planner|architect|implementer|senior|reviewer|knowledge|merger'));
+  assert.ok(system.includes('wiki search --project p_nimbus --group g_login --query'));
+  const first = hubFirstPrompt(ctx);
+  for (const part of [
+    '병합 워크트리',
+    '--action create-session --role merger',
+    '--ff-only',
+    '3번',
+    'wiki lint --project <프로젝트 id> --file-requests',
+    '--action reflect',
+    '반영된 그룹 위키도 함께 지워집니다',
+    '삭제 승인됨',
+  ]) {
+    assert.ok(first.includes(part), `Merge 흐름 누락: ${part}`);
+  }
+  assert.ok(!first.includes(MANUAL_WAIT_LINE), 'firstPrompt 가 비어도 Merge 는 흐름을 실행한다');
+});
+
+test('봇 지시문: 병합은 Merge 그룹으로만, 삭제는 승인 알림·직접 요청 때만 remove-group 으로 한다', () => {
+  const text = botSystemPrompt(makeBot());
+  for (const part of [
+    '--preset merge --target',
+    '직접 git merge 를 하지 않고',
+    '이미 병합 중인 대상이나 Merge 그룹은 대상으로 쓸 수 없다',
+    '삭제 승인됨',
+    'remove-group',
+    '대상 그룹, Merge 그룹 순서로 지운다',
+  ]) {
+    assert.ok(text.includes(part), `봇 Merge 안내 누락: ${part}`);
+  }
+  assert.ok(!text.includes('git merge --abort'), '봇에게 그룹 허브용 병합 중단 규칙이 남아 있다');
+});
+
+test('병합자 지시문: 역할·책임·도구 제한과 대상 Group Wiki 읽기, Root request 를 안내한다', () => {
+  const ctx = makeRole({ role: 'merger', displayName: '병합자', groupId: 'g_merge', groupName: '병합-로그인', mergeTargetGroupId: 'g_login' });
+  const text = roleSystemPrompt(ctx);
+  for (const part of [
+    '병합자 "병합자"',
+    'git merge --no-ff <대상 브랜치>',
+    '기능 추가·리팩터링은 하지 않는다',
+    '앱이 막는 도구: 위키 파일 직접 쓰기',
+    'wiki search --project p_nimbus --group g_login --query',
+    'wiki read --project p_nimbus --group g_login --page',
+    'wiki read --project p_nimbus --page',
+    'wiki request --project p_nimbus --question',
+  ]) {
+    assert.ok(text.includes(part), `병합자 지시 누락: ${part}`);
+  }
+  assert.ok(!text.includes('wiki write'), '병합자에게 쓰기 명령이 있다');
 });
