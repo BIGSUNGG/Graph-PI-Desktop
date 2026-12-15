@@ -1,7 +1,7 @@
 ---
 type: meta
 status: active
-updated: 2026-11-17
+updated: 2026-12-15
 tags: []
 ---
 
@@ -40,6 +40,10 @@ docs 를 읽지 않고 추측으로 작업하지 않는다.
 | 반복 실행할 절차·셋업·명령 추가 | docs/40-guides |
 | 외부 API·라이브러리 사용 근거 | docs/90-reference |
 | 새 용어·정의 | docs/00-meta/glossary |
+
+## 커밋 메시지
+
+모든 커밋 메시지(제목·본문)는 영어로 작성한다.
 
 ## 하지 말 것
 
