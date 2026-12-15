@@ -2,6 +2,7 @@
  * 위키 앵커(`<repoKey>@<branch>:<path>#<blob>`) 파싱·포맷과 git 기반 freshness 판정.
  * 설계: `docs/10-architecture/llm-wiki-v2-design.md` §3.3·§5.
  */
+import { execFile } from 'node:child_process';
 
 export type Anchor = {
   repoKey: string;
@@ -74,4 +75,136 @@ export function repoKeys(repos: { path: string }[]): Map<string, string> {
     out.set(key, repo.path);
   }
   return out;
+}
+
+/** git 같은 외부 프로세스 호출 결과. stdout 만 value 로 돌려준다. */
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/** 저장소 경로와 git 인자 목록을 받아 stdout 을 돌려주는 주입 지점. */
+export type GitRunner = (repo: string, args: string[]) => Promise<Result<string>>;
+
+/** 호스트 git CLI 를 부르는 기본 GitRunner. */
+export function createGitRunner(): GitRunner {
+  return (repo, args) => {
+    return new Promise((resolve) => {
+      execFile(
+        'git',
+        ['-C', repo, ...args],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+        (error: Error | null, stdout: string, stderr: string) => {
+          if (error !== null) {
+            const detail = (stderr || error.message).trim();
+            resolve({ ok: false, error: detail === '' ? error.message : detail });
+            return;
+          }
+          resolve({ ok: true, value: stdout });
+        },
+      );
+    });
+  };
+}
+
+/**
+ * 본 체크아웃에서 지금 체크아웃된 브랜치를 메인 브랜치로 읽는다(§5.1).
+ * detached HEAD 등으로 읽을 수 없으면 `main-unknown` 을 돌려준다.
+ */
+export async function mainBranch(git: GitRunner, repoPath: string): Promise<Result<string>> {
+  const result = await git(repoPath, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  if (!result.ok) return { ok: false, error: `main-unknown: ${result.error}` };
+  const branch = result.value.split(/\r?\n/)[0]?.trim() ?? '';
+  if (branch === '') return { ok: false, error: 'main-unknown: 빈 브랜치 이름' };
+  return { ok: true, value: branch };
+}
+
+/** 명령줄 길이 한도를 피하기 위해 ls-tree 인자를 나누는 최대 경로 수. */
+const LS_TREE_CHUNK = 200;
+
+/**
+ * 주어진 ref 의 경로별 blob id 를 한 번(또는 길이 한도만큼 나눠) 조회한다(§5.2).
+ * 없는 경로는 결과 맵에 없다. git 호출이 실패하면 `{ok:false}`.
+ */
+export async function readBlobs(
+  git: GitRunner,
+  repo: string,
+  ref: string,
+  paths: string[],
+): Promise<Result<Map<string, string>>> {
+  const unique = [...new Set(paths)];
+  const blobs = new Map<string, string>();
+  if (unique.length === 0) return { ok: true, value: blobs };
+  for (let offset = 0; offset < unique.length; offset += LS_TREE_CHUNK) {
+    const chunk = unique.slice(offset, offset + LS_TREE_CHUNK);
+    const result = await git(repo, ['ls-tree', '-z', ref, '--', ...chunk]);
+    if (!result.ok) return { ok: false, error: result.error };
+    for (const record of result.value.split('\0')) {
+      if (record === '') continue;
+      const tab = record.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = record.slice(0, tab).split(' ');
+      const type = meta[1];
+      const blob = meta[2];
+      const path = record.slice(tab + 1);
+      if (type === 'blob' && blob !== undefined) blobs.set(path, blob);
+    }
+  }
+  return { ok: true, value: blobs };
+}
+
+export type FreshnessReasonName =
+  | 'stale'
+  | 'anchor-missing'
+  | 'anchor-repo-missing'
+  | 'ref-missing'
+  | 'main-unknown';
+
+export type FreshnessReason = {
+  name: FreshnessReasonName;
+  repoKey: string;
+  branch: string;
+  path: string;
+};
+
+export type Freshness = {
+  state: 'fresh' | 'stale' | 'unknown';
+  reasons: FreshnessReason[];
+};
+
+/** 앵커별 현재 상태 조회 결과. 맵 키는 `freshnessKey(anchor)`. */
+export type CurrentEntry =
+  | { ok: true; blob: string }
+  | { ok: false; reason: 'anchor-repo-missing' | 'ref-missing' | 'main-unknown' };
+
+/** `freshness` 의 current 맵 키. */
+export function freshnessKey(anchor: Anchor): string {
+  return `${anchor.repoKey}@${anchor.branch}:${anchor.path}`;
+}
+
+/**
+ * 앵커와 현재 blob 을 비교해 페이지 freshness 를 접는다(§5.2).
+ * stale·anchor-missing 이 하나라도 있으면 `stale`, 알 수 없음 사유만 있으면 `unknown`, 없으면 `fresh`.
+ */
+export function freshness(anchors: Anchor[], current: Map<string, CurrentEntry>): Freshness {
+  const reasons: FreshnessReason[] = [];
+  for (const anchor of anchors) {
+    const entry = current.get(freshnessKey(anchor));
+    if (entry === undefined) {
+      reasons.push({ name: 'anchor-missing', repoKey: anchor.repoKey, branch: anchor.branch, path: anchor.path });
+      continue;
+    }
+    if (!entry.ok) {
+      reasons.push({ name: entry.reason, repoKey: anchor.repoKey, branch: anchor.branch, path: anchor.path });
+      continue;
+    }
+    if (entry.blob !== anchor.blob) {
+      reasons.push({ name: 'stale', repoKey: anchor.repoKey, branch: anchor.branch, path: anchor.path });
+    }
+  }
+  const stale = reasons.some((reason) => reason.name === 'stale' || reason.name === 'anchor-missing');
+  const state: Freshness['state'] = stale ? 'stale' : reasons.length > 0 ? 'unknown' : 'fresh';
+  return { state, reasons };
+}
+
+/** freshness 를 화면·CLI 한 줄 표기에 쓰는 문자열로 바꾼다. */
+export function freshnessLabel(value: Freshness): 'fresh' | 'stale' | 'unknown' {
+  return value.state;
 }
