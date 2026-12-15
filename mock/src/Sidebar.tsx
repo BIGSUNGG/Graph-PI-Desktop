@@ -1,8 +1,8 @@
-// 타이틀바와 사이드바(검색·화면 탭·프로젝트 트리·Orca 연결 상태).
+// 타이틀바와 사이드바(검색·화면 탭·프로젝트 트리).
 import type { MouseEvent, ReactNode } from 'react';
 import { Btn, Dot, QCount, Tag } from './ui';
 import {
-  M, ui, useStore, orcaDown, setView, selectGroup, selectSession, openDialog, emit,
+  M, ui, useStore, setView, selectGroup, selectSession, openDialog, emit,
   groupsOf, wtsOf, sessOfGroup, hubOf, lineage, nonWt, pendingQ, grp,
 } from './store';
 import type { Session } from './types';
@@ -97,12 +97,12 @@ export function Titlebar() {
   );
 }
 
-const NAV: { view: string; label: string; count: () => number }[] = [
-  { view: 'board', label: '보드', count: () => sessOfGroup(ui.groupId).length },
-  { view: 'chat', label: '대화', count: () => M.sessions.filter((s) => s.status === 'running').length },
+const NAV: { view: string; label: string; count?: () => number }[] = [
+  { view: 'board', label: '보드' },
   { view: 'orchestration', label: '오케스트레이션', count: () => M.runs.length },
   { view: 'history', label: '히스토리', count: () => M.history.length },
-  { view: 'wiki-v2', label: '위키 v2', count: () => 0 },
+  { view: 'wiki-v2', label: '위키 v2' },
+  { view: 'copy', label: '문구 변경' },
 ];
 
 export function Sidebar() {
@@ -113,19 +113,24 @@ export function Sidebar() {
         검색<span className="kbd"><i>Ctrl</i><i>K</i></span>
       </button>
       <nav className="nav" role="tablist" aria-label="화면 전환">
-        {NAV.map((n) => (
-          <button key={n.view} className={'nav-item' + (ui.view === n.view ? ' is-active' : '')} role="tab"
-            aria-selected={ui.view === n.view} tabIndex={ui.view === n.view ? 0 : -1} onClick={() => setView(n.view as never)}>
-            {n.label}<b>{n.count()}</b>
-          </button>
-        ))}
+        {NAV.map((n) => {
+          // 보드 버튼은 보드 화면 ↔ 대화 화면 토글이다(M1: 대화 버튼 제거).
+          const isBoard = n.view === 'board';
+          const active = ui.view === n.view;
+          const onClick = () => setView(isBoard && active ? 'chat' : (n.view as never));
+          return (
+            <button key={n.view} className={'nav-item' + (active ? ' is-active' : '')} role="tab"
+              aria-selected={active} aria-label={n.label} tabIndex={active ? 0 : -1} data-nav={n.view} onClick={onClick}>
+              {n.label}{n.count && <b>{n.count()}</b>}
+            </button>
+          );
+        })}
       </nav>
       <div className="sb-head">
         <span>프로젝트</span>
         <button className="ibtn" aria-label="새 프로젝트" onClick={() => openDialog({ kind: 'project-create' })}>+</button>
       </div>
       <div className="tree"><Tree /></div>
-      <div className="sb-foot">{orcaDown() ? 'Orca 연결 끊김' : 'Orca 연결 정상'}</div>
     </aside>
   );
 }

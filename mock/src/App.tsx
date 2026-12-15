@@ -2,12 +2,15 @@
 import { useEffect } from 'react';
 import { Titlebar, Sidebar } from './Sidebar';
 import { Board } from './Board';
-import { Chat } from './Chat';
+import { ChatWorkspace } from './Chat';
 import { Orchestration, History } from './Views';
 import { Dialogs } from './Dialogs';
 import { WikiV2 } from './WikiV2';
+import { CopyTable } from './CopyTable';
+import { RestoreDemo } from './RestoreDemo';
+import { LaunchFailToggle } from './LaunchError';
 import { Btn } from './ui';
-import { M, ui, useStore, emit, orcaDown, setView, openDialog } from './store';
+import { M, ui, useStore, emit, setView, openDialog, setPlacement, setDockPos } from './store';
 import type { View } from './store';
 
 const META: Record<View, [string, string]> = {
@@ -16,6 +19,7 @@ const META: Record<View, [string, string]> = {
   orchestration: ['오케스트레이션', 'run · task · worker 조회 (읽기 전용)'],
   history: ['히스토리', '로컬 세션 본문 검색 · 인덱싱 진행'],
   'wiki-v2': ['LLM 위키 v2', '모델 배너 · 삭제 경고 · Merge 흐름 · 역할별 모델 병합자'],
+  copy: ['문구 변경(M14)', '외부 도구 정리 문구를 뺀 삭제·세션 대화상자 문구'],
 };
 
 // 히스토리 검색창으로 포커스를 옮긴다. 화면이 그려진 뒤에 실행한다.
@@ -29,15 +33,14 @@ export function focusHistorySearch() {
 
 function Topbar() {
   const [title, sub] = META[ui.view];
-  const off = orcaDown();
   return (
     <header className="topbar" id="topbar">
       <div><h1>{title}</h1><p className="sub">{sub}</p></div>
       <div className="actions">
         {ui.view === 'board' && (
           <>
-            <Btn label="워크트리" disabled={off} onClick={() => openDialog({ kind: 'worktree' })} />
-            <Btn label="새 세션" variant="primary" disabled={off} onClick={() => openDialog({ kind: 'session' })} />
+            <Btn label="워크트리" onClick={() => openDialog({ kind: 'worktree' })} />
+            <Btn label="새 세션" variant="primary" onClick={() => openDialog({ kind: 'session' })} />
           </>
         )}
       </div>
@@ -46,8 +49,7 @@ function Topbar() {
 }
 
 function Banners() {
-  const off = orcaDown();
-  const auto = !ui.autoDismissed && !off;
+  const auto = !ui.autoDismissed;
   return (
     <>
       {auto && (
@@ -56,8 +58,31 @@ function Banners() {
           <button className="btn sm ghost sp" aria-label="배너 닫기" onClick={() => { sessionStorage.setItem('mock.autoDismiss', '1'); ui.autoDismissed = true; emit(); }}>닫기</button>
         </div>
       )}
-      {off && <div className="banner err" role="alert">Orca CLI 응답이 없어 세션·워크트리를 만들 수 없습니다.</div>}
+      {ui.launchFail && (
+        <div className="banner warn" role="status" data-banner="launch-fail">
+          실행 파일 없음 · 새 세션 시작만 실패합니다. 대화 창은 읽기 전용이 아닙니다 — 입력과 전송은 그대로 됩니다.
+        </div>
+      )}
     </>
+  );
+}
+
+// 목업 상태 점검용 토글 한 줄(M2~M5). 실제 앱에는 없는 화면이다.
+function MockStateBar() {
+  useStore();
+  return (
+    <div className="mock-state" role="group" aria-label="목업 상태 점검">
+      <span className="lbl">배치</span>
+      <button className={'btn sm' + (ui.placement === 'A' ? ' primary' : '')} aria-pressed={ui.placement === 'A'} onClick={() => setPlacement('A')}>A · 탭에 대화</button>
+      <button className={'btn sm' + (ui.placement === 'B' ? ' primary' : '')} aria-pressed={ui.placement === 'B'} onClick={() => setPlacement('B')}>B · 대화 옆에 도크</button>
+      <span className="sep" aria-hidden="true" />
+      <span className="lbl">도크 위치</span>
+      <button className={'btn sm' + (ui.dockPos === 'right' ? ' primary' : '')} aria-pressed={ui.dockPos === 'right'} onClick={() => setDockPos('right')}>오른쪽</button>
+      <button className={'btn sm' + (ui.dockPos === 'bottom' ? ' primary' : '')} aria-pressed={ui.dockPos === 'bottom'} onClick={() => setDockPos('bottom')}>아래</button>
+      <span className="sep" aria-hidden="true" />
+      <LaunchFailToggle />
+      <RestoreDemo />
+    </div>
   );
 }
 
@@ -100,6 +125,7 @@ export function App() {
         <main className="main" id="view-panel">
           <Banners />
           <Topbar />
+          <MockStateBar />
           <div className="views">
             {view === 'board' && (
               <section className="view" id="view-board">
@@ -108,7 +134,7 @@ export function App() {
               </section>
             )}
             {view === 'chat' && (
-              <section className="view" id="view-chat"><Chat /></section>
+              <section className="view" id="view-chat"><ChatWorkspace /></section>
             )}
             {view === 'orchestration' && (
               <section className="view" id="view-orchestration"><Orchestration /></section>
@@ -118,6 +144,9 @@ export function App() {
             )}
             {view === 'wiki-v2' && (
               <section className="view" id="view-wiki-v2"><WikiV2 /></section>
+            )}
+            {view === 'copy' && (
+              <section className="view" id="view-copy"><CopyTable /></section>
             )}
           </div>
         </main>

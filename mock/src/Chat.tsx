@@ -4,9 +4,10 @@ import type { KeyboardEvent } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Pill, QCard, Dot } from './ui';
 import { Turns, SessComposer } from './Session';
+import { TerminalDock } from './TerminalDock';
 import {
   M, ui, useStore, emit, sess, grp, projOf, groupsOf, sessOfGroup, groupTree, roomQs, groupQsOf,
-  find, selectSession, setView, setDraft, updateRefMenu, refList, pickRef, sendFrom,
+  find, selectSession, setView, setDraft, updateRefMenu, refList, pickRef, sendFrom, dockOpen,
 } from './store';
 import type { Session } from './types';
 
@@ -127,7 +128,10 @@ function RoomView() {
 function SessionView({ s }: { s: Session }) {
   return (
     <>
-      <div className="chat-head"><b>{s.title}</b>{' '}<Pill status={s.status} />{' '}<span className="hint">{`${s.role} · ${grp(s.groupId!).name}`}</span></div>
+      <div className="chat-head">
+        <b>{s.title}</b>{' '}<Pill status={s.status} />{' '}<span className="hint">{`${s.role} · ${grp(s.groupId!).name}`}</span>
+        <button type="button" className="btn sm" data-act="open-terminal" style={{ marginLeft: 'auto' }} onClick={() => dockOpen(s.id)}>터미널로 보기</button>
+      </div>
       <div className="log">
         <Turns sid={s.id} />
         {groupQsOf(s.id).filter((q) => !ui.answered[q.id]).map((q) => <QCard key={q.id} q={q} />)}
@@ -137,7 +141,7 @@ function SessionView({ s }: { s: Session }) {
   );
 }
 
-export function Chat() {
+function ChatBody() {
   useStore();
   const s = ui.chat.kind === 'session' ? sess(ui.chat.id) : null;
   return (
@@ -146,6 +150,18 @@ export function Chat() {
       <div className="chat-main" aria-label="대화">
         {ui.chat.kind === 'room' || !s ? <RoomView /> : <SessionView s={s} />}
       </div>
+    </div>
+  );
+}
+
+// 배치 B 는 대화 옆(또는 아래)에 도크를 두고, 배치 A 는 대화를 첫 leaf 의 고정 탭으로 렌더한다.
+export function ChatWorkspace() {
+  useStore();
+  return (
+    <div className="chat-ws" data-placement={ui.placement} data-dock-pos={ui.dockPos}>
+      {ui.placement === 'A'
+        ? <TerminalDock chat={<ChatBody />} />
+        : <><ChatBody /><TerminalDock /></>}
     </div>
   );
 }

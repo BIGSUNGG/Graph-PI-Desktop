@@ -1,4 +1,4 @@
-// 목업 전용 더미 데이터. 실제 Pi JSONL / Orca CLI 와 무관하다.
+// 목업 전용 더미 데이터. 실제 Pi 하네스 패키지나 외부 도구 연동과 무관하다.
 // 가상의 제품 "Nimbus"(B2B SaaS)와 실험용 프로젝트 "Sandbox" 를 쓴다.
 // 구조는 앱의 실제 모델을 따른다: 프로젝트 ⊃ 그룹 ⊃ 워크트리 ⊃ 세션 (SPEC-bots 사이드바 규칙).
 import type { Data } from './types';
@@ -8,15 +8,15 @@ export const initialData = (): Data => ({
 
   // 프로젝트 — 봇(Bot) 세션은 프로젝트마다 하나다. 프로젝트 방(전체)의 참가자다.
   projects: [
-    { id: 'p-nimbus', name: 'Nimbus', folder: 'C:\\Users\\DAESUNG\\orca\\projects\\nimbus', repos: ['web', 'api', 'worker'], bot: 's-bot-nimbus', selected: true },
-    { id: 'p-sandbox', name: 'Sandbox', folder: 'C:\\Users\\DAESUNG\\orca\\projects\\sandbox', repos: ['scratch'], bot: 's-bot-sandbox', selected: false },
+    { id: 'p-nimbus', name: 'Nimbus', folder: 'C:\\Users\\me\\.graph-pi\\data\\projects\\nimbus', repos: ['web', 'api', 'worker'], bot: 's-bot-nimbus', selected: true },
+    { id: 'p-sandbox', name: 'Sandbox', folder: 'C:\\Users\\me\\.graph-pi\\data\\projects\\sandbox', repos: ['scratch'], bot: 's-bot-sandbox', selected: false },
   ],
 
   // 그룹 — 폴더는 <프로젝트 폴더>/<그룹 슬러그>. 허브 세션은 그룹 폴더에서 시작한다.
   groups: [
-    { id: 'g-onboard', projectId: 'p-nimbus', name: '고객-온보딩', hub: 's-hub-onboard', folder: 'C:\\Users\\DAESUNG\\orca\\projects\\nimbus\\고객-온보딩', note: '가입부터 첫 프로젝트 생성까지' },
-    { id: 'g-billing', projectId: 'p-nimbus', name: '결제-개선', hub: 's-bill-hub', folder: 'C:\\Users\\DAESUNG\\orca\\projects\\nimbus\\결제-개선', note: '' },
-    { id: 'g-lab', projectId: 'p-sandbox', name: '실험', hub: 's-lab-hub', folder: 'C:\\Users\\DAESUNG\\orca\\projects\\sandbox\\실험', note: '' },
+    { id: 'g-onboard', projectId: 'p-nimbus', name: '고객-온보딩', hub: 's-hub-onboard', folder: 'C:\\Users\\me\\.graph-pi\\data\\projects\\nimbus\\고객-온보딩', note: '가입부터 첫 프로젝트 생성까지' },
+    { id: 'g-billing', projectId: 'p-nimbus', name: '결제-개선', hub: 's-bill-hub', folder: 'C:\\Users\\me\\.graph-pi\\data\\projects\\nimbus\\결제-개선', note: '' },
+    { id: 'g-lab', projectId: 'p-sandbox', name: '실험', hub: 's-lab-hub', folder: 'C:\\Users\\me\\.graph-pi\\data\\projects\\sandbox\\실험', note: '' },
   ],
 
   // 워크트리 — 루트(메인) 워크트리와 기능 워크트리. merge 는 from → to 머지 관계다.
@@ -94,7 +94,7 @@ export const initialData = (): Data => ({
     { id: 'q-room-1', scope: 'room', sessionId: null, from: 'Bot', text: '결제-개선 그룹도 같은 모델로 만들까요?', options: ['같은 모델', '다른 모델'] },
   ],
 
-  // 오케스트레이션(Orca run). 읽기 전용 화면이다.
+  // 오케스트레이션(run). 읽기 전용 화면이다.
   runs: [
     {
       id: 'run-1', groupId: 'g-onboard', title: '온보딩 구현 Run', status: 'running',
@@ -124,9 +124,6 @@ export const initialData = (): Data => ({
   models: ['pi 기본값', 'anthropic/claude-sonnet-4.5', 'anthropic/claude-haiku-5-5', 'openai/gpt-5', 'openai-codex/gpt-6.2-sol', 'opencode-go/deepseek-v4.1-flash'],
   thinking: ['기본값', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
   roleModels: { '봇': ['anthropic/claude-sonnet-4.5', ''], '허브': ['anthropic/claude-sonnet-4.5', 'high'], '구현자': ['opencode-go/deepseek-v4.1-flash', 'max'], '질의자': ['anthropic/claude-haiku-5-5', 'low'], '감사자': ['anthropic/claude-haiku-5-5', 'xhigh'] },
-
-  // 워크트리 생성에 쓰는 저장소 목록(Orca 등록 저장소). hidden 은 목록에서 빠진다.
-  orcaRepos: [{ name: 'web' }, { name: 'api' }, { name: 'worker' }, { name: 'scratch' }, { name: 'smoke-tmp', hidden: true }],
 
   // 자동 삭제 알림(앱 시작 시). 프로젝트가 없는 그룹·정의 없는 파생 그룹은 삭제되고 이 알림이 남는다.
   autoDeleteNotice: { count: 2, names: ['임시-그룹-1', '임시-그룹-2'] },

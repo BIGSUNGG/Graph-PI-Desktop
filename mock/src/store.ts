@@ -1,12 +1,17 @@
 // 목업 상태와 동작. 데이터는 data.ts 의 M 을 직접 고친 뒤 emit() 으로 화면을 다시 그린다.
-// 상태는 새로고침하면 초기값으로 돌아간다. 화면 선택만 localStorage 에 남긴다(앱의 저장 화면과 같다).
+// 상태는 새로고침하면 초기값으로 돌아간다. 시작 화면은 저장값과 상관없이 항상 대화다(M1).
 import { useSyncExternalStore } from 'react';
 import { initialData } from './data';
 import type { Data, Session, Group, Worktree, Project, Question } from './types';
+import {
+  EMPTY_DOCK_LAYOUT, openSession, activateTab, closeTab, closeOtherTabs, splitTab, moveTab, setRatio,
+  pruneSessions, allTabs, findTab,
+} from './layout-tree';
+import type { DockLayout, DropEdge } from './layout-tree';
 
 export const M: Data = initialData();
 
-export type View = 'board' | 'chat' | 'orchestration' | 'history' | 'wiki-v2';
+export type View = 'board' | 'chat' | 'orchestration' | 'history' | 'wiki-v2' | 'copy';
 export type InspTab = 'detail' | 'goal' | 'list' | 'loop' | 'audit';
 export type Sel = { kind: 'hub' | 'session' | 'wt'; id: string };
 export type ChatSel = { kind: 'room' | 'session'; id: string };
@@ -23,11 +28,8 @@ export type Dialog =
   | { kind: 'send-ended'; key: string }
   | { kind: 'hub-recreate' };
 
-const VIEWS: View[] = ['board', 'chat', 'orchestration', 'history', 'wiki-v2'];
-const savedView = localStorage.getItem('mock.view');
-
 export const ui = {
-  view: (VIEWS as string[]).includes(savedView ?? '') ? (savedView as View) : ('board' as View),
+  view: 'chat' as View,
   projectId: 'p-nimbus',
   groupId: 'g-onboard',
   sel: { kind: 'hub', id: 's-hub-onboard' } as Sel,
@@ -45,13 +47,15 @@ export const ui = {
   refOpen: null as { key: string; query: string } | null,
   dialog: null as Dialog | null,
   autoDismissed: sessionStorage.getItem('mock.autoDismiss') === '1',
+  // 목업 상태 점검용
+  placement: 'B' as 'A' | 'B',
+  dockPos: 'right' as 'right' | 'bottom',
+  dock: EMPTY_DOCK_LAYOUT as DockLayout,
+  restoring: false,
+  launchFail: false,
 };
 
-// 저장된 화면: bots 는 대화로 읽는다(SPEC-bots 결정 58). 알 수 없는 값은 보드.
-if (savedView === 'bots') ui.view = 'chat';
-
-// 테스트 훅: 해시로 Orca 연결 끊김, 모델 목록 실패를 흉내 낸다.
-export const orcaDown = () => location.hash.indexOf('orca-down') >= 0;
+// 테스트 훅: 해시로 모델 목록 실패를 흉내 낸다.
 export const modelsFail = () => location.hash.indexOf('models-fail') >= 0;
 
 let version = 0;
@@ -225,6 +229,7 @@ export function resumeSession(id: string) {
   const s = sess(id);
   s.status = 'running';
   s.terminal = 'live';
+  ensureTermStream(id);
   emit();
 }
 export function stopSession(id: string) {
@@ -248,3 +253,126 @@ export function closeDialog() {
   ui.dialog = null;
   emit();
 }
+
+// ---------- 터미널 도크 (M2~M4) ----------
+// 세션 하나를 연다. 이미 탭이 있으면 그 탭을 활성화한다(한 세션 최대 한 탭).
+export function dockOpen(sessionId: string) {
+  if (!find(M.sessions, sessionId)) return;
+  ui.dock = openSession(ui.dock, sessionId);
+  ensureTermStream(sessionId);
+  if (ui.view !== 'chat') ui.view = 'chat';
+  emit();
+}
+export function dockActivate(leafId: string, sessionId: string | null) {
+  ui.dock = activateTab(ui.dock, leafId, sessionId);
+  emit();
+}
+export function dockClose(leafId: string, sessionId: string) {
+  ui.dock = closeTab(ui.dock, leafId, sessionId);
+  emit();
+}
+export function dockCloseOthers(leafId: string, sessionId: string) {
+  ui.dock = closeOtherTabs(ui.dock, leafId, sessionId);
+  emit();
+}
+export function dockSplit(leafId: string, sessionId: string, dir: 'row' | 'col') {
+  ui.dock = splitTab(ui.dock, leafId, sessionId, dir);
+  emit();
+}
+export function dockMoveTab(fromLeafId: string, sessionId: string, toLeafId: string, edge: DropEdge) {
+  ui.dock = moveTab(ui.dock, fromLeafId, sessionId, toLeafId, edge);
+  emit();
+}
+export function dockSetRatio(splitId: string, ratio: number) {
+  ui.dock = setRatio(ui.dock, splitId, ratio);
+  emit();
+}
+export function dockFocus(leafId: string) {
+  if (ui.dock.focusedLeaf === leafId) return;
+  ui.dock = { ...ui.dock, focusedLeaf: leafId };
+  emit();
+}
+export function dockPrune() {
+  const next = pruneSessions(ui.dock, (id) => !!find(M.sessions, id));
+  if (next !== ui.dock) ui.dock = next;
+}
+export function setPlacement(p: 'A' | 'B') {
+  ui.placement = p;
+  emit();
+}
+export function setDockPos(p: 'right' | 'bottom') {
+  ui.dockPos = p;
+  emit();
+}
+export function toggleLaunchFail() {
+  ui.launchFail = !ui.launchFail;
+  emit();
+}
+
+// 닫힌 탭의 세션도 대화 창에서는 계속 진행한다(M2 ③). 터미널을 처음 열 때 스트림을 시작한다.
+const STREAM_LINES = [
+  '남은 작업을 이어서 진행하고 있습니다.',
+  '테스트를 다시 실행해 확인합니다.',
+  '변경 사항을 정리하고 있습니다.',
+  '작업을 마무리했습니다.',
+];
+const streams: Record<string, { timer: number; n: number }> = {};
+export function ensureTermStream(id: string) {
+  const s = find(M.sessions, id);
+  if (!s || s.terminal !== 'live' || s.status !== 'running' || streams[id]) return;
+  const st = { timer: 0, n: 0 };
+  st.timer = window.setInterval(() => {
+    const cur = find(M.sessions, id);
+    if (ui.restoring) return;
+    if (!cur || cur.terminal !== 'live' || cur.status !== 'running') {
+      window.clearInterval(st.timer);
+      delete streams[id];
+      return;
+    }
+    st.n++;
+    (M.messages[id] = M.messages[id] || []).push({
+      t: now(), who: 'assistant', think: '',
+      tools: st.n === 2 ? [{ name: 'bash', arg: 'pnpm test', result: 'ok' }] : undefined,
+      text: STREAM_LINES[Math.min(st.n - 1, STREAM_LINES.length - 1)], tm: now(),
+    });
+    emit();
+    if (st.n >= STREAM_LINES.length) { window.clearInterval(st.timer); delete streams[id]; }
+  }, 4000);
+  streams[id] = st;
+}
+
+// 삭제된 세션 시연용: 사이드바에 보이지 않는 임시 세션을 만들어 탭을 연다.
+export const DEMO_DELETED_ID = 's-demo-deleted';
+export function addDeletedDemoTab() {
+  if (!find(M.sessions, DEMO_DELETED_ID)) {
+    M.sessions.push({
+      id: DEMO_DELETED_ID, groupId: null, worktreeId: null, title: '삭제될 세션', role: '임시', status: 'running',
+      model: 'pi 기본값', started: '09:59', last: '10:00', tokens: '0k', lastTool: '', parentId: null, audit: false,
+      external: false, querier: false, questions: 0, slots: [], terminal: 'live',
+    });
+    M.messages[DEMO_DELETED_ID] = [
+      { t: '10:00', who: 'assistant', think: '', text: '앱이 꺼지는 동안 삭제될 세션입니다.', tm: '10:00' },
+    ];
+  }
+  ui.dock = openSession(ui.dock, DEMO_DELETED_ID);
+  if (ui.view !== 'chat') ui.view = 'chat';
+  emit();
+}
+
+// 앱 재시작 시뮬레이션: 잠깐 복원 중을 보인 뒤, 삭제된 세션 탭을 조용히 없애고 나머지 탭·분할은 그대로 둔다.
+export function simulateRestart() {
+  if (ui.restoring) return;
+  ui.restoring = true;
+  emit();
+  window.setTimeout(() => {
+    M.sessions = M.sessions.filter((s) => s.id !== DEMO_DELETED_ID);
+    delete M.messages[DEMO_DELETED_ID];
+    ui.dock = pruneSessions(ui.dock, (id) => !!find(M.sessions, id));
+    ui.restoring = false;
+    emit();
+  }, 900);
+}
+
+// 현재 도크에 열려 있는지(탭 중복 방지 UI 용).
+export const isDockOpen = (sessionId: string) => !!findTab(ui.dock.root, sessionId);
+export const dockTabs = () => allTabs(ui.dock.root).map((t) => t.sessionId);

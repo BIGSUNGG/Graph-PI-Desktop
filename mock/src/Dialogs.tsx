@@ -8,9 +8,10 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Btn } from './ui';
+import { LAUNCH_ERR, LaunchError } from './LaunchError';
 import {
   M, ui, emit, closeDialog, openDialog, projOf, groupsOf, grp, wtsOf, wtOf, sessOfGroup, hubOf,
-  selectGroup, hubRecreate, sendEnded, sess, now, modelsFail,
+  selectGroup, hubRecreate, sendEnded, sess, now, modelsFail, dockPrune,
 } from './store';
 import type { Dialog as DialogState } from './store';
 
@@ -124,7 +125,7 @@ function ParentFolderField({ value, onChange }: { value: string; onChange: (v: s
   );
 }
 
-// Orca 의 Clone from URL 과 같은 구성: Git URL, 상위 폴더, 폴더 이름.
+// 앱의 Clone from URL 과 같은 구성: Git URL, 상위 폴더, 폴더 이름.
 function CloneDialog({ projectPath, onCancel, onAdd }: {
   projectPath: string;
   onCancel: () => void;
@@ -149,7 +150,7 @@ function CloneDialog({ projectPath, onCancel, onAdd }: {
   );
 }
 
-// Orca 의 Create new project 와 같은 구성: 이름, 상위 폴더.
+// 앱의 Create new project 와 같은 구성: 이름, 상위 폴더.
 function NewRepoDialog({ projectPath, onCancel, onAdd }: {
   projectPath: string;
   onCancel: () => void;
@@ -424,13 +425,14 @@ function ProjectDelete({ id }: { id: string }) {
     ui.projectId = M.projects[0].id;
     ui.groupId = groupsOf(ui.projectId)[0].id;
     ui.sel = { kind: 'hub', id: grp(ui.groupId).hub };
+    dockPrune();
     closeDialog();
   };
   return (
     <Shell title="프로젝트 삭제" foot={<><Cancel /><Btn label="삭제" variant="destructive" disabled={typed !== p.name} onClick={ok} /></>}>
       <div className="danger-box">이 삭제는 되돌릴 수 없습니다. 세션 기록(JSONL)·하네스 상태 파일·프로젝트 작업 폴더·워크트리 브랜치가 함께 지워집니다.<br />삭제를 누르면 봇·허브·세션을 먼저 멈추고 목록을 다시 확인합니다.</div>
       <div className="warn-txt">
-        {`그룹 ${gs.length}개 · 워크트리 ${wts.length}개 삭제`}<br />
+        {`그룹 ${gs.length}개와 워크트리 ${wts.length}개가 함께 삭제되고 봇·허브·질의자·세션이 끝납니다.`}<br />
         {dirty > 0 && <>{`미커밋 변경이 있는 워크트리 ${dirty}개. 삭제하면 변경 내용이 사라집니다.`}<br /></>}
         {M.deletePreview.unmerged.length > 0 && `병합되지 않은 브랜치 ${M.deletePreview.unmerged.length}개가 삭제됩니다. 변경 내용이 사라집니다.`}
       </div>
@@ -464,7 +466,6 @@ function GroupEdit({ id }: { id: string }) {
 
 function GroupDelete({ id }: { id: string }) {
   const g = grp(id);
-  const sc = sessOfGroup(id).length;
   const wc = wtsOf(id).filter((w) => !w.root).length;
   const [typed, setTyped] = useState('');
   const ok = () => {
@@ -474,11 +475,12 @@ function GroupDelete({ id }: { id: string }) {
     const next = M.groups.find((x) => x.projectId === ui.projectId) || M.groups[0];
     ui.groupId = next.id;
     ui.sel = { kind: 'hub', id: next.hub };
+    dockPrune();
     closeDialog();
   };
   return (
     <Shell title="그룹 삭제" foot={<><Cancel /><Btn label="삭제" variant="destructive" disabled={typed !== g.name} onClick={ok} /></>}>
-      <div className="danger-box">{`${g.name} 그룹의 세션 ${sc}개와 워크트리 ${wc}개가 삭제됩니다. 이 삭제는 되돌릴 수 없습니다. 미커밋 변경이 있으면 사라집니다.`}</div>
+      <div className="danger-box">{`${g.name} 그룹을 삭제합니다. 이 그룹의 워크트리 ${wc}개가 함께 삭제됩니다. 세션과 질의자 세션 기록은 로컬에 남습니다.`}</div>
       <TextInput label="그룹 이름을 입력하세요" value={typed} onChange={setTyped} />
     </Shell>
   );
@@ -520,11 +522,13 @@ function WorktreeDelete({ id }: { id: string }) {
     M.sessions = M.sessions.filter((s) => s.worktreeId !== id);
     M.worktrees = M.worktrees.filter((x) => x.id !== id);
     ui.sel = { kind: 'hub', id: hubOf(ui.groupId).id };
+    dockPrune();
     closeDialog();
   };
   return (
     <Shell title="워크트리 삭제" foot={<><Cancel /><Btn label="삭제" variant="destructive" disabled={typed !== w.branch} onClick={ok} /></>}>
-      <div className="danger-box">{`${w.repo} · ${w.branch}을 삭제합니다. 이 워크트리의 세션 ${sc}개도 함께 정리됩니다.`}</div>
+      <div className="danger-box">{`${w.repo} · ${w.branch} 워크트리를 삭제합니다. 이 동작은 되돌릴 수 없습니다.`}</div>
+      <div className="dim" style={{ fontSize: 12 }}>{`이 워크트리의 세션 ${sc}개도 함께 정리됩니다. 세션 기록은 로컬에 남습니다.`}</div>
       {w.dirty && <div className="warn-txt">미커밋 변경이 있습니다. 삭제하면 변경 내용이 사라집니다.</div>}
       {M.deletePreview.unmerged.includes(w.branch) && <div className="warn-txt">병합되지 않은 브랜치입니다.</div>}
       <TextInput label="워크트리 이름을 입력하세요" value={typed} onChange={setTyped} />
@@ -549,6 +553,7 @@ function SessionNew() {
   const ok = () => {
     if (gid === NONE) return setStatus('그룹을 먼저 선택하세요.');
     if (wt === NONE) return setStatus('워크트리를 선택하세요.');
+    if (ui.launchFail) return setStatus(LAUNCH_ERR);
     const id = 's-new-' + Date.now().toString(36);
     M.sessions.push({
       id, groupId: gid, worktreeId: wt, title: title.trim() || '새 세션', role: '구현자', status: 'running', model,
@@ -567,7 +572,7 @@ function SessionNew() {
       <TextInput label="제목" value={title} onChange={setTitle} placeholder="선택" />
       <Selector label="모델" options={M.models.map((m) => ({ value: m, label: m }))} value={model} onChange={(v) => setModel(v ?? 'pi 기본값')} />
       <TextArea label="첫 프롬프트 (선택)" value={prompt} onChange={setPrompt} description="비우면 새 세션" />
-      {status && <div className="status" role="status">{status}</div>}
+      {status === LAUNCH_ERR ? <LaunchError msg={status} /> : status && <div className="status" role="status">{status}</div>}
     </Shell>
   );
 }

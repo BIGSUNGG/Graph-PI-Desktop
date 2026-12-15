@@ -140,7 +140,6 @@ export interface Data {
   models: string[];
   thinking: string[];
   roleModels: Record<string, [string, string]>;
-  orcaRepos: { name: string; hidden?: boolean }[];
   autoDeleteNotice: { count: number; names: string[] };
   deletePreview: { groups: number; worktrees: number; dirty: string[]; unmerged: string[] };
 }
