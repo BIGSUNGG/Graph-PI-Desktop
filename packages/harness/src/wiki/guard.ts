@@ -17,8 +17,8 @@ export const WIKI_GUARD_REASON = '위키는 지식 관리자만 씁니다. 읽�
 /** 역할 이름(env `GRAPH_PI_ROLE`). 없으면 null — 기존 위키 규칙만 적용한다. */
 export type GuardRole = string | null;
 
-/** `wiki write`·`wiki resolve`. `wiki read`·`wiki search`·`wiki request` 는 허용한다. */
-const WIKI_WRITE_COMMAND = /\bwiki\s+(?:write|resolve)\b/;
+/** `wiki write`·`wiki resolve`·`wiki archive`·`wiki reflected`. `wiki read`·`wiki search`·`wiki request` 는 허용한다. */
+const WIKI_WRITE_COMMAND = /\bwiki\s+(?:write|resolve|archive|reflected)\b/;
 
 /** Windows 대소문자·역슬래시·중복 구분자를 하나로 맞춘다(계획 §8 R4). */
 function normalize(value: string): string {
@@ -42,8 +42,9 @@ function under(base: string, path: string): boolean {
  */
 function wikiPathPattern(projectDir: string): RegExp {
   const base = normalize(projectDir).replace(/\/+$/, '');
-  const absolute = normalize(join(base, 'root', 'wiki')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:${absolute}(?=[/\\s'"]|$)|(?:^|[\\s'"=])(?:root/)?wiki/)`);
+  const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const absolute = `(?:${escaped}/(?:root|group_[^/\\s'"]+)/wiki)`;
+  return new RegExp(`(?:${absolute}(?=[/\\s'"]|$)|(?:^|[\\s'"=])(?:(?:root|group_[^/\\s'"]+)/)?wiki/)`);
 }
 
 export type GuardPaths = {

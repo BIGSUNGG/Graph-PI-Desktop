@@ -914,7 +914,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const cwd = info?.worktreeId ?? group?.hubCwd ?? (project === null ? dataDir() : rootDir(project.folder));
     const stateDir = group !== null ? group.hubCwd : project === null ? cwd : rootDir(project.folder);
     const command = await userResumeCommand(
-      { dataDir: dataDir(), projectDir: project?.folder ?? '', groupDir: group?.hubCwd ?? null, stateDir },
+      { dataDir: dataDir(), projectDir: project?.folder ?? '', groupDir: group?.hubCwd ?? null, sessionId, stateDir },
       sessionId,
       filePath,
       prompt,

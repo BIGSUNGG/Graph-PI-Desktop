@@ -20,7 +20,8 @@ import { createSettingsStore } from './state/store.ts';
 import { appendGroupRecord, appendProjectRecord, readGroupSnapshot, readProjectSnapshot } from './harness/bridge.ts';
 import { createCommandDeps } from './harness/create-wire.ts';
 import { applyLayoutV2Once } from './layout-v2.ts';
-import { appSettingsFile, dataDir } from './paths.ts';
+import { appSettingsFile, dataDir, wikiDir } from './paths.ts';
+import { appendGroupEvent } from '../../packages/harness/src/wiki/store.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 import type { HarnessRecord } from '../shared/contract/harness.ts';
 
@@ -133,6 +134,11 @@ void app.whenReady().then(async () => {
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
     hideRepo: (repoId) => orca.hideRepo(repoId),
     removeFolder: removeFolderOnDisk,
+    appendGroupEvent: async (projectId, event) => {
+      const project = projects.get(projectId);
+      if (project === null) throw new Error(`프로젝트를 찾을 수 없습니다: ${projectId}`);
+      await appendGroupEvent(wikiDir(project.folder), event);
+    },
   });
   // 프로젝트에 속하지 않은 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 창을 열기 전에 Orca 가 필요 없는 그룹을 끝내야 첫 실행 판단이 '삭제 후' 기준이 된다.
   // Orca 가 필요한 그룹은 미루고, ipc 의 동기화 루프가 Orca 가 처음 연결될 때 한 번 더 돌린다.

@@ -15,6 +15,8 @@ import { slugify } from '../../shared/slug.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import { groupScope, projectScope, type LaunchRequest } from '../pi/launch.ts';
 import { rootDir } from '../paths.ts';
+import { groupWikiDir } from '../../../packages/harness/src/paths.ts';
+import type { GroupEventInput } from '../../../packages/harness/src/wiki/store.ts';
 import { hubFirstPrompt, hubSystemPrompt, querierSystemPrompt, roleFirstPrompt, roleSystemPrompt } from '../preset.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
@@ -466,8 +468,10 @@ export type CreateExecDeps = {
   isOpen(projectId: string, groupId: string | null): boolean;
   cliPath(): string;
   newSessionId(): string;
-  /** 지식 관리자 세션을 띄우기 전에 그 세션 id 를 프로젝트 위키 작성자 목록에 넣는다(영구 결제: 위키는 작성자만 쓴다). */
-  addWikiWriter(projectFolder: string, sessionId: string): Promise<void>;
+  /** 지식 관리자 세션을 띄우기 전에 그 세션 id 를 대상 위키 작성자 목록에 넣는다(영구 결제: 위키는 작성자만 쓴다). */
+  addWikiWriter(wikiDirPath: string, sessionId: string): Promise<void>;
+  /** Root 위키에 그룹 사건(created·deleted)을 남긴다. 실패는 실행을 막지 않는다. */
+  appendGroupEvent(projectId: string, input: GroupEventInput): Promise<void>;
   /** 역할 세션이 산출물을 쓰는 폴더. `--item` 이 없으면 그룹 산출물 루트. */
   artifactDir(groupFolder: string, listItemId: string | null): string;
   /** 지식 관리자가 위키 본문 임시 파일을 쓰는 scratch 폴더. 없으면 지시에 넣지 않는다. */
@@ -545,6 +549,9 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
       return { ok: false, error: DELETING_RACE_MESSAGE };
     }
     await deps.groups.setHubTerminal(group.id, launched.result.terminalId);
+    await deps.appendGroupEvent(project.id, { groupId: group.id, name: plan.name, state: 'created' }).catch((error: unknown) => {
+      console.error(`위키 그룹 사건 기록 실패: ${messageOf(error)}`);
+    });
     return { ok: true, result: `group=${group.id} hub=${launched.result.sessionId} name=${plan.name}` };
   } catch (error) {
     await rollback();
@@ -618,7 +625,7 @@ export async function executeCreateSession(
     }
     sessionId = deps.newSessionId();
     // 띄운 뒤가 아니라 띄우기 전에 등록한다 — 첫 쓰기가 등록과 경합하지 않는다.
-    if (plan.role === 'knowledge') await deps.addWikiWriter(project.folder, sessionId);
+    if (plan.role === 'knowledge') await deps.addWikiWriter(groupWikiDir(group.hubCwd), sessionId);
     const launched = await deps.launch({
       role: plan.role,
       cwd,

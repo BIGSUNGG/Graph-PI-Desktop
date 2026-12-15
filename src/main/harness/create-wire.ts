@@ -4,12 +4,12 @@
  */
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { addWikiWriter } from '../../../packages/harness/src/wiki/store.ts';
+import { addWikiWriter, appendGroupEvent } from '../../../packages/harness/src/wiki/store.ts';
 import { artifactDirOf } from './artifact-paths.ts';
 import type { HarnessSnapshot } from '../../shared/contract/harness.ts';
 import type { OrcaService } from '../orca/index.ts';
 import { launchRoleSession } from '../pi/launch.ts';
-import { dataDir } from '../paths.ts';
+import { dataDir, wikiDir } from '../paths.ts';
 import { ensureFolderOnDisk, removeFolderIfEmptyOnDisk, repoIdOfPath, repoPathOfRepoId } from '../projects/wire.ts';
 import type { GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
@@ -71,7 +71,12 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     },
     cliPath: input.cliPath,
     newSessionId: () => randomUUID(),
-    addWikiWriter: (projectFolder, sessionId) => addWikiWriter(projectFolder, sessionId),
+    addWikiWriter: (wikiDirPath, sessionId) => addWikiWriter(wikiDirPath, sessionId),
+    appendGroupEvent: async (projectId, event) => {
+      const project = projects.get(projectId);
+      if (project === null) throw new Error(`프로젝트를 찾을 수 없습니다: ${projectId}`);
+      await appendGroupEvent(wikiDir(project.folder), event);
+    },
     artifactDir: (groupFolder, listItemId) => artifactDirOf(groupFolder, listItemId),
     scratchDir: () => join(dataDir(), 'scratch'),
   };

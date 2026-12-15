@@ -334,8 +334,11 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
     cliPath: () => join('C:', 'app', 'cli.ts'),
     newSessionId: () => `sess-${(counter += 1)}`,
     artifactDir: (groupFolder, itemId) => join(groupFolder, '.graph-pi', 'artifacts', itemId ?? ''),
-    async addWikiWriter(projectId, sessionId) {
-      log.push(`addWikiWriter ${projectId} ${sessionId}`);
+    async addWikiWriter(wikiDirPath, sessionId) {
+      log.push(`addWikiWriter ${wikiDirPath} ${sessionId}`);
+    },
+    async appendGroupEvent(projectId, input) {
+      log.push(`appendGroupEvent ${projectId} ${input.state}`);
     },
     ...overrides,
   };
@@ -354,7 +357,7 @@ test('executeCreateGroup: 폴더 → 등록 → 그룹 기록 → 허브 시작 
   const h = harness();
   try {
     const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
-    assert.deepEqual(h.log, ['ensureFolder', 'registerFolder', 'launch']);
+    assert.deepEqual(h.log, ['ensureFolder', 'registerFolder', 'launch', 'appendGroupEvent p1 created']);
     assert.equal(outcome.ok, true);
     const group = h.store.list()[0];
     assert.ok(group);
@@ -367,6 +370,21 @@ test('executeCreateGroup: 폴더 → 등록 → 그룹 기록 → 허브 시작 
     assert.equal(group.preset, 'feature');
     assert.equal(group.firstPrompt, '로그인을 만든다');
     assert.equal(outcome.ok && outcome.result, `group=${group.id} hub=sess-1 name=Login`);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateGroup: 그룹 사건 기록이 실패해도 그룹 생성은 성공한다', async () => {
+  const h = harness({
+    async appendGroupEvent() {
+      throw new Error('wiki locked');
+    },
+  });
+  try {
+    const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
+    assert.equal(outcome.ok, true);
+    assert.equal(h.store.list().length, 1);
   } finally {
     h.cleanup();
   }
@@ -405,6 +423,7 @@ test('executeCreateGroup: 허브를 못 띄우면 그룹 기록·폴더 등록·
     assert.deepEqual(h.store.list(), []);
     assert.ok(h.log.includes('hideRepo'));
     assert.ok(h.log.includes('removeFolderIfEmpty'));
+    assert.ok(!h.log.some((line) => line.startsWith('appendGroupEvent')));
   } finally {
     h.cleanup();
   }
@@ -421,6 +440,7 @@ test('executeCreateGroup: 폴더 등록이 실패하면 그룹을 만들지 않�
     assert.deepEqual(outcome, { ok: false, error: '그룹 폴더를 Orca에 등록하지 못했습니다: selector_not_found' });
     assert.deepEqual(h.store.list(), []);
     assert.ok(h.log.includes('removeFolderIfEmpty'));
+    assert.ok(!h.log.some((line) => line.startsWith('appendGroupEvent')));
     assert.ok(!h.log.includes('launch'));
   } finally {
     h.cleanup();
@@ -460,6 +480,7 @@ test('executeCreateGroup: 시작하는 동안 삭제가 시작되면 띄운 허�
     assert.deepEqual(h.store.list(), []);
     assert.ok(h.log.includes('closeTerminal term-late'));
     assert.ok(h.log.includes('removeFolderIfEmpty'));
+    assert.ok(!h.log.some((line) => line.startsWith('appendGroupEvent')));
   } finally {
     h.cleanup();
   }
@@ -563,7 +584,7 @@ test('executeCreateSession: 지식 관리자는 띄우기 전에 그 세션 id �
     const group = await groupWithHub(h);
     const outcome = await executeCreateSession(h.deps, group, PROJECT, sessionPlan({ role: 'knowledge', displayName: '지식 관리자' }));
     assert.equal(outcome.ok, true);
-    assert.deepEqual(h.log, ['resolveRepoId', 'createWorktree', `addWikiWriter ${PROJECT.folder} sess-1`, 'launch']);
+    assert.deepEqual(h.log, ['resolveRepoId', 'createWorktree', `addWikiWriter ${join(GROUP_PLAN.folder, 'wiki')} sess-1`, 'launch']);
     assert.equal(h.launches[0]?.role, 'knowledge');
     assert.deepEqual(h.store.get(group.id)?.sessionRoles, { 'sess-1': 'knowledge' });
   } finally {

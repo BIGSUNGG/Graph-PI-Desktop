@@ -22,6 +22,8 @@ test('write·edit 의 위키 폴더 경로는 차단하고, 그 밖의 경로는
     assert.equal(guardDecision(tool, { path: `${PROJECT}/root/notes/a.md` }, PATHS), undefined);
     // 저장소의 위키 코드 경로(`packages/harness/src/wiki/...`)는 위키 폴더가 아니다.
     assert.equal(guardDecision(tool, { path: 'packages/harness/src/wiki/guard.ts' }, PATHS), undefined);
+    // 그룹 위키(`group_*/wiki`)도 같은 위키다.
+    assert.equal(guardDecision(tool, { path: `${GROUP}/wiki/a.md` }, PATHS)?.block, true);
   }
 });
 
@@ -30,12 +32,16 @@ test('Windows 역슬래시·대소문자·상대 경로도 같은 위키로 본�
   assert.equal(guardDecision('write', { path: `${backslash}${BS}a.md` }, PATHS)?.block, true);
   assert.equal(guardDecision('write', { path: `${WIKI.toUpperCase()}/a.md` }, PATHS)?.block, true);
   assert.equal(guardDecision('write', { path: 'root/wiki/a.md' }, PATHS)?.block, true);
+  assert.equal(guardDecision('write', { path: 'wiki/a.md' }, PATHS)?.block, true);
+  assert.equal(guardDecision('write', { path: `${GROUP.toUpperCase()}/wiki/a.md` }, PATHS)?.block, true);
 });
 
 test('bash 의 wiki write·wiki resolve 는 차단하고 wiki read·search 는 허용한다', () => {
   const cli = 'node packages/harness/src/cli.ts';
   assert.equal(guardDecision('bash', { command: `${cli} wiki write --page architecture/a.md` }, PATHS)?.block, true);
   assert.equal(guardDecision('bash', { command: `wiki  resolve --project p_x --id KR-001` }, PATHS)?.block, true);
+  assert.equal(guardDecision('bash', { command: `${cli} wiki archive --project p_x --page a` }, PATHS)?.block, true);
+  assert.equal(guardDecision('bash', { command: `${cli} wiki reflected --project p_x --group g1` }, PATHS)?.block, true);
   assert.equal(guardDecision('bash', { command: `${cli} wiki read --project p_x --page architecture/a.md` }, PATHS), undefined);
   assert.equal(guardDecision('bash', { command: `${cli} wiki search --project p_x --query auth` }, PATHS), undefined);
   assert.equal(guardDecision('bash', { command: `${cli} wiki request --project p_x` }, PATHS), undefined);
@@ -44,6 +50,8 @@ test('bash 의 wiki write·wiki resolve 는 차단하고 wiki read·search 는 �
 test('bash 가 위키 폴더 경로를 담으면 차단한다', () => {
   assert.equal(guardDecision('bash', { command: `cat "${WIKI}/architecture/auth.md"` }, PATHS)?.block, true);
   assert.equal(guardDecision('bash', { command: `echo x > root/wiki/a.md` }, PATHS)?.block, true);
+  assert.equal(guardDecision('bash', { command: `echo x > ${GROUP}/wiki/a.md` }, PATHS)?.block, true);
+  assert.equal(guardDecision('bash', { command: `echo x > group_g1/wiki/a.md` }, PATHS)?.block, true);
   assert.equal(guardDecision('bash', { command: `ls ${PROJECT}/root` }, PATHS), undefined);
 });
 

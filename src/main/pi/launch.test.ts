@@ -14,7 +14,7 @@ const projDir = (dataDir: string): string => join(dataDir, 'projects', 'p');
 const hubDir = (dataDir: string): string => join(projDir(dataDir), 'group_g1');
 const botScope = (deps: LaunchDeps) => projectScope(projDir(deps.dataDir));
 const hubScope = (deps: LaunchDeps) => groupScope(projDir(deps.dataDir), hubDir(deps.dataDir));
-const envOf = (dataDir: string, groupDir: string | null = null): LaunchEnv => ({ dataDir, projectDir: 'C:/project', groupDir });
+const envOf = (dataDir: string, groupDir: string | null = null, sessionId = 'sess-1'): LaunchEnv => ({ dataDir, projectDir: 'C:/project', groupDir, sessionId });
 
 const NL = String.fromCharCode(10);
 const CR = String.fromCharCode(13);
@@ -98,7 +98,7 @@ test('빈 인자·쌍따옴표·제어 문자가 든 값은 만들지 않고 오
 
 test('명령은 맨 앞에 $env:GRAPH_PI_DATA_DIR 를 붙이고 모든 인자를 작은따옴표로 감싼다', () => {  const dataDir = win('C:', 'Users', 'a b', 'data');
   const command = toShellCommand(['--session-id', 'sess-1'], envOf(dataDir));
-  assert.equal(command, `$env:GRAPH_PI_DATA_DIR='${dataDir}'; $env:GRAPH_PI_PROJECT_DIR='C:/project'; pi '--session-id' 'sess-1'`);
+  assert.equal(command, `$env:GRAPH_PI_DATA_DIR='${dataDir}'; $env:GRAPH_PI_PROJECT_DIR='C:/project'; $env:GRAPH_PI_SESSION_ID='sess-1'; pi '--session-id' 'sess-1'`);
 });
 
 test('공백·한글 경로도 한 인자로 감싼다', () => {
@@ -116,7 +116,7 @@ test('dataDir 의 작은따옴표류도 같은 규칙으로 이스케이프한�
   const dataDir = win('C:', "Users", "o'brien", '김’철수', 'data');
   const command = toShellCommand(['x'], envOf(dataDir));
   const expected = win('C:', 'Users', "o''brien", '김’’철수', 'data');
-  assert.ok(command.startsWith(`$env:GRAPH_PI_DATA_DIR='${expected}'; $env:GRAPH_PI_PROJECT_DIR='C:/project'; pi `), command);
+  assert.ok(command.startsWith(`$env:GRAPH_PI_DATA_DIR='${expected}'; $env:GRAPH_PI_PROJECT_DIR='C:/project'; $env:GRAPH_PI_SESSION_ID='sess-1'; pi `), command);
 });
 
 test('줄바꿈·제어 문자·쌍따옴표·빈 인자·잘못된 dataDir 은 오류다', () => {
@@ -195,7 +195,7 @@ test('새 시작: 파일을 쓰고 powershell.exe 로 terminal create 를 부른
   assert.equal(call.shell, LAUNCH_SHELL);
   assert.equal(call.cwd, hubDir(dataDir));
   assert.equal(call.title, '고객-온보딩/허브');
-  const head = `$env:GRAPH_PI_DATA_DIR='${dataDir}'; $env:GRAPH_PI_PROJECT_DIR='${projDir(dataDir)}'; $env:GRAPH_PI_GROUP_DIR='${hubDir(dataDir)}'; $env:GRAPH_PI_ROLE='hub'; pi '--exclude-tools' 'read,edit,write' '--no-extensions' '--no-mcp' '--session-id' 'hub-1'`;
+  const head = `$env:GRAPH_PI_DATA_DIR='${dataDir}'; $env:GRAPH_PI_PROJECT_DIR='${projDir(dataDir)}'; $env:GRAPH_PI_SESSION_ID='hub-1'; $env:GRAPH_PI_GROUP_DIR='${hubDir(dataDir)}'; $env:GRAPH_PI_ROLE='hub'; pi '--exclude-tools' 'read,edit,write' '--no-extensions' '--no-mcp' '--session-id' 'hub-1'`;
   assert.ok(call.command.startsWith(head), call.command);
   assert.ok(!call.command.includes('고객-온보딩'), '이름은 명령줄에 넣지 않는다');
   assert.ok(!call.command.includes('--name'));

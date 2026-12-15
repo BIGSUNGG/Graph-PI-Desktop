@@ -101,7 +101,7 @@ function quote(value: string, label: string): string {
  * `GRAPH_PI_GROUP_DIR` 도 붙인다. 역할이 있으면 `GRAPH_PI_ROLE` 을 넣어 가드가 역할별 쓰기 범위를 판정한다.
  * 모든 값은 작은따옴표 리터럴로 감싼다.
  */
-export type LaunchEnv = { dataDir: string; projectDir: string; groupDir: string | null };
+export type LaunchEnv = { dataDir: string; projectDir: string; groupDir: string | null; sessionId: string };
 export type LaunchScope = { projectDir: string; groupDir: string | null; stateDir: string };
 
 /** 프로젝트 봇·질의 세션: 상태·시작 파일은 `<projectFolder>/root/.graph-pi` 아래에 둔다. */
@@ -118,6 +118,7 @@ export function toShellCommand(args: readonly string[], env: LaunchEnv, role?: L
   const vars = [
     `$env:GRAPH_PI_DATA_DIR=${quote(env.dataDir, '데이터 폴더 경로')}`,
     `$env:GRAPH_PI_PROJECT_DIR=${quote(env.projectDir, '프로젝트 폴더 경로')}`,
+    `$env:GRAPH_PI_SESSION_ID=${quote(env.sessionId, '세션 id')}`,
   ];
   if (env.groupDir !== null) vars.push(`$env:GRAPH_PI_GROUP_DIR=${quote(env.groupDir, '그룹 폴더 경로')}`);
   if (role !== undefined) vars.push(`$env:GRAPH_PI_ROLE=${quote(role, '역할')}`);
@@ -209,7 +210,7 @@ export async function userResumeCommand(
   const dir = launchDirOf(env.stateDir, sessionId);
   await mkdir(dir, { recursive: true });
   const resumeFile = await writeResumeFile(dir, prompt);
-  return toShellCommand(['--session', sessionFile, `@${resumeFile}`], env);
+  return toShellCommand(['--session', sessionFile, `@${resumeFile}`], { ...env, sessionId });
 }
 
 export async function launchRoleSession(
@@ -255,7 +256,7 @@ export async function launchRoleSession(
       firstPromptFile,
       guardExtension: deps.guardExtension,
     });
-    const command = toShellCommand(args, { dataDir: deps.dataDir, projectDir: req.scope.projectDir, groupDir: req.scope.groupDir }, req.role);
+    const command = toShellCommand(args, { dataDir: deps.dataDir, projectDir: req.scope.projectDir, groupDir: req.scope.groupDir, sessionId }, req.role);
     const created = await deps.createTerminal({ cwd: req.cwd, title: req.title, command, shell: LAUNCH_SHELL });
     if (!created.ok) return created;
     return { ok: true, result: { sessionId, terminalId: created.result.terminalId } };

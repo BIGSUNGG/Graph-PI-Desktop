@@ -1688,7 +1688,8 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
  */
 function wikiActor(writer: string): Actor {
   const role = (process.env['GRAPH_PI_ROLE'] ?? '').trim();
-  return { sessionId: writer, role: role === '' ? 'knowledge' : role };
+  const sessionId = (process.env['GRAPH_PI_SESSION_ID'] ?? '').trim() || writer;
+  return { sessionId, role: role === '' ? 'knowledge' : role };
 }
 
 function wikiFail(result: { ok: false; error: string; code?: 1 | 2 }): number {
@@ -1924,7 +1925,7 @@ async function wikiCommand(input: {
       if (!result.ok) return wikiFail(result);
       process.stdout.write(`ok request ${result.value.id}${result.value.duplicate ? ' duplicate' : ''}\n`);
       if (groupId === null && !result.value.duplicate) {
-        const notified = await notifyRootKr(input.projectStore, projectId, writer, [result.value.id]);
+        const notified = await notifyRootKr(input.projectStore, projectId, actor.sessionId, [result.value.id]);
         if (!notified) process.stdout.write('note: 지식 관리자에게 알리지 못했습니다\n');
       }
       return 0;
@@ -1975,7 +1976,7 @@ async function wikiCommand(input: {
           const notified = await notifyRootKr(
             input.projectStore,
             projectId,
-            writer,
+            actor.sessionId,
             result.value.createdRequests,
           );
           if (!notified) process.stdout.write('note: 지식 관리자에게 알리지 못했습니다\n');
