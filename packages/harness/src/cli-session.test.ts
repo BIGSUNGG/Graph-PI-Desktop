@@ -9,11 +9,12 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HarnessSnapshot } from '../../../src/shared/contract/index.ts';
+import { stateFile } from './paths.ts';
 import { createHarnessStore } from './store.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
@@ -26,7 +27,12 @@ function childEnv(data: string, sessionId: string | undefined): Record<string, s
   return env;
 }
 
+function ensureGroup(data: string): void {
+  writeFileSync(join(data, 'groups.json'), JSON.stringify({ version: 1, groups: [{ id: 'g1', name: 'g1', hubCwd: join(data, 'group_g1') }] }));
+}
+
 function run(data: string, argv: string[], sessionId?: string): string {
+  ensureGroup(data);
   return execFileSync(process.execPath, [CLI, ...argv], {
     encoding: 'utf8',
     env: childEnv(data, sessionId),
@@ -46,7 +52,7 @@ function idOf(out: string, kind: string): string {
 }
 
 async function snapshot(dir: string): Promise<HarnessSnapshot> {
-  return await createHarnessStore({ dataDir: dir }).snapshot('g1');
+  return await createHarnessStore({ stateFile: stateFile(join(dir, 'group_g1')) }).snapshot('g1');
 }
 
 const GOAL = ['goal', '--group', 'g1', '--objective', '세션 기본값', '--check', '테스트'];

@@ -4,17 +4,28 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HarnessSnapshot } from '../../../src/shared/contract/index.ts';
 import { auditRecord } from './records.ts';
+import { stateFile } from './paths.ts';
 import { createHarnessStore } from './store.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
 
+function ensureGroup(data: string): void {
+  const file = join(data, 'groups.json');
+  if (!existsSync(file)) writeFileSync(file, JSON.stringify({ version: 1, groups: [{ id: 'g1', name: 'g1', hubCwd: join(data, 'group_g1') }] }));
+}
+
+function groupStore(data: string) {
+  return createHarnessStore({ stateFile: stateFile(join(data, 'group_g1')) });
+}
+
 function run(data: string, argv: string[]): string {
+  ensureGroup(data);
   return execFileSync(process.execPath, [CLI, ...argv], {
     encoding: 'utf8',
     env: childEnv(data),
@@ -37,7 +48,7 @@ function idOf(out: string, kind: string): string {
 
 /** 앱과 같은 리플레이 규칙으로 스냅샷을 만든다(마지막 레코드가 이긴다). */
 async function snapshot(data: string): Promise<HarnessSnapshot> {
-  return await createHarnessStore({ dataDir: data }).snapshot('g1');
+  return await groupStore(data).snapshot('g1');
 }
 
 test('audit start 는 대상 Goal 을 auditing 으로 옮긴다', async () => {
@@ -208,7 +219,7 @@ test('승인만 받고 남은 active Goal 은 goal complete 로 복구한다', a
   const goalId = idOf(run(data, ['goal', '--group', 'g1', '--writer', 'hub', '--objective', '복구', '--check', '테스트']), 'goal');
 
   // 예전 정책이 남긴 상태: 승인 Audit 은 기록됐지만 Goal 은 active 로 남아 있다.
-  const store = createHarnessStore({ dataDir: data });
+  const store = groupStore(data);
   const seq = await store.nextSeqFor('g1');
   await store.append(
     'g1',

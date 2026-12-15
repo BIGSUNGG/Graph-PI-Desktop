@@ -1,11 +1,10 @@
 /**
  * Orca 어댑터 서비스. 폴링·조회·쓰기 호출을 한 표면으로 묶어 IPC 핸들러가 얇게 남게 한다(P1·P11·P12·P14 공용).
- * 폴러 fetch 는 project/worktree/orchestration 3종을 병렬 실행하고, 하나라도 실패하면 reachable:false 로 표시하되 성공한 값은 유지한다(#2·#3).
+ * 폴러 fetch 는 project/worktree 2종을 병렬 실행하고, 하나라도 실패하면 reachable:false 로 표시하되 성공한 값은 유지한다(#2·#3).
  */
 import { readFile } from 'node:fs/promises'
 import type {
   OrcaLaunchReceipt,
-  OrcaOrchestration,
   OrcaProject,
   OrcaSnapshot,
   OrcaTerminalOutput,
@@ -13,11 +12,9 @@ import type {
 } from '../../shared/contract/orca.ts'
 import { type OrcaRunResult } from './cli.ts'
 import { startPiAgent } from './agents.ts'
-import { fetchOrchestration } from './orchestration.ts'
 import { createOrcaPoller, type OrcaPoller } from './poller.ts'
 import { addProject, hideRepo, listProjects, listWorktrees, registerFolder } from './projects.ts'
 import { closeTerminal, createTerminal, readTerminal, sendToTerminal, waitTerminal, type TerminalWaitTarget } from './terminals.ts'
-import { emptyOrchestration } from './types.ts'
 import {
   createWorktree as createWorktreeCmd,
   removeWorktree as removeWorktreeCmd,
@@ -48,7 +45,6 @@ export type OrcaService = {
   /** `force` 는 미커밋 변경이 있어도 지운다. 사용자가 이미 확인한 프로젝트 삭제(결정 16)와 허브의 삭제(결정 23)만 쓴다. */
   removeWorktree(id: string, opts?: { force?: boolean }): Promise<OrcaRunResult<void>>
   showWorktree(id: string): Promise<OrcaRunResult<OrcaWorktree | null>>
-  fetchOrchestration(): Promise<OrcaRunResult<OrcaOrchestration>>
 }
 
 /**
@@ -67,7 +63,6 @@ async function readFixtureSnapshot(): Promise<OrcaSnapshot | null> {
       fetchedAt: parsed.fetchedAt ?? new Date().toISOString(),
       projects: parsed.projects ?? [],
       worktrees: parsed.worktrees ?? [],
-      orchestration: parsed.orchestration ?? emptyOrchestration(),
     }
   } catch {
     return null
@@ -77,18 +72,13 @@ async function readFixtureSnapshot(): Promise<OrcaSnapshot | null> {
 async function fetchSnapshot(): Promise<OrcaSnapshot> {
   const fixture = await readFixtureSnapshot()
   if (fixture !== null) return fixture;
-  const [projects, worktrees, orchestration] = await Promise.all([
-    listProjects(),
-    listWorktrees(),
-    fetchOrchestration()
-  ])
+  const [projects, worktrees] = await Promise.all([listProjects(), listWorktrees()])
   return {
-    reachable: projects.ok && worktrees.ok && orchestration.ok,
+    reachable: projects.ok && worktrees.ok,
     stale: false,
     fetchedAt: new Date().toISOString(),
     projects: projects.ok ? projects.result : [],
-    worktrees: worktrees.ok ? worktrees.result : [],
-    orchestration: orchestration.ok ? orchestration.result : emptyOrchestration()
+    worktrees: worktrees.ok ? worktrees.result : []
   }
 }
 
@@ -121,7 +111,6 @@ export function createOrcaService(opts: { intervalMs?: number }): OrcaService {
     hideRepo: (repoId) => hideRepo(repoId),
     createWorktree: (req) => createWorktreeCmd(req),
     removeWorktree: (id, opts) => removeWorktreeCmd(id, opts),
-    showWorktree: (id) => showWorktreeCmd(id),
-    fetchOrchestration
+    showWorktree: (id) => showWorktreeCmd(id)
   }
 }

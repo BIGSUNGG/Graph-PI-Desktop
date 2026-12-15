@@ -6,7 +6,6 @@ import type { AppStatus, BannerKind, Settings, PresetKind } from './app.ts';
 import type { OrcaSnapshot } from './orca.ts';
 import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
-import type { HistoryEntry, HistoryListQuery, HistorySearchQuery, IndexProgress } from './history.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
 import type {
   BotsRoomRequest,
@@ -20,8 +19,17 @@ import type {
   ProjectDeletePreviewResult,
   ProjectDeleteRequest,
   ProjectDeleteResult,
+  ProjectCheckRepoDestRequest,
   ProjectCheckRepoRequest,
   ProjectCheckRepoResult,
+  ProjectCancelRequest,
+  ProjectCheckFolderRequest,
+  ProjectCheckFolderResult,
+  ProjectDefaultFolderRequest,
+  ProjectDefaultFolderResult,
+  ProjectProgress,
+  PickFolderRequest,
+  PickFolderResult,
   ProjectRepoUsageRequest,
   ProjectRepoUsageResult,
   ProjectRestartBotRequest,
@@ -132,18 +140,6 @@ export type WorktreeChangesMap = Record<string, WorktreeDirtyState>;
 /** 앱을 다시 켠 렌더러가 첫 화면을 그릴 때 main 이 들고 있는 마지막 맵을 읽는다(결정 D5). */
 export type WorktreeChangesStateResult = { groupId: string | null; changes: WorktreeChangesMap };
 
-export type HistorySearchResult = {
-  hits: Array<{
-    sessionId: string;
-    messageId: string;
-    role: string;
-    at: string;
-    snippet: string;
-    score: number;
-  }>;
-  error: string | null;
-};
-
 export type DeleteGroupRequest = { groupId: string };
 
 /**
@@ -177,10 +173,6 @@ export type IpcRequests = {
   'harness:snapshot': { req: { groupId: string }; res: HarnessSnapshot };
   'harness:answer': { req: AnswerQuestionRequest; res: MutationResult };
 
-  'history:list': { req: HistoryListQuery; res: HistoryEntry[] };
-  'history:search': { req: HistorySearchQuery; res: HistorySearchResult };
-  'history:index': { req: void; res: IndexProgress };
-
   'refs:candidates': { req: { groupId: string; head: string }; res: RefCandidate[] };
   'refs:resolve': { req: { groupId: string; tokens: RefToken[] }; res: RefValidation };
   'refs:create': { req: { groupId: string; kind: RefKind; handle: string }; res: { candidate: RefCandidate | null; error: string | null } };
@@ -194,8 +186,14 @@ export type IpcRequests = {
   /** 프로젝트 만들기·편집·봇 다시 시작(결정 9·10·11). 실패는 결과 객체. */
   'project:create': { req: ProjectCreateRequest; res: ProjectCreateResult };
   'project:update': { req: ProjectUpdateRequest; res: MutationResult };
+  'project:cancel': { req: ProjectCancelRequest; res: MutationResult };
+  'project:default-folder': { req: ProjectDefaultFolderRequest; res: ProjectDefaultFolderResult };
+  'project:check-folder': { req: ProjectCheckFolderRequest; res: ProjectCheckFolderResult };
+  /** OS 폴더 선택 창. 프로젝트 경로·상위 폴더 고르기에 쓴다. */
+  'dialog:pick-folder': { req: PickFolderRequest; res: PickFolderResult };
   'project:restart-bot': { req: ProjectRestartBotRequest; res: MutationResult };
   'project:check-repo': { req: ProjectCheckRepoRequest; res: ProjectCheckRepoResult };
+  'project:check-repo-dest': { req: ProjectCheckRepoDestRequest; res: ProjectCheckRepoResult };
   'project:repo-usage': { req: ProjectRepoUsageRequest; res: ProjectRepoUsageResult };
   'project:delete-preview': { req: ProjectDeletePreviewRequest; res: ProjectDeletePreviewResult };
   'project:delete': { req: ProjectDeleteRequest; res: ProjectDeleteResult };
@@ -240,7 +238,8 @@ export type PushEvent =
   | { type: 'bots'; projectId: string }
   /** 고른 그룹 워크트리의 미커밋 표시. 값이 바뀔 때만 그룹의 전체 맵을 보낸다(결정 D5). */
   | { type: 'worktree-changes'; groupId: string; changes: WorktreeChangesMap }
-  | { type: 'index'; progress: IndexProgress };
+  /** 프로젝트 만들기·저장 중 저장소 복제/생성 진행 상황. */
+  | { type: 'project-progress'; progress: ProjectProgress };
 
 /* ── 프리셋·모델 정적 목록(목업과 동일) ────────────────────────── */
 
@@ -285,6 +284,5 @@ export * from './app.ts';
 export * from './orca.ts';
 export * from './pi.ts';
 export * from './harness.ts';
-export * from './history.ts';
 export * from './refs.ts';
 export * from './bots.ts';

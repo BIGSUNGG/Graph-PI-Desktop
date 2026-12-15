@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts'
 import type { ViewId } from '../../../shared/contract/index.ts'
 import { settingsAfterLoad, viewAtStartup } from './start-view.ts'
 
-const VIEWS: ViewId[] = ['board', 'chat', 'orchestration', 'history']
+const VIEWS: ViewId[] = ['board', 'chat']
 
 test('프로젝트도 그룹도 없으면 저장된 화면이 무엇이든 대화로 옮긴다', () => {
   for (const saved of VIEWS.filter((view) => view !== 'chat')) assert.equal(viewAtStartup(0, 0, saved, null), 'chat', saved)

@@ -58,8 +58,8 @@ function projectQuerierFixture(): { fx: ProjectFixture; project: StoredProject }
   })
   const project = { ...(readProjects(fx)[0] as StoredProject) }
   const now = Date.now()
-  writeSession(fx, new Date(now - 600_000).toISOString(), 'p-bot', project.folder, 'Nimbus 관리')
-  writeSession(fx, new Date(now - 300_000).toISOString(), 'p-q1', project.folder, '의존성 조사')
+  writeSession(fx, new Date(now - 600_000).toISOString(), 'p-bot', join(project.folder, 'root'), 'Nimbus 관리')
+  writeSession(fx, new Date(now - 300_000).toISOString(), 'p-q1', join(project.folder, 'root'), '의존성 조사')
   patchProject(fx, (stored) => {
     stored.botSessionId = 'p-bot'
     stored.querySessions = { 'p-q1': { name: '의존성조사', terminalId: 'term-pq' } }
@@ -69,7 +69,7 @@ function projectQuerierFixture(): { fx: ProjectFixture; project: StoredProject }
 
 /** 프로젝트 범위 명령 기록 한 줄(pending)을 심고 그 파일 경로를 준다. */
 function seedProjectCommand(fx: ProjectFixture, record: Record<string, unknown>): string {
-  const dir = join(fx.data, 'projects', 'p1')
+  const dir = join(fx.workspaces, 'nimbus', 'root', '.graph-pi')
   mkdirSync(dir, { recursive: true })
   const now = new Date().toISOString()
   const line = {

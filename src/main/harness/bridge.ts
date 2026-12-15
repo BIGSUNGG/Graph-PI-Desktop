@@ -14,19 +14,18 @@ import type {
   TodoRecord,
 } from '../../shared/contract/harness.ts';
 import { EMPTY_HARNESS_SNAPSHOT, HARNESS_SCHEMA_VERSION } from '../../shared/contract/harness.ts';
-import { groupStateFile, projectStateFile } from '../paths.ts';
+import { rootDir, stateFile } from '../paths.ts';
 
-/**
- * 하네스 상태 파일(append-only JSONL)을 읽어 스냅샷으로 재생한다.
- * 같은 id 의 뒤 레코드가 앞 레코드를 덮는다(상태 전이 = 새 레코드 append).
- */
-export async function readSnapshot(groupId: string): Promise<HarnessSnapshot> {
-  return replaySnapshot(groupStateFile(groupId), { groupId });
+/** 그룹 폴더의 상태 파일(`<groupFolder>/.graph-pi/state.jsonl`)을 스냅샷으로 재생한다. 폴더를 모르면 missing. */
+export async function readGroupSnapshot(groupFolder: string | null, groupId: string): Promise<HarnessSnapshot> {
+  if (groupFolder === null || groupFolder === '') return { ...EMPTY_HARNESS_SNAPSHOT, groupId, availability: 'missing' };
+  return replaySnapshot(stateFile(groupFolder), { groupId });
 }
 
-/** 프로젝트 범위 상태(`projects/<id>/state.jsonl`)를 같은 방식으로 재생한다. 스냅샷의 `groupId` 는 빈 문자열이고 `projectId` 를 쓴다. */
-export async function readProjectSnapshot(projectId: string): Promise<HarnessSnapshot> {
-  return replaySnapshot(projectStateFile(projectId), { groupId: '', projectId });
+/** 프로젝트 범위 상태(`<projectFolder>/root/.graph-pi/state.jsonl`)를 같은 방식으로 재생한다. 스냅샷의 `groupId` 는 빈 문자열이고 `projectId` 를 쓴다. */
+export async function readProjectSnapshot(projectFolder: string | null, projectId: string): Promise<HarnessSnapshot> {
+  if (projectFolder === null || projectFolder === '') return { ...EMPTY_HARNESS_SNAPSHOT, groupId: '', projectId, availability: 'missing' };
+  return replaySnapshot(stateFile(rootDir(projectFolder)), { groupId: '', projectId });
 }
 
 async function replaySnapshot(
@@ -96,19 +95,21 @@ async function replaySnapshot(
  * 전이 레코드를 새 레코드로 append 한다(질문 응답·에이전트 메시지 전달 결과).
  * 같은 파일에 마지막으로 쓴 레코드가 이기므로 스냅샷 재생이 상태 전이가 된다.
  */
-export async function appendAnswer(
-  groupId: string,
+export async function appendGroupRecord(
+  groupFolder: string | null,
   record: HarnessRecord,
 ): Promise<{ ok: boolean; error: string | null }> {
-  return appendTo(groupStateFile(groupId), record);
+  if (groupFolder === null || groupFolder === '') return { ok: false, error: '그룹 폴더를 찾을 수 없습니다' };
+  return appendTo(stateFile(groupFolder), record);
 }
 
 /** 프로젝트 범위 상태 파일에 전이 레코드를 append 한다(`create-group` 결과). */
 export async function appendProjectRecord(
-  projectId: string,
+  projectFolder: string | null,
   record: HarnessRecord,
 ): Promise<{ ok: boolean; error: string | null }> {
-  return appendTo(projectStateFile(projectId), record);
+  if (projectFolder === null || projectFolder === '') return { ok: false, error: '프로젝트 폴더를 찾을 수 없습니다' };
+  return appendTo(stateFile(rootDir(projectFolder)), record);
 }
 
 async function appendTo(file: string, record: HarnessRecord): Promise<{ ok: boolean; error: string | null }> {

@@ -1,7 +1,7 @@
 ---
 type: meta
 status: active
-updated: 2026-12-12
+updated: 2026-12-15
 tags: []
 ---
 
@@ -34,26 +34,26 @@ tags: []
 | 레포지토리 | 워크트리 생성·불러오기에서 고르는 저장소 단위(web·api·worker·infra·shared·docs). 한 그룹이 여러 레포지토리의 워크트리를 함께 담는다. | [[SPEC-graph-pi-ade]] |
 | 오케스트레이션 Run | Orca가 여러 에이전트 작업을 묶는 단위. Task·Worker·Gate를 가진다. | [[SPEC-graph-pi-ade]] |
 | 프로젝트 | 사용자가 직접 만드는 여러 git 저장소의 묶음. 그룹의 상위 단위(프로젝트 ⊃ 그룹 ⊃ 워크트리)이고 프로젝트마다 봇이 하나다. Orca 저장소를 가리키던 옛 '프로젝트'(@참조의 프로젝트 후보 등)와 다르다. 그 뜻은 `Orca 프로젝트(저장소)`로 쓴다. | [[SPEC-bots]] |
-| 프로젝트 작업 폴더 | 앱이 프로젝트를 만들 때 만드는 `C:\Users\DAESUNG\orca\workspaces\<프로젝트 슬러그>` 폴더. 봇이 여기서 실행되고, 이 프로젝트의 그룹 폴더는 그 아래 `<그룹 슬러그>`다. | [[SPEC-bots]] |
+| 프로젝트 작업 폴더 | 프로젝트의 모든 데이터와 작업 폴더를 담는 폴더. 기본값은 `<dataDir>/projects/<이름>`이고 새 프로젝트 팝업에서 새·빈 폴더로 바꿀 수 있다(만든 뒤에는 바꿀 수 없다). 안에 봇의 작업 폴더 `root/`(위키·복제 저장소·프로젝트 상태)와 그룹 폴더 `group_<폴더 이름>/`이 있다. 프로젝트 삭제는 이 폴더를 통째로 지운다. | [[SPEC-bots]], [[20-decisions/ADR-0018-project-folder-layout-v2]] |
 | 봇(Bot) | 프로젝트당 1개의 코디네이터 에이전트. 사용자의 요청을 받아 그룹과 허브를 만들고 일을 위임한다. 직접 파일을 읽거나 쓰지 않는다. | [[SPEC-bots]] |
 | 전체 방 (옛 Bots 방) | 대화 화면 세션 목록 맨 위 `전체` 로 여는, 프로젝트마다 하나인 대화 화면. 사용자↔봇, 봇↔허브, 허브↔세션의 `say` 메시지를 `<보낸 이름> : @<받는 이름> 본문`으로 시간순 표시한다. 도구 호출·사고 로그는 보이지 않는다. | [[SPEC-bots]] |
 | 대조군 세션 | 앱이 기록하지 않은 pi 세션. 시나리오가 그룹 워크트리의 상위 폴더와 폴더 안에 일부러 만들어 두고, 방 참가자에 나오지 않고 프로젝트 삭제가 지우지 않는지(결정 22) 확인하는 데 쓴다. | [[10-architecture/projects-and-bots]] |
-| 남겨 둘 항목 | 프로젝트 삭제 미리보기에서 앱이 만들지 않았거나 다른 그룹이 쓰는 폴더·파일. 삭제는 이 항목과 그것을 담은 폴더만 남기고 성공으로 끝나며 남긴 경로를 알린다(결정 33·41). | [[SPEC-bots]] |
+| 남겨 둘 항목 | 옛 데이터에서 프로젝트 삭제 미리보기에 다른 그룹이 쓰는 폴더가 보이는 경우. 그 폴더와 그것을 담은 프로젝트 폴더만 남긴다(결정 41). 폴더 배치 v2 에서 프로젝트 폴더는 통째로 지우므로 앱이 만들지 않은 항목을 남기는 규칙(결정 33)은 없앴다. | [[SPEC-bots]] |
 | 기획자·설계자·구현자·시니어 구현자·리뷰어·지식 관리자 | 허브가 만드는 작업 세션의 고정 역할 6종. 역할은 모델을 연결할 때 쓴다. 시니어 구현자는 같은 경로의 4번째 구현 시도를 맡는다. 표시 이름은 허브가 지으며 같은 그룹에서 겹치면 번호가 붙는다(`구현자2`). 지식 관리자는 프로젝트 위키의 유일한 작성자이고, 위키 쓰기 권한은 그룹이 아니라 프로젝트 단위다. | [[SPEC-bots]], [[SPEC-llm-wiki]], [[20-decisions/ADR-0017-hub-router]] |
 | 경로 | 허브가 List 항목마다 판정하는 작업 규모. `simple`(구현자)·`normal`(설계자·구현자·리뷰어)·`complex`(기획자·설계자·구현자·리뷰어) 3종이고, 보안·결제·동시성·DB 마이그레이션·아키텍처·핵심 기능 위험이 있으면 `complex` 여야 한다. `route` 레코드에 남는다. | [[SPEC-hub-orchestration]], [[20-decisions/ADR-0017-hub-router]] |
 | 재라우팅 | 감사가 거부됐을 때 원인(`impl`·`design`·`requirement`·`wiki`·`env`)에 따라 같은 경로 재시도, 경로 승격, 차단 중 하나를 새 `route` 로 기록하는 것. 승인·불가능·오류에는 하지 않는다. | [[SPEC-hub-orchestration]], [[20-decisions/ADR-0017-hub-router]] |
 | 자동 검증 | Goal 이 가진 `verifyCmd` 를 감사 세션 전에 앱이 대상 워크트리에서 실행하는 것(제한 600초). 실패하면 모델 없이 `rejected`·원인 `impl` 로 정산하고, 통과해도 감사 증거로 쓴다. | [[SPEC-hub-orchestration]], [[10-architecture/hub-router]] |
 | 감사자 슬롯 | 경로가 `complex` 인 항목의 감사 세션이 쓰는 모델 슬롯(`auditor`). 세션 역할이 아니며, `simple`·`normal` 은 리뷰어 슬롯 모델로 감사한다. | [[SPEC-hub-orchestration]], [[20-decisions/ADR-0017-hub-router]] |
-| 산출물 폴더 | 경로의 역할 세션이 결과물을 남기는 폴더 `<dataDir>/groups/<groupId>/artifacts/<listItemId>/`. 허브는 읽지 않고 경로만 전달받는다. | [[SPEC-hub-orchestration]] |
+| 산출물 폴더 | 경로의 역할 세션이 결과물을 남기는 폴더 `<그룹 폴더>/.graph-pi/artifacts/<listItemId>/`. 허브는 읽지 않고 경로만 전달받는다. | [[SPEC-hub-orchestration]] |
 | 역할별 모델 | 앱 설정에서 봇·허브·기획자·설계자·구현자·시니어 구현자·리뷰어·지식 관리자·감사자 9칸마다 고르는 모델과 사고 수준(선택). 비면 pi 기본값이다. 감사자는 세션 역할이 아니라 감사 세션 모델 슬롯이다. | [[SPEC-bots]], [[SPEC-hub-orchestration]] |
 | 그룹 | 프로젝트 안의 작업 묶음(하나의 기능 작업 단위). 프로젝트의 봇이 만들고, 한 허브와 그 허브가 만든 워크트리·세션을 가진다. 앱이 직접 정의·저장하며 Orca 에는 없는 개념이다. 모든 그룹은 프로젝트에 속한다([[20-decisions/ADR-0014-groups-require-project]]). | [[SPEC-bots]], [[SPEC-graph-pi-ade]] |
-| 부모 저장소 | 그룹의 최상위 폴더. `<프로젝트 작업 폴더>\<그룹 슬러그>`이고, 허브 세션은 이 폴더에서 시작한다. 사용자가 바꾸지 않는다. | [[SPEC-bots]], [[SPEC-graph-pi-ade]] |
+| 부모 저장소 | 그룹의 최상위 폴더인 그룹 폴더(`<프로젝트 폴더>/group_<폴더 이름>`). 허브 세션은 이 폴더에서 시작한다. 사용자가 바꾸지 않는다. | [[SPEC-bots]], [[SPEC-graph-pi-ade]] |
 | 허브 | 그룹 단위 코디네이터 세션. 봇이 그룹을 만들 때 함께 생기며, 프로젝트의 저장소 중에서 워크트리를 만들고 기획자·구현자·리뷰어 세션을 만들어 일을 맡긴다. 직접 파일을 읽거나 쓰지 않는다. 워크트리가 아니며 그룹 소유(`hubSessionId`)이고, 실행 위치는 부모 저장소 폴더다. 그룹당 하나이며 허브를 제거하면 그룹 관리용 허브 세션을 새로 만든다. | [[SPEC-bots]], [[SPEC-graph-pi-ade]] |
 | 하위 세션 | 허브가 그룹 안의 워크트리에 만든 기획자·구현자·리뷰어 세션. 허브와 에이전트 메시지·에이전트 질문으로 협업한다. | [[SPEC-bots]], [[SPEC-hub-orchestration]] |
 | 세션 계보 | 부모 세션에서 파생된 자식 세션의 관계. 화면별 표현은 [[SPEC-graph-pi-ade]] §2.3·§2.5·§3.1을 따른다. | [[SPEC-graph-pi-ade]] |
 | 프리셋 | 그룹을 만들 때 봇이 고르는 허브의 초기 작업 구조. Feature·Loop·Manual 세 가지이며 봇이 첫 프롬프트와 함께 허브에 위임한다. | [[SPEC-bots]], [[SPEC-hub-orchestration]] |
 | Pi 하네스 패키지 | `packages/harness`(`@graph-pi/harness`) — Goal·List·Loop·Audit·TODO·질문·에이전트 대화 상태를 JSONL 로 남기고 CLI 로만 쓰는 저장소 MIT 라이선스 패키지. 앱은 이 JSONL 을 읽기 전용으로 표시한다. | [[ADR-0007-electron-mock-parity-app]], [[SPEC-hub-orchestration]] |
-| 상태 레코드 | 하네스가 `<dataDir>/groups/<groupId>/state.jsonl` 에 append-only 로 남기는 한 줄. Goal·List·Loop·Audit·TODO·질문·메시지가 레코드 단위로 쌓이고, 앱은 이를 재생해 화면을 그린다. | [[ADR-0007-electron-mock-parity-app]] |
+| 상태 레코드 | 하네스가 `<폴더>/.graph-pi/state.jsonl` 에 append-only 로 남기는 한 줄(프로젝트는 `<프로젝트 폴더>/root/.graph-pi/state.jsonl`, 그룹은 `<그룹 폴더>/.graph-pi/state.jsonl`). Goal·List·Loop·Audit·TODO·질문·메시지가 레코드 단위로 쌓이고, 앱은 이를 재생해 화면을 그린다. | [[ADR-0007-electron-mock-parity-app]] |
 | 업스트림 Pi 런타임 | Pi 에이전트를 실행하는 상위 하네스 런타임(CLI·에이전트 루프). 이 저장소가 만드는 'Pi 하네스 패키지'와 구분하며, [[ADR-0004-orca-removal-then-pi-runtime-fork]] 3단계의 포크 대상이다. | [[ADR-0004-orca-removal-then-pi-runtime-fork]] |
 | Goal | 완료 조건을 가진 결과 단위. 작업 세션마다 활성 Goal 하나와 대기 Goal 큐를 가지며, 허브는 최상위 Goal 하나와 List를 가진다. `active`·`auditing`·`complete`·`paused`·`aborted` 상태를 쓴다. | [[SPEC-hub-orchestration]] |
 | List | 세션별 Goal 큐. 세션 List 항목은 Goal이고, 허브 List 항목은 Goal이 아니라 허브 Goal이 소유하는 오케스트레이션 작업 묶음이다. | [[SPEC-hub-orchestration]] |
@@ -76,7 +76,7 @@ tags: []
 | 질문 대기 | 에이전트 질문에 답을 기다리는 동안 앱이 표시하는 세션 대기 플래그. Pi 세션의 저장 상태가 아니며 보드 카드와 사이드바 세션 행에서 강조한다. | [[SPEC-hub-orchestration]] |
 | 슬러그 | 한글 이름을 폴더 이름으로 쓸 수 있게 로마자로 옮긴 문자열. `고객 온보딩` → `gogaek-onboding`. | [[SPEC-graph-pi-ade]] |
 | 외부 세션 | Pi 세션 파일은 있으나 그 경로가 Orca 워크트리에 속하지 않는 세션. 목록에 `외부` 라벨로 남고 제어는 되지 않는다. | [[SPEC-graph-pi-ade]] |
-| 위키 | 프로젝트마다 하나인 마크다운 지식 저장소. `<dataDir>/projects/<id>/wiki/` 아래에 있고, 페이지 폴더 6개(`business`·`architecture`·`implementation`·`decisions`·`known-issues`·`failed-attempts`)를 쓴다. 세션 수명과 무관하게 남는다. | [[SPEC-llm-wiki]] |
+| 위키 | 프로젝트마다 하나인 마크다운 지식 저장소. `<프로젝트 폴더>/root/wiki/` 아래에 있고, 페이지 폴더 6개(`business`·`architecture`·`implementation`·`decisions`·`known-issues`·`failed-attempts`)를 쓴다. 세션 수명과 무관하게 남는다. | [[SPEC-llm-wiki]] |
 | 위키 페이지 | 위키의 한 문서. `<폴더>/<slug>.md` 이고 앞머리(제목·module·level·status·repo·verified_commit·source_files…)와 본문으로 이뤄진다. 저장 상태는 `verified`·`draft` 두 가지이고, `stale` 은 읽을 때 계산한다. 지식 관리자만 쓴다. | [[SPEC-llm-wiki]] |
 | 지식 관리자 | 허브가 `create-session --role knowledge` 로 만드는 역할(`SessionRole` 의 `knowledge`). 프로젝트 위키의 유일한 작성자라 소스를 조사해 `wiki write`·`wiki resolve` 를 쓰고 소스 코드는 고치지 않는다. 앱이 세션을 띄우기 전에 그 세션 id 를 작성자 목록(`.meta/writers.json`)에 넣는다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki]] |
 | 질의자 | 워크트리 없이 읽기 전용으로 도는 역할 세션(`SessionRole` 의 `querier`). 만드는 쪽에 따라 둘이다: 허브가 그룹 폴더에서 만드는 질의자(`create-query`, 이름 `<그룹>/<이름>`)와 프로젝트 봇이 프로젝트 폴더에서 만드는 질의자(`command --project … create-query`, 이름 `Bot/<이름>`). 둘 다 `remove-query` 로 정리하고, pi `--exclude-tools edit,write --no-mcp` 와 지시문으로 읽기 전용을 지키며 위키 쓰기는 가드가 막는다(bash 변경은 막지 못한다). | [[SPEC-bots]] |

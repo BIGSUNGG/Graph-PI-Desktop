@@ -4,7 +4,7 @@
  */
 import { emptyRoleModels, type Project, type RoleModels } from './bots.ts';
 
-export type ViewId = 'board' | 'chat' | 'orchestration' | 'history';
+export type ViewId = 'board' | 'chat';
 
 export type SessionState = 'running' | 'done' | 'idle' | 'failed';
 

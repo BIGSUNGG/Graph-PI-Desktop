@@ -9,6 +9,7 @@ tags: [app, stack, search]
 
 - 상태: active
 - 날짜: 2026-11-17
+- 변경(2026-12-15): 사용자 결정으로 히스토리 화면과 함께 SQLite FTS5 검색 인덱스를 없앴다. Electron + React + TypeScript 결정은 그대로 유효하다. 근거 [[50-worklog/2026-12/2026-12-15]]
 
 ## 맥락 (Context)
 

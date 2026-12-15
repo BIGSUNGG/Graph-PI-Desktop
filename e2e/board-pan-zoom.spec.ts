@@ -31,8 +31,8 @@ test('보드는 끌기·휠·키로 이동·확대하고 그룹별 보기를 기
   const hubA = join(base, 'hub-a')
   const hubB = join(base, 'hub-b')
   for (const dir of [repoA, hubA, hubB]) mkdirSync(dir, { recursive: true })
-  mkdirSync(join(data, 'groups', 'a'), { recursive: true })
-  mkdirSync(join(data, 'groups', 'b'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_a'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_b'), { recursive: true })
 
   const at = new Date(Date.now() - 300_000).toISOString()
   const slug = (dir: string): string => dir.replace(/[/:\\]/g, '-')
@@ -79,7 +79,6 @@ test('보드는 끌기·휠·키로 이동·확대하고 그룹별 보기를 기
       reachable: true,
       projects: [{ id: 'p-1', displayName: 'A', path: repoA, repoIds: ['r-1'] }],
       worktrees: [{ id: 'wt-a', displayName: 'a', branch: 'main', path: repoA, repoId: 'p-1', parentWorktreeId: null }],
-      orchestration: null,
     }),
   )
 

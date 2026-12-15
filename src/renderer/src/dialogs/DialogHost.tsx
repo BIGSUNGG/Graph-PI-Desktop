@@ -34,7 +34,7 @@
  * `MutationObserver` 로 지켜보다가, 대상이 빠지고 포커스가 body 로 떨어졌을 때만 기록해 둔 사슬로
  * 다시 고른다(`returnFocusWatch.ts`). 관찰은 재선택·타임아웃·다음 열림 중 먼저 온 하나에서 끊긴다.
  */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { cx } from '../styles/cx.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
@@ -124,8 +124,8 @@ const DIALOG_META: Record<DialogKind, { title: string; size: string }> = {
   session: { title: '새 Pi 세션', size: '' },
   settings: { title: '앱 설정', size: 'dialog-wide' },
   'worktree-delete': { title: '워크트리 삭제', size: '' },
-  'project-create': { title: '새 프로젝트', size: 'dialog-xl' },
-  'project-edit': { title: '프로젝트 편집', size: 'dialog-wide' },
+  'project-create': { title: '새 프로젝트', size: 'dialog-project' },
+  'project-edit': { title: '프로젝트 편집', size: 'dialog-project' },
   'project-delete': { title: '프로젝트 삭제', size: 'dialog-wide' },
   'group-edit': { title: '그룹 편집', size: '' },
   'group-delete': { title: '그룹 삭제', size: 'dialog-wide' },
@@ -292,6 +292,11 @@ export function DialogHost(): ReactElement {
   const backdropRef = useRef<HTMLDivElement | null>(null);
   /** 다이얼로그를 연 요소의 조상 사슬(가까운 쪽 먼저). 닫힐 때 복귀 대상 고르는 데 쓴다. */
   const openerChainRef = useRef<readonly FocusNode[]>([]);
+  /** 닫기 전에 막을 수 있는 대화상자 쪽 장치(실행 중 취소 등). true 를 돌려주면 닫지 않는다. */
+  const closeGuardRef = useRef<(() => boolean) | null>(null);
+  const registerCloseGuard = useCallback((guard: (() => boolean) | null): void => {
+    closeGuardRef.current = guard;
+  }, []);
 
   useEffect(() => {
     const onOpen = (event: Event): void => {
@@ -326,6 +331,7 @@ export function DialogHost(): ReactElement {
       if (event.key !== 'Escape') return;
       // 카드 안의 위젯(ComboSelect 팝업 등)이 먼저 처리했으면 그쪽이 이긴다(팝업만 닫힌다).
       if (event.defaultPrevented) return;
+      if (closeGuardRef.current?.() === true) return;
       setOpen(null);
     };
     window.addEventListener('keydown', onKey);
@@ -391,6 +397,7 @@ export function DialogHost(): ReactElement {
    * 닫기. 세션 종료 확인의 `cancel` 은 위 정리 함수가 돌려준다.
    */
   const close = (): void => {
+    if (closeGuardRef.current?.() === true) return;
     setOpen(null);
   };
 
@@ -424,7 +431,13 @@ export function DialogHost(): ReactElement {
     >
       <div
         ref={cardRef}
-        className={cx('dialog', meta.size === 'dialog-wide' && dlg.dialogWide, meta.size === 'dialog-xl' && dlg.dialogXl, dlg.dialog)}
+        className={cx(
+          'dialog',
+          dlg.dialog,
+          meta.size === 'dialog-wide' && dlg.dialogWide,
+          meta.size === 'dialog-xl' && dlg.dialogXl,
+          meta.size === 'dialog-project' && dlg.dialogProject,
+        )}
         role="dialog"
         aria-modal="true"
         aria-labelledby={TITLE_ID}
@@ -436,8 +449,18 @@ export function DialogHost(): ReactElement {
           {titleOverride ?? meta.title}
         </h2>
         {open.kind === 'worktree' ? <WorktreeDialog onClose={close} /> : null}
-        {open.kind === 'project-create' ? <ProjectDialog mode="create" onClose={close} /> : null}
-        {open.kind === 'project-edit' ? <ProjectDialog mode="edit" projectId={open.projectId} onClose={close} /> : null}
+        {open.kind === 'project-create' ? (
+          <ProjectDialog key="project-create" mode="create" onClose={close} registerCloseGuard={registerCloseGuard} />
+        ) : null}
+        {open.kind === 'project-edit' ? (
+          <ProjectDialog
+            key={`project-edit-${open.projectId}`}
+            mode="edit"
+            projectId={open.projectId}
+            onClose={close}
+            registerCloseGuard={registerCloseGuard}
+          />
+        ) : null}
         {open.kind === 'project-delete' ? <ProjectDeleteDialog projectId={open.projectId} onClose={close} onTitle={setTitleOverride} /> : null}
         {open.kind === 'group-edit' ? <GroupEditDialog groupId={open.groupId} onClose={close} /> : null}
         {open.kind === 'group-delete' ? <GroupDeleteDialog groupId={open.groupId} onClose={close} /> : null}

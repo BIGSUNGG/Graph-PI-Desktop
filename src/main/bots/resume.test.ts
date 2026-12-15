@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import test from 'node:test';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
@@ -12,7 +13,7 @@ const group = (patch: Partial<Group>): Group =>
     name: '로그인',
     projectId: 'p1',
     hubSessionId: 'hub-1',
-    hubCwd: 'C:/ws/p/login',
+    hubCwd: 'C:/ws/p/group_login',
     sessionRoles: { 'impl-1': 'implementer' },
     sessionNames: { 'impl-1': '구현자' },
     ...patch,
@@ -66,11 +67,16 @@ function setup(launchResult: OrcaRunResult<{ sessionId: string; terminalId: stri
   return { deps, log, requests, state };
 }
 
+function briefs(requests: LaunchRequest[]) {
+  return requests.map(({ scope: _scope, ...rest }) => rest);
+}
+
 test('봇: 프로젝트 폴더에서 같은 세션 id 로 재개하고 새 터미널을 프로젝트에 저장한다', async () => {
   const { deps, log, requests } = setup();
   const result = await createRoleResumer(deps).resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: '이어서' });
   assert.deepEqual(result, { ok: true, result: { terminalId: 't-new' } });
-  assert.deepEqual(requests, [{ role: 'bot', cwd: 'C:/ws/p', title: 'Nimbus · Bot', sessionId: 'bot-1', resume: { prompt: '이어서' } }]);
+  assert.deepEqual(briefs(requests), [{ role: 'bot', cwd: join('C:/ws/p', 'root'), title: 'Nimbus · Bot', sessionId: 'bot-1', resume: { prompt: '이어서' } }]);
+  assert.deepEqual(requests[0]?.scope, { projectDir: 'C:/ws/p', groupDir: null, stateDir: join('C:/ws/p', 'root') });
   assert.deepEqual(log, ['setBot p1 bot-1 t-new']);
 });
 
@@ -79,7 +85,7 @@ test('프로젝트 질의자: 프로젝트 폴더에서 재개하고 querySessio
   state.querySessions['q-1'] = { name: '의존성조사', terminalId: null };
   const result = await createRoleResumer(deps).resume({ projectId: 'p1', sessionId: 'q-1', cwd: null, prompt: '이어서' });
   assert.deepEqual(result, { ok: true, result: { terminalId: 't-new' } });
-  assert.deepEqual(requests, [{ role: 'querier', cwd: 'C:/ws/p', title: 'Bot/의존성조사', sessionId: 'q-1', resume: { prompt: '이어서' } }]);
+  assert.deepEqual(briefs(requests), [{ role: 'querier', cwd: join('C:/ws/p', 'root'), title: 'Bot/의존성조사', sessionId: 'q-1', resume: { prompt: '이어서' } }]);
   assert.deepEqual(log, ['setQuerySession p1 q-1 t-new']);
   assert.deepEqual(state.querySessions['q-1'], { name: '의존성조사', terminalId: 't-new' });
 });
@@ -87,14 +93,15 @@ test('프로젝트 질의자: 프로젝트 폴더에서 재개하고 querySessio
 test('허브: 그룹 폴더에서 재개하고 허브 터미널을 그룹에 저장한다', async () => {
   const { deps, log, requests } = setup();
   await createRoleResumer(deps).resume({ projectId: 'p1', sessionId: 'hub-1', cwd: null, prompt: '이어서' });
-  assert.deepEqual(requests, [{ role: 'hub', cwd: 'C:/ws/p/login', title: '로그인/허브', sessionId: 'hub-1', resume: { prompt: '이어서' } }]);
+  assert.deepEqual(briefs(requests), [{ role: 'hub', cwd: 'C:/ws/p/group_login', title: '로그인/허브', sessionId: 'hub-1', resume: { prompt: '이어서' } }]);
+  assert.deepEqual(requests[0]?.scope, { projectDir: 'C:/ws/p', groupDir: 'C:/ws/p/group_login', stateDir: 'C:/ws/p/group_login' });
   assert.deepEqual(log, ['setHubTerminal g1 t-new']);
 });
 
 test('역할 세션: 받은 cwd 로 재개하고 저장한 이름을 제목에 쓴다', async () => {
   const { deps, log, requests } = setup();
   await createRoleResumer(deps).resume({ projectId: 'p1', sessionId: 'impl-1', cwd: 'C:/wt/login', prompt: '이어서' });
-  assert.deepEqual(requests, [
+  assert.deepEqual(briefs(requests), [
     { role: 'implementer', cwd: 'C:/wt/login', title: '로그인/구현자', sessionId: 'impl-1', resume: { prompt: '이어서' } },
   ]);
   assert.deepEqual(log, ['setSessionTerminal g1 impl-1 t-new']);

@@ -1,13 +1,13 @@
 ---
 type: spec
 status: active
-updated: 2026-12-12
+updated: 2026-12-15
 tags: [spec, wiki, knowledge, cli, stale]
 ---
 
 # SPEC-llm-wiki
 
-한 줄 요약: 프로젝트마다 마크다운 위키(`<dataDir>/projects/<id>/wiki/`)를 두고, 지식 관리자만 `wiki write`·`wiki resolve` 로 쓰며 모든 역할은 `wiki search`·`wiki read` 로 읽고, 소스가 바뀐 페이지는 읽을 때 `stale` 로 드러나며, 모르는 것은 지식 요청(KR)으로 남긴다.
+한 줄 요약: 프로젝트마다 마크다운 위키(`<프로젝트 폴더>/root/wiki/`)를 두고, 지식 관리자만 `wiki write`·`wiki resolve` 로 쓰며 모든 역할은 `wiki search`·`wiki read` 로 읽고, 소스가 바뀐 페이지는 읽을 때 `stale` 로 드러나며, 모르는 것은 지식 요청(KR)으로 남긴다.
 
 관련 문서: [[30-specs/SPEC-bots]], [[30-specs/SPEC-hub-orchestration]], [[20-decisions/ADR-0016-llm-wiki]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[10-architecture/projects-and-bots]], [[00-meta/glossary]]
 
@@ -92,7 +92,7 @@ tags: [spec, wiki, knowledge, cli, stale]
 ### 폴더
 
 ```text
-<dataDir>/projects/<projectId>/wiki/
+<프로젝트 폴더>/root/wiki/
   SCHEMA.md          # 페이지 형식 설명(코드 상수에서 생성, 첫 쓰기 때)
   index.md           # 페이지 목록(쓰기마다 다시 만든다)
   log.md             # 쓰기 기록 한 줄씩
@@ -136,7 +136,7 @@ updated_by: "<세션 id>"
 
 - `.meta/writers.json` 은 `["<세션 id>", …]` 이다. 앱이 지식 관리자 세션을 띄우기 전에 추가한다(중복 없음, tmp+rename).
 - CLI 는 기록자(`--writer` ?? `PI_SESSION_ID` ?? `cli`)가 이 목록에 없으면 `wiki write`·`wiki resolve` 를 거부한다.
-- 앱이 띄우는 비지식 역할 세션은 pi 확장 가드로 위키 폴더 아래 `write`·`edit` 와 `wiki write`·`wiki resolve` bash 호출을 막는다.
+- 앱이 띄우는 비지식 역할 세션은 pi 확장 가드로 위키 폴더 아래 `write`·`edit` 와 `wiki write`·`wiki resolve` bash 호출을 막는다. 가드는 세션 환경 변수 `GRAPH_PI_PROJECT_DIR`·`GRAPH_PI_GROUP_DIR` 으로 프로젝트 폴더·그룹 폴더를 알며, 값이 없으면 위키 쓰기를 막는다. 기획자·설계자의 쓰기는 그룹 산출물 폴더(`.graph-pi/artifacts/`)로 제한한다.
 
 ### 모델 등급 안내
 

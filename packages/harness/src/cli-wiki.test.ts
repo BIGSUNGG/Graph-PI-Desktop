@@ -41,8 +41,9 @@ function fixture(label: string): Fixture {
   const base = mkdtempSync(join(tmpdir(), `harness-wiki-${label}-`));
   const data = join(base, 'data');
   const repo = join(base, 'repo');
-  mkdirSync(join(data, 'projects', 'p1', 'wiki', '.meta'), { recursive: true });
-  writeFileSync(join(data, 'projects', 'p1', 'wiki', '.meta', 'writers.json'), '["km"]');
+  mkdirSync(join(data, 'projects', 'p1', 'root', 'wiki', '.meta'), { recursive: true });
+  writeFileSync(join(data, 'projects', 'p1', 'root', 'wiki', '.meta', 'writers.json'), '["km"]');
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ version: 1, projects: [{ id: 'p1', name: 'p1', slug: 'p1', folder: join(data, 'projects', 'p1'), repos: [] }] }));
   mkdirSync(join(repo, 'src'), { recursive: true });
   git(repo, 'init', '-q');
   writeFileSync(join(repo, 'src', 'auth.ts'), "export const AUTH = 'one';\n");
@@ -88,7 +89,7 @@ function writePage(f: Fixture, extra: string[] = []): Run {
 }
 
 function wikiRoot(f: Fixture): string {
-  return join(f.data, 'projects', 'p1', 'wiki');
+  return join(f.data, 'projects', 'p1', 'root', 'wiki');
 }
 
 test('wiki --help 는 하위 명령 7개를 보여주고, 하위 명령 없이는 사용법 오류다', () => {

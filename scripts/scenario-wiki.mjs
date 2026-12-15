@@ -9,6 +9,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { groupScope } from '../src/main/pi/launch.ts'
 import { join } from 'node:path'
 import { parseArgs } from './scenario-roles.mjs'
 
@@ -27,6 +28,8 @@ const now = Date.now()
 const startedAt = now
 const ROOT = mkdtempSync(join(tmpdir(), 'graph-pi-scenario-wiki-'))
 const DATA = join(ROOT, 'data')
+const PROJECT_FOLDER = join(DATA, 'projects', PROJECT)
+const GROUP_FOLDER = join(PROJECT_FOLDER, 'group_scn')
 const REPO = join(ROOT, 'repo')
 const EMPTY = join(ROOT, 'empty')
 const LOG = join(ROOT, 'scenario.log')
@@ -180,7 +183,7 @@ async function runAgent({ role, sessionId, cwd, model, thinking, systemPrompt, f
         return { ok: true, result: { terminalId: `scn-term-${role}` } }
       },
     },
-    { role, cwd, title: `scenario ${role}`, sessionId, systemPrompt, firstPrompt },
+    { role, cwd, title: `scenario ${role}`, sessionId, systemPrompt, firstPrompt, scope: groupScope(PROJECT_FOLDER, GROUP_FOLDER) },
   )
   if (!launched.ok) throw new Error(`세션 실행 실패: ${launched.error}`)
 
@@ -215,6 +218,8 @@ function requireAgentOk(result, timeoutSec) {
 async function main() {
   const opts = parseScenarioArgs(process.argv.slice(2))
   mkdirSync(DATA, { recursive: true })
+  mkdirSync(PROJECT_FOLDER, { recursive: true })
+  mkdirSync(GROUP_FOLDER, { recursive: true })
   mkdirSync(join(REPO, 'src'), { recursive: true })
   mkdirSync(EMPTY, { recursive: true })
   writeFileSync(LOG, '')
@@ -247,8 +252,8 @@ async function main() {
   let failure = null
   try {
     await step('writer', async () => {
-      await addWikiWriter(DATA, PROJECT, KM)
-      const writers = await wikiWriters(DATA, PROJECT)
+      await addWikiWriter(PROJECT_FOLDER, KM)
+      const writers = await wikiWriters(PROJECT_FOLDER)
       if (!writers.includes(KM)) throw new Error('writers.json 에 지식 관리자 id 가 없다')
       pass('writer', `session=${KM} writers=${writers.length}`)
     })
@@ -280,7 +285,7 @@ async function main() {
       })
       requireAgentOk(res, opts.timeoutSec)
 
-      const loaded = await readPage(DATA, PROJECT, PAGE)
+      const loaded = await readPage(PROJECT_FOLDER, PAGE)
       if (!loaded.ok) throw new Error(`페이지를 읽지 못했다: ${loaded.error}`)
       const { meta, body } = loaded.page
       if (meta.status !== 'verified') throw new Error(`상태=${meta.status} (verified 기대)`)
@@ -289,7 +294,7 @@ async function main() {
       if (!meta.sourceFiles.includes('src/auth.ts')) throw new Error(`source_files=${JSON.stringify(meta.sourceFiles)}`)
       if (meta.updatedBy !== KM) throw new Error(`updated_by=${meta.updatedBy} (${KM} 기대)`)
       if (!body.includes(marker)) throw new Error('본문에 AUTH_MARKER 값이 없다')
-      const logText = readFileSync(join(wikiDir(DATA, PROJECT), 'log.md'), 'utf8')
+      const logText = readFileSync(join(wikiDir(PROJECT_FOLDER), 'log.md'), 'utf8')
       if (!logText.includes(PAGE)) throw new Error('log.md 에 페이지 기록이 없다')
       pass('knowledge', `page=${PAGE} commit=${head.slice(0, 8)} marker=${marker}`)
     })

@@ -45,7 +45,7 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
   const cwd = join(base, 'repo')
   const data = join(base, 'data')
   mkdirSync(cwd, { recursive: true })
-  mkdirSync(join(data, 'groups', 'insp'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_insp'), { recursive: true })
 
   const stamp = new Date(Date.now() - 900_000).toISOString()
   writeSession(sessions, stamp, 'insp-hub', cwd, 'Insp 관리')
@@ -79,7 +79,6 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
       reachable: true,
       projects: [{ id: 'p-1', displayName: 'Insp', path: cwd, repoIds: ['r-1'] }],
       worktrees: [{ id: 'wt-1', displayName: 'insp', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-      orchestration: null,
     }),
   )
 

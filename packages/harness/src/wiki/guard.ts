@@ -37,13 +37,22 @@ function under(base: string, path: string): boolean {
 }
 
 /**
- * 위키 폴더 경로 패턴. `<dataDir>/projects/<id>/wiki` 절대 경로와, 프로젝트 id 로 시작하는 상대 경로
- * (`projects/<id>/wiki/...`) 를 모두 잡는다. 프로젝트 id 는 공백·`/`·`\` 를 가질 수 없다(store 의 id 검사).
+ * 위키 폴더 경로 패턴. `<projectDir>/root/wiki` 절대 경로와, 프로젝트 루트 기준 상대 경로
+ * (`wiki/...`)를 모두 잡는다.
  */
-function wikiPathPattern(dataDir: string): RegExp {
-  const absolute = normalize(join(dataDir, 'projects')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:${absolute}|(?:^|[/\\s])projects)/[^/\\s'"]+/wiki(?=[/\\s'"]|$)`);
+function wikiPathPattern(projectDir: string): RegExp {
+  const base = normalize(projectDir).replace(/\/+$/, '');
+  const absolute = normalize(join(base, 'root', 'wiki')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:${absolute}(?=[/\\s'"]|$)|(?:^|[\\s'"=])(?:root/)?wiki/)`);
 }
+
+export type GuardPaths = {
+  dataDir: string;
+  /** 프로젝트 폴더(`GRAPH_PI_PROJECT_DIR`). 없거나 비면 위키 쓰기를 막는다. */
+  projectDir: string | null;
+  /** 그룹 폴더(`GRAPH_PI_GROUP_DIR`). 없거나 비면 기획자·설계자 산출물 쓰기를 막는다. */
+  groupDir: string | null;
+};
 
 function field(input: unknown, key: string): string | null {
   if (typeof input !== 'object' || input === null) return null;
@@ -61,7 +70,7 @@ function roleWriteBlock(
   role: string,
   toolName: string,
   path: string,
-  dataDir: string,
+  paths: GuardPaths,
 ): { block: true; reason: string } | undefined {
   const blocked = (where: string | null): { block: true; reason: string } => ({
     block: true,
@@ -70,12 +79,14 @@ function roleWriteBlock(
   if (toolName !== 'write' && toolName !== 'edit') return undefined;
   if (role === 'reviewer' || role === 'auditor' || role === 'querier') return blocked(null);
   if (role === 'planner' || role === 'architect') {
-    const artifacts = join(dataDir, 'groups');
-    const insideArtifacts = under(artifacts, path) && absolute(path).slice(absolute(artifacts).length).includes('/artifacts/');
-    return insideArtifacts ? undefined : blocked(`${artifacts}/<그룹 id>/artifacts`);
+    const groupDir = paths.groupDir?.trim() ?? '';
+    if (groupDir === '') return blocked(null);
+    const artifacts = join(groupDir, '.graph-pi', 'artifacts');
+    const insideArtifacts = under(artifacts, path) && absolute(path).slice(absolute(artifacts).length).includes('/');
+    return insideArtifacts ? undefined : blocked(`${artifacts}/<목록 항목 id>`);
   }
   if (role === 'knowledge') {
-    const scratch = join(dataDir, 'scratch');
+    const scratch = join(paths.dataDir, 'scratch');
     return under(scratch, path) ? undefined : blocked(scratch);
   }
   return undefined;
@@ -85,24 +96,27 @@ function roleWriteBlock(
 export function guardDecision(
   toolName: string,
   input: unknown,
-  dataDir: string,
+  paths: GuardPaths,
   role: GuardRole = null,
 ): { block: true; reason: string } | undefined {
   const blocked = (): { block: true; reason: string } => ({ block: true, reason: WIKI_GUARD_REASON });
-  const wikiPath = wikiPathPattern(dataDir);
+  const projectDir = paths.projectDir?.trim() ?? '';
+  const hasProject = projectDir !== '';
+  const wikiPath = hasProject ? wikiPathPattern(projectDir) : null;
   if (toolName === 'write' || toolName === 'edit') {
     const path = field(input, 'path');
     if (path === null) return undefined;
-    // 위키 폴더 직접 쓰기는 지식 관리자도 막는다 — 위키는 CLI 로만 쓴다.
-    if (wikiPath.test(normalize(path))) return blocked();
-    return role === null ? undefined : roleWriteBlock(role, toolName, path, dataDir);
+    // 프로젝트 폴더를 모르면 위키 밖인지 확인할 수 없다 — 위키 쓰기로 보고 막는다.
+    if (wikiPath === null || wikiPath.test(normalize(path))) return blocked();
+    return role === null ? undefined : roleWriteBlock(role, toolName, path, paths);
   }
   if (toolName === 'bash') {
     const command = field(input, 'command');
     if (command === null) return undefined;
-    // 지식 관리자는 CLI(`wiki write`)로 위키를 쓴다. 위키 폴더를 직접 건드리는 명령은 여전히 막는다.
-    if (role === 'knowledge' && !wikiPath.test(normalize(command))) return undefined;
+    if (wikiPath === null) return blocked();
     const normalized = normalize(command);
+    // 지식 관리자는 CLI(`wiki write`)로 위키를 쓴다. 위키 폴더를 직접 건드리는 명령은 여전히 막는다.
+    if (role === 'knowledge' && !wikiPath.test(normalized)) return undefined;
     return WIKI_WRITE_COMMAND.test(normalized) || wikiPath.test(normalized) ? blocked() : undefined;
   }
   return undefined;
@@ -118,8 +132,18 @@ function dataDir(): string {
   return process.env['GRAPH_PI_DATA_DIR'] ?? join(homedir(), '.graph-pi', 'data');
 }
 
+function envDir(name: string): string | null {
+  const value = process.env[name];
+  return value === undefined || value.trim() === '' ? null : value;
+}
+
 export default function wikiWriteGuard(pi: GuardPi): void {
   pi.on('tool_call', (event) =>
-    guardDecision(event.toolName, event.input, dataDir(), process.env['GRAPH_PI_ROLE'] ?? null),
+    guardDecision(
+      event.toolName,
+      event.input,
+      { dataDir: dataDir(), projectDir: envDir('GRAPH_PI_PROJECT_DIR'), groupDir: envDir('GRAPH_PI_GROUP_DIR') },
+      process.env['GRAPH_PI_ROLE'] ?? null,
+    ),
   );
 }

@@ -27,7 +27,7 @@ function makeFixture(): Fixture {
   const emptyAppData = join(base, 'appdata')
   for (const dir of [data, sessions, emptyAppData]) mkdirSync(dir, { recursive: true })
   const fixture = join(data, 'orca.json')
-  writeFileSync(fixture, JSON.stringify({ reachable: true, projects: [], worktrees: [], orchestration: null }))
+  writeFileSync(fixture, JSON.stringify({ reachable: true, projects: [], worktrees: [] }))
   const fakeCli = join(base, 'fake-pi-cli.js')
   writeFileSync(
     fakeCli,

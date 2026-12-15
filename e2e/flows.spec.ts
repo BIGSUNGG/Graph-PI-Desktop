@@ -10,9 +10,7 @@ import { waitForFirstRunStart } from './project-fixture.ts';
 
 const VIEW_TABS = [
   { tab: '보드', section: '#view-board' },
-  { tab: '대화', section: '#view-chat' },
-  { tab: '오케스트레이션', section: '#view-orch' },
-  { tab: '히스토리', section: '#view-history' }
+  { tab: '대화', section: '#view-chat' }
 ] as const;
 
 const INSPECTOR_TABS = ['Goal', 'List', 'Loop', 'Audit'] as const;

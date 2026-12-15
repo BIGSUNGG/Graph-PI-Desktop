@@ -6,23 +6,31 @@
  * 모든 실패는 throw 가 아니라 결과 객체다(IPC 계약).
  */
 import { randomUUID } from 'node:crypto';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, resolve, sep } from 'node:path';
 import { slugify } from '../../shared/slug.ts';
 import type {
   Project,
+  ProjectCheckFolderRequest,
+  ProjectCheckFolderResult,
+  ProjectCheckRepoDestRequest,
   ProjectCheckRepoRequest,
   ProjectCheckRepoResult,
   ProjectCreateRequest,
   ProjectCreateResult,
+  ProjectProgress,
   ProjectRepo,
+  ProjectRepoInput,
   ProjectRepoUsageResult,
   ProjectUpdateRequest,
 } from '../../shared/contract/bots.ts';
 import type { MutationResult } from '../../shared/contract/index.ts';
+import { type RepoRunItem, type RepoRunOptions, type RepoRunResult, runRepoItems } from './repos.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import { planHub } from '../pi/hub.ts';
+import { projectScope } from '../pi/launch.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
+import { defaultProjectFolder, rootDir } from '../paths.ts';
 import { botFirstPrompt, botSystemPrompt } from '../preset.ts';
 import type { GroupRecord } from '../state/groups.ts';
 import {
@@ -43,6 +51,32 @@ export const PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니�
 export const PROJECT_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
 export const BOT_RESUME_PROMPT = '봇을 다시 시작했다. 이어서 사용자의 요청을 기다려라.';
 
+export const PROJECT_FOLDER_NOT_EMPTY_MESSAGE = '이미 파일이 있는 폴더입니다. 빈 폴더나 새 경로를 고르세요.';
+export const PROJECT_FOLDER_EMPTY_MESSAGE = '프로젝트 폴더를 입력하세요.';
+export const PROJECT_FOLDER_RELATIVE_MESSAGE = '프로젝트 폴더는 절대 경로로 입력하세요.';
+export const CLONE_URL_EMPTY_MESSAGE = 'Git URL을 입력하세요.';
+export const CANCELED_MESSAGE = '취소했습니다.';
+
+/** 프로젝트 폴더로 쓸 절대 경로인가(Windows 는 드라이브 문자·UNC 만). */
+function isAbsoluteProjectFolder(path: string): boolean {
+  return process.platform === 'win32' ? /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(path) : isAbsolute(path);
+}
+
+/** 저장소 항목이 가리키는 경로(복제·만들기는 받을 폴더, 기존은 저장소 경로). */
+export function repoInputPath(item: ProjectRepoInput): string {
+  return item.kind === 'existing' ? item.path : item.dest;
+}
+
+export const projectFolderOverlapMessage = (otherName: string): string => `다른 프로젝트(${otherName})의 폴더와 겹칩니다. 다른 경로를 고르세요.`;
+
+/** 같은 경로이거나 한쪽이 다른 쪽 안에 있으면 겹침(Windows 대소문자 무시). */
+function foldersOverlap(a: string, b: string): boolean {
+  const norm = (p: string): string => resolve(p).replace(/[\\/]+$/, '').toLowerCase();
+  const x = norm(a);
+  const y = norm(b);
+  return x === y || x.startsWith(y + sep) || y.startsWith(x + sep);
+}
+
 export const botStartError = (reason: string): string => `봇을 시작하지 못했습니다: ${reason}`;
 
 /** Orca 에 등록된 저장소 하나. `repoId` 는 워크트리 생성의 `--repo` 선택자로 쓰는 값이다. */
@@ -50,12 +84,16 @@ export type OrcaRepoRef = { path: string; repoId: string | null };
 
 export type ProjectServiceDeps = {
   projects: ProjectStore;
-  /** 프로젝트 폴더의 부모(`<루트>/<슬러그>`, 결정 9). */
-  workspaceRoot: string;
   orcaReachable(): boolean;
   orcaRepos(): OrcaRepoRef[];
-  /** 작업 폴더 루트에 이미 있는 항목 이름. 루트가 없으면 빈 목록. 같은 이름의 폴더가 Orca 워크트리 폴더일 수 있다(검토 B3). */
+  /** 프로젝트 이름 충돌 검사에 쓰는 기존 폴더 이름(데이터 폴더 아래 default 프로젝트 폴더 + Orca 저장소 폴더). */
   listFolderNames(): Promise<string[]>;
+  /** 폴더가 비어 있는지(없거나 빈 디렉터리면 true). */
+  isFolderEmpty(path: string): Promise<boolean>;
+  /** 지난 실행에서 만든 저장소 폴더를 되돌린다(프로젝트 기록을 못 만든 뒤). */
+  removeFolder(path: string): Promise<void>;
+  /** 예정된 저장소 복제·생성 실행. 취소·실패하면 이번 실행에서 만든 폴더를 되돌린다. */
+  runRepoItems?(items: readonly RepoRunItem[], options: RepoRunOptions): Promise<RepoRunResult>;
   /** `git -C <path> rev-parse --show-toplevel`. git 저장소가 아니면 null. */
   gitTopLevel(path: string): Promise<string | null>;
   /** 폴더를 만든다(이미 있으면 `existed`). */
@@ -75,11 +113,19 @@ export type ProjectServiceDeps = {
   newSessionId(): string;
 };
 
+export type ProjectProgressListener = (progress: ProjectProgress) => void;
+
 export type ProjectService = {
-  create(request: ProjectCreateRequest): Promise<ProjectCreateResult>;
-  update(request: ProjectUpdateRequest): Promise<MutationResult>;
+  create(request: ProjectCreateRequest, onProgress?: ProjectProgressListener): Promise<ProjectCreateResult>;
+  update(request: ProjectUpdateRequest, onProgress?: ProjectProgressListener): Promise<MutationResult>;
+  /** 실행 중인 만들기·저장 작업을 취소한다. 이번 실행에서 만든 저장소·폴더를 되돌린다. */
+  cancel(jobId: string): MutationResult;
+  /** 프로젝트 폴더로 쓸 수 있는지(절대 경로·다른 프로젝트와 겹침·비어 있지 않음) 확인한다. 저장하지 않는다. */
+  checkFolder(request: ProjectCheckFolderRequest): Promise<ProjectCheckFolderResult>;
   /** 저장소를 하나 추가할 때의 즉시 검사(대화상자가 오류를 바로 보이게). 저장하지 않는다. */
   checkRepo(request: ProjectCheckRepoRequest): Promise<ProjectCheckRepoResult>;
+  /** 복제·새 저장소가 받을 폴더를 추가할 때의 즉시 검사(경로·중복·이름 충돌·비어 있지 않은 폴더). 저장하지 않는다. */
+  checkRepoDest(request: ProjectCheckRepoDestRequest): Promise<ProjectCheckRepoResult>;
   /** 프로젝트 저장소마다 워크트리가 몇 개 쓰는지(편집 대화상자가 `제거` 를 막는 근거). */
   repoUsage(projectId: string): Promise<ProjectRepoUsageResult>;
   restartBot(projectId: string): Promise<MutationResult>;
@@ -170,14 +216,15 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     const context = (id: string) => ({
       projectId: project.id,
       projectName: project.name,
-      projectFolder: project.folder,
+      projectFolder: rootDir(project.folder),
       repos: project.repos.map((repo) => repo.path),
       cliPath: deps.cliPath(),
       sessionId: id,
     });
     const request: LaunchRequest = {
       role: 'bot',
-      cwd: project.folder,
+      cwd: rootDir(project.folder),
+      scope: projectScope(project.folder),
       title: `${project.name} · Bot`,
       sessionId,
       systemPrompt: (id) => botSystemPrompt(context(id)),
@@ -195,30 +242,109 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     return launched;
   };
 
+  const jobs = new Map<string, AbortController>();
+
+  /**
+   * 저장소 입력을 검사한다. `existing` 은 git 저장소인지 보고, 복제·만들기는 받을 폴더가 비어 있는지 본다.
+   * 중복·빈 경로·상대 경로·폴더 이름 충돌은 validateRepoList·validateRepoAdd 가 맡는다.
+   */
+  const validateRepoInputs = async (
+    items: readonly ProjectRepoInput[],
+    all: readonly Project[],
+    existingToGitCheck: readonly string[],
+    planned: readonly ProjectRepoInput[],
+  ): Promise<string | null> => {
+    for (const item of items) {
+      const path = repoInputPath(item);
+      if (item.kind === 'clone' && item.url.trim() === '') return CLONE_URL_EMPTY_MESSAGE;
+      const addError = validateRepoAdd(path, all);
+      if (addError !== null) return addError;
+    }
+    const gitError = await checkRepos(existingToGitCheck);
+    if (gitError !== null) return gitError;
+    for (const item of planned) {
+      if (!(await deps.isFolderEmpty(normalizeRepoPath(repoInputPath(item))))) return PROJECT_FOLDER_NOT_EMPTY_MESSAGE;
+    }
+    return null;
+  };
+
+  const plannedItemsOf = (repos: readonly ProjectRepoInput[], originalIndices?: readonly number[]): RepoRunItem[] => {
+    const planned: RepoRunItem[] = [];
+    repos.forEach((item, position) => {
+      if (item.kind === 'existing') return;
+      const index = originalIndices === undefined ? position : (originalIndices[position] ?? position);
+      planned.push(
+        item.kind === 'clone'
+          ? { index, kind: 'clone', url: item.url.trim(), dest: normalizeRepoPath(item.dest) }
+          : { index, kind: 'init', dest: normalizeRepoPath(item.dest) },
+      );
+    });
+    return planned;
+  };
+
+  const runPlanned = async (
+    planned: readonly RepoRunItem[],
+    jobId: string,
+    signal: AbortSignal,
+    onProgress?: ProjectProgressListener,
+  ): Promise<string | null> => {
+    if (planned.length === 0) return null;
+    const result = await (deps.runRepoItems ?? runRepoItems)(planned, {
+      signal,
+      onProgress: (index, status) => onProgress?.({ jobId, index, status }),
+    });
+    if (result.ok) return null;
+    return result.canceled && result.error === '' ? CANCELED_MESSAGE : result.error;
+  };
+
+  const removePlannedDests = async (planned: readonly RepoRunItem[]): Promise<void> => {
+    for (const item of planned) await deps.removeFolder(item.dest).catch(() => undefined);
+  };
+
   return {
-    async create(request) {
+    async create(request, onProgress) {
       const failed = (error: string): ProjectCreateResult => ({ ok: false, projectId: null, error, botError: null });
+      const jobId = request.jobId;
+      const controller = new AbortController();
+      jobs.set(jobId, controller);
       try {
         const name = request.name.trim();
         const all = projects.list();
         const nameError = validateProjectName(name, all, takenFolderNames(all, await folderNamesFor()));
         if (nameError !== null) return failed(nameError);
-        const listError = validateRepoList(request.repos, [], 'create');
+        const paths = request.repos.map(repoInputPath);
+        const listError = validateRepoList(paths, [], 'create');
         if (listError !== null) return failed(listError);
-        for (const path of request.repos) {
-          const addError = validateRepoAdd(path, all);
-          if (addError !== null) return failed(addError);
-        }
-        const gitError = await checkRepos(request.repos);
-        if (gitError !== null) return failed(gitError);
+        const planned = plannedItemsOf(request.repos);
+        const existing = request.repos.filter((item): item is Extract<ProjectRepoInput, { kind: 'existing' }> => item.kind === 'existing').map((item) => item.path);
+        const inputError = await validateRepoInputs(request.repos, all, existing, request.repos.filter((item) => item.kind !== 'existing'));
+        if (inputError !== null) return failed(inputError);
         if (!deps.orcaReachable()) return failed(ORCA_REQUIRED_CREATE_MESSAGE);
 
         const slug = slugify(name);
-        const folder = join(deps.workspaceRoot, slug);
-        const { existed } = await deps.ensureFolder(folder);
-        const registered = await deps.registerFolder(folder);
+        const requested = request.folder?.trim() ?? '';
+        if (requested !== '' && !isAbsoluteProjectFolder(requested)) return failed(PROJECT_FOLDER_RELATIVE_MESSAGE);
+        const folder = requested === '' ? defaultProjectFolder(name) : resolve(requested);
+        const overlap = all.find((other) => foldersOverlap(other.folder, folder));
+        if (overlap !== undefined) return failed(projectFolderOverlapMessage(overlap.name));
+        if (!(await deps.isFolderEmpty(folder))) return failed(PROJECT_FOLDER_NOT_EMPTY_MESSAGE);
+        const { existed: folderExisted } = await deps.ensureFolder(folder);
+        const root = rootDir(folder);
+        const { existed: rootExisted } = await deps.ensureFolder(root);
+        const rollbackDirs = async (): Promise<void> => {
+          if (!rootExisted) await deps.removeFolderIfEmpty(root).catch(() => undefined);
+          if (!folderExisted) await deps.removeFolderIfEmpty(folder).catch(() => undefined);
+        };
+
+        const runError = await runPlanned(planned, jobId, controller.signal, onProgress);
+        if (runError !== null) {
+          await rollbackDirs();
+          return failed(runError);
+        }
+        const registered = await deps.registerFolder(root);
         if (!registered.ok) {
-          if (!existed) await deps.removeFolderIfEmpty(folder);
+          await removePlannedDests(planned);
+          await rollbackDirs();
           return failed(`프로젝트 폴더를 Orca에 등록하지 못했습니다: ${registered.error}`);
         }
         let project: Project;
@@ -228,22 +354,49 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
             slug,
             folder,
             folderRepoId: registered.result.repoId,
-            repos: request.repos.map((path) => toRepo(path, [])),
+            repos: request.repos.map((item) => toRepo(repoInputPath(item), [])),
           });
         } catch (error) {
-          // 프로젝트 기록을 못 만들면 방금 한 등록과 (우리가 만든) 폴더를 되돌린다. 다시 시도할 때 "같은 이름의 폴더" 로 막히지 않게 한다.
+          // 프로젝트 기록을 못 만들면 방금 한 등록과 (우리가 만든) 폴더·저장소를 되돌린다. 다시 시도할 때 "같은 이름의 폴더" 로 막히지 않게 한다.
           await deps.hideRepo(registered.result.repoId).catch(() => undefined);
-          if (!existed) await deps.removeFolderIfEmpty(folder).catch(() => undefined);
+          await removePlannedDests(planned);
+          await rollbackDirs();
           throw error;
         }
         const started = await startBot(project, false);
         return { ok: true, projectId: project.id, error: null, botError: started.ok ? null : botStartError(started.error) };
       } catch (error) {
         return failed(errorText(error));
+      } finally {
+        if (jobs.get(jobId) === controller) jobs.delete(jobId);
       }
     },
 
-    async update(request) {
+    cancel(jobId) {
+      // 대상을 찾지 못해도 이미 끝난 작업일 뿐이라 성공으로 답한다(취소 버튼이 실패 문구를 띄우지 않는다).
+      jobs.get(jobId)?.abort();
+      return { ok: true, error: null };
+    },
+
+    async checkFolder(request) {
+      try {
+        const requested = request.folder.trim();
+        if (requested === '') return { ok: false, error: PROJECT_FOLDER_EMPTY_MESSAGE };
+        if (!isAbsoluteProjectFolder(requested)) return { ok: false, error: PROJECT_FOLDER_RELATIVE_MESSAGE };
+        const folder = resolve(requested);
+        const overlap = projects.list().find((other) => other.id !== request.projectId && foldersOverlap(other.folder, folder));
+        if (overlap !== undefined) return { ok: false, error: projectFolderOverlapMessage(overlap.name) };
+        if (!(await deps.isFolderEmpty(folder))) return { ok: false, error: PROJECT_FOLDER_NOT_EMPTY_MESSAGE };
+        return { ok: true, path: folder };
+      } catch (error) {
+        return { ok: false, error: errorText(error) };
+      }
+    },
+
+    async update(request, onProgress) {
+      const jobId = request.jobId;
+      const controller = new AbortController();
+      jobs.set(jobId, controller);
       try {
         const project = projects.get(request.projectId);
         if (project === null) return fail(PROJECT_MISSING_MESSAGE);
@@ -253,24 +406,33 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         // 이름을 바꿔도 슬러그·폴더·봇 세션은 그대로다. 자기 폴더 이름은 겹침 검사에서 뺀다.
         const nameError = validateProjectName(name, all, takenFolderNames(all, await folderNamesFor(project), project.id), project.id);
         if (nameError !== null) return fail(nameError);
+        const paths = request.repos.map(repoInputPath);
         // 저장소를 빼려면 워크트리가 그 저장소를 쓰는지 알아야 하고, 그 정보는 Orca 에서 온다(결정 42).
-        const kept = new Set(request.repos.map((path) => repoPathKey(path)));
+        const kept = new Set(paths.map((path) => repoPathKey(path)));
         const removing = project.repos.some((repo) => !kept.has(repoPathKey(repo.path)));
         if (removing && !deps.orcaReachable()) return fail(ORCA_REQUIRED_REPO_REMOVE_MESSAGE);
-        const listError = validateRepoList(request.repos, deps.usedRepoPaths(project), 'edit');
+        const listError = validateRepoList(paths, deps.usedRepoPaths(project), 'edit');
         if (listError !== null) return fail(listError);
         const keptKeys = new Set(project.repos.map((repo) => repoPathKey(repo.path)));
-        const added = request.repos.filter((path) => !keptKeys.has(repoPathKey(path)));
-        for (const path of added) {
-          const addError = validateRepoAdd(path, all);
-          if (addError !== null) return fail(addError);
+        const added = request.repos.filter((item) => !keptKeys.has(repoPathKey(repoInputPath(item))));
+        // 진행 이벤트의 index 는 요청 repos 배열의 위치다. 그래서 added 가 아니라 전체 요청에서 planned 를 뽑는다.
+        const planned = plannedItemsOf(request.repos);
+        const existingAdded = added.filter((item): item is Extract<ProjectRepoInput, { kind: 'existing' }> => item.kind === 'existing').map((item) => item.path);
+        const inputError = await validateRepoInputs(added, all, existingAdded, added.filter((item) => item.kind !== 'existing'));
+        if (inputError !== null) return fail(inputError);
+        const runError = await runPlanned(planned, jobId, controller.signal, onProgress);
+        if (runError !== null) return fail(runError);
+        try {
+          await projects.update(project.id, { name, repos: request.repos.map((item) => toRepo(repoInputPath(item), project.repos)) });
+        } catch (error) {
+          await removePlannedDests(planned);
+          throw error;
         }
-        const gitError = await checkRepos(added);
-        if (gitError !== null) return fail(gitError);
-        await projects.update(project.id, { name, repos: request.repos.map((path) => toRepo(path, project.repos)) });
         return { ok: true, error: null };
       } catch (error) {
         return fail(errorText(error));
+      } finally {
+        if (jobs.get(jobId) === controller) jobs.delete(jobId);
       }
     },
 
@@ -282,6 +444,19 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         const gitError = await checkRepos([path]);
         if (gitError !== null) return { ok: false, error: gitError };
         return { ok: true, path: normalizeRepoPath(path) };
+      } catch (error) {
+        return { ok: false, error: errorText(error) };
+      }
+    },
+
+    async checkRepoDest(request) {
+      try {
+        const raw = request.dest.trim();
+        const addError = validateRepoAdd(raw, projects.list(), request.repos);
+        if (addError !== null) return { ok: false, error: addError };
+        const dest = normalizeRepoPath(raw);
+        if (!(await deps.isFolderEmpty(dest))) return { ok: false, error: PROJECT_FOLDER_NOT_EMPTY_MESSAGE };
+        return { ok: true, path: dest };
       } catch (error) {
         return { ok: false, error: errorText(error) };
       }
@@ -325,7 +500,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       const project = projects.get(projectId);
       if (project === null || project.deleting !== null || !deps.orcaReachable()) return;
       const plan = planHub({
-        hubCwd: project.folder,
+        hubCwd: rootDir(project.folder),
         hubSessionId: project.botSessionId,
         hubTerminalId: project.botTerminalId,
         sessions: [...active],

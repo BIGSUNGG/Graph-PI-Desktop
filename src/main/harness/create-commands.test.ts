@@ -74,7 +74,8 @@ const GROUP: GroupView = {
   worktreeIds: ['wt-own'],
   sessionNames: {},
   hubSessionId: 'hub-1',
-  hubCwd: join('C:', 'g', 'Login'),
+  hubCwd: join('C:', 'ws', 'nimbus', 'group_login'),
+  hubRepoId: 'r-folder',
   sessionRoles: {},
   sessionTerminals: {},
 };
@@ -144,26 +145,26 @@ function expectError<T extends { ok: boolean }>(plan: T): string {
 
 // ── planCreateGroup ─────────────────────────────────────────────
 
-test('planCreateGroup: Manual 은 첫 프롬프트가 비어도 되고 폴더는 프로젝트 폴더 아래 그룹 슬러그다', () => {
-  const plan = expectOk(planCreateGroup({ value: ' Login ', preset: 'manual', prompt: undefined }, PROJECT, []));
+test('planCreateGroup: Manual 은 첫 프롬프트가 비어도 되고 폴더는 프로젝트 폴더 아래 group_<폴더> 다', () => {
+  const plan = expectOk(planCreateGroup({ folder: 'login', value: ' Login ', preset: 'manual', prompt: undefined }, PROJECT, []));
   assert.equal(plan.name, 'Login');
   assert.equal(plan.preset, 'manual');
   assert.equal(plan.firstPrompt, '');
-  assert.equal(plan.folder, join(PROJECT.folder, 'login'));
+  assert.equal(plan.folder, join(PROJECT.folder, 'group_login'));
 });
 
 test('planCreateGroup: Feature·Loop 는 첫 프롬프트가 필요하다', () => {
   for (const preset of ['feature', 'loop']) {
     for (const prompt of [undefined, '', '   ']) {
-      assert.equal(expectError(planCreateGroup({ value: 'Login', preset, prompt }, PROJECT, [])), FIRST_PROMPT_REQUIRED_MESSAGE);
+      assert.equal(expectError(planCreateGroup({ folder: 'login', value: 'Login', preset, prompt }, PROJECT, [])), FIRST_PROMPT_REQUIRED_MESSAGE);
     }
-    expectOk(planCreateGroup({ value: 'Login', preset, prompt: '로그인을 만든다' }, PROJECT, []));
+    expectOk(planCreateGroup({ folder: 'login', value: 'Login', preset, prompt: '로그인을 만든다' }, PROJECT, []));
   }
 });
 
 test('planCreateGroup: 모르는 프리셋은 거부한다', () => {
-  assert.equal(expectError(planCreateGroup({ value: 'Login', preset: 'auto', prompt: 'x' }, PROJECT, [])), presetInvalidMessage('auto'));
-  assert.equal(expectError(planCreateGroup({ value: 'Login', preset: undefined, prompt: 'x' }, PROJECT, [])), presetInvalidMessage(''));
+  assert.equal(expectError(planCreateGroup({ folder: 'login', value: 'Login', preset: 'auto', prompt: 'x' }, PROJECT, [])), presetInvalidMessage('auto'));
+  assert.equal(expectError(planCreateGroup({ folder: 'login', value: 'Login', preset: undefined, prompt: 'x' }, PROJECT, [])), presetInvalidMessage(''));
 });
 
 test('planCreateGroup: 같은 프로젝트 안의 중복 이름(- 형태·슬러그·대소문자)은 거부하고 다른 프로젝트 이름은 괜찮다', () => {
@@ -171,17 +172,25 @@ test('planCreateGroup: 같은 프로젝트 안의 중복 이름(- 형태·슬러
     { name: 'Login Page', projectId: 'p1' },
     { name: 'Billing', projectId: 'p2' },
   ];
-  expectError(planCreateGroup({ value: 'login-page', preset: 'manual', prompt: '' }, PROJECT, groups));
-  expectError(planCreateGroup({ value: 'LOGIN PAGE', preset: 'manual', prompt: '' }, PROJECT, groups));
-  expectOk(planCreateGroup({ value: 'Billing', preset: 'manual', prompt: '' }, PROJECT, groups));
+  expectError(planCreateGroup({ folder: 'login', value: 'login-page', preset: 'manual', prompt: '' }, PROJECT, groups));
+  expectError(planCreateGroup({ folder: 'login', value: 'LOGIN PAGE', preset: 'manual', prompt: '' }, PROJECT, groups));
+  expectOk(planCreateGroup({ folder: 'login', value: 'Billing', preset: 'manual', prompt: '' }, PROJECT, groups));
 });
 
 test('planCreateGroup: 빈 이름·예약어·금지 문자·삭제 중 프로젝트를 거부한다', () => {
   for (const value of [null, '', '  ', 'Bot', '사용자', 'a/b', 'a"b']) {
-    expectError(planCreateGroup({ value, preset: 'manual', prompt: '' }, PROJECT, []));
+    expectError(planCreateGroup({ folder: 'login', value, preset: 'manual', prompt: '' }, PROJECT, []));
   }
   const deleting: ProjectView = { ...PROJECT, deleting: { startedAt: '2026-12-06T00:00:00.000Z', lastError: null } };
-  assert.equal(expectError(planCreateGroup({ value: 'Login', preset: 'manual', prompt: '' }, deleting, [])), PROJECT_DELETING_REASON);
+  assert.equal(expectError(planCreateGroup({ folder: 'login', value: 'Login', preset: 'manual', prompt: '' }, deleting, [])), PROJECT_DELETING_REASON);
+});
+
+test('planCreateGroup: --folder 는 영문·숫자·-·_ 만 허용하고 없거나 비면 거부한다', () => {
+  for (const folder of [undefined, '', '  ', '한글', 'a/b', 'a b']) {
+    assert.equal(expectError(planCreateGroup({ value: 'Login', folder, preset: 'manual', prompt: '' }, PROJECT, [])), '--folder 는 영문, 숫자, -, _ 만 쓸 수 있습니다.');
+  }
+  const ok = expectOk(planCreateGroup({ value: 'Login', folder: 'login_2-A', preset: 'manual', prompt: '' }, PROJECT, []));
+  assert.equal(ok.folder, join(PROJECT.folder, 'group_login_2-A'));
 });
 
 // ── planCreateSession ───────────────────────────────────────────
@@ -268,7 +277,7 @@ type Harness = {
   deps: CreateExecDeps;
   log: string[];
   launches: LaunchRequest[];
-  worktreeRequests: Array<{ repo: string; name: string; branch: string; base: string }>;
+  worktreeRequests: Array<{ repo: string; name: string; branch: string; base: string; groupFolder?: string; groupRepoId?: string; repoFolderName?: string }>;
   store: GroupStore;
   cleanup: () => void;
 };
@@ -324,7 +333,7 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
     isOpen: () => true,
     cliPath: () => join('C:', 'app', 'cli.ts'),
     newSessionId: () => `sess-${(counter += 1)}`,
-    artifactDir: (groupId, itemId) => join('C:', 'data', 'artifacts', groupId, itemId ?? 'group'),
+    artifactDir: (groupFolder, itemId) => join(groupFolder, '.graph-pi', 'artifacts', itemId ?? ''),
     async addWikiWriter(projectId, sessionId) {
       log.push(`addWikiWriter ${projectId} ${sessionId}`);
     },
@@ -336,7 +345,7 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
 const GROUP_PLAN: CreateGroupOk = {
   ok: true,
   name: 'Login',
-  folder: join(PROJECT.folder, 'login'),
+  folder: join(PROJECT.folder, 'group_login'),
   preset: 'feature',
   firstPrompt: '로그인을 만든다',
 };
@@ -498,6 +507,7 @@ test('executeCreateGroup: 예외도 던지지 않고 결과로 돌려주며 되�
 async function groupWithHub(h: Harness): Promise<GroupView> {
   const group = await h.store.create({ name: 'Login', note: '', hubCwd: GROUP_PLAN.folder, projectId: 'p1' });
   await h.store.setHubSession(group.id, 'hub-1');
+  await h.store.setHubRepo(group.id, 'r-folder');
   const found = h.store.get(group.id);
   assert.ok(found);
   return found;
@@ -523,7 +533,7 @@ test('executeCreateSession: 새 워크트리를 만들어 그룹에 연결하고
     const group = await groupWithHub(h);
     const outcome = await executeCreateSession(h.deps, group, PROJECT, sessionPlan());
     assert.deepEqual(h.log, ['resolveRepoId', 'createWorktree', 'launch']);
-    assert.deepEqual(h.worktreeRequests, [{ repo: 'r-web', name: 'login-gucheonja2', branch: 'login-gucheonja2', base: 'develop' }]);
+    assert.deepEqual(h.worktreeRequests, [{ repo: 'r-web', name: 'login-gucheonja2', branch: 'login-gucheonja2', base: 'develop', groupFolder: GROUP_PLAN.folder, groupRepoId: 'r-folder', repoFolderName: 'web' }]);
     const worktreeId = 'r-web::wt-login-gucheonja2';
     assert.deepEqual(outcome, { ok: true, result: `session=sess-1 name=구현자2 worktree=${worktreeId}` });
     const stored = h.store.get(group.id);
@@ -553,7 +563,7 @@ test('executeCreateSession: 지식 관리자는 띄우기 전에 그 세션 id �
     const group = await groupWithHub(h);
     const outcome = await executeCreateSession(h.deps, group, PROJECT, sessionPlan({ role: 'knowledge', displayName: '지식 관리자' }));
     assert.equal(outcome.ok, true);
-    assert.deepEqual(h.log, ['resolveRepoId', 'createWorktree', 'addWikiWriter p1 sess-1', 'launch']);
+    assert.deepEqual(h.log, ['resolveRepoId', 'createWorktree', `addWikiWriter ${PROJECT.folder} sess-1`, 'launch']);
     assert.equal(h.launches[0]?.role, 'knowledge');
     assert.deepEqual(h.store.get(group.id)?.sessionRoles, { 'sess-1': 'knowledge' });
   } finally {
@@ -775,7 +785,7 @@ function wired(): Wired {
 
 test('runCommands: 봇의 create-group 은 계획대로 실행되고 done 으로 기록된다', async () => {
   const w = wired();
-  const args: AgentCommandArgs = { preset: 'feature', prompt: '로그인을 만든다' };
+  const args: AgentCommandArgs = { preset: 'feature', prompt: '로그인을 만든다', folder: 'login' };
   await w.run([command({ projectId: 'p1', args })]);
   assert.deepEqual(w.created, ['group:p1:Checkout']);
   assert.equal(w.appended[0]?.status, 'done');
@@ -784,7 +794,7 @@ test('runCommands: 봇의 create-group 은 계획대로 실행되고 done 으로
 
 test('runCommands: 계획이 거부되면 실행하지 않고 failed 와 이유를 남긴다', async () => {
   const w = wired();
-  await w.run([command({ projectId: 'p1', args: { preset: 'feature', prompt: '' } })]);
+  await w.run([command({ projectId: 'p1', args: { preset: 'feature', prompt: '', folder: 'login' } })]);
   assert.deepEqual(w.created, []);
   assert.equal(w.appended[0]?.status, 'failed');
   assert.equal(w.appended[0]?.result, FIRST_PROMPT_REQUIRED_MESSAGE);
@@ -793,7 +803,7 @@ test('runCommands: 계획이 거부되면 실행하지 않고 failed 와 이유�
 test('runCommands: 다른 프로젝트의 봇은 이 프로젝트에 그룹을 만들거나 그룹에 세션을 만들 수 없다(M4)', async () => {
   const w = wired();
   await w.run([
-    command({ id: 'a', projectId: 'p1', fromSessionId: 'bot-2', writer: 'bot-2', args: { preset: 'manual', prompt: '' } }),
+    command({ id: 'a', projectId: 'p1', fromSessionId: 'bot-2', writer: 'bot-2', args: { preset: 'manual', prompt: '', folder: 'login' } }),
     command({ id: 'b', groupId: 'g1', action: 'create-session', fromSessionId: 'bot-2', writer: 'bot-2', value: '구현자', args: { role: 'implementer', repo: REPO_WEB, prompt: 'x' } }),
   ]);
   assert.deepEqual(w.created, []);
@@ -830,8 +840,8 @@ test('planCreateProjectQuery: 이름·질문·중복·봇 없음을 차례대로
 test('runCommands: 삭제 중인 프로젝트·없는 프로젝트의 명령은 실행하지 않는다(H6)', async () => {
   const w = wired();
   await w.run([
-    command({ id: 'a', projectId: 'pd', fromSessionId: 'bot-d', args: { preset: 'manual', prompt: '' } }),
-    command({ id: 'b', projectId: 'missing', fromSessionId: 'x', args: { preset: 'manual', prompt: '' } }),
+    command({ id: 'a', projectId: 'pd', fromSessionId: 'bot-d', args: { preset: 'manual', prompt: '', folder: 'login' } }),
+    command({ id: 'b', projectId: 'missing', fromSessionId: 'x', args: { preset: 'manual', prompt: '', folder: 'login' } }),
     command({ id: 'c', groupId: 'gd', action: 'remove-worktree', target: 'wt-1', fromSessionId: 'hub-1', value: null }),
   ]);
   assert.deepEqual(w.created, []);
@@ -854,7 +864,7 @@ test('runCommands: create-session 은 프로젝트 그룹의 허브가 보낸 �
 
 test('runCommands: create-group 을 그룹 범위로 보내면 실패한다', async () => {
   const w = wired();
-  await w.run([command({ groupId: 'g1', args: { preset: 'manual', prompt: '' } })]);
+  await w.run([command({ groupId: 'g1', args: { preset: 'manual', prompt: '', folder: 'login' } })]);
   assert.deepEqual(w.created, []);
   assert.equal(w.appended[0]?.status, 'failed');
 });
@@ -862,7 +872,7 @@ test('runCommands: create-group 을 그룹 범위로 보내면 실패한다', as
 test('runCommands: create 연결이 없으면 create-group·create-session 은 이전처럼 거부한다', async () => {
   const appended: AgentCommandRecord[] = [];
   await runCommands(
-    [command({ projectId: 'p1', args: { preset: 'manual', prompt: '' } })],
+    [command({ projectId: 'p1', args: { preset: 'manual', prompt: '', folder: 'login' } })],
     { worktreeName: () => null, terminalForSession: () => null },
     {
       removeWorktree: async () => ({ ok: true, result: undefined }),
@@ -935,7 +945,7 @@ test('executeCreateSession --item: 세션 워크트리와 산출물 폴더를 �
     assert.match(mapped[0]?.[2] ?? '', /^r-web::wt-/);
     const prompt = h.launches[0]?.systemPrompt;
     assert.equal(typeof prompt, 'function');
-    assert.match(typeof prompt === 'function' ? prompt('sess-1') : '', /C:\\data\\artifacts\\g1\\item-1/);
+    assert.ok((typeof prompt === 'function' ? prompt('sess-1') : '').includes(join(GROUP.hubCwd, '.graph-pi', 'artifacts', 'item-1')));
   } finally {
     h.cleanup();
   }

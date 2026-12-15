@@ -50,7 +50,7 @@ tags: [guide, harness, scenario, acceptance]
 
 ## 시나리오가 하는 일
 
-- 임시 `GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`(pi 용 `PI_CODING_AGENT_SESSION_DIR` 도 같은 임시 폴더)과 임시 git 저장소(`gpd-scn-repo-<태그>`)만 만진다. 저장소는 Orca 에 등록한다(등록하지 않으면 허브가 Orca 저장소가 아니라며 워크트리를 만들지 않고 등록부터 묻는다 [실측, 2026-12-06 haiku]).
+- 임시 `GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`(pi 용 `PI_CODING_AGENT_SESSION_DIR` 도 같은 임시 폴더)과 임시 git 저장소(`gpd-scn-repo-<태그>`)만 만진다. 프로젝트 폴더는 기본값인 임시 데이터 폴더 아래 `projects/<이름>`에 생기고, 그룹 폴더는 그 안 `group_<폴더 이름>`이다([[20-decisions/ADR-0018-project-folder-layout-v2]]). 저장소는 Orca 에 등록한다(등록하지 않으면 허브가 Orca 저장소가 아니라며 워크트리를 만들지 않고 등록부터 묻는다 [실측, 2026-12-06 haiku]).
 - 앱 함수로 프로젝트(`projectService.create`)와 그룹(`planCreateGroup`·`executeCreateGroup`)을 만든다. 허브 인자(`--session-id`·`--append-system-prompt`·모델)는 앱이 만든 것을 그대로 쓰고, 이어 실행에서는 `@첫프롬프트` 만 뺀다.
 - - 허브 시나리오의 허브도 역할 세션과 같은 Orca 터미널에서 실제 pi 로 돈다(`hubSessions: 'real'`). 앱과 같은 `launchRoleSession` 이라 터미널 id 가 그룹 레코드(`hubTerminalId`)에 남고, 세션이 보낸 보고가 앱과 같은 전달 경로로 허브 터미널에 들어간다. 허브 질문의 답은 같은 터미널에 재개 지시(아직 대기 중인 다른 질문 수 포함)로 보낸다. 그래서 허브 프로세스는 끝나지 않고, 시나리오는 판정 조건(`isDone`: 행 59·60 충족)이나 전체 마감에서 멈추며 그 이유를 `scenario hub mode=terminal end=` 줄에 남긴다.
 - `pi -p` 허브(Loop·Manual, 그리고 허브 시나리오의 예전 경로)는 한 번에 끝나는 실행이고, 그 허브가 도는 동안 3초마다 미니 펌프가 돌며 다음을 한다. 펌프는 한 번에 하나만 돈다(겹쳐 부르면 진행 중인 것을 기다린다). (1) 허브가 남긴 `command`(create-session 등)를 앱 실행기(`runCommands`)로 처리한다. 한 번의 호출이 남은 전체 시간을 넘기면 끊고 시나리오를 FAIL 로 보고한다. 허브의 워크트리 삭제 명령은 앱과 같은 경로(`force`)를 쓴다. 명령 읽기·Orca 새로고침·메시지 전달·세션 입력도 같은 남은 시간 안에서만 기다린다. (2) 허브가 `ask` 로 남긴 대기 질문을 본 지 5초 뒤 앱 `answerQuestion` 과 같은 `answeredQuestion`(`src/main/harness/question-records.ts`)으로 만든 답을 `appendAnswer` 로 남긴다. 첫 선택지(저장소를 고르는 질문은 이 시나리오의 저장소)로 답한다. 앱에서 사용자가 허브가 도는 중에 답하는 것과 같다. (3) 역할 세션이 있으면 세션 사이 `message` 를 앱과 같은 전달 경로로 보낸다. 허브가 끝난 뒤에 남은 질문에 답하고 같은 세션에서 이어 실행하는 경로(최대 6번)는 대비책이다. Loop 는 명령 결과를 기다리다 `-p` 가 끝난 허브를 이어 가게 하는 한 줄(`nudge`)을 더 보낸다. Manual 은 답하지도 이어 실행하지도 않는다. 허브의 마지막 실행이 실행 상한을 넘겼거나 비정상 종료(exit≠0)했으면 허브 시나리오의 API 정보 요청(`afterHub`)은 건너뛰고 로그에 남긴다(그것만으로 FAIL 은 아니다). 터미널 허브는 끝나지 않으므로 이 조건 대신 두 역할 세션이 모두 뜬 뒤에 넣는다.
@@ -95,8 +95,8 @@ grep scenario scenario-bots.log     # 단계마다 `scenario phaseN=ok|fail …`
 ```
 
 - 걸리는 시간은 6~11분이다. 오래 걸리면 백그라운드로 돌리고 로그 파일만 읽는다(한 번의 셸 호출에서 `sleep`으로 기다리면 호출이 중단된다).
-- 앱 함수(`runCommands`·`launchRoleSession`·`BotsService.send`·`buildRoom`·`deleteProject`)를 직접 불러 쓰고, 임시 `GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`과 임시 git 저장소만 만진다. pi 에는 `PI_CODING_AGENT_SESSION_DIR`도 같은 임시 폴더로 줘야 pi 세션 파일이 사용자 폴더(`~/.pi/agent/sessions`)에 생기지 않는다.
-- 통과하면 임시 폴더를 지운다. 실패하면 마지막 줄에 임시 폴더 경로를 남기므로 거기서 `groups/<gid>/state.jsonl`·`projects/<pid>/state.jsonl`을 읽고 원인을 찾는다. 8단계(삭제)는 앞 단계가 실패해도 `finally`에서 돈다.
+- 앱 함수(`runCommands`·`launchRoleSession`·`BotsService.send`·`buildRoom`·`deleteProject`)를 직접 불러 쓰고, 임시 `GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`과 임시 git 저장소만 만진다. pi 에는 `PI_CODING_AGENT_SESSION_DIR`도 같은 임시 폴더로 줘야 pi 세션 파일이 사용자 폴더(`~/.pi/agent/sessions`)에 생기지 않는다.
+- 통과하면 임시 폴더를 지운다. 실패하면 마지막 줄에 임시 폴더 경로를 남기므로 거기서 프로젝트 폴더의 `root/.graph-pi/state.jsonl`과 그룹 폴더(`group_<폴더 이름>`)의 `.graph-pi/state.jsonl`을 읽고 원인을 찾는다. 8단계(삭제)는 앞 단계가 실패해도 `finally`에서 돈다.
 - Orca 에는 `repo rm`이 없어서 만든 폴더·임시 저장소 등록은 `hiddenAt`이 있는 채로 남는다. 워크트리·터미널은 남지 않는다(끝난 뒤 `orca worktree list --json`으로 확인한다).
 - 시나리오 모델이 1·3단계에서 `ask`로 질문하면 스크립트가 첫 선택지를 `answered`로 덧붙이고 같은 `--session-id`로 이어 실행한다. 모델이 명령을 기록하지 않으면 최대 2회까지 다시 돌린다(재시도는 1·3·5단계만).
 

@@ -6,17 +6,20 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HarnessSnapshot } from '../../../src/shared/contract/index.ts';
+import { stateFile } from './paths.ts';
 import { createHarnessStore } from './store.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
 
 function data(): string {
-  return mkdtempSync(join(tmpdir(), 'harness-validate-'));
+  const dir = mkdtempSync(join(tmpdir(), 'harness-validate-'));
+  writeFileSync(join(dir, 'groups.json'), JSON.stringify({ version: 1, groups: [{ id: 'g1', name: 'g1', hubCwd: join(dir, 'group_g1') }] }));
+  return dir;
 }
 
 function run(dataDir: string, argv: readonly string[]): string {
@@ -47,7 +50,7 @@ function runFail(dataDir: string, argv: readonly string[]): { status: number | u
 
 /** 그룹 상태 파일의 줄 수 — 거부된 호출이 아무것도 쓰지 않았는지 센다. */
 function stateLines(dataDir: string, groupId = 'g1'): number {
-  const file = join(dataDir, 'groups', groupId, 'state.jsonl');
+  const file = stateFile(join(dataDir, 'group_' + groupId));
   if (!existsSync(file)) return 0;
   return readFileSync(file, 'utf8')
     .split('\n')
@@ -55,7 +58,7 @@ function stateLines(dataDir: string, groupId = 'g1'): number {
 }
 
 async function snapshot(dataDir: string, groupId = 'g1'): Promise<HarnessSnapshot> {
-  return await createHarnessStore({ dataDir: dataDir }).snapshot(groupId);
+  return await createHarnessStore({ stateFile: stateFile(join(dataDir, 'group_' + groupId)) }).snapshot(groupId);
 }
 
 /** 이후 검증에 필요한 Goal 하나를 만든다(검증 대상이 아닌 준비 단계). */
@@ -318,7 +321,7 @@ test('규칙 10: 필수 인자·숫자 형식 오류는 저장소를 열기 전�
   assert.match(notNumber.stderr, /--revision 는 숫자여야 합니다/);
 
   // 검증이 저장소 생성보다 먼저다 — 데이터 폴더조차 만들어지지 않는다.
-  assert.ok(!existsSync(join(dir, 'groups')), '입력 오류는 데이터 폴더를 만들지 않아야 합니다');
+  assert.ok(!existsSync(join(dir, 'group_g1', '.graph-pi')), '입력 오류는 상태 파일을 만들지 않아야 합니다');
 });
 
 test('규칙 11: audit start·skip 은 --verdict/--gate 를 조용히 버리지 않고 exit 2 로 거부한다', () => {
@@ -395,7 +398,7 @@ test('규칙 13: 공백만 있는 필수 값은 누락(2)이고, 빈 숫자 값�
   assert.equal(blankGoal.status, 2, blankGoal.stderr);
   assert.match(blankGoal.stderr, /--objective 값이 필요합니다/, blankGoal.stderr);
   assert.match(blankGoal.stderr, /도움말: node ".*cli\.ts" goal --help/, blankGoal.stderr);
-  assert.ok(!existsSync(join(blankGoalDir, 'groups')), '공백 값 거부도 데이터 폴더를 만들지 않아야 합니다');
+  assert.ok(!existsSync(join(blankGoalDir, 'group_g1', '.graph-pi')), '공백 값 거부도 상태 파일을 만들지 않아야 합니다');
 
   // 진행 중 Audit 이 없으면 --summary 없이 판정만 기록하는 기존 경로(exit 0)다 — 근거는 null 로 남는다.
   const directDir = data();
@@ -423,7 +426,7 @@ test('규칙 13: 공백만 있는 필수 값은 누락(2)이고, 빈 숫자 값�
     assert.match(result.stderr, /는 숫자여야 합니다/, `${label}: ${result.stderr}`);
     assert.match(result.stderr, /도움말: node ".*cli\.ts" \S+ --help/, `${label}: ${result.stderr}`);
   }
-  assert.ok(!existsSync(join(numberDir, 'groups')), '빈 숫자 거부도 데이터 폴더를 만들지 않아야 합니다');
+  assert.ok(!existsSync(join(numberDir, 'group_g1', '.graph-pi')), '빈 숫자 거부도 상태 파일을 만들지 않아야 합니다');
 });
 
 test('AI-02: ask 는 선택지(--option)가 하나도 없으면 exit 2 로 거부하고 아무것도 기록하지 않는다', async () => {
@@ -451,8 +454,7 @@ test('AI-02: ask 는 선택지(--option)가 하나도 없으면 exit 2 로 거�
     }
   }
   // 검증이 저장소 생성보다 먼저다 — 상태 파일은커녕 데이터 폴더도 만들어지지 않는다.
-  assert.ok(!existsSync(join(dir, 'groups')), '그룹 상태 폴더가 만들어졌습니다');
-  assert.ok(!existsSync(join(dir, 'projects')), '프로젝트 상태 폴더가 만들어졌습니다');
+  assert.ok(!existsSync(join(dir, 'group_g1', '.graph-pi')), '그룹 상태 폴더가 만들어졌습니다');
 
   // 공백 라벨은 선택지가 아니다 — 비어 있지 않은 값만 버튼이 된다(빈 버튼을 만들지 않는다).
   const mixed = run(dir, ['ask', '--group', 'g1', '--writer', 's1', '--question', 'q', '--option', 'a', '--option', '  ']);

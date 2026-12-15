@@ -132,8 +132,22 @@ export type Project = {
  */
 export type DeletingBranch = { repoPath: string; branch: string; force: boolean };
 
-/** `project:create`. `repos` 는 사용자가 입력한 경로 목록이고 앱이 정규화해 저장한다. */
-export type ProjectCreateRequest = { name: string; repos: string[] };
+/**
+ * 저장소 목록의 한 항목(프로젝트 만들기·편집).
+ * `existing` 은 이미 있는 로컬 저장소, `clone` 은 URL 을 받을 폴더로 복제, `init` 은 그 폴더에 새 저장소를 만든다.
+ */
+export type ProjectRepoInput =
+  | { kind: 'existing'; path: string }
+  | { kind: 'clone'; url: string; dest: string }
+  | { kind: 'init'; dest: string };
+
+/** 실행 중인 저장소 작업의 진행 상태. `index` 는 요청 `repos` 배열의 항목 위치다. */
+export type ProjectRepoPhase = 'cloning' | 'creating' | 'done' | 'failed';
+export type ProjectProgress = { jobId: string; index: number; status: ProjectRepoPhase };
+
+/** `project:create`. `repos` 는 사용자가 입력한 저장소 목록이고 앱이 정규화해 저장한다. */
+/** `folder` 가 없으면 기본 프로젝트 폴더(`<dataDir>/projects/<name>`)를 쓴다. 있으면 반드시 비어 있거나 없는 폴더여야 한다. */
+export type ProjectCreateRequest = { name: string; repos: ProjectRepoInput[]; folder?: string; jobId: string };
 
 /**
  * 검증 실패는 `error`(프로젝트를 만들지 않음). 프로젝트는 만들어졌지만 봇을 시작하지 못했으면 `ok: true` 와 `botError`(`봇을 시작하지 못했습니다: <사유>`)다.
@@ -141,7 +155,22 @@ export type ProjectCreateRequest = { name: string; repos: string[] };
 export type ProjectCreateResult = { ok: boolean; projectId: string | null; error: string | null; botError: string | null };
 
 /** `project:update`. 이름과 저장소 목록 전체를 보낸다(저장소는 하나씩 추가·제거한 결과). */
-export type ProjectUpdateRequest = { projectId: string; name: string; repos: string[] };
+export type ProjectUpdateRequest = { projectId: string; name: string; repos: ProjectRepoInput[]; jobId: string };
+
+/** `project:cancel`. 실행 중인 만들기·저장 작업을 취소하면 이번 실행에서 만든 것을 되돌린다. */
+export type ProjectCancelRequest = { jobId: string };
+
+/** `project:default-folder`. 이름으로 기본 프로젝트 폴더 경로를 만든다(디스크는 건드리지 않는다). */
+export type ProjectDefaultFolderRequest = { name: string };
+export type ProjectDefaultFolderResult = { path: string };
+
+/** `project:check-folder`. 프로젝트 폴더로 쓸 수 있는지(절대 경로·다른 프로젝트와 겹침·비어 있지 않음) 확인한다. */
+export type ProjectCheckFolderRequest = { folder: string; projectId?: string };
+export type ProjectCheckFolderResult = { ok: true; path: string } | { ok: false; error: string };
+
+/** `dialog:pick-folder`. OS 폴더 선택 창을 연다. 취소하면 `path: null` 이다. */
+export type PickFolderRequest = { defaultPath?: string };
+export type PickFolderResult = { ok: true; path: string | null } | { ok: false; error: string };
 
 export type ProjectRestartBotRequest = { projectId: string };
 
@@ -195,6 +224,9 @@ export type ProjectDeleteResult =
  */
 export type ProjectCheckRepoRequest = { path: string; repos: string[] };
 export type ProjectCheckRepoResult = { ok: true; path: string } | { ok: false; error: string };
+
+/** `project:check-repo-dest`. 복제·새 저장소가 받을 폴더를 추가할 때의 즉시 검사(빈 경로·상대 경로·중복·이름 충돌·비어 있지 않은 폴더). */
+export type ProjectCheckRepoDestRequest = { dest: string; repos: string[] };
 
 /** `project:repo-usage`. 프로젝트 편집에서 저장소마다 워크트리가 몇 개 쓰는지(쓰는 저장소는 제거할 수 없다). */
 export type ProjectRepoUsageRequest = { projectId: string };

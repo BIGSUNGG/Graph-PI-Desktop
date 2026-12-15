@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { dataDir, launchDir, projectStateFile, projectsDir, projectsFile, workspacesDir } from './paths.ts';
+import { artifactDir, dataDir, defaultProjectFolder, launchDir, projectsFile, rootDir, stateFile, wikiDir } from './paths.ts';
 import { launchDirOf } from './pi/launch.ts';
+import { stateFile as harnessStateFile } from '../../packages/harness/src/paths.ts';
 
 /** 환경 변수를 바꿔 실행하고 되돌린다. */
 function withEnv(name: string, value: string | undefined, run: () => void): void {
@@ -18,28 +19,23 @@ function withEnv(name: string, value: string | undefined, run: () => void): void
   }
 }
 
-test('workspacesDir: GRAPH_PI_WORKSPACES_DIR 가 있으면 그 값, 없으면 홈의 orca/workspaces', () => {
-  withEnv('GRAPH_PI_WORKSPACES_DIR', join(homedir(), 'custom-root'), () => {
-    assert.equal(workspacesDir(), join(homedir(), 'custom-root'));
-  });
-  withEnv('GRAPH_PI_WORKSPACES_DIR', '', () => {
-    assert.equal(workspacesDir(), join(homedir(), 'orca', 'workspaces'));
-  });
-  withEnv('GRAPH_PI_WORKSPACES_DIR', undefined, () => {
-    assert.equal(workspacesDir(), join(homedir(), 'orca', 'workspaces'));
-  });
-});
-
-test('프로젝트 상태 경로는 dataDir 아래 projects 이고 하네스와 같은 규칙이다', () => {
+test('프로젝트 폴더 기본값은 <dataDir>/projects/<name> 이다', () => {
   withEnv('GRAPH_PI_DATA_DIR', join(homedir(), 'gpd-test-data'), () => {
     assert.equal(projectsFile(), join(dataDir(), 'projects.json'));
-    assert.equal(projectsDir(), join(dataDir(), 'projects'));
-    assert.equal(projectStateFile('p_1'), join(dataDir(), 'projects', 'p_1', 'state.jsonl'));
+    assert.equal(defaultProjectFolder('Nimbus 웹'), join(dataDir(), 'projects', 'Nimbus 웹'));
+    assert.equal(defaultProjectFolder('  '), join(dataDir(), 'projects'));
   });
 });
 
-test('launchDir 은 pi/launch.ts 의 launchDirOf 와 같은 경로다', () => {
-  withEnv('GRAPH_PI_DATA_DIR', join(homedir(), 'gpd-test-data'), () => {
-    assert.equal(launchDir('sess-1'), launchDirOf(dataDir(), 'sess-1'));
-  });
+test('프로젝트·그룹 폴더 경로 규칙: root·state·launch·wiki·artifacts', () => {
+  const project = join('C:', 'projects', 'nimbus');
+  assert.equal(rootDir(project), join(project, 'root'));
+  assert.equal(stateFile(join(project, 'root')), join(project, 'root', '.graph-pi', 'state.jsonl'));
+  assert.equal(stateFile(join(project, 'group_login')), join(project, 'group_login', '.graph-pi', 'state.jsonl'));
+  assert.equal(stateFile(join(project, 'root')), harnessStateFile(join(project, 'root')));
+  assert.equal(launchDir(join(project, 'root'), 's1'), join(project, 'root', '.graph-pi', 'launch', 's1'));
+  assert.equal(launchDir(join(project, 'root'), 's1'), launchDirOf(join(project, 'root'), 's1'));
+  assert.equal(wikiDir(project), join(project, 'root', 'wiki'));
+  assert.equal(artifactDir(join(project, 'group_login'), 'item-1'), join(project, 'group_login', '.graph-pi', 'artifacts', 'item-1'));
+  assert.equal(artifactDir(join(project, 'group_login'), null), join(project, 'group_login', '.graph-pi', 'artifacts'));
 });

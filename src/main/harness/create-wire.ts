@@ -30,7 +30,7 @@ export type CreateWireInput = {
   settings: SettingsStore;
   orca: OrcaService;
   cliPath(): string;
-  readSnapshot(groupId: string): Promise<HarnessSnapshot>;
+  readSnapshot(groupFolder: string | null, groupId: string): Promise<HarnessSnapshot>;
   /** 가드 확장 경로. 앱은 `wikiGuardPath()`, 앱 밖(시나리오)은 null 을 넘긴다(electron 없이 이 모듈을 불러오기 위해). */
   guardExtension?: string | null;
 };
@@ -71,8 +71,8 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     },
     cliPath: input.cliPath,
     newSessionId: () => randomUUID(),
-    addWikiWriter: (projectId, sessionId) => addWikiWriter(dataDir(), projectId, sessionId),
-    artifactDir: (groupId, listItemId) => artifactDirOf(dataDir(), groupId, listItemId),
+    addWikiWriter: (projectFolder, sessionId) => addWikiWriter(projectFolder, sessionId),
+    artifactDir: (groupFolder, listItemId) => artifactDirOf(groupFolder, listItemId),
     scratchDir: () => join(dataDir(), 'scratch'),
   };
 }
@@ -87,7 +87,10 @@ export function createCommandDeps(input: CreateWireInput): CreateCommandDeps {
     botProjectOf: (sessionId) => projects.list().find((project) => project.botSessionId === sessionId)?.id ?? null,
     worktrees: () => orca.get().worktrees,
     repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
-    routesOf: async (groupId) => (await input.readSnapshot(groupId)).routes,
+    routesOf: async (groupId) => {
+      const group = groups.get(groupId);
+      return group === null ? [] : (await input.readSnapshot(group.hubCwd, groupId)).routes;
+    },
     createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
     createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
     createQuery: (group, project, plan) => executeCreateQuery(exec, group, project, plan),

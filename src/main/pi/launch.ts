@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { THINKING_LEVELS, type RoleModels, type RoleSlot, type ThinkingLevel } from '../../shared/contract/bots.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import { AUDIT_TOOLS } from '../harness/audit-session.ts';
+import { rootDir } from '../paths.ts';
 
 export type LaunchRole = RoleSlot;
 
@@ -96,14 +97,31 @@ function quote(value: string, label: string): string {
 }
 
 /**
- * PowerShell 한 줄 명령. 맨 앞에 `$env:GRAPH_PI_DATA_DIR='…'; ` 를 항상 붙인다 — `orca terminal create` 로 띄운 에이전트는
- * 앱의 환경 변수를 물려받지 않아 하네스 CLI 가 기본 폴더를 쓰기 때문이다(검토 M10). 역할이 있으면
- * `$env:GRAPH_PI_ROLE` 도 넣어 가드가 역할별 쓰기 범위를 판정한다. 모든 값은 작은따옴표 리터럴로 감싼다.
+ * PowerShell 한 줄 명령. `GRAPH_PI_DATA_DIR` 와 `GRAPH_PI_PROJECT_DIR` 를 항상 붙이고, 그룹 세션이면
+ * `GRAPH_PI_GROUP_DIR` 도 붙인다. 역할이 있으면 `GRAPH_PI_ROLE` 을 넣어 가드가 역할별 쓰기 범위를 판정한다.
+ * 모든 값은 작은따옴표 리터럴로 감싼다.
  */
-export function toShellCommand(args: readonly string[], dataDir: string, role?: LaunchRole): string {
-  const env = `$env:GRAPH_PI_DATA_DIR=${quote(dataDir, '데이터 폴더 경로')}`;
-  const roleEnv = role === undefined ? '' : `; $env:GRAPH_PI_ROLE=${quote(role, '역할')}`;
-  return `${env}${roleEnv}; ${[PI_COMMAND, ...args.map((arg) => quote(arg, '인자'))].join(' ')}`;
+export type LaunchEnv = { dataDir: string; projectDir: string; groupDir: string | null };
+export type LaunchScope = { projectDir: string; groupDir: string | null; stateDir: string };
+
+/** 프로젝트 봇·질의 세션: 상태·시작 파일은 `<projectFolder>/root/.graph-pi` 아래에 둔다. */
+export function projectScope(projectFolder: string): LaunchScope {
+  return { projectDir: projectFolder, groupDir: null, stateDir: rootDir(projectFolder) };
+}
+
+/** 그룹 허브·역할 세션: 상태·시작 파일은 그룹 폴더 아래에 둔다. */
+export function groupScope(projectFolder: string, groupFolder: string): LaunchScope {
+  return { projectDir: projectFolder, groupDir: groupFolder, stateDir: groupFolder };
+}
+
+export function toShellCommand(args: readonly string[], env: LaunchEnv, role?: LaunchRole): string {
+  const vars = [
+    `$env:GRAPH_PI_DATA_DIR=${quote(env.dataDir, '데이터 폴더 경로')}`,
+    `$env:GRAPH_PI_PROJECT_DIR=${quote(env.projectDir, '프로젝트 폴더 경로')}`,
+  ];
+  if (env.groupDir !== null) vars.push(`$env:GRAPH_PI_GROUP_DIR=${quote(env.groupDir, '그룹 폴더 경로')}`);
+  if (role !== undefined) vars.push(`$env:GRAPH_PI_ROLE=${quote(role, '역할')}`);
+  return `${vars.join('; ')}; ${[PI_COMMAND, ...args.map((arg) => quote(arg, '인자'))].join(' ')}`;
 }
 
 export type LaunchPromptSource = string | ((sessionId: string) => string);
@@ -113,6 +131,8 @@ export type LaunchRequest = {
   /** 모델·사고 수준을 읽을 슬롯. 생략하면 `role` 과 같은 슬롯을 쓴다(감사는 역할 대신 auditor/reviewer 슬롯). */
   modelSlot?: RoleSlot;
   cwd: string;
+  /** 프로젝트 폴더(GRAPH_PI_PROJECT_DIR), 그룹 폴더(없으면 null), 시작 파일을 둘 폴더(프로젝트는 root, 그룹은 그룹 폴더). */
+  scope: LaunchScope;
   /** 탭 제목(`--title`, argv 로 따로 간다). 명령줄에 들어가지 않는다. */
   title: string;
   /** `null` 이면 새로 정한다. 재개는 반드시 기존 id 를 준다. */
@@ -133,8 +153,8 @@ export type LaunchDeps = {
   createTerminal(req: { cwd: string; title: string; command: string; shell: string }): Promise<OrcaRunResult<{ terminalId: string }>>;
 };
 
-export function launchDirOf(dataDir: string, sessionId: string): string {
-  return join(dataDir, 'launch', sessionId);
+export function launchDirOf(dir: string, sessionId: string): string {
+  return join(dir, '.graph-pi', 'launch', sessionId);
 }
 
 function sourceText(source: LaunchPromptSource | null | undefined, sessionId: string): string | null {
@@ -181,15 +201,15 @@ async function writeResumeFile(dir: string, prompt: string): Promise<string> {
  * 폴더 규칙(`launchDirOf`)과 resume 파일 쓰기(`writeResumeFile`)는 역할 세션 재개와 같다(docs/10-architecture/projects-and-bots.md §대화 화면 전송(`pi:send`)).
  */
 export async function userResumeCommand(
-  dataDir: string,
+  env: LaunchEnv & { stateDir: string },
   sessionId: string,
   sessionFile: string,
   prompt: string,
 ): Promise<string> {
-  const dir = launchDirOf(dataDir, sessionId);
+  const dir = launchDirOf(env.stateDir, sessionId);
   await mkdir(dir, { recursive: true });
   const resumeFile = await writeResumeFile(dir, prompt);
-  return toShellCommand(['--session', sessionFile, `@${resumeFile}`], dataDir);
+  return toShellCommand(['--session', sessionFile, `@${resumeFile}`], env);
 }
 
 export async function launchRoleSession(
@@ -200,7 +220,7 @@ export async function launchRoleSession(
     if (req.resume !== undefined && req.sessionId === null) return { ok: false, error: '재개에는 세션 id 가 필요합니다' };
     const sessionId = req.sessionId ?? randomUUID();
     if (!SESSION_ID.test(sessionId)) return { ok: false, error: `세션 id 형식이 맞지 않습니다: ${sessionId}` };
-    const dir = launchDirOf(deps.dataDir, sessionId);
+    const dir = launchDirOf(req.scope.stateDir, sessionId);
     await mkdir(dir, { recursive: true });
 
     const system = sourceText(req.systemPrompt, sessionId);
@@ -235,7 +255,7 @@ export async function launchRoleSession(
       firstPromptFile,
       guardExtension: deps.guardExtension,
     });
-    const command = toShellCommand(args, deps.dataDir, req.role);
+    const command = toShellCommand(args, { dataDir: deps.dataDir, projectDir: req.scope.projectDir, groupDir: req.scope.groupDir }, req.role);
     const created = await deps.createTerminal({ cwd: req.cwd, title: req.title, command, shell: LAUNCH_SHELL });
     if (!created.ok) return created;
     return { ok: true, result: { sessionId, terminalId: created.result.terminalId } };

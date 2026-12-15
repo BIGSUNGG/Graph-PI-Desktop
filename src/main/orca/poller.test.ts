@@ -14,7 +14,6 @@ function snapshot(patch: Partial<OrcaSnapshot> = {}): OrcaSnapshot {
     fetchedAt: '2026-11-25T00:00:00.000Z',
     projects: [{ id: 'p1', displayName: 'repo', path: 'C:/repo' }],
     worktrees: [],
-    orchestration: { runs: [], tasks: [], workers: [], gates: [] },
     ...patch,
   };
 }

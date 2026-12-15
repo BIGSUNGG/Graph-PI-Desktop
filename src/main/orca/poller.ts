@@ -21,19 +21,8 @@ function blankSnapshot(): OrcaSnapshot {
     stale: false,
     fetchedAt: '',
     projects: [],
-    worktrees: [],
-    orchestration: { runs: [], tasks: [], workers: [], gates: [] }
+    worktrees: []
   }
-}
-
-function hasOrchestration(snapshot: OrcaSnapshot): boolean {
-  const orchestration = snapshot.orchestration
-  return (
-    orchestration.runs.length > 0 ||
-    orchestration.tasks.length > 0 ||
-    orchestration.workers.length > 0 ||
-    orchestration.gates.length > 0
-  )
 }
 
 export function createOrcaPoller(opts: { intervalMs?: number; fetch: () => Promise<OrcaSnapshot> }): OrcaPoller {
@@ -63,8 +52,7 @@ export function createOrcaPoller(opts: { intervalMs?: number; fetch: () => Promi
       stale: true,
       fetchedAt: fresh === null || fresh.fetchedAt === '' ? prior.fetchedAt : fresh.fetchedAt,
       projects: fresh === null || fresh.projects.length === 0 ? prior.projects : fresh.projects,
-      worktrees: fresh === null || fresh.worktrees.length === 0 ? prior.worktrees : fresh.worktrees,
-      orchestration: fresh === null || !hasOrchestration(fresh) ? prior.orchestration : fresh.orchestration
+      worktrees: fresh === null || fresh.worktrees.length === 0 ? prior.worktrees : fresh.worktrees
     }
   }
 

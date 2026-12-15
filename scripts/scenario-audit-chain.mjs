@@ -4,13 +4,16 @@
  * 실행: node scripts/scenario-audit-chain.mjs
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const CLI = join(process.cwd(), 'packages', 'harness', 'src', 'cli.ts')
 const data = mkdtempSync(join(tmpdir(), 'graph-pi-audit-chain-'))
 const GROUP = 'audit-chain'
+const GROUP_DIR = join(data, 'group-audit-chain')
+mkdirSync(GROUP_DIR, { recursive: true })
+writeFileSync(join(data, 'groups.json'), JSON.stringify({ version: 1, groups: [{ id: GROUP, name: 'audit-chain', preset: 'manual', projectId: null, hubCwd: GROUP_DIR, worktreePaths: {} }] }))
 
 function cli(args) {
   return execFileSync(process.execPath, [CLI, ...args, '--group', GROUP, '--writer', 'hub'], {
@@ -49,7 +52,7 @@ ${String(error.stderr ?? '')}`.trim() || error.message
   }
 }
 function state() {
-  return readFileSync(join(data, 'groups', GROUP, 'state.jsonl'), 'utf8')
+  return readFileSync(join(GROUP_DIR, '.graph-pi', 'state.jsonl'), 'utf8')
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))

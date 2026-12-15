@@ -17,7 +17,6 @@ import type {
   BannerKind,
   GraphPiApi,
   HarnessSnapshot,
-  IndexProgress,
   InspectorTab,
   IpcChannel,
   IpcRequest,
@@ -39,7 +38,6 @@ import { selectedProjectId } from './projects.ts';
 import { groupAfterStatus, groupAtStartup, withAutoSelectedGroup, withoutSelectedGroup } from './selected-group.ts';
 import { settingsAfterLoad, viewAtStartup } from './start-view.ts';
 import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
-import { EMPTY_INDEX_PROGRESS } from '../../../shared/contract/history.ts';
 import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
 
 /** 인스펙터 높이 허용 범위. 목업 인스펙터 채팅 리사이즈와 같은 값(mock/index.html:1881). */
@@ -65,8 +63,6 @@ export type AppState = {
   harness: HarnessSnapshot | null;
   selection: Selection;
   banner: Banner | null;
-  /** 히스토리 화면이 쓰는 인덱싱 진행률(푸시 `index`). */
-  index: IndexProgress;
   /** 프로젝트별 방 변경 횟수(푸시 `bots`). `전체` 방이 이 값이 바뀌면 `bots:room` 을 다시 읽는다. */
   botsRevision: Record<string, number>;
   /** 프로젝트별 `전체` 방(`bots:room`). 프로젝트를 고르거나 `botsRevision` 이 바뀌면 다시 읽는다. */
@@ -117,7 +113,6 @@ type Action =
   | { type: 'harness'; groupId: string; snapshot: HarnessSnapshot }
   | { type: 'selection'; selection: Selection }
   | { type: 'banner'; banner: Banner | null }
-  | { type: 'index'; progress: IndexProgress }
   | { type: 'bots'; projectId: string }
   | { type: 'room'; projectId: string; room: BotsRoomView }
   | { type: 'roomOpen' };
@@ -134,7 +129,6 @@ const INITIAL_STATE: AppState = {
   harness: null,
   selection: { kind: 'none' },
   banner: null,
-  index: EMPTY_INDEX_PROGRESS,
   botsRevision: {},
   rooms: {},
   chatRoom: false,
@@ -181,8 +175,6 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, selection: action.selection, chatRoom: action.selection.kind === 'session' ? false : state.chatRoom };
     case 'banner':
       return { ...state, banner: action.banner };
-    case 'index':
-      return { ...state, index: action.progress };
     case 'bots':
       return { ...state, botsRevision: { ...state.botsRevision, [action.projectId]: (state.botsRevision[action.projectId] ?? 0) + 1 } };
     case 'room':
@@ -232,7 +224,9 @@ function persistSettings(patch: Partial<Settings>): void {
   void tryInvoke(client, 'app:settings:set', patch);
 }
 
-function pushToAction(event: PushEvent): Action {
+function pushToAction(event: PushEvent): Action | null {
+  // 프로젝트 만들기·저장 진행 이벤트는 대화상자가 직접 구독해 화면에 반영한다(전역 상태와 무관).
+  if (event.type === 'project-progress') return null;
   switch (event.type) {
     case 'status':
       return { type: 'status', status: event.status };
@@ -244,8 +238,6 @@ function pushToAction(event: PushEvent): Action {
       return { type: 'projectSessions', projectId: event.projectId, sessions: event.sessions };
     case 'harness':
       return { type: 'harness', groupId: event.groupId, snapshot: event.snapshot };
-    case 'index':
-      return { type: 'index', progress: event.progress };
     case 'bots':
       return { type: 'bots', projectId: event.projectId };
     case 'worktree-changes':
@@ -308,7 +300,8 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
     };
     void load();
     const unsubscribe = client.subscribe((event: PushEvent) => {
-      dispatch(pushToAction(event));
+      const action = pushToAction(event);
+      if (action !== null) dispatch(action);
     });
     return () => {
       alive = false;

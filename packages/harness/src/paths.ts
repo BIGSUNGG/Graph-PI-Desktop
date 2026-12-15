@@ -1,21 +1,36 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { groupStateFile as groupStateFileIn, projectStateFile as projectStateFileIn } from './store.ts';
 
 /**
- * 하네스 상태 저장 루트. 앱의 `src/main/paths.ts` 와 같은 규칙을 쓴다(앱은 Electron 없이도
- * 같은 파일을 읽어야 하지만, 패키지 경계를 넘는 import 를 만들지 않으려고 규칙만 맞춘다).
+ * 하네스 상태 경로. 앱의 `src/main/paths.ts` 와 같은 규칙을 쓴다(패키지 경계를 넘는 import 를 만들지 않으려고 규칙만 맞춘다).
  */
 export function dataDir(): string {
-  return process.env['GRAPH_PI_DATA_DIR'] ?? join(homedir(), '.graph-pi', 'data');
+  const override = process.env['GRAPH_PI_DATA_DIR'];
+  return override !== undefined && override.length > 0 ? override : join(homedir(), '.graph-pi', 'data');
 }
 
-export function groupStateFile(groupId: string): string {
-  return groupStateFileIn(dataDir(), groupId);
+export function defaultProjectFolder(name: string): string {
+  return join(dataDir(), 'projects', name);
 }
 
-/** 프로젝트 범위 상태 파일(ADR-0013). 앱의 `src/main/paths.ts` `projectStateFile` 과 같은 규칙이다. */
-export function projectStateFile(projectId: string): string {
-  return projectStateFileIn(dataDir(), projectId);
+export function rootDir(projectFolder: string): string {
+  return join(projectFolder, 'root');
 }
 
+export function stateFile(dir: string): string {
+  return join(dir, '.graph-pi', 'state.jsonl');
+}
+
+export function launchDir(dir: string, sessionId: string): string {
+  return join(dir, '.graph-pi', 'launch', sessionId);
+}
+
+export function artifactDir(groupFolder: string, listItemId: string | null): string {
+  return listItemId === null
+    ? join(groupFolder, '.graph-pi', 'artifacts')
+    : join(groupFolder, '.graph-pi', 'artifacts', listItemId);
+}
+
+export function wikiDir(projectFolder: string): string {
+  return join(rootDir(projectFolder), 'wiki');
+}

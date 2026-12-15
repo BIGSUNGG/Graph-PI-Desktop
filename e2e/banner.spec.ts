@@ -57,7 +57,7 @@ test('Orca 가 오프라인이면 배너가 뜨고 실행 버튼이 비활성이
   seedGroup(data, repo, 'hub')
   writeFileSync(
     join(data, 'orca.json'),
-    JSON.stringify({ reachable: false, projects: [], worktrees: [], orchestration: null }),
+    JSON.stringify({ reachable: false, projects: [], worktrees: [] }),
   )
 
   const app = await electron.launch({
@@ -96,7 +96,6 @@ test('하네스 상태가 없으면 4탭이 안내 문구로 대체된다', asyn
       worktrees: [
         { id: 'wt-1', displayName: 'bn', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
 
@@ -144,7 +143,6 @@ function setFixture(fixture: string, reachable: boolean, repo: string): void {
       reachable,
       projects: [{ id: 'p-1', displayName: 'Banner', path: repo }],
       worktrees: [{ id: 'wt-1', displayName: 'bn', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null }],
-      orchestration: null,
     }),
   )
   renameSync(next, fixture)
@@ -222,7 +220,7 @@ function groupFixture(prefix: string): { base: string; repo: string; stateFile: 
   writeSession(join(base, 'sessions'), new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Live 관리')
   seedGroup(join(base, 'data'), repo, 'hub')
   setFixture(join(base, 'data', 'orca.json'), true, repo)
-  return { base, repo, stateFile: join(base, 'data', 'groups', 'bn', 'state.jsonl') }
+  return { base, repo, stateFile: join(base, 'data', 'projects', 'e2e', 'group_bn', '.graph-pi', 'state.jsonl') }
 }
 
 test('하네스 상태 파일이 생기고 사라지면 닫았던 배너도 따라 바뀌고, 라이브 영역은 늘 있다', async () => {

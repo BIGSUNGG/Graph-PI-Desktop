@@ -1,13 +1,13 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 tags: [architecture, electron, harness]
 ---
 
 # mvp-app-and-harness — 모듈 경계와 데이터 흐름
 
-- 한 줄 요약: 렌더러는 계약 타입만 알고 IPC 로만 바깥과 이야기한다. 메인은 Orca·Pi·하네스 세 어댑터를 묶고, 하네스 상태는 JSONL 로그, 검색은 SQLite 파생 인덱스다.
+- 한 줄 요약: 렌더러는 계약 타입만 알고 IPC 로만 바깥과 이야기한다. 메인은 Orca·Pi·하네스 세 어댑터를 묶고, 하네스 상태는 프로젝트·그룹 폴더 안의 JSONL 로그다.
 
 결정 근거는 [[20-decisions/ADR-0007-electron-mock-parity-app]], 데이터 소스는 [[20-decisions/ADR-0002-pi-session-jsonl-data-source]].
 
@@ -16,8 +16,8 @@ tags: [architecture, electron, harness]
 | 레이어 | 위치 | 책임 | 금지 |
 | --- | --- | --- | --- |
 | 계약 | `src/shared/contract/` | 모든 타입·상수(PRESETS/DEFAULT_SETTINGS) | Electron·React import |
-| 메인 어댑터 | `src/main/orca/`, `src/main/pi/`, `src/main/harness/`, `src/main/db/` | 외부 세계(CLI·파일·SQLite)를 계약 타입으로 정규화 | 렌더러 코드 참조 |
-| 메인 조립 | `src/main/index.ts`, `src/main/ipc.ts`, `src/main/state/` | 서비스 생성·수명, IPC 22채널, 앱 설정/그룹 저장 | 화면 그리기 |
+| 메인 어댑터 | `src/main/orca/`, `src/main/pi/`, `src/main/harness/` | 외부 세계(CLI·파일)를 계약 타입으로 정규화 | 렌더러 코드 참조 |
+| 메인 조립 | `src/main/index.ts`, `src/main/ipc.ts`, `src/main/state/` | 서비스 생성·수명, IPC 채널(계약 `IpcChannel`, 2026-12-15 `history:*` 3개 제거), 앱 설정/그룹 저장 | 화면 그리기 |
 | 프리로드 | `src/preload/index.ts` | `window.api.invoke/subscribe` 만 노출 | 도메인 로직 |
 | 렌더러 | `src/renderer/src/` | 목업의 DOM 골격·표식 클래스 유지, 스타일은 Astryx 컴포넌트·StyleX 토큰, 로컬 UI 상태 | `ipcRenderer` 직접 접근, 파일 접근 |
 | 하네스 패키지 | `packages/harness/src/` | 레코드 봉투·빌더·재생·JSONL 저장·에이전트 CLI | Electron import |
@@ -29,9 +29,10 @@ tags: [architecture, electron, harness]
 ```
 Orca CLI ──(3초 폴링, --json 봉투만 신뢰)──> src/main/orca/poller ─┐
 Pi 세션 JSONL ──(2초 워처, 헤더+message 레코드)──> src/main/pi ────┼─> ipc.ts ──(invoke/evt:push)──> app-store ──> views
-groups/<id>/state.jsonl ──(append-only 재생)──> harness/bridge ────┤
-index.sqlite(FTS5) ──(세션/메시지 인덱스)──> src/main/db ──────────┘
+groups/<id>/.graph-pi/state.jsonl ──(append-only 재생)──> harness/bridge ────┘
 ```
+
+2026-12-15 사용성 개편으로 히스토리 검색 인덱스(`src/main/db`, `index.sqlite` FTS5)와 Orca 오케스트레이션 수집(`src/main/orca/orchestration.ts`, 스냅샷 `orchestration` 필드)을 없앴다. 기존 `index.sqlite` 파일은 앱이 읽지도 지우지도 않는다.
 
 - 모든 외부 호출은 실패를 **결과 객체**로 돌려준다(throw 금지). IPC 경계에서 예외가 화면을 깨지 않게 하기 위해서다.
 - 앱 배너(`AppStatus.banner`)는 `ipc.ts` 의 `statusOf()` 가 순수 모듈 `src/main/state/banner.ts`(`createBannerTracker`: 후보 판정 + 닫은 배너 기억)로 만든다. Orca 연결 판정(`src/main/orca/health.ts` 가 발행된 스냅샷의 도달 여부를 세어 만든 `AppStatus.orca`)이 바뀔 때와 고른 그룹의 하네스 판정이 바뀔 때(`src/main/state/harness-watch.ts`: 상태 파일이 생기거나 사라짐) `ipc.ts` 가 `status` 이벤트를 다시 밀어 실행 중에도 배너·Orca 알약이 따라간다. 규칙은 [[30-specs/SPEC-graph-pi-ade]] 의 `오류 표시`.
@@ -43,16 +44,21 @@ index.sqlite(FTS5) ──(세션/메시지 인덱스)──> src/main/db ──�
 
 | 대상 | 위치 | 형식 | 쓰기 주체 |
 | --- | --- | --- | --- |
-| 그룹·워크트리·터미널 매핑 | `<dataDir>/groups.json` | JSON(tmp+rename) | 앱 |
+| 프로젝트·그룹 기록 | `<dataDir>/projects.json`, `<dataDir>/groups.json` | JSON(tmp+rename) | 앱 |
 | 앱 설정 | `<dataDir>/app-settings.json` | JSON | 앱 |
-| 하네스 상태 | `<dataDir>/groups/<groupId>/state.jsonl` | append-only JSONL, `seq` 증가, 같은 `id` 는 마지막 승 | 하네스 CLI(에이전트) |
-| 검색 인덱스 | `<dataDir>/index.sqlite` | FTS5(파생물) | 앱(재생성 가능) |
+| 폴더 배치 표식 | `<dataDir>/layout-v2` | 빈 파일(시작 시 v2 초기화 1회 표식) | 앱 |
+| 프로젝트 하네스 상태 | `<프로젝트 폴더>/root/.graph-pi/state.jsonl` | append-only JSONL, `seq` 증가, 같은 `id` 는 마지막 승 | 하네스 CLI(에이전트) |
+| 그룹 하네스 상태 | `<그룹 폴더>/.graph-pi/state.jsonl` | append-only JSONL, `seq` 증가, 같은 `id` 는 마지막 승 | 하네스 CLI(에이전트) |
+| 위키 | `<프로젝트 폴더>/root/wiki/` | 마크다운·JSON·JSONL | 지식 관리자(CLI) |
+| 세션 시작 파일·산출물 | `<폴더>/.graph-pi/launch/<세션 id>/`, `<그룹 폴더>/.graph-pi/artifacts/<항목 id>/` | 마크다운·파일 | 앱·에이전트 |
+
+프로젝트 폴더 기본값은 `<dataDir>/projects/<이름>` 이고 새 프로젝트 팝업에서 새·빈 폴더로 바꿀 수 있다. `<프로젝트 폴더>/root/` 는 봇의 작업 폴더(위키·복제 저장소·프로젝트 상태·시작 파일), `<프로젝트 폴더>/group_<폴더 이름>/` 은 그룹 허브의 작업 폴더(워크트리·그룹 상태·산출물·시작 파일)다([[20-decisions/ADR-0018-project-folder-layout-v2]]).
 
 `dataDir` 기본값은 `~/.graph-pi/data`, `GRAPH_PI_DATA_DIR` 로 덮어쓴다. E2E 는 임시 디렉터리를 준다.
 
 ## 렌더러 구조
 
-목업의 DOM 골격을 유지한다: 타이틀바 → 사이드바 → 메인(뷰) + 인스펙터. 뷰는 4개(`board`/`chat`/`orchestration`/`history`)이고 `.view` 섹션 id 는 `view-board`, `view-chat`, `view-orch`, `view-history` 로 고정한다(E2E 가 이 id 로 확인한다).
+목업의 DOM 골격을 유지한다: 타이틀바 → 사이드바 → 메인(뷰) + 인스펙터. 뷰는 2개(`board`/`chat`, 2026-12-15 `orchestration`·`history` 제거)이고 `.view` 섹션 id 는 `view-board`, `view-chat` 로 고정한다(E2E 가 이 id 로 확인한다).
 
 | 파일 | 책임 |
 | --- | --- |
@@ -78,4 +84,4 @@ index.sqlite(FTS5) ──(세션/메시지 인덱스)──> src/main/db ──�
 - [[20-decisions/ADR-0003-electron-and-sqlite-index]]
 - [[30-specs/SPEC-mvp-acceptance]]
 - [[10-architecture/projects-and-bots]]
-- [build-and-verify](../40-guides/build-and-verify.md)
+- [[40-guides/build-and-verify]]

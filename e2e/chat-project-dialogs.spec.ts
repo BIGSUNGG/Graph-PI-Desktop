@@ -5,13 +5,14 @@
  * 사용자의 Orca 를 건드리지 않는다. 첫 테스트는 검증 오류와, Orca 등록이 실패했을 때 폴더를 되돌리고 프로젝트를 만들지 않는 경로를
  * 본다(CLI 가 없는 파일이다). 만들기의 성공 경로(폴더 저장소 등록 → 봇 시작)는 가짜 Orca CLI(e2e/fake-orca.cjs)로 돌린다.
  */
-import { readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { expect, test } from '@playwright/test'
 import {
   exists,
   launchProjectApp,
   makeProjectFixture,
-  readFakeOrcaCalls,
   readProjects,
   withProjectApp,
   type SeedOptions,
@@ -28,131 +29,185 @@ const SEED: SeedOptions = {
   lastProjectId: 'p1',
 }
 
-test('새 프로젝트: 검증 오류를 보이고, Orca 등록이 실패하면 폴더도 프로젝트도 남기지 않는다', async () => {
-  await withProjectApp(SEED, async (page, fx) => {
+test('새 프로젝트: 기본 경로·검증 오류·한글 경고를 보이고, Orca 등록이 실패하면 폴더도 프로젝트도 남기지 않는다', async () => {
+  const fx = makeProjectFixture(SEED)
+  const occupied = join(fx.base, 'occupied')
+  mkdirSync(occupied)
+  writeFileSync(join(occupied, 'notes.txt'), 'x')
+  const { app, page } = await launchProjectApp(fx, {
+    env: { GRAPH_PI_E2E_PICK_FOLDERS: JSON.stringify([fx.repoA]) },
+  })
+  try {
     // 사이드바 `+` 의 이름이 `새 프로젝트` 다(결정 9). 누르면 `새 프로젝트` 대화상자가 열리고 첫 입력에 포커스가 간다.
     await page.getByRole('button', { name: '새 프로젝트', exact: true }).click()
     await expect(page.locator('#dialog .dialog > h2')).toHaveText('새 프로젝트')
     await expect(page.locator('#dlg-pname')).toBeFocused()
 
+    // 기본 경로: 데이터 폴더 아래 projects/<이름>. 이름을 바꾸면 따라 바뀐다.
+    await expect(page.locator('#dlg-pfolder')).toHaveValue(fx.workspaces)
+    await page.locator('#dlg-pname').fill('Fresh App')
+    await expect(page.locator('#dlg-pfolder')).toHaveValue(join(fx.workspaces, 'Fresh App'))
+
+    // 한글 이름은 경로 경고를 띄우지만 만들기를 막지 않는다.
+    await page.locator('#dlg-pname').fill('한글 앱')
+    await expect(page.locator(dialog)).toContainText('쓰기 적절하지 않은 문자가 있습니다')
+    await page.locator('#dlg-pname').fill('Fresh App')
+    await expect(page.locator(dialog)).not.toContainText('쓰기 적절하지 않은 문자가 있습니다')
+
     // 이름·저장소가 비면 만들 수 없다.
     await page.locator('#dlg-ok').click()
-    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '프로젝트 이름을 입력하세요.' })).toBeVisible()
     await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '저장소를 하나 이상 추가하세요.' })).toBeVisible()
+    await page.locator('#dlg-pname').fill('')
+    await page.locator('#dlg-ok').click()
+    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '프로젝트 이름을 입력하세요.' })).toBeVisible()
+    await page.locator('#dlg-pname').fill('Fresh App')
 
-    // 저장소는 하나씩 추가한다: 빈 경로 · git 이 아닌 폴더 · 이미 추가한 저장소.
-    await page.locator('#dlg-prepo-add').click()
-    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '저장소 경로를 입력하세요.' })).toBeVisible()
-    await page.locator('#dlg-prepo').fill('repos/repo-a') // 결정 46: 상대 경로는 받지 않는다.
-    await page.locator('#dlg-prepo-add').click()
-    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '저장소 경로는 절대 경로로 입력하세요.' })).toBeVisible()
-    await page.locator('#dlg-prepo').fill(fx.plain)
-    await page.locator('#dlg-prepo-add').click()
-    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: 'git 저장소가 아닙니다.' })).toBeVisible()
-    await page.locator('#dlg-prepo').fill(fx.repoA)
-    await page.locator('#dlg-prepo').press('Enter') // Enter 도 추가다.
-    await expect(page.locator('.del-item[data-repo]')).toHaveCount(1)
-    await page.locator('#dlg-prepo').fill(fx.repoA)
-    await page.locator('#dlg-prepo-add').click()
-    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '이미 추가한 저장소입니다.' })).toBeVisible()
+    // 비어 있지 않은 기존 폴더는 오류다.
+    await page.locator('#dlg-pfolder').fill(occupied)
+    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '이미 파일이 있는 폴더입니다. 빈 폴더나 새 경로를 고르세요.' })).toBeVisible()
+    await expect(page.locator('#dlg-ok')).toBeDisabled()
+    await page.locator('#dlg-pfolder').fill(join(fx.workspaces, 'Fresh App'))
+    await expect(page.locator('#dlg-ok')).toBeEnabled()
 
-    // 추가한 저장소는 하나씩 뺄 수 있다.
-    await page.getByRole('button', { name: 'repo-a 제거' }).click()
-    await expect(page.locator('.del-item[data-repo]')).toHaveCount(0)
-    await page.locator('#dlg-prepo').fill(fx.repoA)
-    await page.locator('#dlg-prepo-add').click()
-    await expect(page.locator('.del-item[data-repo]')).toHaveCount(1)
+    // 저장소 추가 → 폴더 찾아보기(환경변수 스텁) → 기존 폴더로 표에 들어온다.
+    await page.getByRole('button', { name: '저장소 추가' }).click()
+    await page.getByText('폴더 찾아보기...', { exact: true }).click()
+    await expect(page.locator('tr[data-repo]')).toHaveCount(1)
+    await expect(page.locator('tr[data-repo]')).toContainText('repo-a')
+    await expect(page.locator('tr[data-repo]')).toContainText('기존 폴더')
 
     // 이미 있는 프로젝트 이름은 만들기가 거절한다.
     await page.locator('#dlg-pname').fill('Nimbus')
     await page.locator('#dlg-ok').click()
     await expect(page.locator('#dlg-pform-error')).toHaveText('이미 있는 프로젝트 이름입니다.')
 
-    // 미리보기는 작업 폴더를 이름에서 만든 슬러그로 보인다.
-    await page.locator('#dlg-pname').fill('Fresh App')
-    await expect(page.locator('#dlg-pfolder')).toContainText('fresh-app')
-
     // Orca 를 부를 수 없으면(이 시드에서는 CLI 가 없다) 폴더를 되돌리고 프로젝트를 만들지 않는다.
+    await page.locator('#dlg-pname').fill('Fresh App')
     await page.locator('#dlg-ok').click()
     await expect(page.locator('#dlg-pform-error')).toContainText('프로젝트 폴더를 Orca에 등록하지 못했습니다')
-    await expect(page.locator('#dialog .dialog')).toBeVisible()
-    expect(exists(`${fx.workspaces}/fresh-app`)).toBe(false)
+    await expect(page.locator(dialog)).toBeVisible()
+    expect(exists(join(fx.workspaces, 'Fresh App'))).toBe(false)
     expect(readProjects(fx).map((project) => project.name)).toEqual(['Nimbus', 'Zeta'])
 
     // 취소하면 아무것도 만들지 않고 닫힌다.
     await page.getByRole('button', { name: '취소' }).click()
     await expect(page.locator('#dialog')).toBeHidden()
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
+  }
+})
+
+test('새 프로젝트: URL에서 복제·새 저장소 만들기로 만든 저장소가 <폴더>/root/repository/<x>/.git 에 남는다', async () => {
+  const fx = makeProjectFixture(SEED)
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  try {
+    await page.getByRole('button', { name: '새 프로젝트', exact: true }).click()
+    await page.locator('#dlg-pname').fill('Fresh App')
+    const parent = join(fx.workspaces, 'Fresh App', 'root', 'repository')
+
+    // URL에서 복제: 기본 상위 폴더는 <프로젝트 경로>/root/repository, 폴더 이름은 URL 끝에서 채운다.
+    await page.getByRole('button', { name: '저장소 추가' }).click()
+    await page.getByText('URL에서 복제...', { exact: true }).click()
+    const cloneDlg = page.getByRole('dialog', { name: 'URL에서 복제' })
+    await expect(cloneDlg).toBeVisible()
+    await expect(cloneDlg.locator('#dlg-repo-parent')).toHaveValue(parent)
+    // URL 이 비면 [추가] 가 꺼진다.
+    await expect(cloneDlg.locator('#dlg-clone-add')).toBeDisabled()
+    await cloneDlg.locator('#dlg-clone-url').fill(pathToFileURL(fx.repoA).href)
+    await expect(cloneDlg.locator('#dlg-clone-leaf')).toHaveValue('repo-a')
+    await cloneDlg.locator('#dlg-clone-add').click()
+    await expect(cloneDlg).toBeHidden()
+    await expect(page.locator('tr[data-repo]')).toContainText('복제 예정')
+
+    // 새 저장소 만들기: 상위 폴더 아래에 이름으로 폴더를 만든다.
+    await page.getByRole('button', { name: '저장소 추가' }).click()
+    await page.getByText('새 프로젝트 만들기...', { exact: true }).click()
+    const newDlg = page.getByRole('dialog', { name: '새 프로젝트 만들기' })
+    await expect(newDlg).toBeVisible()
+    await expect(newDlg.locator('#dlg-repo-parent')).toHaveValue(parent)
+    await expect(newDlg.locator('#dlg-newrepo-add')).toBeDisabled()
+    await newDlg.locator('#dlg-newrepo-name').fill('ui')
+    await newDlg.locator('#dlg-newrepo-add').click()
+    await expect(newDlg).toBeHidden()
+    await expect(page.locator('tr[data-repo]')).toHaveCount(2)
+    await expect(page.locator('tr[data-repo]').nth(1)).toContainText('만들기 예정')
+
+    // 만들면 표 순서대로 실행되고 두 저장소가 디스크에 남는다.
+    await page.locator('#dlg-ok').click()
+    await expect(page.locator('#dialog')).toBeHidden()
+    expect(exists(join(parent, 'repo-a', '.git'))).toBe(true)
+    expect(exists(join(parent, 'ui', '.git'))).toBe(true)
+
+    // 프로젝트 기록: 작업 폴더·저장소 경로·봇 시작.
+    const created = readProjects(fx).find((project) => project.name === 'Fresh App')
+    expect(created).toBeDefined()
+    const norm = (value: string): string => value.replaceAll('\\', '/')
+    expect(created?.repos.map((repo) => norm(repo.path))).toEqual([norm(join(parent, 'repo-a')), norm(join(parent, 'ui'))])
+    expect(created?.folderRepoId).toMatch(/^fake-repo-/)
+    expect(created?.botSessionId).toMatch(/^[0-9a-f-]{36}$/)
+    await expect(page.locator('.proj-head[aria-pressed="true"]')).toContainText('Fresh App')
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
+  }
+})
+
+test('새 프로젝트: 복제가 실패하면 오류를 보이고 이번에 만든 폴더를 되돌린다', async () => {
+  const fx = makeProjectFixture(SEED)
+  const missingUrl = pathToFileURL(join(fx.base, 'no-such-repo.git')).href
+  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  try {
+    await page.getByRole('button', { name: '새 프로젝트', exact: true }).click()
+    await page.locator('#dlg-pname').fill('Fresh App')
+    await page.getByRole('button', { name: '저장소 추가' }).click()
+    await page.getByText('URL에서 복제...', { exact: true }).click()
+    const cloneDlg = page.getByRole('dialog', { name: 'URL에서 복제' })
+    await cloneDlg.locator('#dlg-clone-url').fill(missingUrl)
+    await cloneDlg.locator('#dlg-clone-add').click()
+    await expect(cloneDlg).toBeHidden()
+    await page.locator('#dlg-ok').click()
+
+    // 오류가 보이고 대화상자는 닫히지 않는다. 실패한 항목은 다시 예정 상태로 돌아간다.
+    await expect(page.locator('#dlg-pform-error')).toContainText('복제하지 못했습니다')
+    await expect(page.locator(dialog)).toBeVisible()
+    await expect(page.locator('tr[data-repo]')).toContainText('실패')
+    // 프로젝트 폴더와 받던 저장소 폴더가 모두 없다.
+    expect(exists(join(fx.workspaces, 'Fresh App'))).toBe(false)
+    expect(readProjects(fx).map((project) => project.name)).toEqual(['Nimbus', 'Zeta'])
+
+    await page.getByRole('button', { name: '취소' }).click()
+    await expect(page.locator('#dialog')).toBeHidden()
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
+  }
+})
+
+test('프로젝트 편집: 경로는 읽기 전용이고, 저장소를 더하고 이름을 바꿔 저장한다', async () => {
+  const fx = makeProjectFixture(SEED)
+  const { app, page } = await launchProjectApp(fx, {
+    env: { GRAPH_PI_E2E_PICK_FOLDERS: JSON.stringify([fx.repoB]) },
   })
-})
-
-test('새 프로젝트: 만들기에 성공하면 폴더·Orca 등록·프로젝트 기록·봇 시작이 모두 남고 사이드바에 보인다', async () => {
-  await withProjectApp(
-    SEED,
-    async (page, fx) => {
-      await page.getByRole('button', { name: '새 프로젝트', exact: true }).click()
-      await page.locator('#dlg-pname').fill('Fresh App')
-      await page.locator('#dlg-prepo').fill(fx.repoA)
-      await page.locator('#dlg-prepo-add').click()
-      await expect(page.locator('.del-item[data-repo]')).toHaveCount(1)
-      await page.locator('#dlg-ok').click()
-      await expect(page.locator('#dialog')).toBeHidden()
-
-      // 사이드바에 새 프로젝트가 보이고 선택된다(Bots 방이 그 프로젝트를 가리킨다).
-      await expect(page.locator('.proj-head[aria-pressed="true"]')).toContainText('Fresh App')
-      await expect(page.locator('#room-who')).toHaveText('Fresh App')
-
-      // 프로젝트 기록: 작업 폴더(이름에서 만든 슬러그)·저장소·폴더 저장소 id·봇 세션과 터미널.
-      const created = readProjects(fx).find((project) => project.name === 'Fresh App')
-      expect(created).toBeDefined()
-      const norm = (value: string): string => value.replaceAll('\\', '/')
-      const folder = norm(`${fx.workspaces}/fresh-app`)
-      expect(created?.slug).toBe('fresh-app')
-      expect(norm(created?.folder ?? '')).toBe(folder)
-      expect(created?.repos.map((repo) => norm(repo.path))).toEqual([norm(fx.repoA)])
-      expect(created?.folderRepoId).toMatch(/^fake-repo-/)
-      expect(created?.botSessionId).toMatch(/^[0-9a-f-]{36}$/)
-      expect(created?.botTerminalId).toMatch(/^fake-term-/)
-      expect(exists(folder)).toBe(true)
-
-      // 봇 시작 지시문은 앱이 `launch/<세션 id>/` 에 쓴다. 시스템 프롬프트에 프로젝트 이름이 들어간다.
-      const system = readFileSync(`${fx.data}/launch/${created?.botSessionId}/system.md`, 'utf8')
-      expect(system).toContain('Fresh App')
-      expect(exists(`${fx.data}/launch/${created?.botSessionId}/first.md`)).toBe(true)
-
-      // 가짜 Orca 가 받은 호출: 작업 폴더를 폴더 저장소로 등록하고, 그 폴더에서 봇 터미널을 만든다(둘 다 하나 이상).
-      const calls = readFakeOrcaCalls(fx)
-      const added = calls.filter((args) => args[0] === 'repo' && args[1] === 'add')
-      expect(added.map((args) => norm(args[args.indexOf('--path') + 1] ?? ''))).toContain(folder)
-      expect(added.every((args) => args.includes('--kind') && args[args.indexOf('--kind') + 1] === 'folder')).toBe(true)
-      // 터미널 생성은 봇 하나가 아니다: 시드한 프로젝트 그룹의 꺼진 허브도 펌프가 다시 띄운다(결정 43). 새 프로젝트 폴더(`--worktree path:<folder>`)에서 만든 것만 봇으로 본다.
-      const bot = calls.find((args) => args[0] === 'terminal' && args[1] === 'create' && norm(args[args.indexOf('--worktree') + 1] ?? '') === `path:${folder}`)
-      expect(bot).toBeDefined()
-      const command = bot?.[(bot?.indexOf('--command') ?? -2) + 1] ?? ''
-      expect(command).toContain("'--exclude-tools' 'read,edit,write' '--no-extensions' '--no-mcp'") // 봇은 파일을 건드리지 못한다(결정 14).
-      expect(command).toContain(`'--session-id' '${created?.botSessionId}'`)
-    },
-    { fakeOrca: true },
-  )
-})
-
-test('프로젝트 편집: 이름을 바꾸고 저장소를 더하며, 워크트리가 쓰는 저장소는 뺄 수 없다', async () => {
-  await withProjectApp(SEED, async (page, fx) => {
+  try {
     await page.getByRole('button', { name: 'Nimbus 편집' }).click()
     await expect(page.locator('#dialog .dialog > h2')).toHaveText('프로젝트 편집')
     await expect(page.locator('#dlg-pname')).toHaveValue('Nimbus')
+    // 편집에서는 경로를 바꿀 수 없고 폴더 선택 버튼도 없다.
+    await expect(page.locator('#dlg-pfolder')).toHaveValue(join(fx.workspaces, 'nimbus'))
+    await expect(page.locator('#dlg-pfolder')).toHaveAttribute('readonly', '')
+    await expect(page.locator('#dlg-pfolder-pick')).toHaveCount(0)
 
-    // 워크트리가 쓰는 저장소는 `제거` 가 꺼지고 이유가 보인다(결정 11).
-    const used = page.locator('.del-item[data-repo]', { hasText: 'repo-a' })
+    // 워크트리가 쓰는 저장소는 `삭제` 가 꺼지고 이유가 보인다(결정 11).
+    const used = page.locator('tr[data-repo]', { hasText: 'repo-a' })
     await expect(used).toContainText('워크트리 1개가 사용 중이라 제거할 수 없습니다')
-    await expect(page.getByRole('button', { name: 'repo-a 제거' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'repo-a 삭제' })).toBeDisabled()
 
-    // 저장소를 더한다(git 이 아니면 거절).
-    await page.locator('#dlg-prepo').fill(fx.plain)
-    await page.locator('#dlg-prepo-add').click()
-    await expect(page.locator(dialog).getByRole('alert').filter({ hasText: 'git 저장소가 아닙니다.' })).toBeVisible()
-    await page.locator('#dlg-prepo').fill(fx.repoB)
-    await page.locator('#dlg-prepo-add').click()
-    await expect(page.locator('.del-item[data-repo]')).toHaveCount(2)
+    // 저장소를 더한다(폴더 찾아보기).
+    await page.getByRole('button', { name: '저장소 추가' }).click()
+    await page.getByText('폴더 찾아보기...', { exact: true }).click()
+    await expect(page.locator('tr[data-repo]')).toHaveCount(2)
+    await expect(page.locator('tr[data-repo]', { hasText: 'repo-b' })).toContainText('기존 폴더')
 
     // 이름 바꾸기: 겹치면 거절, 아니면 저장. 작업 폴더·슬러그는 그대로다.
     await page.locator('#dlg-pname').fill('Zeta')
@@ -166,13 +221,16 @@ test('프로젝트 편집: 이름을 바꾸고 저장소를 더하며, 워크트
     const saved = readProjects(fx).find((project) => project.id === 'p1')
     expect(saved?.slug).toBe('nimbus')
     expect(saved?.repos).toHaveLength(2)
-  })
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
+  }
 })
 
 test('프로젝트 편집: 마지막 저장소는 뺄 수 없다', async () => {
   await withProjectApp(SEED, async (page, fx) => {
     await page.getByRole('button', { name: 'Zeta 편집' }).click()
-    await page.getByRole('button', { name: 'repo-b 제거' }).click()
+    await page.getByRole('button', { name: 'repo-b 삭제' }).click()
     await page.locator('#dlg-ok').click()
     await expect(page.locator(dialog).getByRole('alert').filter({ hasText: '저장소를 하나 이상 남기세요.' })).toBeVisible()
     await page.getByRole('button', { name: '취소' }).click()
@@ -224,27 +282,17 @@ test('프로젝트 삭제: 이름을 그대로 쳐야 삭제되고, 취소하면
   })
 })
 
-test('프로젝트 삭제: 앱이 만들지 않은 항목은 남기고 성공으로 끝나며 남긴 경로를 알린다(결정 33)', async () => {
+test('프로젝트 삭제: 프로젝트 폴더를 통째로 지우고 바깥 저장소는 남긴다', async () => {
   await withProjectApp(DELETE_SEED, async (page, fx) => {
     await page.getByRole('button', { name: 'Keep 편집' }).click()
     await page.locator('#dlg-pedit-delete').click()
-    await expect(page.locator('#dlg-pdel-kept')).toContainText('남겨 둘 항목')
-    await expect(page.locator(dialog)).toContainText('notes.txt')
+    await expect(page.locator(dialog)).not.toContainText('notes.txt')
     await page.locator('#dlg-pdel-name').fill('Keep')
     await page.locator('#dlg-ok').click()
-
-    const result = page.locator('#dlg-pdel-result')
-    await expect(result).toHaveAttribute('role', 'status')
-    await expect(result).toContainText('Keep 프로젝트를 삭제했습니다. 앱이 만들지 않은 항목은 지우지 않고 남겼습니다')
-    await expect(result).toContainText('notes.txt')
-    await expect(page.locator('#dialog .dialog > h2')).toHaveText('프로젝트 삭제 완료')
-    await expect(page.locator('#dlg-ok')).toHaveCount(0)
-    await expect(page.locator(dialog).getByRole('button', { name: '닫기', exact: true })).toBeFocused()
-    expect(exists(`${fx.workspaces}/keep/notes.txt`)).toBe(true)
-    await expect.poll(() => readProjects(fx).map((project) => project.id)).not.toContain('p-keep')
-
-    await page.locator(dialog).getByRole('button', { name: '닫기', exact: true }).click()
     await expect(page.locator('#dialog')).toBeHidden()
+    expect(exists(`${fx.workspaces}/keep`)).toBe(false)
+    expect(exists(fx.repoB)).toBe(true)
+    await expect.poll(() => readProjects(fx).map((project) => project.id)).not.toContain('p-keep')
     await expect(page.locator('.proj-head[data-proj="p-keep"]')).toHaveCount(0)
   })
 })

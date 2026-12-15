@@ -49,7 +49,6 @@ test('실제 git: 미커밋 변경 워크트리·병합되지 않은 브랜치�
   const env = makeRepo();
   const saved = { ...process.env };
   process.env['GRAPH_PI_DATA_DIR'] = join(env.root, 'data');
-  process.env['GRAPH_PI_WORKSPACES_DIR'] = join(env.root, 'ws');
   process.env['PI_SESSIONS_DIR'] = join(env.root, 'sessions');
   try {
     const groups = createGroupStore(join(env.root, 'groups.json'));
@@ -114,7 +113,7 @@ test('실제 git: 미커밋 변경 워크트리·병합되지 않은 브랜치�
     assert.deepEqual(await deps.removePath(target), { ok: true, result: undefined });
     assert.equal(existsSync(target), false);
   } finally {
-    for (const key of ['GRAPH_PI_DATA_DIR', 'GRAPH_PI_WORKSPACES_DIR', 'PI_SESSIONS_DIR']) {
+    for (const key of ['GRAPH_PI_DATA_DIR', 'PI_SESSIONS_DIR']) {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }
@@ -126,7 +125,6 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
   const env = makeRepo();
   const saved = { ...process.env };
   process.env['GRAPH_PI_DATA_DIR'] = join(env.root, 'data');
-  process.env['GRAPH_PI_WORKSPACES_DIR'] = join(env.root, 'ws');
   process.env['PI_SESSIONS_DIR'] = join(env.root, 'sessions');
   try {
     const groups = createGroupStore(join(env.root, 'groups.json'));
@@ -176,7 +174,7 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
     await deps.removeWorktree('wt-broken', true);
     assert.deepEqual(removed[1], { id: 'wt-broken', force: true });
   } finally {
-    for (const key of ['GRAPH_PI_DATA_DIR', 'GRAPH_PI_WORKSPACES_DIR', 'PI_SESSIONS_DIR']) {
+    for (const key of ['GRAPH_PI_DATA_DIR', 'PI_SESSIONS_DIR']) {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }
@@ -188,7 +186,6 @@ test('실제 git(UX-12 N5·N6): .git 이 없거나 비어 있는 워크트리는
   const env = makeRepo();
   const saved = { ...process.env };
   process.env['GRAPH_PI_DATA_DIR'] = join(env.root, 'data');
-  process.env['GRAPH_PI_WORKSPACES_DIR'] = join(env.root, 'ws');
   process.env['PI_SESSIONS_DIR'] = join(env.root, 'sessions');
   try {
     const groups = createGroupStore(join(env.root, 'groups.json'));
@@ -246,7 +243,7 @@ test('실제 git(UX-12 N5·N6): .git 이 없거나 비어 있는 워크트리는
       { id: 'wt-emptygit', force: false },
     ]);
   } finally {
-    for (const key of ['GRAPH_PI_DATA_DIR', 'GRAPH_PI_WORKSPACES_DIR', 'PI_SESSIONS_DIR']) {
+    for (const key of ['GRAPH_PI_DATA_DIR', 'PI_SESSIONS_DIR']) {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }

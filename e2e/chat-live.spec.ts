@@ -95,7 +95,7 @@ function seedFixture(turns: number): { file: string; data: string; sessions: str
   const cwd = join(base, 'repo')
   const data = join(base, 'data')
   mkdirSync(cwd, { recursive: true })
-  mkdirSync(join(data, 'groups', 'chat-live'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_chat-live'), { recursive: true })
   mkdirSync(join(sessions, SLUG), { recursive: true })
 
   const startedAt = Date.now() - 600_000
@@ -132,10 +132,9 @@ function seedFixture(turns: number): { file: string; data: string; sessions: str
       reachable: true,
       projects: [{ id: 'p-1', displayName: 'ChatLive', path: cwd, repoIds: ['r-1'] }],
       worktrees: [{ id: 'wt-1', displayName: 'chat-live', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-      orchestration: null,
     }),
   )
-  writeFileSync(join(data, 'groups', 'chat-live', 'state.jsonl'), '')
+  writeFileSync(join(data, 'projects', 'e2e', 'group_chat-live', 'state.jsonl'), '')
   return { file, data, sessions }
 }
 

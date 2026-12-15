@@ -1,8 +1,9 @@
 // 대화상자 11종. 틀은 Astryx Dialog·DialogHeader, 입력은 TextInput·TextArea·Selector 를 쓴다.
 // 열릴 때만 마운트하므로 입력 상태는 열 때마다 새로 시작한다.
 import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -16,10 +17,10 @@ import type { Dialog as DialogState } from './store';
 // Selector 는 빈 문자열을 값으로 받지 않으므로 빈 선택지는 이 표식으로 옮긴다.
 const NONE = '__none__';
 
-function Shell({ title, children, foot, width = 420 }: { title: string; children: ReactNode; foot: ReactNode; width?: number }) {
+function Shell({ title, children, foot, width = 420, className, onClose = closeDialog }: { title: string; children: ReactNode; foot: ReactNode; width?: number; className?: string; onClose?: () => void }) {
   return (
-    <Dialog isOpen onOpenChange={(open) => { if (!open) closeDialog(); }} width={width} purpose="form" padding={0}>
-      <DialogHeader title={title} onOpenChange={() => closeDialog()} />
+    <Dialog isOpen onOpenChange={(open) => { if (!open) onClose(); }} width={width} purpose="form" className={className}>
+      <DialogHeader title={title} onOpenChange={() => onClose()} />
       <div className="dlg-body">{children}</div>
       <div className="dlg-foot">{foot}</div>
     </Dialog>
@@ -36,77 +37,375 @@ const BOT = (id: string, now_: string) => ({
   questions: 0, slots: [] as string[], terminal: 'exited' as const,
 });
 
-function ProjectCreate() {
+const PROJECT_PATH_BASE = 'C:\\Users\\me\\.graph-pi\\data\\projects';
+const defaultProjectPath = (name: string) => (name.trim() ? `${PROJECT_PATH_BASE}\\${name.trim()}` : PROJECT_PATH_BASE);
+const repoDefaultParent = (projectPath: string) => {
+  const b = projectPath.trim().replace(/[\\/]+$/, '');
+  return b ? `${b}\\repository` : '';
+};
+const PATH_WARN = '폴더 경로에 쓰기 적절하지 않은 문자가 있습니다. 경로를 수정하는 것을 권장합니다.';
+// ASCII 영문·숫자·-_.공백만 허용. 경로에 못 쓰는 \ / : * ? " < > | 도 여기서 걸린다.
+const badPathName = (name: string) => /[^A-Za-z0-9_.\- ]/.test(name.trim());
+const isExistingPath = (p: string) => /(^|[\\/])existing$/i.test(p.trim().replace(/[\\/]+$/, ''));
+
+type RepoKind = 'existing' | 'clone' | 'new';
+type RepoStatus = 'existing' | 'planned-clone' | 'planned-new' | 'cloning' | 'creating' | 'done' | 'failed';
+type RepoItem = {
+  id: string;
+  kind: RepoKind;
+  path: string;
+  status: RepoStatus;
+  url?: string;
+  // 상위 폴더를 기본값(<프로젝트 경로>\repository) 그대로 둔 예정 항목. 프로젝트 경로를 바꾸면 경로도 따라 바꾼다.
+  defaultLeaf?: string;
+};
+type RepoSub = null | 'clone' | 'new';
+
+const STATUS_LABEL: Record<RepoStatus, string> = {
+  existing: '기존 폴더', 'planned-clone': '복제 예정', 'planned-new': '만들기 예정',
+  cloning: '복제 중…', creating: '만드는 중…', done: '완료', failed: '실패',
+};
+
+let repoSeq = 0;
+const nextRepoId = () => `r${++repoSeq}`;
+const fakeFolder = () => `C:\\Users\\me\\work\\${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`;
+const RUN_MS = 1000;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const isRunnable = (it: RepoItem) => it.status === 'planned-clone' || it.status === 'planned-new' || it.status === 'failed';
+
+const repoNames = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+const joinPath = (parent: string, leaf: string) => `${parent.trim().replace(/[\\/]+$/, '')}\\${leaf.trim()}`;
+// Git URL 끝(…/repo.git, …:org/repo)에서 폴더 이름을 뽑는다.
+const nameFromUrl = (url: string) => url.trim().replace(/[\\/]+$/, '').replace(/\.git$/, '').split(/[\\/:]/).pop() ?? '';
+// 폴더 선택도 목업이라 창 없이 가짜 상위 폴더를 채운다.
+const FAKE_PARENT = 'C:\\Users\\me\\work';
+
+// [프로젝트 만들기]·[저장] 때 예정 항목을 차례로 '중…' → '완료' 로 흉내 낸다.
+// Git URL 에 fail 이 있으면 그 항목을 '실패'로 하고, 이번에 '완료'가 된 항목은 되돌린다(만든 폴더를 되돌렸다는 흉내).
+async function runPlanned(items: RepoItem[], setItems: Dispatch<SetStateAction<RepoItem[]>>, setFail: (msg: string) => void) {
+  for (const it of items.filter(isRunnable)) {
+    setItems((rs) => rs.map((r) => (r.id === it.id ? { ...r, status: it.kind === 'clone' ? 'cloning' : 'creating' } : r)));
+    await sleep(RUN_MS);
+    if (it.kind === 'clone' && (it.url ?? '').includes('fail')) {
+      setItems((rs) => rs.map((r) => (
+        r.id === it.id ? { ...r, status: 'failed' }
+          : r.status === 'done' ? { ...r, status: r.kind === 'clone' ? 'planned-clone' : 'planned-new' } : r
+      )));
+      setFail(`복제하지 못했습니다: ${it.url ?? ''}. 만든 폴더는 모두 되돌렸습니다.`);
+      return false;
+    }
+    setItems((rs) => rs.map((r) => (r.id === it.id ? { ...r, status: 'done' } : r)));
+  }
+  return true;
+}
+
+// 저장소 추가의 단일 진입점. 새 프로젝트·프로젝트 편집이 같은 메뉴와 표를 쓴다.
+function RepoMenu({ onPick }: { onPick: (id: 'browse' | 'clone' | 'new') => void }) {
+  return (
+    <DropdownMenu
+      button={{ label: '저장소 추가', variant: 'secondary', size: 'sm' }}
+      hasChevron
+      menuWidth={200}
+      items={[
+        { id: 'browse', label: '폴더 찾아보기...', onClick: () => onPick('browse') },
+        { id: 'clone', label: 'URL에서 복제...', onClick: () => onPick('clone') },
+        { id: 'new', label: '새 프로젝트 만들기...', onClick: () => onPick('new') },
+      ]}
+    />
+  );
+}
+
+function ParentFolderField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="pd-path">
+      <TextInput label="상위 폴더" value={value} onChange={onChange} placeholder="예: C:\\Users\\me\\work" />
+      <Btn label="폴더 선택" onClick={() => onChange(FAKE_PARENT)} />
+    </div>
+  );
+}
+
+// Orca 의 Clone from URL 과 같은 구성: Git URL, 상위 폴더, 폴더 이름.
+function CloneDialog({ projectPath, onCancel, onAdd }: {
+  projectPath: string;
+  onCancel: () => void;
+  onAdd: (url: string, parent: string, leaf: string, parentDefault: boolean) => void;
+}) {
+  const [url, setUrl] = useState('');
+  const [parent, setParent] = useState(() => repoDefaultParent(projectPath));
+  const [parentTouched, setParentTouched] = useState(false);
+  const [typed, setTyped] = useState<string | null>(null);
+  const folder = typed ?? nameFromUrl(url);
+  const valid = !!url.trim() && !!parent.trim() && !!folder.trim();
+  const add = () => onAdd(url.trim(), parent, folder, !parentTouched);
+  return (
+    <Shell
+      title="URL에서 복제" width={480} className="dlg-sized" onClose={onCancel}
+      foot={<><Btn label="취소" onClick={onCancel} /><Btn label="추가" variant="primary" disabled={!valid} onClick={add} /></>}
+    >
+      <TextInput label="Git URL" isRequired value={url} onChange={setUrl} placeholder="https://github.com/org/repo.git" hasAutoFocus />
+      <ParentFolderField value={parent} onChange={(v) => { setParent(v); setParentTouched(true); }} />
+      <TextInput label="폴더 이름" isRequired value={folder} onChange={setTyped} placeholder="URL 끝에서 자동으로 채워집니다" />
+    </Shell>
+  );
+}
+
+// Orca 의 Create new project 와 같은 구성: 이름, 상위 폴더.
+function NewRepoDialog({ projectPath, onCancel, onAdd }: {
+  projectPath: string;
+  onCancel: () => void;
+  onAdd: (parent: string, leaf: string, parentDefault: boolean) => void;
+}) {
+  const [nm, setNm] = useState('');
+  const [parent, setParent] = useState(() => repoDefaultParent(projectPath));
+  const [parentTouched, setParentTouched] = useState(false);
+  const valid = !!nm.trim() && !!parent.trim();
+  const add = () => onAdd(parent, nm, !parentTouched);
+  return (
+    <Shell
+      title="새 프로젝트 만들기" width={480} className="dlg-sized" onClose={onCancel}
+      foot={<><Btn label="취소" onClick={onCancel} /><Btn label="추가" variant="primary" disabled={!valid} onClick={add} /></>}
+    >
+      <TextInput label="이름" isRequired value={nm} onChange={setNm} placeholder="예: nimbus-web" hasAutoFocus />
+      <ParentFolderField value={parent} onChange={(v) => { setParent(v); setParentTouched(true); }} />
+    </Shell>
+  );
+}
+
+function RepoTable({ items, emptyText, disabled, lock, onRemove }: {
+  items: RepoItem[];
+  emptyText: string;
+  disabled: boolean;
+  lock?: (it: RepoItem) => string;
+  onRemove: (id: string) => void;
+}) {
+  return (
+    <div className="pd-panel">
+      <table className="pd-table">
+        <thead>
+          <tr><th>이름</th><th>경로</th><th>상태</th><th aria-label="동작" /></tr>
+        </thead>
+        <tbody>
+          {items.length ? items.map((it) => {
+            const locked = lock?.(it) ?? '';
+            return (
+              <tr key={it.id}>
+                <td><b>{repoNames(it.path)}</b></td>
+                <td className="mono dim">{it.path}</td>
+                <td>{locked ? <span className="dim">{locked}</span> : STATUS_LABEL[it.status]}</td>
+                <td className="pd-td-act"><Btn label="삭제" size="sm" disabled={disabled || !!locked} onClick={() => onRemove(it.id)} /></td>
+              </tr>
+            );
+          }) : (
+            <tr>
+              <td colSpan={4} className="pd-empty-cell">{emptyText}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function useProjectCreate() {
   const [name, setName] = useState('');
-  const [repo, setRepo] = useState('');
-  const [repos, setRepos] = useState<string[]>([]);
+  const [path, setPath] = useState(() => defaultProjectPath(''));
+  const [pathTouched, setPathTouched] = useState(false);
+  const [items, setItems] = useState<RepoItem[]>([]);
+  const [sub, setSub] = useState<RepoSub>(null);
   const [err, setErr] = useState('');
-  const add = () => { const v = repo.trim(); if (v) { setRepos([...repos, v]); setRepo(''); } };
-  const ok = () => {
+  const [fail, setFail] = useState('');
+  const [running, setRunning] = useState(false);
+
+  const applyPath = (next: string) => {
+    setPath(next);
+    setItems((rs) => rs.map((r) => (r.defaultLeaf ? { ...r, path: joinPath(repoDefaultParent(next), r.defaultLeaf) } : r)));
+  };
+  const changeName = (v: string) => {
+    setName(v);
+    if (!pathTouched) applyPath(defaultProjectPath(v));
+  };
+  const changePath = (v: string) => { setPathTouched(true); applyPath(v); };
+  const pickPath = () => {
+    if (running) return;
+    setPathTouched(true);
+    applyPath(`${PROJECT_PATH_BASE}\\${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`);
+  };
+  const browse = () => {
+    if (running) return;
+    setItems((rs) => [...rs, { id: nextRepoId(), kind: 'existing', path: fakeFolder(), status: 'existing' }]);
+    setErr(''); setFail('');
+  };
+  const remove = (id: string) => { if (!running) setItems((rs) => rs.filter((r) => r.id !== id)); };
+  const addPlanned = (kind: 'clone' | 'new', url: string, parent: string, leaf: string, parentDefault: boolean) => {
+    setItems((rs) => [...rs, {
+      id: nextRepoId(), kind, path: joinPath(parent, leaf),
+      status: kind === 'clone' ? 'planned-clone' : 'planned-new', url: url || undefined,
+      defaultLeaf: parentDefault ? leaf : undefined,
+    }]);
+    setErr(''); setFail('');
+  };
+  const pick = (id: 'browse' | 'clone' | 'new') => {
+    if (running) return;
+    if (id === 'browse') browse(); else setSub(id);
+  };
+  const pathError = isExistingPath(path) ? '이미 파일이 있는 폴더입니다. 빈 폴더나 새 경로를 고르세요.' : '';
+  const nameWarn = badPathName(name) ? PATH_WARN : '';
+  const ok = async () => {
+    if (running) return;
     if (!name.trim()) return setErr('프로젝트 이름을 입력하세요.');
-    if (!repos.length) return setErr('저장소를 하나 이상 추가하세요.');
+    if (!items.length) return setErr('저장소를 하나 이상 추가하세요.');
+    if (pathError) return;
+    setErr(''); setFail(''); setRunning(true);
+    const done = await runPlanned(items, setItems, setFail);
+    setRunning(false);
+    if (!done) return;
     const id = 'p-' + Date.now().toString(36);
-    M.projects.push({ id, name: name.trim(), folder: '', repos: repos.slice(), bot: 's-bot-' + id, selected: false });
+    M.projects.push({ id, name: name.trim(), folder: path.trim(), repos: items.map((r) => r.path), bot: 's-bot-' + id, selected: false });
     M.sessions.push(BOT(id, now()) as never);
     ui.projectId = id;
     ui.chat = { kind: 'room', id };
     closeDialog();
   };
+  return { name, changeName, path, changePath, pickPath, pathError, nameWarn, items, running, sub, setSub, pick, remove, addPlanned, err, fail, ok };
+}
+
+function ProjectCreate() {
+  const s = useProjectCreate();
   return (
-    <Shell title="새 프로젝트" foot={<><Cancel /><Btn label="프로젝트 만들기" variant="primary" onClick={ok} /></>}>
-      <TextInput label="프로젝트 이름" value={name} onChange={setName} placeholder="예: Nimbus" />
-      <div className="inline">
-        <TextInput label="저장소 경로" value={repo} onChange={setRepo} placeholder="예: C:\Users\me\work\web" />
-        <Btn label="저장소 추가" size="sm" onClick={add} />
-      </div>
-      <div className="list">
-        {repos.length
-          ? repos.map((r, i) => <div key={r + i}>{r} <Btn label="제거" size="sm" onClick={() => setRepos(repos.filter((_, j) => j !== i))} /></div>)
-          : <div className="dim">저장소를 하나 이상 추가하세요.</div>}
-      </div>
-      <Err msg={err} />
-    </Shell>
+    <>
+      <Shell
+        className="dlg-sized"
+        width={760}
+        title="새 프로젝트"
+        foot={<><Cancel /><Btn label={s.running ? '만드는 중…' : '프로젝트 만들기'} variant="primary" disabled={s.running || !!s.pathError} onClick={s.ok} /></>}
+      >
+        {s.fail && <div className="err-txt" role="alert">{s.fail}</div>}
+        <TextInput label="프로젝트 이름" value={s.name} onChange={s.changeName} placeholder="예: Nimbus" isDisabled={s.running} />
+        <div className="pd-field">
+          <div className="pd-path">
+            <TextInput label="프로젝트 경로" value={s.path} onChange={s.changePath} isDisabled={s.running} />
+            <Btn label="폴더 선택" onClick={s.pickPath} disabled={s.running} />
+          </div>
+          {s.nameWarn && <div className="warn-txt">{s.nameWarn}</div>}
+          {s.pathError && <div className="err-txt" role="alert">{s.pathError}</div>}
+        </div>
+        <div className="pd-b-toolbar">
+          <div className="pd-b-title">
+            <span className="pd-section-title">저장소</span>
+            <span className="pd-count">{`${s.items.length}개`}</span>
+          </div>
+          <RepoMenu onPick={s.pick} />
+        </div>
+        <RepoTable
+          items={s.items}
+          emptyText="추가한 저장소가 없습니다. 오른쪽 위 ‘저장소 추가’를 누르세요."
+          disabled={s.running}
+          onRemove={s.remove}
+        />
+        <Err msg={s.err} />
+      </Shell>
+      {s.sub === 'clone' && (
+        <CloneDialog
+          projectPath={s.path}
+          onCancel={() => s.setSub(null)}
+          onAdd={(url, parent, leaf, parentDefault) => { s.addPlanned('clone', url, parent, leaf, parentDefault); s.setSub(null); }}
+        />
+      )}
+      {s.sub === 'new' && (
+        <NewRepoDialog
+          projectPath={s.path}
+          onCancel={() => s.setSub(null)}
+          onAdd={(parent, leaf, parentDefault) => { s.addPlanned('new', '', parent, leaf, parentDefault); s.setSub(null); }}
+        />
+      )}
+    </>
   );
 }
 
 function ProjectEdit({ id }: { id: string }) {
   const p = projOf(id);
   const [name, setName] = useState(p.name);
-  const [repo, setRepo] = useState('');
-  const [repos, setRepos] = useState<string[]>(p.repos.slice());
+  const [items, setItems] = useState<RepoItem[]>(() => p.repos.map((r) => ({ id: nextRepoId(), kind: 'existing', path: r, status: 'existing' })));
+  const [sub, setSub] = useState<RepoSub>(null);
   const [warn, setWarn] = useState('');
+  const [fail, setFail] = useState('');
+  const [running, setRunning] = useState(false);
   const used = (r: string) => M.worktrees.some((w) => w.repo === r && groupsOf(p.id).some((g) => g.id === w.groupId));
-  const ok = () => {
-    if (!repos.length) return setWarn('저장소를 하나 이상 남기세요.');
+  const browse = () => {
+    if (running) return;
+    setItems((rs) => [...rs, { id: nextRepoId(), kind: 'existing', path: fakeFolder(), status: 'existing' }]);
+    setFail('');
+  };
+  const remove = (itemId: string) => { if (!running) setItems((rs) => rs.filter((r) => r.id !== itemId)); };
+  const addPlanned = (kind: 'clone' | 'new', url: string, parent: string, leaf: string) => {
+    setItems((rs) => [...rs, {
+      id: nextRepoId(), kind, path: joinPath(parent, leaf),
+      status: kind === 'clone' ? 'planned-clone' : 'planned-new', url: url || undefined,
+    }]);
+    setFail('');
+  };
+  const pick = (pid: 'browse' | 'clone' | 'new') => {
+    if (running) return;
+    if (pid === 'browse') browse(); else setSub(pid);
+  };
+  const ok = async () => {
+    if (running) return;
+    if (!items.length) return setWarn('저장소를 하나 이상 남기세요.');
+    setWarn(''); setFail(''); setRunning(true);
+    const done = await runPlanned(items, setItems, setFail);
+    setRunning(false);
+    if (!done) return;
     p.name = name.trim() || p.name;
-    p.repos = repos.slice();
+    p.repos = items.map((r) => r.path);
     closeDialog();
   };
   return (
-    <Shell title="프로젝트 편집" foot={<>
-      <Btn label="프로젝트 삭제" variant="destructive" onClick={() => openDialog({ kind: 'project-delete', id: p.id })} />
-      <span style={{ flex: 1 }} />
-      <Cancel /><Btn label="저장" variant="primary" onClick={ok} />
-    </>}>
-      <TextInput label="프로젝트 이름" value={name} onChange={setName} />
-      <div className="field">저장소
-        <div className="list">
-          {repos.length
-            ? repos.map((r, i) => (
-              <div key={r + i}>{r}{' '}
-                <Btn label="제거" size="sm" disabled={used(r)} onClick={() => setRepos(repos.filter((_, j) => j !== i))} />
-                {used(r) && <span className="dim"> 워크트리가 사용 중</span>}
-              </div>
-            ))
-            : <div className="dim">저장소를 하나 이상 남기세요.</div>}
+    <>
+      <Shell
+        className="dlg-sized"
+        width={760}
+        title="프로젝트 편집"
+        foot={<>
+          <Btn label="프로젝트 삭제" variant="destructive" disabled={running} onClick={() => openDialog({ kind: 'project-delete', id: p.id })} />
+          <span style={{ flex: 1 }} />
+          <Cancel /><Btn label={running ? '저장 중…' : '저장'} variant="primary" disabled={running} onClick={ok} />
+        </>}
+      >
+        {fail && <div className="err-txt" role="alert">{fail}</div>}
+        <TextInput label="프로젝트 이름" value={name} onChange={setName} isDisabled={running} />
+        <TextInput label="프로젝트 경로" value={p.folder} isReadOnly />
+        <div className="pd-b-toolbar">
+          <div className="pd-b-title">
+            <span className="pd-section-title">저장소</span>
+            <span className="pd-count">{`${items.length}개`}</span>
+          </div>
+          <RepoMenu onPick={pick} />
         </div>
-      </div>
-      <div className="inline">
-        <TextInput label="저장소 경로" value={repo} onChange={setRepo} placeholder="저장소 경로" />
-        <Btn label="저장소 추가" size="sm" onClick={() => { const v = repo.trim(); if (v) { setRepos([...repos, v]); setRepo(''); } }} />
-      </div>
-      {warn && <div className="warn-txt" role="alert">{warn}</div>}
-    </Shell>
+        <RepoTable
+          items={items}
+          emptyText="저장소를 하나 이상 남기세요."
+          disabled={running}
+          lock={(it) => (it.kind === 'existing' && used(it.path) ? '워크트리가 사용 중' : '')}
+          onRemove={remove}
+        />
+        <div className="dim" style={{ fontSize: 12 }}>목록에서 빼도 폴더는 지우지 않습니다.</div>
+        {warn && <div className="warn-txt" role="alert">{warn}</div>}
+      </Shell>
+      {sub === 'clone' && (
+        <CloneDialog
+          projectPath={p.folder}
+          onCancel={() => setSub(null)}
+          onAdd={(url, parent, leaf) => { addPlanned('clone', url, parent, leaf); setSub(null); }}
+        />
+      )}
+      {sub === 'new' && (
+        <NewRepoDialog
+          projectPath={p.folder}
+          onCancel={() => setSub(null)}
+          onAdd={(parent, leaf) => { addPlanned('new', '', parent, leaf); setSub(null); }}
+        />
+      )}
+    </>
   );
 }
 

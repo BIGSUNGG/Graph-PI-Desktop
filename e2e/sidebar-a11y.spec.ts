@@ -91,9 +91,10 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
   const data = join(base, 'data')
   const alphaRepo = join(base, 'alpha-wt')
   const alphaRepo2 = join(base, 'alpha-wt-2')
-  const alphaGroupDir = join(data, 'groups', 'alpha')
-  const betaGroupDir = join(data, 'groups', 'beta')
+  const alphaGroupDir = join(data, 'projects', 'e2e', 'group_alpha')
+  const betaGroupDir = join(data, 'projects', 'e2e', 'group_beta')
   for (const dir of [alphaRepo, alphaRepo2, alphaGroupDir, betaGroupDir]) mkdirSync(dir, { recursive: true })
+  for (const dir of [alphaGroupDir, betaGroupDir]) mkdirSync(join(dir, '.graph-pi'), { recursive: true })
 
   // 알파: 워크트리에 붙은 세션 1건(최근 활동 → running) + 허브. 두 번째 워크트리에는 세션이 없다.
   writeSession(sessions, new Date(Date.now() - 5_000).toISOString(), 'alpha-1', alphaRepo, '알파 작업')
@@ -102,7 +103,7 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
   writeSession(sessions, new Date(Date.now() - 600_000).toISOString(), 'beta-hub', betaGroupDir, 'Beta 관리')
 
   // 알파 세션에 미답 질문을 심는다(허브 상태 파일이 유일한 출처).
-  writeFileSync(join(alphaGroupDir, 'state.jsonl'), questionRecord('alpha', 'alpha-1'))
+  writeFileSync(join(alphaGroupDir, '.graph-pi', 'state.jsonl'), questionRecord('alpha', 'alpha-1'))
 
   writeProjectGroups(data, [
     group('alpha', 'Alpha', 'alpha-hub', alphaGroupDir, {
@@ -138,7 +139,6 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
           parentWorktreeId: null,
         },
       ],
-      orchestration: null,
     }),
   )
 
@@ -271,7 +271,7 @@ test('Orca 에 연결되지 않았으면 활성 그룹 머리에 워크트리 �
   const sessions = join(base, 'sessions')
   const data = join(base, 'data')
   const repo = join(base, 'off-wt')
-  const offGroupDir = join(data, 'groups', 'off')
+  const offGroupDir = join(data, 'projects', 'e2e', 'group_off')
   for (const dir of [repo, offGroupDir]) mkdirSync(dir, { recursive: true })
 
   writeSession(sessions, new Date(Date.now() - 600_000).toISOString(), 'off-hub', offGroupDir, 'Off 관리')
@@ -283,7 +283,7 @@ test('Orca 에 연결되지 않았으면 활성 그룹 머리에 워크트리 �
   // e2e/banner.spec.ts:63 과 같은 오프라인 픽스처 — 워크트리 목록을 읽지 못한다.
   writeFileSync(
     join(data, 'orca.json'),
-    JSON.stringify({ reachable: false, projects: [], worktrees: [], orchestration: null }),
+    JSON.stringify({ reachable: false, projects: [], worktrees: [] }),
   )
 
   const app = await electron.launch({

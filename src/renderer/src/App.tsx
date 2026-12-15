@@ -5,7 +5,7 @@
  * - 화면 전환은 목업처럼 좌측 레일 내비로 옮겼다(Sidebar 안 `ViewSwitch`).
  * - 인스펙터는 목업처럼 보드 그리드의 오른쪽 고정 폭 열이다(`.board` 2열).
  *   예전 하단 리사이즈 패널과 `settings.inspectorHeight` 는 더 이상 쓰지 않는다(계약 필드는 유지).
- * 채팅·오케스트레이션·히스토리 본문은 각 view 파일이 맡는다.
+ * 채팅 본문은 view 파일이, 보드는 board 모듈이 맡는다.
  */
 import * as stylex from '@stylexjs/stylex';
 import { Button, Heading, Text } from '@astryxdesign/core';
@@ -26,9 +26,7 @@ import { GraphCanvas } from './board/GraphCanvas.tsx';
 import { InlineChat } from './chat/InlineChat.tsx';
 import { DialogHost, openDialog } from './dialogs/DialogHost.tsx';
 import { ChatView } from './views/ChatView.tsx';
-import { HistoryView } from './views/HistoryView.tsx';
 import { InspectorView } from './views/InspectorView.tsx';
-import { OrchestrationView } from './views/OrchestrationView.tsx';
 import { cx } from './styles/cx.ts';
 import { layout } from './styles/layout.stylex.ts';
 import { boardStyles } from './board/board.stylex.ts';
@@ -109,8 +107,6 @@ const styles = stylex.create({
 const VIEW_META: Record<ViewId, { title: string; sub: string }> = {
   board: { title: '상태 보드', sub: '그룹 안 레포·워크트리와 관리 세션, 머지·루프 관계' },
   chat: { title: '대화', sub: '세션 메시지 열람과 프롬프트 전송' },
-  orchestration: { title: '오케스트레이션', sub: 'run · task · worker 조회 (읽기 전용)' },
-  history: { title: '히스토리', sub: '로컬 세션 본문 검색 · 인덱싱 진행' },
 };
 
 export default function App(): ReactElement {
@@ -197,16 +193,6 @@ function Shell(): ReactElement {
                 {settings.view === 'chat' ? (
                   <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-chat" aria-label="대화">
                     <ChatView />
-                  </section>
-                ) : null}
-                {settings.view === 'orchestration' ? (
-                  <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-orch" aria-label="오케스트레이션">
-                    <OrchestrationView />
-                  </section>
-                ) : null}
-                {settings.view === 'history' ? (
-                  <section className={cx(`view ${viewSx.className ?? ''}`, boardStyles.view)} id="view-history" aria-label="히스토리">
-                    <HistoryView />
                   </section>
                 ) : null}
               </>

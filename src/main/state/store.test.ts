@@ -93,16 +93,16 @@ test('roleModels 가 배열·문자열이어도 던지지 않고 기본값이다
 test('set: roleModels 를 통째로 바꾸고 파일에 저장하며 다른 설정은 그대로다', () => {
   withTempFile((file) => {
     const store = createSettingsStore(file);
-    store.set({ view: 'history' });
+    store.set({ view: 'chat' });
     const roleModels = emptyRoleModels();
     roleModels.implementer = { model: 'opencode-go/deepseek-v4.1-flash', thinking: 'max' };
     const saved = store.set({ roleModels });
-    assert.equal(saved.view, 'history');
+    assert.equal(saved.view, 'chat');
     assert.deepEqual(saved.roleModels.implementer, { model: 'opencode-go/deepseek-v4.1-flash', thinking: 'max' });
 
     const reloaded = createSettingsStore(file).get();
     assert.deepEqual(reloaded.roleModels, saved.roleModels);
-    assert.equal(reloaded.view, 'history');
+    assert.equal(reloaded.view, 'chat');
     const onDisk = JSON.parse(readFileSync(file, 'utf8')) as { roleModels: unknown };
     assert.deepEqual(onDisk.roleModels, saved.roleModels);
   });
@@ -148,7 +148,7 @@ test('set: 파일 쓰기가 실패하면 던지고 메모리 값은 마지막으
   try {
     const file = join(dir, 'settings.json');
     const store = createSettingsStore(file);
-    store.set({ view: 'history' });
+    store.set({ view: 'chat' });
     // 저장 경로를 폴더로 바꿔 rename 을 실패시킨다.
     rmSync(file);
     mkdirSync(file);
@@ -156,7 +156,7 @@ test('set: 파일 쓰기가 실패하면 던지고 메모리 값은 마지막으
     roleModels.bot.model = 'a/b';
     assert.throws(() => store.set({ roleModels }));
     assert.equal(store.get().roleModels.bot.model, null);
-    assert.equal(store.get().view, 'history');
+    assert.equal(store.get().view, 'chat');
     assert.deepEqual(readdirSync(dir), ['settings.json']);
     // 다시 쓸 수 있게 되면 정상 저장된다.
     rmSync(file, { recursive: true });
@@ -180,10 +180,12 @@ test('get/set 이 돌려준 roleModels 를 바꿔도 저장소와 기본값 객�
   });
 });
 
-test('view: 없어진 bots 화면은 대화로 읽고, 모르는 화면은 기본 화면으로, 알려진 화면은 유지된다', () => {
+test('view: 없어진 화면(orchestration·history)은 기본 화면으로, bots 는 대화로, 모르는 화면은 기본 화면으로 읽는다', () => {
   withTempFile((file) => {
-    writeFileSync(file, JSON.stringify({ view: 'orchestration' }), 'utf8');
-    assert.equal(createSettingsStore(file).get().view, 'orchestration');
+    for (const removed of ['orchestration', 'history']) {
+      writeFileSync(file, JSON.stringify({ view: removed }), 'utf8');
+      assert.equal(createSettingsStore(file).get().view, DEFAULT_SETTINGS.view, removed);
+    }
     writeFileSync(file, JSON.stringify({ view: 'bots' }), 'utf8');
     assert.equal(createSettingsStore(file).get().view, 'chat');
     writeFileSync(file, JSON.stringify({ view: 'nowhere' }), 'utf8');

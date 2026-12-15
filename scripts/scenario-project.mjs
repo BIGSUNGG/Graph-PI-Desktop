@@ -373,7 +373,6 @@ export async function runProjectScenario(opts) {
   const repoDir = repoSpecs[0].dir
   for (const dir of [dataRoot, workspaces, sessionsDir, ...repoSpecs.map((spec) => spec.dir)]) mkdirSync(dir, { recursive: true })
   process.env['GRAPH_PI_DATA_DIR'] = dataRoot
-  process.env['GRAPH_PI_WORKSPACES_DIR'] = workspaces
   process.env['PI_SESSIONS_DIR'] = sessionsDir // 앱이 세션 파일을 찾는 폴더
   process.env['PI_CODING_AGENT_SESSION_DIR'] = sessionsDir // pi 가 세션 파일을 쓰는 폴더(앱 변수와 이름이 다르다)
   log(`${label} model=${MODEL}/${THINKING} data=${root}`)
@@ -397,7 +396,7 @@ export async function runProjectScenario(opts) {
   const { runCommands, ownedWorktreeName, hubWorktreeRemover } = await import('../src/main/harness/commands.ts')
   const { executeCreateGroup, executeCreateSession, planCreateGroup } = await import('../src/main/harness/create-commands.ts')
   const { createExecDeps } = await import('../src/main/harness/create-wire.ts')
-  const { readSnapshot, appendAnswer } = await import('../src/main/harness/bridge.ts')
+  const { readGroupSnapshot, appendGroupRecord } = await import('../src/main/harness/bridge.ts')
   const { answeredQuestion } = await import('../src/main/harness/question-records.ts')
   const { launchDirOf, launchRoleSession } = await import('../src/main/pi/launch.ts')
   const { createPiService } = await import('../src/main/pi/index.ts')
@@ -405,7 +404,7 @@ export async function runProjectScenario(opts) {
   const { createGroupStore } = await import('../src/main/state/groups.ts')
   const { createProjectStore } = await import('../src/main/state/projects.ts')
   const { createSettingsStore } = await import('../src/main/state/store.ts')
-  const { appSettingsFile, dataDir, groupStateFile } = await import('../src/main/paths.ts')
+  const { appSettingsFile, dataDir, launchDir, stateFile: stateFilePath } = await import('../src/main/paths.ts')
   const { createProjectService } = await import('../src/main/projects/service.ts')
   const { projectServiceDeps, repoPathOfRepoId } = await import('../src/main/projects/wire.ts')
   const { emptyRoleModels, ROLE_SLOTS } = await import('../src/shared/contract/bots.ts')
@@ -418,6 +417,9 @@ export async function runProjectScenario(opts) {
   const pi = createPiService()
   const groups = createGroupStore()
   const projects = createProjectStore()
+  const groupFolder = (groupId) => groups.get(groupId)?.hubCwd ?? ''
+  const readSnapshot = (groupId) => readGroupSnapshot(groupFolder(groupId) || null, groupId)
+  const appendAnswer = (groupId, record) => appendGroupRecord(groupFolder(groupId) || null, record)
 
   /** 봇·허브·세션 시작은 인자만 기록하는 대역이다. 파일 쓰기와 인자 조립은 실제 `launchRoleSession` 이다. */
   const launches = []
@@ -486,7 +488,7 @@ export async function runProjectScenario(opts) {
     const project = projects.get(created.projectId)
     need(project !== null, '프로젝트 레코드를 찾지 못했습니다')
     await step('Orca 새로고침(orca.refresh)', orca.refresh())
-    const plan = planCreateGroup({ value: groupName, preset, prompt: firstPrompt }, project, groups.list())
+    const plan = planCreateGroup({ value: groupName, folder: 'main', preset, prompt: firstPrompt }, project, groups.list())
     need(plan.ok, `그룹 계획이 거부됐습니다: ${plan.ok ? '' : plan.error}`)
     const outcome = await step('그룹 만들기(executeCreateGroup)', executeCreateGroup(exec, project, plan))
     need(outcome.ok, `그룹을 만들지 못했습니다: ${outcome.ok ? '' : outcome.error}`)
@@ -501,7 +503,7 @@ export async function runProjectScenario(opts) {
     const argsFirst = hubLaunch === undefined ? [] : parseArgs(hubLaunch.command)
     const argsResume = withoutFirstPrompt(argsFirst)
     const readText = (path) => (typeof path === 'string' && existsSync(path) ? readFileSync(path, 'utf8') : '')
-    const launchDir = launchDirOf(dataDir(), group0.hubSessionId)
+    const launchDir = launchDirOf(group0.hubCwd, group0.hubSessionId)
     const hub = {
       sessionId: group0.hubSessionId,
       cwd: group0.hubCwd,
@@ -511,7 +513,7 @@ export async function runProjectScenario(opts) {
       firstPromptText: readText(join(launchDir, 'first.md')),
     }
     need(!hubInTerminal || hub.terminalId !== null, '터미널 허브의 터미널 id 가 그룹 레코드에 없습니다')
-    const stateFile = groupStateFile(groupId)
+    const stateFile = stateFilePath(group0.hubCwd)
     const hints = repoSpecs.flatMap((spec) => [spec.name, spec.dir, spec.dir.replaceAll('\\', '/')])
     log(
       `${label} project=${project.id} group=${groupId} hub=${hub.sessionId} cwd=${hub.cwd} hubMode=${hubInTerminal ? 'terminal' : 'pi-p'} roles=${roleMode} repos=${repoSpecs.map((spec) => spec.name).join(',')}`,

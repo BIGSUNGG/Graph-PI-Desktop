@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-12-12
+updated: 2026-12-15
 tags: [adr, wiki, knowledge, harness, permission, stale]
 ---
 
@@ -9,6 +9,7 @@ tags: [adr, wiki, knowledge, harness, permission, stale]
 
 - 상태: active
 - 날짜: 2026-12-12
+- 변경(2026-12-15): 폴더 배치 v2([[20-decisions/ADR-0018-project-folder-layout-v2]])로 위키 위치를 `<프로젝트 폴더>/root/wiki/` 로 옮겼다. 프로젝트 삭제는 프로젝트 폴더를 통째로 지우므로 위키도 함께 지워진다(폴더 밖 저장소는 보존). 가드는 세션 환경 변수 `GRAPH_PI_PROJECT_DIR`·`GRAPH_PI_GROUP_DIR` 으로 프로젝트·그룹 폴더를 알고, 값이 없으면 위키 쓰기를 막으며, 기획자·설계자 쓰기는 그룹 산출물 폴더로 제한한다. 근거 [[50-worklog/2026-12/2026-12-15]]
 
 ## 맥락 (Context)
 

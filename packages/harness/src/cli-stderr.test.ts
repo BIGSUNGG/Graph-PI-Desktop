@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -58,6 +58,7 @@ test('help 는 stderr 가 정확히 비어 있다', () => {
 test('상태를 쓰는 명령도 stderr 가 정확히 비어 있다', () => {
   const data = mkdtempSync(join(tmpdir(), 'harness-stderr-write-'));
   try {
+    writeFileSync(join(data, 'groups.json'), JSON.stringify({ version: 1, groups: [{ id: 'g1', name: 'g1', hubCwd: join(data, 'group_g1') }] }));
     const created = run(data, ['goal', '--group', 'g1', '--writer', 'hub', '--objective', '경고 없는 CLI', '--check', '테스트']);
     assertQuiet('goal', created);
     assert.match(created.stdout, /^ok goal \S+/m);

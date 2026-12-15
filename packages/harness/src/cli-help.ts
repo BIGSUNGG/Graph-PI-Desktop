@@ -286,7 +286,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     summary: '워크트리·세션·그룹 조작 요청',
     usage: [
       `command --group <id> --action <action> --target <id> [--value "<새 이름>"]`,
-      `command --project <id> --action create-group --value "<그룹 이름>" --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
+      `command --project <id> --action create-group --value "<그룹 이름>" --folder <폴더 이름> --preset feature|loop|manual --prompt "<첫 프롬프트>"`,
       `command --project <id> --writer <봇 세션 id> --action create-query --value "<이름>" --prompt "<질문>"`,
       `command --project <id> --writer <봇 세션 id> --action remove-query --target <질의자 세션 id 또는 Bot/이름 또는 그룹/이름>`,
       `command --group <id> --action create-session --role planner|architect|implementer|senior|reviewer|knowledge --value "<표시 이름>" --repo "<저장소>" [--item <List 항목 id>] [--target <워크트리 id>] --prompt "<지시>"`,
@@ -302,6 +302,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
       ['--item <id>', 'create-session 이 맡은 과업 List 항목 id. 있으면 그 항목의 최신 경로가 허용한 역할만 만들 수 있다'],
       ['--value <text>', 'rename 일 때 새 이름, create-group 은 그룹 이름, create-session 은 세션 표시 이름'],
       ['--preset <kind>', 'create-group 의 프리셋: feature | loop | manual (필수)'],
+      ['--folder <folder>', 'create-group 의 그룹 폴더 이름. 영문·숫자·-·_ 만 쓸 수 있고 폴더는 <프로젝트 폴더>/group_<folder> 다 (필수)'],
       ['--prompt <text>', 'create-group 은 그룹 허브의 첫 프롬프트, create-session 은 세션에 줄 지시 (필수)'],
       [
         '--role <role>',
@@ -311,7 +312,7 @@ export const COMMAND_HELP: Record<CommandName, CommandHelp> = {
     ],
     examples: [
       `command --group g1 --writer hub --action rename-worktree --target wt1 --value "로그인 API"`,
-      `command --project p1 --writer bot1 --action create-group --value "로그인" --preset feature --prompt "로그인 화면을 만든다"`,
+      `command --project p1 --writer bot1 --action create-group --value "로그인" --folder login --preset feature --prompt "로그인 화면을 만든다"`,
       `command --project p1 --writer bot1 --action create-query --value "의존성 조사" --prompt "이 저장소 의존성 최신인가?"`,
       `command --group g1 --writer hub1 --action create-session --role implementer --value "구현자" --repo "C:/work/web" --prompt "로그인 API 를 구현한다"`,
     ],

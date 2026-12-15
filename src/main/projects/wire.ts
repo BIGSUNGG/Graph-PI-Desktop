@@ -5,17 +5,18 @@
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rmdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, rm, rmdir, stat } from 'node:fs/promises';
 import type { OrcaProject, OrcaSnapshot } from '../../shared/contract/orca.ts';
 import type { SessionFileInfo } from '../../shared/contract/pi.ts';
 import type { OrcaService } from '../orca/index.ts';
 import { firstVisibleRepoId } from '../orca/types.ts';
 import { launchRoleSession } from '../pi/launch.ts';
-import { dataDir, workspacesDir } from '../paths.ts';
+import { dataDir, defaultProjectFolder } from '../paths.ts';
 import type { GroupStore } from '../state/groups.ts';
 import { normalizeRepoPath, repoPathKey, type ProjectStore } from '../state/projects.ts';
 import type { SettingsStore } from '../state/store.ts';
 import { usedRepoPathsOf, type OrcaRepoRef, type ProjectServiceDeps } from './service.ts';
+import { runRepoItems } from './repos.ts';
 
 const GIT_TIMEOUT_MS = 15_000;
 
@@ -52,6 +53,11 @@ export async function removeFolderIfEmptyOnDisk(path: string): Promise<void> {
   await rmdir(path).catch(() => undefined);
 }
 
+/** 폴더를 통째로 지운다(없으면 성공). */
+export async function removeFolderOnDisk(path: string): Promise<void> {
+  await rm(path, { recursive: true, force: true });
+}
+
 export type ProjectWireInput = {
   projects: ProjectStore;
   groups: GroupStore;
@@ -66,15 +72,23 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
   const { projects, groups, settings, orca } = input;
   return {
     projects,
-    workspaceRoot: workspacesDir(),
     orcaReachable: () => orca.get().reachable,
     orcaRepos: () => orcaRepoRefs(orca.get().projects),
     async listFolderNames() {
       try {
-        const entries = await readdir(workspacesDir(), { withFileTypes: true });
+        const entries = await readdir(defaultProjectFolder(''), { withFileTypes: true });
         return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
       } catch {
         return [];
+      }
+    },
+    async isFolderEmpty(path) {
+      try {
+        const info = await stat(path);
+        if (!info.isDirectory()) return false;
+        return (await readdir(path)).length === 0;
+      } catch {
+        return true;
       }
     },
     gitTopLevel: (path) =>
@@ -85,6 +99,8 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
       }),
     ensureFolder: ensureFolderOnDisk,
     removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
+    removeFolder: removeFolderOnDisk,
+    runRepoItems: (items, options) => runRepoItems(items, options),
     registerFolder: (path) => orca.registerFolder(path),
     hideRepo: (repoId) => orca.hideRepo(repoId),
     usedRepoPaths(project) {

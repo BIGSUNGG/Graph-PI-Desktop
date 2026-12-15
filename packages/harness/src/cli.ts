@@ -49,8 +49,8 @@ import {
 import type { CommandName } from './cli-help.ts';
 import { ANY_STATUS_VALUES, GOAL_STATUSES, LOOP_STATUSES, TODO_STATUSES, contractValues, statusValuesOf } from './contract-values.ts';
 import { makeEnvelope } from './envelope.ts';
-import { dataDir } from './paths.ts';
-import { projectIdOfGroup, projectView } from './project-view.ts';
+import { dataDir, rootDir, stateFile } from './paths.ts';
+import { groupFolderOf, projectFolderOf, projectFolderOfGroup, projectIdOfGroup, projectView } from './project-view.ts';
 import { createHarnessStore } from './store.ts';
 import type { HarnessStore } from './store.ts';
 import { validatePagePath } from './wiki/page.ts';
@@ -578,14 +578,14 @@ const ACTION_FLAGS: Record<AgentCommandAction, ActionFlags> = {
   'rename-worktree': { scope: 'group', required: ['target'], optional: ['value'] },
   'remove-session': { scope: 'group', required: ['target'], optional: ['value'] },
   'rename-session': { scope: 'group', required: ['target'], optional: ['value'] },
-  'create-group': { scope: 'project', required: ['value', 'preset', 'prompt'], optional: [] },
+  'create-group': { scope: 'project', required: ['value', 'folder', 'preset', 'prompt'], optional: [] },
   'create-session': { scope: 'group', required: ['role', 'value', 'repo', 'prompt'], optional: ['target', 'item'] },
   'create-query': { scope: 'both', required: ['value', 'prompt'], optional: [] },
   'remove-query': { scope: 'both', required: ['target'], optional: [] },
 };
 
 /** action 마다 달라지는 값 플래그. 이 밖의 플래그(--session·--id 등 공통)는 건드리지 않는다. */
-const ACTION_VALUE_FLAGS = ['target', 'value', 'preset', 'prompt', 'role', 'repo', 'item'] as const;
+const ACTION_VALUE_FLAGS = ['target', 'value', 'folder', 'preset', 'prompt', 'role', 'repo', 'item'] as const;
 
 function commandFlagLines(command: CommandName, args: Args): string[] | null {
   if (command !== 'command') return null;
@@ -607,6 +607,12 @@ function commandFlagLines(command: CommandName, args: Args): string[] | null {
   }
   for (const name of rule.required) {
     if (blank(one(args, name))) return [`--${name} 값이 필요합니다 (${action})`, helpLine(command)];
+  }
+  if (action === 'create-group') {
+    const folder = one(args, 'folder');
+    if (folder !== null && !/^[A-Za-z0-9_-]+$/.test(folder)) {
+      return ['--folder 는 영문, 숫자, -, _ 만 쓸 수 있습니다.', helpLine(command)];
+    }
   }
   return null;
 }
@@ -762,6 +768,10 @@ function commandArgsOf(args: Args, action: AgentCommandAction): AgentCommandArgs
   if (action !== 'create-group' && action !== 'create-session' && action !== 'create-query') return undefined;
   const out: AgentCommandArgs = {};
   if (action !== 'create-query') {
+    if (action === 'create-group') {
+      const folder = one(args, 'folder');
+      if (folder !== null) out.folder = folder;
+    }
     const preset = enumFlag(args, 'preset', PRESETS);
     if (preset !== null) out.preset = preset;
     const role = enumFlag(args, 'role', SESSION_ROLES);
@@ -1464,11 +1474,12 @@ async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<nu
   let krId: string | null = null;
   if (settled.needsKr) {
     const projectId = await projectIdOfGroup(ctx.dataDir, ctx.groupId);
-    if (projectId === null) {
+    const projectFolder = projectId === null ? null : await projectFolderOfGroup(ctx.dataDir, ctx.groupId);
+    if (projectId === null || projectFolder === null) {
       process.stderr.write(`경고: 그룹의 프로젝트를 찾을 수 없어 KR 을 만들지 않았습니다: ${ctx.groupId}
 `);
     } else {
-      const request = await addRequest(ctx.dataDir, projectId, {
+      const request = await addRequest(projectFolder, {
         requestedBy: audit.writer,
         question: audit.evidenceSummary ?? audit.report ?? '',
         reason: `감사 실패 원인: 위키 공백 (${audit.goalId})`,
@@ -1636,12 +1647,12 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
  * 좁히고 결과를 정해진 출력으로 옮긴다. 쓰기권한 거부는 exit 1(상태 오류), 경로·값 오류는 이미 validateUsage 가
  * exit 2 로 걸렀다.
  */
-async function wikiCommand(dir: string, projectId: string, args: Args, writer: string): Promise<number> {
+async function wikiCommand(projectFolder: string, args: Args, writer: string): Promise<number> {
   const sub = args.positionals[0] ?? '';
   const page = one(args, 'page') ?? '';
   switch (sub) {
     case 'search': {
-      const hits = await searchPages(dir, projectId, required(args, 'query'), num(args, 'limit', 10));
+      const hits = await searchPages(projectFolder, required(args, 'query'), num(args, 'limit', 10));
       if (hits.length === 0) {
         process.stdout.write('ok search hits=0\n');
         return 0;
@@ -1652,7 +1663,7 @@ async function wikiCommand(dir: string, projectId: string, args: Args, writer: s
       return 0;
     }
     case 'read': {
-      const result = await readPage(dir, projectId, page);
+      const result = await readPage(projectFolder, page);
       if (!result.ok) return fail(result.error);
       const lines = [`page: ${page}`, `status: ${result.status}`];
       if (result.staleReason !== null) lines.push(`reason: ${result.staleReason}`);
@@ -1664,8 +1675,7 @@ async function wikiCommand(dir: string, projectId: string, args: Args, writer: s
       const status = (one(args, 'status') ?? 'draft') as WikiStatus;
       const body = readFileSync(required(args, 'body-file'), 'utf8');
       const result = await writePage(
-        dir,
-        projectId,
+        projectFolder,
         writer,
         page,
         {
@@ -1685,7 +1695,7 @@ async function wikiCommand(dir: string, projectId: string, args: Args, writer: s
       return 0;
     }
     case 'request': {
-      const request = await addRequest(dir, projectId, {
+      const request = await addRequest(projectFolder, {
         requestedBy: writer,
         question: required(args, 'question'),
         reason: required(args, 'reason'),
@@ -1697,7 +1707,7 @@ async function wikiCommand(dir: string, projectId: string, args: Args, writer: s
     case 'requests': {
       const status = one(args, 'status');
       const id = one(args, 'id');
-      const listed = (await listRequests(dir, projectId)).filter(
+      const listed = (await listRequests(projectFolder)).filter(
         (request) => (status === null || request.status === status) && (id === null || request.id === id),
       );
       for (const request of listed) {
@@ -1709,8 +1719,7 @@ async function wikiCommand(dir: string, projectId: string, args: Args, writer: s
     }
     case 'resolve': {
       const result = await resolveRequest(
-        dir,
-        projectId,
+        projectFolder,
         writer,
         required(args, 'id'),
         page,
@@ -1721,7 +1730,7 @@ async function wikiCommand(dir: string, projectId: string, args: Args, writer: s
       return 0;
     }
     case 'sync': {
-      const stale = await stalePages(dir, projectId);
+      const stale = await stalePages(projectFolder);
       if (stale.length === 0) {
         process.stdout.write('ok sync stale=0\n');
         return 0;
@@ -1804,8 +1813,10 @@ async function run(argv: string[]): Promise<number> {
   const scope = scopeOf(args);
 
   if (scope.kind === 'project') {
-    const projectStore = createHarnessStore({ dataDir: dir, scope: 'project' });
-    if (args.command === 'wiki') return await wikiCommand(dir, scope.id, args, writerFor(args));
+    const resolved = await projectFolderOf(dir, scope.id);
+    if (!resolved.ok) return fail(resolved.error);
+    const projectStore = createHarnessStore({ stateFile: stateFile(rootDir(resolved.folder)), scope: 'project' });
+    if (args.command === 'wiki') return await wikiCommand(resolved.folder, args, writerFor(args));
     if (args.command === 'show') {
       const view = await projectView({ dataDir: dir, projectId: scope.id, projectStore });
       if (!view.ok) return fail(view.error);
@@ -1818,7 +1829,9 @@ async function run(argv: string[]): Promise<number> {
     return await appendProjectBuilt(projectStore, scope.id, args, writerFor(args));
   }
 
-  const store = createHarnessStore({ dataDir: dir });
+  const resolvedGroup = await groupFolderOf(dir, scope.id);
+  if (!resolvedGroup.ok) return fail(resolvedGroup.error);
+  const store = createHarnessStore({ stateFile: stateFile(resolvedGroup.folder) });
   const groupId = scope.id;
 
   if (args.command === 'show') {

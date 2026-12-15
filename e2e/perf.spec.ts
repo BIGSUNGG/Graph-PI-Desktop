@@ -76,7 +76,6 @@ test('20세션 보드가 예산 안에 그려지고 화면 전환도 끊기지 �
       worktrees: [
         { id: 'wt-1', displayName: 'perf', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
 

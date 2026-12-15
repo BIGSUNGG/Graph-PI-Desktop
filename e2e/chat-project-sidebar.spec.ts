@@ -158,8 +158,8 @@ function question(scope: { groupId: string } | { projectId: string }, id: string
 test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가 보이고, `전체` 줄은 고른 프로젝트의 합을 센다(AI-04)', async () => {
   const fx = makeProjectFixture(SEED)
   // g2(프로젝트 p2): 대기 1 + 답한 질문 1(세지 않는다). p2 의 봇 질문 대기 1. g1(선택된 그룹, 프로젝트 p1)은 질문 없음.
-  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending'), question({ groupId: 'g2' }, 'q-g2-done', 2, 'answered')])
-  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
+  writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending'), question({ groupId: 'g2' }, 'q-g2-done', 2, 'answered')])
+  writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
   const { app, page } = await launchProjectApp(fx)
   try {
     const wait = { timeout: 10_000 }
@@ -178,13 +178,13 @@ test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가
     await expect(allBadge).toHaveAttribute('data-question-count', '2', wait)
 
     // 앱이 떠 있는 동안 다른 프로젝트(p1)의 그룹에 질문이 생기면 주기 동기화가 그 그룹 머리와 그 프로젝트 머리에 보인다. 고른 프로젝트(p2)의 합에는 들어가지 않는다.
-    writeJsonl(join(fx.data, 'groups', 'g1', 'state.jsonl'), [question({ groupId: 'g1' }, 'q-g1-open', 1, 'pending')])
+    writeJsonl(join(fx.workspaces, 'nimbus', 'group_g1', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g1' }, 'q-g1-open', 1, 'pending')])
     await expect(groupBadge('g1')).toHaveText('질문 1', { timeout: 15_000 })
     await expect(projectBadge('p1')).toHaveText('질문 1')
     await expect(allBadge).toHaveAttribute('data-question-count', '2')
 
     // 상태 파일이 앱 밖에서 지워지면 질문도 없다. 옛 수가 머리에 굳지 않는다.
-    rmSync(join(fx.data, 'groups', 'g1', 'state.jsonl'))
+    rmSync(join(fx.workspaces, 'nimbus', 'group_g1', '.graph-pi', 'state.jsonl'))
     await expect(groupBadge('g1')).toHaveCount(0, { timeout: 15_000 })
     await expect(projectBadge('p1')).toHaveCount(0)
   } finally {
@@ -195,8 +195,8 @@ test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가
 
 test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 `전체` 줄의 수가 따라 줄어든다(AI-04)', async () => {
   const fx = makeProjectFixture(SEED)
-  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
-  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
+  writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
+  writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
   const { app, page } = await launchProjectApp(fx)
   try {
     const wait = { timeout: 10_000 }
@@ -230,8 +230,8 @@ test('버전이 다른 그룹의 질문은 그룹·프로젝트 머리와 `전�
   const fx = makeProjectFixture(SEED)
   // g2 레코드의 schemaVersion 2 는 앱이 아는 1 과 달라 카드가 없다. p2 의 봇 질문(프로젝트 범위)은 그대로 센다(D2).
   const mismatched = question({ groupId: 'g2' }, 'q-g2-v2', 1, 'pending') as Record<string, unknown>
-  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [{ ...mismatched, schemaVersion: 2 }])
-  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
+  writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), [{ ...mismatched, schemaVersion: 2 }])
+  writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
   const { app, page } = await launchProjectApp(fx)
   try {
     const wait = { timeout: 10_000 }
@@ -268,9 +268,9 @@ const DELETING_SEED: SeedOptions = {
 
 test('삭제 중·삭제 실패 프로젝트의 질문은 그룹·프로젝트 머리와 `전체` 줄의 수에 들어가지 않는다(후속-삭제중질문수)', async () => {
   const fx = makeProjectFixture(DELETING_SEED)
-  writeJsonl(join(fx.data, 'groups', 'g1', 'state.jsonl'), [question({ groupId: 'g1' }, 'q-g1-open', 1, 'pending')])
-  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
-  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
+  writeJsonl(join(fx.workspaces, 'nimbus', 'group_g1', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g1' }, 'q-g1-open', 1, 'pending')])
+  writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
+  writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
   const { app, page } = await launchProjectApp(fx)
   try {
     const wait = { timeout: 10_000 }
@@ -323,9 +323,9 @@ test('긴 그룹·프로젝트 이름과 두 자리 수에서도 `질문 N` 배�
   const fx = makeProjectFixture(LONG_SEED)
   const many = (scope: { groupId: string } | { projectId: string }, prefix: string, count: number): unknown[] =>
     Array.from({ length: count }, (_, index) => question(scope, `${prefix}-${String(index)}`, index + 1, 'pending'))
-  writeJsonl(join(fx.data, 'groups', 'g1', 'state.jsonl'), many({ groupId: 'g1' }, 'q-g1', 12))
-  writeJsonl(join(fx.data, 'groups', 'g2', 'state.jsonl'), many({ groupId: 'g2' }, 'q-g2', 12))
-  writeJsonl(join(fx.data, 'projects', 'p2', 'state.jsonl'), many({ projectId: 'p2' }, 'q-p2', 3))
+  writeJsonl(join(fx.workspaces, 'nimbus', 'group_g1', '.graph-pi', 'state.jsonl'), many({ groupId: 'g1' }, 'q-g1', 12))
+  writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), many({ groupId: 'g2' }, 'q-g2', 12))
+  writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), many({ projectId: 'p2' }, 'q-p2', 3))
   const { app, page } = await launchProjectApp(fx)
   try {
     const wait = { timeout: 10_000 }

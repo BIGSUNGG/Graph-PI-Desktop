@@ -102,7 +102,7 @@ export function DeleteWorktreeDialog(props: {
               ) : null}
             </div>
             <div className={cx('warn', dlg.warn)}>
-              Orca 목록에서도 삭제됩니다. 세션 기록은 히스토리에 남습니다.
+              Orca 목록에서도 삭제됩니다. 세션 기록은 로컬에 남습니다.
             </div>
           </>
         )}

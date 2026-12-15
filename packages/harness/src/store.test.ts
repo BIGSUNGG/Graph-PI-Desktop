@@ -11,7 +11,8 @@ import { HARNESS_SCHEMA_VERSION } from '../../../src/shared/contract/harness.ts'
 import { makeEnvelope, nextSeq } from './envelope.ts';
 import type { RecordPayload } from './records.ts';
 import { goalRecord, questionRecord } from './records.ts';
-import { createHarnessStore, groupStateFile, projectStateFile } from './store.ts';
+import { createHarnessStore } from './store.ts';
+import { stateFile as stateFilePath } from './paths.ts';
 import * as barrel from './index.ts';
 
 function goalPayload(objective: string): RecordPayload<GoalRecord> {
@@ -44,7 +45,7 @@ function goal(id: string, seq: number, objective: string, revision = 1): GoalRec
 test('append 한 레코드를 read 가 append 순서대로 돌려준다', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-'));
   try {
-    const store = createHarnessStore({ dataDir });
+    const store = createHarnessStore({ stateFile: stateFilePath(join(dataDir, 'group-a')) });
     await store.append('g1', goal('goal_1', 1, '첫 목표'));
     await store.append('g1', goal('goal_2', 2, '둘째 목표'));
 
@@ -64,7 +65,7 @@ test('append 한 레코드를 read 가 append 순서대로 돌려준다', async 
 test('같은 id 를 두 번 append 하면 snapshot 은 마지막 레코드를 쓴다', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-'));
   try {
-    const store = createHarnessStore({ dataDir });
+    const store = createHarnessStore({ stateFile: stateFilePath(join(dataDir, 'group-a')) });
     await store.append('g1', goal('goal_1', 1, '첫 목표'));
     await store.append('g1', goal('goal_1', 2, '갱신된 목표', 2));
 
@@ -83,7 +84,7 @@ test('같은 id 를 두 번 append 하면 snapshot 은 마지막 레코드를 �
 test('nextSeqFor 는 파일 안 최대 seq + 1 을 준다', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-'));
   try {
-    const store = createHarnessStore({ dataDir });
+    const store = createHarnessStore({ stateFile: stateFilePath(join(dataDir, 'group-a')) });
     assert.equal(await store.nextSeqFor('g1'), 1);
     assert.equal(nextSeq([]), 1);
 
@@ -134,13 +135,14 @@ test('questionRecord 가 계약 필수 필드를 채운다', () => {
   assert.equal(record.answer, null);
 });
 
-test('상태 파일은 <dataDir>/groups/<groupId>/state.jsonl 이다', async () => {
+test('상태 파일은 폴더의 .graph-pi/state.jsonl 이다', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-'));
   try {
-    const store = createHarnessStore({ dataDir });
+    const dir = join(dataDir, 'group-a');
+    const store = createHarnessStore({ stateFile: stateFilePath(dir) });
     await store.append('g1', goal('goal_1', 1, '첫 목표'));
-    await access(join(dataDir, 'groups', 'g1', 'state.jsonl'));
-    assert.equal(groupStateFile(dataDir, 'g1'), join(dataDir, 'groups', 'g1', 'state.jsonl'));
+    await access(join(dir, '.graph-pi', 'state.jsonl'));
+    assert.equal(stateFilePath(dir), join(dir, '.graph-pi', 'state.jsonl'));
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
@@ -149,11 +151,11 @@ test('상태 파일은 <dataDir>/groups/<groupId>/state.jsonl 이다', async () 
 test('깨진 줄은 건너뛰고 경고 개수만 snapshot 에 남긴다', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-'));
   try {
-    const file = groupStateFile(dataDir, 'g1');
+    const file = stateFilePath(join(dataDir, 'group-a'));
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, `{깨진 줄\n${JSON.stringify(goal('goal_1', 1, '첫 목표'))}\n`, 'utf8');
 
-    const store = createHarnessStore({ dataDir });
+    const store = createHarnessStore({ stateFile: file });
     const snapshot = await store.snapshot('g1');
     assert.equal(snapshot.goals.length, 1);
     assert.equal(snapshot.warnings.length, 1);
@@ -164,11 +166,12 @@ test('깨진 줄은 건너뛰고 경고 개수만 snapshot 에 남긴다', async
   }
 });
 
-test('프로젝트 범위 저장소는 <dataDir>/projects/<projectId>/state.jsonl 에 쓰고 snapshot 에 projectId 를 싣는다', async () => {
+test('프로젝트 범위 저장소는 받은 stateFile 경로에 쓰고 snapshot 에 projectId 를 싣는다', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-project-'));
   try {
-    const store = createHarnessStore({ dataDir, scope: 'project' });
-    assert.equal(projectStateFile(dataDir, 'p1'), join(dataDir, 'projects', 'p1', 'state.jsonl'));
+    const file = stateFilePath(join(dataDir, 'root'));
+    const store = createHarnessStore({ stateFile: file, scope: 'project' });
+    assert.equal(file, join(dataDir, 'root', '.graph-pi', 'state.jsonl'));
     // 파일이 없으면 그룹 범위와 같이 missing — projectId 만 채운다.
     const empty = await store.snapshot('p1');
     assert.equal(empty.availability, 'missing');
@@ -197,7 +200,7 @@ test('프로젝트 범위 저장소는 <dataDir>/projects/<projectId>/state.json
     assert.equal(snapshot.questions.length, 1);
     assert.equal('groupId' in (snapshot.questions[0] ?? {}), false);
     // 그룹 범위 저장소는 같은 id 의 프로젝트 파일을 읽지 않는다(범위가 섞이지 않는다).
-    assert.equal((await createHarnessStore({ dataDir }).snapshot('p1')).availability, 'missing');
+    assert.equal((await createHarnessStore({ stateFile: stateFilePath(join(dataDir, 'group-a')) }).snapshot('p1')).availability, 'missing');
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
@@ -222,8 +225,8 @@ test('봉투는 groupId 와 projectId 중 정확히 하나만 허용한다(쓰�
 test('읽기: groupId·projectId 가 둘 다 있거나 둘 다 없거나 projectId 가 비면 깨진 줄로 센다', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-store-envelope-'));
   try {
-    const store = createHarnessStore({ dataDir, scope: 'project' });
-    const file = projectStateFile(dataDir, 'p1');
+    const file = stateFilePath(join(dataDir, 'root'));
+    const store = createHarnessStore({ stateFile: file, scope: 'project' });
     await mkdir(dirname(file), { recursive: true });
     const ok = { type: 'message', id: 'm1', projectId: 'p1', seq: 1, at: 'x', schemaVersion: 1, writer: 'w' };
     const lines = [
@@ -246,5 +249,5 @@ test('배럴이 envelope·records·store 표면을 다시 내보낸다', () => {
   assert.equal(typeof barrel.applyRecords, 'function');
   assert.equal(typeof barrel.questionRecord, 'function');
   assert.equal(typeof barrel.createHarnessStore, 'function');
-  assert.equal(typeof barrel.groupStateFile, 'function');
+  assert.equal(typeof barrel.createHarnessStore, 'function');
 });

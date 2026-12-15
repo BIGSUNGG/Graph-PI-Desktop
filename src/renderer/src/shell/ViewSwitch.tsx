@@ -1,11 +1,11 @@
 /**
  * 좌측 레일 내비게이션. 목업 `nav.nav` + `button.nav-item` + 개수 배지(mock/index.html:608-613).
- * 화면은 4개다 — 예전 Bots 화면은 대화 화면 첫 줄 `전체` 로 옮겨졌고, 대기 질문 배지도 그 항목이 단다(결정 1·10).
+ * 화면은 2개다 — 예전 Bots 화면은 대화 화면 첫 줄 `전체` 로 옮겨졌고, 대기 질문 배지도 그 항목이 단다(결정 1·10).
  *
- * - 탭 라벨은 e2e 계약대로 `보드`/`대화`/`오케스트레이션`/`히스토리` 를 유지한다
- *   (e2e/app.spec.ts:24-26, e2e/flows.spec.ts:11-16). 목업 문구(`상태 보드`/`채팅`) 대신 고정 라벨을 쓴다.
+ * - 탭 라벨은 e2e 계약대로 `보드`/`대화` 를 유지한다(e2e/app.spec.ts:24-26, e2e/flows.spec.ts:11-16).
+ *   목업 문구(`상태 보드`/`채팅`) 대신 고정 라벨을 쓴다.
  * - 배지는 실제 데이터 개수다(가짜 값 금지). 0 이면 `0` 을 그대로 표시한다.
- *   보드 = 그룹 세션 수 · 대화 = 진행 중(running) 세션 수 · 오케스트레이션 = Orca run 수 · 히스토리 = 인덱싱된 세션 수.
+ *   보드 = 그룹 세션 수 · 대화 = 진행 중(running) 세션 수.
  */
 import {
   colorVars,
@@ -50,30 +50,6 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: (
       <svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round">
         <path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.6-5A8 8 0 1 1 21 12z" />
-      </svg>
-    ),
-  },
-  {
-    id: 'orchestration',
-    label: '오케스트레이션',
-    countLabel: 'run',
-    icon: (
-      <svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round">
-        <circle cx={6} cy={6} r={2.5} />
-        <circle cx={6} cy={18} r={2.5} />
-        <circle cx={18} cy={12} r={2.5} />
-        <path d="M8.5 6H13a2.5 2.5 0 0 1 2.5 2.5v1M8.5 18H13a2.5 2.5 0 0 0 2.5-2.5v-1" />
-      </svg>
-    ),
-  },
-  {
-    id: 'history',
-    label: '히스토리',
-    countLabel: '인덱싱된 세션',
-    icon: (
-      <svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round">
-        <circle cx={12} cy={12} r={8.5} />
-        <path d="M12 7.5V12l3 2" />
       </svg>
     ),
   },
@@ -131,17 +107,15 @@ const styles = stylex.create({
 });
 
 export function ViewSwitch(): ReactElement {
-  const { settings, index, orca } = useApp();
+  const { settings } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
   const sessions = useSessions(group === null ? null : group.id);
 
-  // 실데이터에서만 계산한다. 그룹·Orca·인덱스가 없으면 0 이다(목업처럼 0 을 표시).
+  // 실데이터에서만 계산한다. 그룹이 없으면 0 이다(목업처럼 0 을 표시).
   const counts = {
     board: sessions.length,
     chat: sessions.filter((session) => session.state === 'running').length,
-    orchestration: orca.orchestration.runs.length,
-    history: index.totalSessions,
   } satisfies Record<ViewId, number>;
 
   return (

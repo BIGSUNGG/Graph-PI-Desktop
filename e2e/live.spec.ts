@@ -77,7 +77,7 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
   const cwd = join(base, 'repo')
   const data = join(base, 'data')
   mkdirSync(cwd, { recursive: true })
-  mkdirSync(join(data, 'groups', 'live'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_live', '.graph-pi'), { recursive: true })
 
   const now = Date.now()
   writeSession(sessions, new Date(now - 600_000).toISOString(), 'live-hub', cwd, 'Live 관리')
@@ -110,10 +110,9 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
       reachable: true,
       projects: [{ id: 'p-1', displayName: 'Live', path: cwd, repoIds: ['r-1'] }],
       worktrees: [{ id: 'wt-1', displayName: 'live', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-      orchestration: null,
     }),
   )
-  const stateFile = join(data, 'groups', 'live', 'state.jsonl')
+  const stateFile = join(data, 'projects', 'e2e', 'group_live', '.graph-pi', 'state.jsonl')
   writeFileSync(stateFile, '')
 
   const env = {

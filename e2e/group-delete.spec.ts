@@ -264,7 +264,7 @@ test('마지막 그룹을 지운 뒤 다른 프로젝트의 봇이 새 그룹을
     // 프로젝트의 봇이 `create-group` 명령을 쓰면 앱(3초 동기화)이 그룹을 만든다. UI 에는 그룹을 만드는 곳이 없다. 사용자가 보던 프로젝트(p1)가 아니라 p2 의 봇이다.
     execFileSync(
       process.execPath,
-      [HARNESS_CLI, 'command', '--project', 'p2', '--action', 'create-group', '--value', '신규', '--preset', 'manual', '--prompt', '새 그룹의 첫 프롬프트', '--session', 's-bot', '--writer', 's-bot'],
+      [HARNESS_CLI, 'command', '--project', 'p2', '--action', 'create-group', '--value', '신규', '--preset', 'manual', '--prompt', '새 그룹의 첫 프롬프트', '--folder', 'new-group', '--session', 's-bot', '--writer', 's-bot'],
       { env, windowsHide: true },
     )
     await expect(page.locator('.grp .grp-name', { hasText: '신규' })).toBeVisible({ timeout: 20_000 })
@@ -294,7 +294,7 @@ test('낡은 그룹 id 가 저장된 채 그룹 0개로 시작해도 나중에 �
     const env = { ...process.env, GRAPH_PI_DATA_DIR: fx.data }
     execFileSync(
       process.execPath,
-      [HARNESS_CLI, 'command', '--project', 'p1', '--action', 'create-group', '--value', '신규', '--preset', 'manual', '--prompt', '새 그룹의 첫 프롬프트', '--session', 's-bot', '--writer', 's-bot'],
+      [HARNESS_CLI, 'command', '--project', 'p1', '--action', 'create-group', '--value', '신규', '--preset', 'manual', '--prompt', '새 그룹의 첫 프롬프트', '--folder', 'new-group', '--session', 's-bot', '--writer', 's-bot'],
       { env, windowsHide: true },
     )
     await expect(page.locator('.grp .grp-name', { hasText: '신규' })).toBeVisible({ timeout: 20_000 })

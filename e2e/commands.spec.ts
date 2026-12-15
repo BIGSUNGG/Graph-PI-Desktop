@@ -26,9 +26,9 @@ test('허브의 이름 변경 요청이 확인 없이 실행되어 보드 제목
   const sessions = join(base, 'sessions')
   const data = join(base, 'data')
   const repo = join(base, 'repo')
-  const groupDir = join(data, 'groups', 'cmd')
+  const groupDir = join(data, 'projects', 'e2e', 'group_cmd')
   mkdirSync(repo, { recursive: true })
-  mkdirSync(groupDir, { recursive: true })
+  mkdirSync(join(groupDir, '.graph-pi'), { recursive: true })
 
   writeSession(sessions, new Date(Date.now() - 600_000).toISOString(), 'hub', repo, 'Cmd 관리')
   writeSession(sessions, new Date(Date.now() - 300_000).toISOString(), 'sess-a', repo, '원래 제목')
@@ -60,7 +60,6 @@ test('허브의 이름 변경 요청이 확인 없이 실행되어 보드 제목
       worktrees: [
         { id: 'wt-1', displayName: 'cmd', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
   const record = {
@@ -80,7 +79,7 @@ test('허브의 이름 변경 요청이 확인 없이 실행되어 보드 제목
     createdAt: new Date().toISOString(),
     executedAt: null,
   }
-  writeFileSync(join(groupDir, 'state.jsonl'), `${JSON.stringify(record)}\n`)
+  writeFileSync(join(groupDir, '.graph-pi', 'state.jsonl'), `${JSON.stringify(record)}\n`)
 
   const app = await electron.launch({
     args: ['.'],
@@ -104,7 +103,7 @@ test('허브의 이름 변경 요청이 확인 없이 실행되어 보드 제목
   await app.close()
 
   // 실행 결과가 같은 id 로 append 되어 남는다(요청 + 결과 두 줄).
-  const lines = readFileSync(join(groupDir, 'state.jsonl'), 'utf8').trim().split('\n')
+  const lines = readFileSync(join(groupDir, '.graph-pi', 'state.jsonl'), 'utf8').trim().split('\n')
   expect(lines.length).toBe(2)
   const settled = JSON.parse(lines[1] ?? '{}') as { id: string; status: string; executedAt: string | null }
   expect(settled.id).toBe('cmd-record-1')

@@ -2,7 +2,7 @@
  * 후속-입력초안: 화면·세션·프로젝트를 오가도 입력 초안이 남는다(결정 D1~D5).
  *
  * 단언하는 것:
- *   ① 채팅 입력창의 초안은 내비 탭·사이드바 `검색` 으로 화면을 바꿨다 와도 남고, `@` 로 끝나는 초안을
+ *   ① 채팅 입력창의 초안은 내비 탭으로 화면을 바꿨다 와도 남고, `@` 로 끝나는 초안을
  *      다시 열어도 참조 메뉴가 저절로 열리지 않는다(결정 D3·D5).
  *   ② 세션을 바꾸면 그 세션의 초안이 보인다 — 앞 세션의 글이 따라오지 않는다(결정 D3).
  *   ③ 방(`전체`)의 초안은 화면과 프로젝트를 오가도 그 방에 남는다(결정 D3).
@@ -101,12 +101,12 @@ test('화면을 오가도 채팅 입력 초안이 남고, `@` 로 끝나는 초�
   await withApp(
     CHAT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page) => {
       await page.getByRole('tab', { name: '대화' }).click()
-      await page.locator('#view-chat .chat-item[title="login"]').click()
+      await page.locator('#view-chat .chat-item[title="group_g1"]').click()
       const box = page.locator('#view-chat textarea')
       await expect(box).toBeEnabled({ timeout: 20_000 })
 
@@ -114,12 +114,6 @@ test('화면을 오가도 채팅 입력 초안이 남고, `@` 로 끝나는 초�
       await box.fill(draft)
       await page.getByRole('tab', { name: '보드' }).click()
       await expect(page.locator('#view-board')).toBeVisible()
-      await page.getByRole('tab', { name: '대화' }).click()
-      await expect(box).toHaveValue(draft)
-
-      // 사이드바 `검색` 버튼도 화면을 바꾼다(히스토리). 돌아와도 초안은 그대로다.
-      await page.locator('.sidebar').getByRole('button', { name: /검색/ }).click()
-      await expect(page.locator('#view-history')).toBeVisible()
       await page.getByRole('tab', { name: '대화' }).click()
       await expect(box).toHaveValue(draft)
 
@@ -140,13 +134,13 @@ test('세션을 바꾸면 그 세션의 초안이 보이고 앞 세션의 글이
   await withApp(
     CHAT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 20)
       writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub', worktreeTerminals: { wt1: 'term-worktree' } })
     },
     async (page) => {
       await page.getByRole('tab', { name: '대화' }).click()
-      const login = page.locator('#view-chat .chat-item[title="login"]')
+      const login = page.locator('#view-chat .chat-item[title="group_g1"]')
       const wt = page.locator('#view-chat .chat-item[title="wt1"]')
       const box = page.locator('#view-chat textarea')
 
@@ -232,7 +226,7 @@ test('성공한 보내기는 보는 화면이 아니어도 그 세션의 초안�
   await withApp(
     CHAT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, _fx, app) => {
@@ -251,7 +245,7 @@ test('성공한 보내기는 보는 화면이 아니어도 그 세션의 초안�
       })
 
       await page.getByRole('tab', { name: '대화' }).click()
-      await page.locator('#view-chat .chat-item[title="login"]').click()
+      await page.locator('#view-chat .chat-item[title="group_g1"]').click()
       const box = page.locator('#view-chat textarea')
       const status = page.locator('#view-chat .composer .status')
       await expect(box).toBeEnabled({ timeout: 20_000 })

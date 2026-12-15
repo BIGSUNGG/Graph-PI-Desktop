@@ -52,7 +52,6 @@ test('참조 후보를 고르면 토큰이 바뀌고 해석 못한 참조는 전
       worktrees: [
         { id: 'wt-1', displayName: 'backend', branch: 'main', path: inside, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
 
@@ -142,7 +141,6 @@ test('참조 메뉴를 키보드로 고를 수 있고 Enter 는 전송하지 않
         repoId: 'p-1',
         parentWorktreeId: null,
       })),
-      orchestration: null,
     }),
   )
 

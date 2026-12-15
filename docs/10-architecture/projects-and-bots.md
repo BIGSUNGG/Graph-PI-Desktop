@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 tags: [architecture, project, bot, hub, room, harness, launch]
 ---
 
@@ -14,6 +14,8 @@ tags: [architecture, project, bot, hub, room, harness, launch]
 프로젝트 위키는 그룹이 아니라 프로젝트 단위라 이 문서의 그룹·허브 구조와 분리되어 있다. 위키 모듈·권한·stale 계산은 [[10-architecture/llm-wiki]] 가 기준이다.
 
 > **2026-12-08 갱신**: 그룹은 항상 프로젝트 안에 있다. `프로젝트 없음` 그룹, 그룹 이동(`group:move`·`moveGroup`), 그룹의 `parentRepo`, 프로젝트 없는 허브 지시는 제거되었다. 아래 설계·기록 절에 남은 그 서술은 당시 기준이며, 현재 구조는 [[10-architecture/projects-and-bots#프로젝트 필수 그룹 (ADR-0014)]] 가 기준이다.
+
+> **2026-12-15 갱신**: 폴더 배치 v2([[20-decisions/ADR-0018-project-folder-layout-v2]])로 프로젝트 폴더는 기본 `<dataDir>/projects/<이름>`(팝업에서 새·빈 폴더로 수정), 봇 cwd는 `<프로젝트 폴더>/root/`, 그룹 cwd는 `<프로젝트 폴더>/group_<폴더 이름>`, 워크트리는 `<그룹 폴더>/repository/<저장소 폴더 이름>`이다. 하네스 상태·위키·시작 파일·산출물도 각 폴더 아래로 옮겼고 `GRAPH_PI_WORKSPACES_DIR` 는 없앴다. 이 문서의 설계·구현 기록 절에 남은 옛 폴더·경로(`orca/workspaces`, `<dataDir>/groups/<id>`, `<dataDir>/projects/<id>/wiki` 등)는 v1 당시 기록이며, 현재 기준은 [[20-decisions/ADR-0018-project-folder-layout-v2]], [[30-specs/SPEC-bots]], [[10-architecture/mvp-app-and-harness]], [[10-architecture/llm-wiki]] 다.
 
 이 문서의 표기: **[실측]**은 2026-12-06에 실제로 실행해 확인한 것, **[코드]**는 이 저장소 코드를 읽어 확인한 것, **[설계]**는 이번에 정한 구조, **[미실측]**은 확인하지 않은 것이다. 코드 위치는 HEAD `0eb691d` 기준이다. 설계 검토(보고서 `C:/tmp/gpd-bots/review-03.md`, 2026-12-06)를 반영한 내용과 반영하지 않은 항목의 이유는 맨 아래 '검토 반영' 절에 모아 둔다. 결정 20·21은 SPEC-bots 결정표에 있다.
 

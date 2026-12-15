@@ -21,7 +21,7 @@ tags: [hub, router, harness, audit, route, session]
 List 항목 생성(허브)
   → route --item <itemId> --path simple|normal|complex [--risk ...]   (CLI, route 레코드)
   → create-session --item <itemId> --role <경로 역할>                 (앱: 역할 검사·워크트리·세션)
-  → 세션이 산출물을 <dataDir>/groups/<groupId>/artifacts/<itemId>/ 에 남김
+  → 세션이 산출물을 <그룹 폴더>/.graph-pi/artifacts/<itemId>/ 에 남김 (그룹 폴더 = <프로젝트 폴더>/group_<폴더 이름>)
   → goal --verify "<명령>"  →  goal submit --id <goalId>              (CLI: Goal→auditing, 감사 레코드 없음)
   → 앱: verifyCmd 실행(실패면 rejected·원인 impl) → 감사 세션(경로별 슬롯 모델, 대상 워크트리)
   → audit finish --verdict ... [--cause impl|design|requirement|wiki|env]  (CLI)

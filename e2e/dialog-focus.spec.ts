@@ -65,7 +65,7 @@ function seedGroupWithWorktree(base: string): Record<string, string> {
   const data = join(base, 'data')
   const cwd = join(base, 'repo')
   mkdirSync(cwd, { recursive: true })
-  mkdirSync(join(data, 'groups', 'del'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_del'), { recursive: true })
   writeProjectGroups(data, [
     {
       id: 'del',
@@ -95,10 +95,10 @@ function seedGroupWithWorktree(base: string): Record<string, string> {
       reachable: true,
       projects: [{ id: 'p-1', displayName: 'Del', path: cwd, repoIds: ['r-1'] }],
       worktrees: [{ id: 'wt-1', displayName: 'del-main', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-      orchestration: null,
     }),
   )
-  writeFileSync(join(base, 'data', 'groups', 'del', 'state.jsonl'), '')
+  mkdirSync(join(data, 'projects', 'e2e', 'group_del', '.graph-pi'), { recursive: true })
+  writeFileSync(join(data, 'projects', 'e2e', 'group_del', '.graph-pi', 'state.jsonl'), '')
   // 픽스처를 돌려주지 않으면 앱이 이 PC 의 실제 Orca 에 붙어 엉뚱한 워크트리를 보여준다.
   return { GP_ORCA_FIXTURE: join(data, 'orca.json') }
 }
@@ -205,7 +205,6 @@ test('워크트리 추가: ComboSelect 팝업의 Esc 는 팝업만 닫고, 다�
         reachable: true,
         projects: [{ id: 'p-1', displayName: 'alpha', path: 'C:/repo/alpha', repoIds: ['r-1'] }],
         worktrees: [],
-        orchestration: null,
       }),
     )
     return { GP_ORCA_FIXTURE: fixture }
@@ -254,7 +253,6 @@ test('워크트리 추가: 레포지토리 콤보는 클릭하면 목록이 열�
           { id: 'p-3', displayName: 'gamma', path: 'C:/repo/gamma', repoIds: ['r-3'] },
         ],
         worktrees: [],
-        orchestration: null,
       }),
     )
     return { GP_ORCA_FIXTURE: fixture }
@@ -294,7 +292,6 @@ test('워크트리 추가: Orca 에서 숨긴 저장소만 가진 프로젝트�
           { id: 'p-shown', displayName: 'shown-api', path: 'C:/repo/shown-api', repoIds: ['r-4'] },
         ],
         worktrees: [],
-        orchestration: null,
       }),
     )
     return { GP_ORCA_FIXTURE: fixture }

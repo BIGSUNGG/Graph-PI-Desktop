@@ -5,8 +5,7 @@
  * - 경로 규칙 `<root>/<project-slug>/<ISO시각>_<sessionId>.jsonl`
  * - Orca CLI 는 이벤트 푸시를 제공하지 않으므로 상태 변화는 폴링으로만 관찰된다.
  *
- * 30일 이전 파일도 목록에서 제외하지 않는다. 히스토리 전문 검색(#32)이 전체 기간을 요구하므로
- * 스캔은 `SessionFileInfo` 만 만들고, 화면 목록 필터는 db 서비스가 `in_window` 로 판단한다.
+ * 30일 이전 파일도 목록에서 제외하지 않는다. 스캔은 `SessionFileInfo` 만 만든다.
  */
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';

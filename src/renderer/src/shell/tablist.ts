@@ -1,11 +1,11 @@
 /**
  * tablist 공통 키보드 이동(WAI-ARIA APG Tabs 패턴, 자동 활성화).
  *
- * 앱의 tablist 는 세 곳이다 — 화면 전환(`ViewSwitch`), 인스펙터 4탭(`InspectorView`),
- * 히스토리 기간(`HistoryView`). 세 곳이 같은 규칙을 쓰도록 이동 계산을 여기 한 곳에 둔다:
+ * 앱의 tablist 는 두 곳이다 — 화면 전환(`ViewSwitch`), 인스펙터 4탭(`InspectorView`).
+ * 두 곳이 같은 규칙을 쓰도록 이동 계산을 여기 한 곳에 둔다:
  * 화살표로 이전·다음(끝에서 반대쪽으로 순환), Home·End 로 처음·마지막.
  *
- * 세 목록의 각 탭 요소는 `data-tab-id={id}`(= `ids` 원소)를 달아야 한다 — 포커스 대상
+ * 두 목록의 각 탭 요소는 `data-tab-id={id}`(= `ids` 원소)를 달아야 한다 — 포커스 대상
  * 해석이 그 속성으로 이뤄진다(`onTablistKeyDown` 참고).
  *
  * React 타입은 **type-only import** 만 쓴다. `src/renderer/src/shell/tablist.test.ts` 가

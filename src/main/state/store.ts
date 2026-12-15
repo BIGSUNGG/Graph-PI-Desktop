@@ -24,7 +24,7 @@ export type SettingsStore = {
   set(patch: Partial<Settings>): Settings;
 };
 
-const VIEWS: readonly ViewId[] = ['board', 'chat', 'orchestration', 'history'];
+const VIEWS: readonly ViewId[] = ['board', 'chat'];
 /** Bots 화면이 대화 화면의 `전체` 로 옮겨졌다(결정 11). 저장된 옛 화면은 대화로 읽는다. */
 function legacyView(raw: unknown): ViewId | undefined {
   return raw === 'bots' ? 'chat' : undefined;

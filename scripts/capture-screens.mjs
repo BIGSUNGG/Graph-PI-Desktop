@@ -99,10 +99,6 @@ async function shoot(name) {
 await shoot('view-board')
 await win.getByRole('tab', { name: '대화' }).click()
 await shoot('view-chat')
-await win.getByRole('tab', { name: '오케스트레이션' }).click()
-await shoot('view-orchestration')
-await win.getByRole('tab', { name: '히스토리' }).click()
-await shoot('view-history')
 
 await win.getByRole('tab', { name: '보드' }).click()
 // 세션 노드가 없어도 인스펙터는 그룹 허브 범위로 항상 그려진다(수용기준 6·20).

@@ -2,7 +2,7 @@
  * 프로젝트·그룹 화면 e2e 공용 시드(단위 18). 스펙이 아니라 도우미 모듈이다.
  *
  * Orca·pi 를 부르지 않는다: 데이터·작업 폴더·세션 폴더·Orca 스냅샷은 격리 폴더와 픽스처
- * (`GRAPH_PI_DATA_DIR`·`GRAPH_PI_WORKSPACES_DIR`·`PI_SESSIONS_DIR`·`GP_ORCA_FIXTURE`)를 쓰고,
+ * (`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`·`GP_ORCA_FIXTURE`)를 쓰고,
  * `GP_ORCA_BIN` 은 없는 파일을 가리켜 Orca 호출이 결정적으로 실패하게 한다(사용자의 Orca 를 건드리지 않는다).
  * pi 도 부르지 않는다: 앱이 시작할 때 모델 목록을 미리 읽는다(UX-15). `GP_PI_BIN` 은 playwright 전역 준비(`e2e/global-setup.ts`)가 가짜 `cli.js`(`writeFakePiCli`)로 두고
  * 모든 spec 이 `...process.env` 로 물려받는다. 다른 표·지연이 필요한 spec 은 `env.GP_PI_BIN` 으로 덮어쓴다.
@@ -11,7 +11,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 
 export type ProjectFixture = {
@@ -69,7 +69,7 @@ function git(cwd: string, ...args: string[]): void {
 
 function makeRepo(path: string): void {
   mkdirSync(path, { recursive: true })
-  git(path, 'init', '-q')
+  git(path, 'init', '-q', '-b', 'main')
   git(path, 'commit', '-q', '--allow-empty', '-m', 'init')
 }
 
@@ -92,7 +92,7 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
     base,
     data: join(base, 'data'),
     sessions: join(base, 'sessions'),
-    workspaces: join(base, 'ws'),
+    workspaces: join(base, 'data', 'projects'),
     orcaFixture: join(base, 'data', 'orca.json'),
     missingOrca: join(base, 'no-such-orca.exe'),
     repoA: join(base, 'repos', 'repo-a'),
@@ -103,12 +103,14 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
   mkdirSync(fx.sessions, { recursive: true })
   mkdirSync(fx.workspaces, { recursive: true })
   mkdirSync(fx.plain, { recursive: true })
+  // e2e 씨앗은 이미 새 레이아웃이므로 앱 시작 정리(layout-v2)가 지우지 않게 마커를 둔다.
+  writeFileSync(join(fx.data, 'layout-v2'), 'e2e\n')
   makeRepo(fx.repoA)
   makeRepo(fx.repoB)
 
   const projects = options.projects(fx).map((seed) => {
     const folder = join(fx.workspaces, seed.slug)
-    mkdirSync(folder, { recursive: true })
+    mkdirSync(join(folder, 'root'), { recursive: true })
     for (const name of seed.foreign ?? []) writeFileSync(join(folder, name), 'user file')
     return {
       id: seed.id,
@@ -125,7 +127,7 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
   })
   const groups = options.groups(fx).map((seed) => {
     const owner = projects.find((project) => project.id === seed.projectId)
-    const hubCwd = join(owner?.folder ?? join(fx.base, 'loose'), seed.name)
+    const hubCwd = join(owner?.folder ?? join(fx.base, 'loose'), `group_${seed.id}`)
     mkdirSync(hubCwd, { recursive: true })
     const worktreeIds = seed.worktreeIds ?? []
     return {
@@ -164,7 +166,7 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
     }),
   )
   const orca = (options.orca ?? defaultOrca)(fx)
-  writeFileSync(fx.orcaFixture, JSON.stringify({ reachable: true, projects: orca.projects, worktrees: orca.worktrees, orchestration: null }))
+  writeFileSync(fx.orcaFixture, JSON.stringify({ reachable: true, projects: orca.projects, worktrees: orca.worktrees }))
   return fx
 }
 
@@ -179,9 +181,10 @@ export const E2E_PROJECT_ID = 'p_e2e'
  * playwright 전역 준비(`e2e/global-setup.ts`)가 `GP_ORCA_BIN` 을 없는 파일로 둔다.
  */
 export function writeProjectGroups(data: string, groups: readonly object[]): void {
-  const folder = join(dirname(data), 'project-ws', 'e2e')
-  mkdirSync(folder, { recursive: true })
+  const folder = join(data, 'projects', 'e2e')
+  mkdirSync(join(folder, 'root'), { recursive: true })
   mkdirSync(data, { recursive: true })
+  writeFileSync(join(data, 'layout-v2'), 'e2e\n')
   const project = {
     id: E2E_PROJECT_ID,
     name: 'E2E',
@@ -195,7 +198,12 @@ export function writeProjectGroups(data: string, groups: readonly object[]): voi
     createdAt: AT,
   }
   writeFileSync(join(data, 'projects.json'), JSON.stringify({ version: 1, projects: [project] }))
-  const owned = groups.map((group) => ({ projectId: E2E_PROJECT_ID, ...group }))
+  const owned = groups.map((group) => {
+    const id = typeof (group as { id?: unknown }).id === 'string' ? (group as { id: string }).id : 'g'
+    const hubCwd = join(folder, `group_${id}`)
+    mkdirSync(hubCwd, { recursive: true })
+    return { projectId: E2E_PROJECT_ID, ...group, hubCwd }
+  })
   writeFileSync(join(data, 'groups.json'), JSON.stringify({ version: 1, groups: owned }))
 }
 
@@ -247,7 +255,6 @@ export async function launchProjectApp(fx: ProjectFixture, options: LaunchOption
     env: {
       ...process.env,
       GRAPH_PI_DATA_DIR: fx.data,
-      GRAPH_PI_WORKSPACES_DIR: fx.workspaces,
       PI_SESSIONS_DIR: fx.sessions,
       GP_ORCA_FIXTURE: fx.orcaFixture,
       GP_ORCA_BIN: fakeCwd === undefined ? fx.missingOrca : process.execPath,

@@ -4,9 +4,9 @@
  */
 import { join } from 'node:path';
 
-/** `<dataDir>/groups/<groupId>/artifacts/<listItemId>`. item 이 없으면 그룹 산출물 루트. */
-export function artifactDirOf(dataDir: string, groupId: string, listItemId: string | null): string {
+/** `<groupFolder>/.graph-pi/artifacts/<listItemId>`. item 이 없으면 그룹 산출물 루트. */
+export function artifactDirOf(groupFolder: string, listItemId: string | null): string {
   return listItemId === null
-    ? join(dataDir, 'groups', groupId, 'artifacts')
-    : join(dataDir, 'groups', groupId, 'artifacts', listItemId);
+    ? join(groupFolder, '.graph-pi', 'artifacts')
+    : join(groupFolder, '.graph-pi', 'artifacts', listItemId);
 }

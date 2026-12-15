@@ -34,7 +34,7 @@ function seedGroup(git: 'init' | 'none', second?: 'init' | 'none'): Seed {
   const cwd2 = join(base, 'repo2')
   const data = join(base, 'data')
   mkdirSync(cwd, { recursive: true })
-  mkdirSync(join(data, 'groups', 'del'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_del', '.graph-pi'), { recursive: true })
   if (git === 'init') execFileSync('git', ['init', '-q', '-b', 'main', cwd], { windowsHide: true })
   if (second !== undefined) {
     mkdirSync(cwd2, { recursive: true })
@@ -74,10 +74,9 @@ function seedGroup(git: 'init' | 'none', second?: 'init' | 'none'): Seed {
         { id: 'wt-1', displayName: 'del-main', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null },
         ...(second === undefined ? [] : [{ id: 'wt-2', displayName: 'del-b', branch: 'feat/b', path: cwd2, repoId: 'p-1', parentWorktreeId: null }]),
       ],
-      orchestration: null,
     }),
   )
-  writeFileSync(join(data, 'groups', 'del', 'state.jsonl'), '')
+  writeFileSync(join(data, 'projects', 'e2e', 'group_del', '.graph-pi', 'state.jsonl'), '')
   return {
     base,
     cwd,

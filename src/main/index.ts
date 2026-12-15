@@ -10,17 +10,17 @@ import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
 import { createLooseGroupCleanup } from './projects/loose-cleanup.ts';
 import { removeWorktreeForCleanup } from './projects/worktree-remove.ts';
-import { projectServiceDeps, removeFolderIfEmptyOnDisk } from './projects/wire.ts';
+import { projectServiceDeps, removeFolderOnDisk } from './projects/wire.ts';
 import { createOrcaService } from './orca/index.ts';
 import { createPiService } from './pi/index.ts';
 import { listPiModels } from './pi/models.ts';
-import { createIndexService } from './db/index.ts';
 import { createGroupStore } from './state/groups.ts';
 import { createProjectStore } from './state/projects.ts';
 import { createSettingsStore } from './state/store.ts';
-import { appendAnswer, appendProjectRecord, readProjectSnapshot, readSnapshot } from './harness/bridge.ts';
+import { appendGroupRecord, appendProjectRecord, readGroupSnapshot, readProjectSnapshot } from './harness/bridge.ts';
 import { createCommandDeps } from './harness/create-wire.ts';
-import { appSettingsFile, dataDir, indexDbPath, workspacesDir } from './paths.ts';
+import { applyLayoutV2Once } from './layout-v2.ts';
+import { appSettingsFile, dataDir } from './paths.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 import type { HarnessRecord } from '../shared/contract/harness.ts';
 
@@ -100,6 +100,7 @@ void app.whenReady().then(async () => {
     applyTitleBarOverlayZoom(event.sender, factor);
   });
 
+  await applyLayoutV2Once(dataDir()).catch((error: unknown) => { console.error('[layout-v2]', error); });
   const settings = createSettingsStore(appSettingsFile());
   const groups = createGroupStore();
   const projects = createProjectStore();
@@ -107,19 +108,22 @@ void app.whenReady().then(async () => {
   for (const reason of [groups.loadError(), projects.loadError()]) if (reason !== null) console.error(reason);
   const orca = createOrcaService({ intervalMs: 3_000 });
   const pi = createPiService();
-  const index = createIndexService({ dbPath: indexDbPath() });
 
   const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath() });
   const projectService = createProjectService(serviceDeps);
   const projectHub = createProjectHub({ ...serviceDeps, projects, groups });
+  const groupFolderOfId = (groupId: string): string | null => groups.get(groupId)?.hubCwd ?? null;
+  const projectFolderOfId = (projectId: string): string | null => projects.get(projectId)?.folder ?? null;
   const harness = {
-    readSnapshot,
-    readProjectSnapshot,
+    readSnapshot: (groupId: string) => readGroupSnapshot(groupFolderOfId(groupId), groupId),
+    readProjectSnapshot: (projectId: string) => readProjectSnapshot(projectFolderOfId(projectId), projectId),
     appendProject: async (projectId: string, record: HarnessRecord): Promise<void> => {
-      await appendProjectRecord(projectId, record);
+      const result = await appendProjectRecord(projectFolderOfId(projectId), record);
+      if (!result.ok) throw new Error(result.error ?? '프로젝트 상태를 기록하지 못했습니다');
     },
     append: async (groupId: string, record: HarnessRecord): Promise<void> => {
-      await appendAnswer(groupId, record);
+      const result = await appendGroupRecord(groupFolderOfId(groupId), record);
+      if (!result.ok) throw new Error(result.error ?? '그룹 상태를 기록하지 못했습니다');
     },
   };
   const projectDelete = projectDeleteDeps({ projects, groups, orca, files: () => pi.files(), harness });
@@ -128,8 +132,7 @@ void app.whenReady().then(async () => {
     projects,
     closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
     hideRepo: (repoId) => orca.hideRepo(repoId),
-    workspacesRoot: workspacesDir,
-    removeFolderIfEmpty: removeFolderIfEmptyOnDisk,
+    removeFolder: removeFolderOnDisk,
   });
   // 프로젝트에 속하지 않은 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 창을 열기 전에 Orca 가 필요 없는 그룹을 끝내야 첫 실행 판단이 '삭제 후' 기준이 된다.
   // Orca 가 필요한 그룹은 미루고, ipc 의 동기화 루프가 Orca 가 처음 연결될 때 한 번 더 돌린다.
@@ -145,7 +148,7 @@ void app.whenReady().then(async () => {
     removeGroup: (groupId) => groupEditor.remove(groupId),
     log: (message) => console.warn(message),
   });
-  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath, readSnapshot, guardExtension: wikiGuardPath() });
+  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath, readSnapshot: readGroupSnapshot, guardExtension: wikiGuardPath() });
   // 창을 열고 펌프를 돌리기 전에 끝낸다. 실패는 앱 시작을 막지 않고 로그만 남긴다(남은 그룹은 숨고 다음 시작에 다시 시도한다).
   await looseCleanup.run({ orcaReady: false }).catch((error: unknown) => { console.error('[looseCleanup]', error); });
   const resumer = createRoleResumer({
@@ -155,11 +158,10 @@ void app.whenReady().then(async () => {
       launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
     sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
   });
-  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, index, harness });
+  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, harness });
 
   orca.start();
   pi.start();
-  index.start();
   createWindow();
   // 모델 목록(`pi --list-models`, 첫 실행 약 21초)을 미리 읽어 두면 대화상자를 열 때 `읽는 중` 을 거의 보지 않는다. 시작을 막지 않고, 성공만 캐시된다(UX-15).
   void listPiModels();
@@ -171,7 +173,6 @@ void app.whenReady().then(async () => {
     ipc.dispose();
     orca.stop();
     pi.stop();
-    index.stop();
   });
 });
 

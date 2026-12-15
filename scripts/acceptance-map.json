@@ -6,25 +6,26 @@
       "group": "graph",
       "package": "P0",
       "source": "G1",
-      "requirement": "앱 실행 시 보드·대화·오케스트레이션·히스토리 4개 화면 탭이 보인다(2026-12-12 에 Bots 탭을 없애고 프로젝트 방은 대화 화면 `전체` 로 옮겼다)",
+      "requirement": "앱 실행 시 보드·대화 2개 화면 탭이 보인다(2026-12-12 에 Bots 탭을 없애고 프로젝트 방은 대화 화면 `전체` 로 옮겼다. 2026-12-15 사용성 개편으로 오케스트레이션·히스토리 탭을 없앴다)",
       "proof": "e2e",
       "evidence": [
         "src/renderer/src/App.tsx",
         "src/renderer/src/shell/ViewSwitch.tsx",
         "e2e/app.spec.ts",
         "e2e/flows.spec.ts",
+        "e2e/keyboard-tabs.spec.ts",
         "e2e/chat-room.spec.ts"
       ],
       "status": "done",
-      "note": "4탭 렌더·전환은 e2e/app.spec.ts·flows.spec.ts·keyboard-tabs.spec.ts 로, `전체` 방은 e2e/chat-room.spec.ts 로 실측",
-      "auditedAt": "2026-11-24"
+      "note": "2탭 렌더·전환은 e2e/flows.spec.ts·keyboard-tabs.spec.ts(탭 2개 단언)로, `전체` 방은 e2e/chat-room.spec.ts 로 실측",
+      "auditedAt": "2026-12-15"
     },
     {
       "id": "2",
       "group": "graph",
       "package": "P1",
       "source": "G3",
-      "requirement": "Orca 미실행에서도 히스토리·채팅 열람, 제어 버튼 비활성, 상단 배너",
+      "requirement": "Orca 미실행에서도 채팅 열람, 제어 버튼 비활성, 상단 배너(2026-12-15 히스토리 화면 제거)",
       "proof": "e2e",
       "evidence": [
         "e2e/banner.spec.ts",
@@ -33,7 +34,7 @@
       ],
       "status": "done",
       "note": "Orca 픽스처 reachable:false 에서 `.banner` 오프라인 문구와 `새 세션`·`워크트리` 버튼 비활성을 e2e 로 확인(`npx playwright test e2e/banner.spec.ts`).",
-      "auditedAt": "2026-11-24"
+      "auditedAt": "2026-12-15"
     },
     {
       "id": "3",
@@ -496,31 +497,33 @@
       "group": "graph",
       "package": "P14",
       "source": "G8, H45",
-      "requirement": "Run·Task·Worker·Gate 조회 전용이고 Run 의 goal 은 `목적`으로 표기된다",
-      "proof": "cli",
+      "requirement": "오케스트레이션 화면은 없다(2026-12-15 사용성 개편으로 제거). 저장된 옛 화면 값 orchestration 은 기본 화면으로 읽는다",
+      "proof": "unit",
       "evidence": [
-        "e2e/orchestration.spec.ts",
-        "src/renderer/src/views/OrchestrationView.tsx",
-        "src/shared/contract/orca.ts"
+        "src/main/state/store.test.ts",
+        "src/main/state/store.ts",
+        "src/renderer/src/shell/ViewSwitch.tsx",
+        "e2e/keyboard-tabs.spec.ts"
       ],
       "status": "done",
-      "note": "Run 의 goal 은 화면에서 목적으로 표시되고, 화면에는 상태를 바꾸는 버튼이 없다(e2e 에서 button 0개 단언).",
-      "auditedAt": "2026-11-24"
+      "note": "화면 탭 2개(e2e/keyboard-tabs.spec.ts), 옛 화면 값 정규화(src/main/state/store.test.ts). 이전 요구(Run·Task·Worker·Gate 조회)는 사용자 결정으로 폐기.",
+      "auditedAt": "2026-12-15"
     },
     {
       "id": "32",
       "group": "graph",
       "package": "P3",
       "source": "G9",
-      "requirement": "30일 이전 세션도 본문 내용으로 검색해 결과가 나온다",
+      "requirement": "히스토리 화면과 세션 본문 검색 인덱스는 없다(2026-12-15 사용성 개편으로 제거). 저장된 옛 화면 값 history 는 기본 화면으로 읽는다",
       "proof": "unit",
       "evidence": [
-        "src/main/db/index.test.ts",
-        "src/main/db/index.ts"
+        "src/main/state/store.test.ts",
+        "src/main/state/store.ts",
+        "e2e/keyboard-tabs.spec.ts"
       ],
       "status": "done",
-      "note": "30일 이전 세션 본문도 검색되고, 목록은 includeOlder 로 나뉜다(FTS5 테스트).",
-      "auditedAt": "2026-11-24"
+      "note": "화면 탭 2개(e2e/keyboard-tabs.spec.ts), 옛 화면 값 정규화(src/main/state/store.test.ts). 이전 요구(30일 이전 본문 검색)는 사용자 결정으로 폐기.",
+      "auditedAt": "2026-12-15"
     },
     {
       "id": "33",

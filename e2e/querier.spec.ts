@@ -27,7 +27,7 @@ function writeSession(dir: string, stamp: string, id: string, cwd: string, title
 
 /** 그룹 q 의 명령 기록 한 줄(pending)을 심고 그 파일 경로를 준다. 나머지 필드는 기본값을 채운다. */
 function seedCommand(fx: ProjectFixture, record: Record<string, unknown>): string {
-  const dir = join(fx.data, 'groups', 'q')
+  const dir = join(fx.workspaces, 'q', 'group_q', '.graph-pi')
   mkdirSync(dir, { recursive: true })
   const now = new Date().toISOString()
   const line = {
@@ -77,7 +77,7 @@ function querierFixture(): { fx: ProjectFixture; hubCwd: string } {
     lastGroupId: 'q',
     lastProjectId: E2E_PROJECT_ID,
   })
-  const hubCwd = join(fx.workspaces, 'q', 'Q')
+  const hubCwd = join(fx.workspaces, 'q', 'group_q')
   mkdirSync(hubCwd, { recursive: true })
   const now = Date.now()
   writeSession(fx.sessions, new Date(now - 600_000).toISOString(), 'q-hub', hubCwd, 'Q 관리')
@@ -118,7 +118,7 @@ test('질의자는 보드 질의 열·사이드바 묶음·인스펙터 읽기 �
 
 test('허브의 create-query 명령이 실행되면 질의자가 늘고 명령 결과가 남는다', async () => {
   const { fx } = querierFixture()
-  const groupDir = join(fx.data, 'groups', 'q')
+  const groupDir = join(fx.workspaces, 'q', 'group_q', '.graph-pi')
   mkdirSync(groupDir, { recursive: true })
   const record = {
     type: 'command',

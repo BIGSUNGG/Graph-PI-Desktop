@@ -6,7 +6,9 @@
 import { botSessionName, hubName, sessionName } from '../../shared/bots/names.ts';
 import { SESSION_ROLE_LABELS, type SessionRole } from '../../shared/contract/bots.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
+import { groupScope, projectScope } from '../pi/launch.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
+import { rootDir } from '../paths.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import { NO_CWD_MESSAGE, NO_SESSION_MESSAGE } from './messages.ts';
@@ -86,7 +88,7 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
 
       if (project.botSessionId === input.sessionId) {
         return await launched(
-          { role: 'bot', cwd: project.folder, title: `${project.name} · Bot`, sessionId: input.sessionId, resume },
+          { role: 'bot', cwd: rootDir(project.folder), scope: projectScope(project.folder), title: `${project.name} · Bot`, sessionId: input.sessionId, resume },
           (terminalId) => deps.projects.setBot(project.id, { sessionId: input.sessionId, terminalId }),
         );
       }
@@ -94,7 +96,7 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
       const querier = project.querySessions[input.sessionId];
       if (querier !== undefined) {
         return await launched(
-          { role: 'querier', cwd: project.folder, title: botSessionName(querier.name), sessionId: input.sessionId, resume },
+          { role: 'querier', cwd: rootDir(project.folder), scope: projectScope(project.folder), title: botSessionName(querier.name), sessionId: input.sessionId, resume },
           (terminalId) => deps.projects.setQuerySession(project.id, input.sessionId, { name: querier.name, terminalId }),
         );
       }
@@ -103,7 +105,7 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
         if (group.projectId !== project.id) continue;
         if (group.hubSessionId === input.sessionId) {
           return await launched(
-            { role: 'hub', cwd: group.hubCwd, title: hubName(group.name), sessionId: input.sessionId, resume },
+            { role: 'hub', cwd: group.hubCwd, scope: groupScope(project.folder, group.hubCwd), title: hubName(group.name), sessionId: input.sessionId, resume },
             (terminalId) => deps.groups.setHubTerminal(group.id, terminalId),
           );
         }
@@ -114,6 +116,7 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
             {
               role,
               cwd: input.cwd,
+              scope: groupScope(project.folder, group.hubCwd),
               title: sessionName(group.name, displayOf(group, input.sessionId, role)),
               sessionId: input.sessionId,
               resume,

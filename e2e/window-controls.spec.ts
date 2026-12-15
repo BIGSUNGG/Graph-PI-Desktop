@@ -117,7 +117,6 @@ async function launchApp(profile = mkdtempSync(join(tmpdir(), 'graph-pi-wco-prof
       worktrees: [
         { id: 'wt-1', displayName: 'wco', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
 

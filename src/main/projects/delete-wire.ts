@@ -11,7 +11,7 @@ import { failPendingCommands, PROJECT_DELETING_FAILURE } from '../harness/comman
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { OrcaService } from '../orca/index.ts';
 import { git, gitFailure, worktreeChanges } from '../git/worktree-changes.ts';
-import { dataDir, workspacesDir } from '../paths.ts';
+import { dataDir } from '../paths.ts';
 import { sessionsRoot } from '../pi/session-file.ts';
 import type { GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
@@ -110,11 +110,6 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
       }
     }
 
-    // 앱이 만들지 않은 항목을 남겨 둘 목록으로 미리 보이려고 폴더 바로 아래 이름을 읽는다(결정 33). 폴더가 없으면 null, 그 밖의 오류는 던진다(R-09).
-    const entriesOf = listDirOrNull;
-    const groupFolderEntries: Record<string, string[] | null> = {};
-    for (const group of mine) if (group.hubCwd !== '') groupFolderEntries[group.id] = await entriesOf(group.hubCwd);
-
     return {
       project,
       groups: mine.map(deleteGroupOf),
@@ -130,10 +125,7 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
       uncheckedPaths,
       uncheckedRepos,
       sessionsRoot: sessionsRoot(),
-      workspacesRoot: workspacesDir(),
       dataDir: dataDir(),
-      projectFolderEntries: await entriesOf(project.folder),
-      groupFolderEntries,
     };
   }
 

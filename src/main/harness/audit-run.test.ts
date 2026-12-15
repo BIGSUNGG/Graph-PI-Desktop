@@ -258,7 +258,7 @@ test('감사 세션 시작이 실패하면 Goal 을 paused(audit_error) 로 남�
 });
 
 test('실제 JSONL store 로 재생해도 감사 기록이 한 건으로 접힌다', async () => {
-  const store = createHarnessStore({ dataDir: mkdtempSync(join(tmpdir(), 'graph-pi-audit-')) });
+  const store = createHarnessStore({ stateFile: join(mkdtempSync(join(tmpdir(), 'graph-pi-audit-')), 'g', '.graph-pi', 'state.jsonl') });
   const harness = makeDeps({
     append: async (groupId, record) => {
       await store.append(groupId, record);

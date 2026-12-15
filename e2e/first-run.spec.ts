@@ -194,7 +194,7 @@ test('상태·설정을 읽기 전에는 화면 본문과 상단 제목·버튼�
     // 렌더러가 붙었다는 신호(사이드바 탭)를 먼저 본다. 그 뒤에도 본문·제목·버튼이 없어야 한다.
     await expect(page.getByRole('tab', { name: '대화' })).toBeVisible()
     await expect(page.locator('.views section')).toHaveCount(0)
-    for (const view of ['#view-board', '#view-chat', '#view-orch', '#view-history']) {
+    for (const view of ['#view-board', '#view-chat']) {
       await expect(page.locator(view)).toHaveCount(0)
     }
     await expect(page.locator('.topbar').getByRole('heading')).toHaveCount(0)

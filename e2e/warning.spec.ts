@@ -24,7 +24,7 @@ test('모르는 레코드가 두 종류 섞여도 경고는 1건이고 본문은
   const cwd = join(base, 'repo')
   const data = join(base, 'data')
   mkdirSync(join(cwd), { recursive: true })
-  mkdirSync(join(data, 'groups', 'warn'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_warn'), { recursive: true })
   mkdirSync(join(sessions, SLUG), { recursive: true })
 
   const at = new Date(Date.now() - 120_000).toISOString()
@@ -75,10 +75,9 @@ test('모르는 레코드가 두 종류 섞여도 경고는 1건이고 본문은
       reachable: true,
       projects: [{ id: 'p-1', displayName: 'Warn', path: cwd, repoIds: ['r-1'] }],
       worktrees: [{ id: 'wt-1', displayName: 'warn', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-      orchestration: null,
     }),
   )
-  writeFileSync(join(data, 'groups', 'warn', 'state.jsonl'), '')
+  writeFileSync(join(data, 'projects', 'e2e', 'group_warn', 'state.jsonl'), '')
 
   const { app, page } = await launch({
     GRAPH_PI_DATA_DIR: data,

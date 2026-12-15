@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -106,6 +106,8 @@ test('command 도움말이 프로젝트 범위·create-group·create-session 을
 
 test('command·say·ask 도움말 예시는 그대로 실행하면 성공한다(검증을 통과하고 기록된다)', () => {
   const data = mkdtempSync(join(tmpdir(), 'harness-help-examples-'));
+  writeFileSync(join(data, 'groups.json'), JSON.stringify({ version: 1, groups: [{ id: 'g1', name: 'g1', hubCwd: join(data, 'group_g1') }] }));
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ version: 1, projects: [{ id: 'p1', name: 'p1', slug: 'p1', folder: join(data, 'projects', 'p1'), repos: [], botSessionId: 'bot1' }] }));
   for (const name of ['command', 'say', 'ask'] as const) {
     for (const example of COMMAND_HELP[name].examples) {
       const out = run(data, splitExample(example));

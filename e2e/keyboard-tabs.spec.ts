@@ -1,5 +1,5 @@
 /**
- * UX-05: 앱의 tablist 3개(화면 전환·인스펙터 4탭·히스토리 기간)를 **키보드만으로** 조작한다.
+ * UX-05: 앱의 tablist 2개(화면 전환·인스펙터 4탭)를 **키보드만으로** 조작한다.
  *
  * 실행 관례는 e2e/app.spec.ts 와 같다: 임시 `GRAPH_PI_DATA_DIR` + `NODE_ENV=production` +
  * `electron.launch({ args: ['.'] })`(빌드 결과 out/ 를 띄운다).
@@ -51,7 +51,7 @@ function seedGroup(base: string): void {
   const data = join(base, 'data')
   const cwd = join(base, 'repo')
   mkdirSync(cwd, { recursive: true })
-  mkdirSync(join(data, 'groups', 'kb'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_kb'), { recursive: true })
   writeProjectGroups(data, [
     {
       id: 'kb',
@@ -84,11 +84,10 @@ test('화면 전환 탭: 화살표·Home·End 로 선택과 포커스가 함께 
     const nav = window.locator('#nav')
     const board = window.getByRole('tab', { name: '보드' })
     const chat = window.getByRole('tab', { name: '대화' })
-    const history = window.getByRole('tab', { name: '히스토리' })
 
-    // 세로 배치 tablist 이고, 이 목록의 탭 4개가 모두 같은 패널(#view-panel)을 가리킨다.
+    // 세로 배치 tablist 이고, 이 목록의 탭 2개가 모두 같은 패널(#view-panel)을 가리킨다.
     await expect(nav).toHaveAttribute('aria-orientation', 'vertical')
-    await expect(nav.locator('[role="tab"][aria-controls="view-panel"]')).toHaveCount(4)
+    await expect(nav.locator('[role="tab"][aria-controls="view-panel"]')).toHaveCount(2)
 
     // 빈 데이터로 시작하면 대화 화면이 열린다(UX-13). 아래 순서는 보드에서 출발하므로 보드를 먼저 연다.
     await openBoardAfterFirstRun(window)
@@ -106,9 +105,9 @@ test('화면 전환 탭: 화살표·Home·End 로 선택과 포커스가 함께 
     await expect(nav.locator('[role="tab"][tabindex="0"]')).toHaveAttribute('aria-label', '대화')
 
     await window.keyboard.press('End')
-    await expect(history).toHaveAttribute('aria-selected', 'true')
-    await expect(history).toBeFocused()
-    await expect(window.locator('#view-history')).toBeVisible()
+    await expect(chat).toHaveAttribute('aria-selected', 'true')
+    await expect(chat).toBeFocused()
+    await expect(window.locator('#view-chat')).toBeVisible()
 
     // Home 은 첫 탭 — 보드가 목록 맨 위다.
     await window.keyboard.press('Home')
@@ -125,42 +124,8 @@ test('화면 전환 탭: 화살표·Home·End 로 선택과 포커스가 함께 
     await board.focus()
     await expect(board).toBeFocused()
     await window.keyboard.press('ArrowUp')
-    await expect(history).toHaveAttribute('aria-selected', 'true')
-    await expect(history).toBeFocused()
-  } finally {
-    await closeApp(launched)
-  }
-})
-
-test('히스토리 기간 탭: ArrowRight 로 전체↔30일 을 오가고 끝에서 순환한다', async () => {
-  const launched = await launchApp()
-  const { window } = launched
-  try {
-    await window.getByRole('tab', { name: '히스토리' }).click()
-    const recent = window.getByRole('tab', { name: '30일' })
-    const all = window.getByRole('tab', { name: '전체' })
-
-    await expect(recent).toHaveAttribute('aria-selected', 'true')
-    // 이 목록의 탭 2개가 모두 같은 패널(#history-panel)을 가리킨다.
-    await expect(window.locator('.history .tabs [role="tab"][aria-controls="history-panel"]')).toHaveCount(2)
-    await expect(window.locator('#history-panel')).toHaveAttribute('aria-labelledby', 'history-tab-recent')
-    await recent.focus()
-
-    await window.keyboard.press('ArrowRight')
-    await expect(all).toHaveAttribute('aria-selected', 'true')
-    await expect(all).toBeFocused()
-    await expect(window.locator('#history-panel')).toHaveAttribute('aria-labelledby', 'history-tab-all')
-    await expect(window.locator('.history .tabs [role="tab"][tabindex="0"]')).toHaveCount(1)
-
-    // 두 탭뿐이므로 다음 탭은 다시 30일이다(순환).
-    await window.keyboard.press('ArrowRight')
-    await expect(recent).toHaveAttribute('aria-selected', 'true')
-    await expect(recent).toBeFocused()
-
-    // 방향이 다른 화살표(↓)는 이 tablist 를 움직이지 않는다.
-    await window.keyboard.press('ArrowDown')
-    await expect(recent).toHaveAttribute('aria-selected', 'true')
-    await expect(recent).toBeFocused()
+    await expect(chat).toHaveAttribute('aria-selected', 'true')
+    await expect(chat).toBeFocused()
   } finally {
     await closeApp(launched)
   }

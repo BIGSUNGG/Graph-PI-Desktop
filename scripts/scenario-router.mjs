@@ -10,6 +10,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, stat
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from './scenario-roles.mjs'
+import { groupScope } from '../src/main/pi/launch.ts'
 
 const REPO_ROOT = process.cwd()
 const CLI = join(REPO_ROOT, 'packages/harness/src/cli.ts')
@@ -18,7 +19,8 @@ const GUARD = join(REPO_ROOT, 'packages/harness/src/wiki/guard.ts')
 const ROOT = mkdtempSync(join(tmpdir(), 'graph-pi-router-'))
 const DATA = join(ROOT, 'data')
 const REPO = join(ROOT, 'repo')
-const HUB_DIR = join(ROOT, 'hub')
+const PROJECT_FOLDER = join(ROOT, 'project')
+const HUB_DIR = join(PROJECT_FOLDER, 'group_router')
 const WT_SIMPLE = join(ROOT, 'wt-simple')
 const WT_COMPLEX = join(ROOT, 'wt-complex')
 const SESSIONS = join(ROOT, 'sessions')
@@ -101,7 +103,7 @@ const git = (args, cwd = REPO) =>
 const cli = (args) =>
   execFileSync(process.execPath, [CLI, ...args], {
     cwd: REPO_ROOT,
-    env: { ...process.env, GRAPH_PI_DATA_DIR: DATA },
+    env: { ...process.env, GRAPH_PI_DATA_DIR: DATA, GRAPH_PI_PROJECT_DIR: PROJECT_FOLDER, GRAPH_PI_GROUP_DIR: HUB_DIR },
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -129,6 +131,8 @@ function runPi(piCli, args, cwd, timeoutSec, role) {
       env: {
         ...process.env,
         GRAPH_PI_DATA_DIR: DATA,
+        GRAPH_PI_PROJECT_DIR: PROJECT_FOLDER,
+        GRAPH_PI_GROUP_DIR: HUB_DIR,
         GRAPH_PI_ROLE: role,
         PI_CODING_AGENT_SESSION_DIR: SESSIONS,
       },
@@ -203,6 +207,7 @@ async function launchAndRun({ role, modelSlot, cwd, title, sessionId, systemProm
       title,
       sessionId,
       systemPrompt,
+      scope: groupScope(PROJECT_FOLDER, HUB_DIR),
       ...(firstPrompt === undefined ? {} : { firstPrompt }),
     },
   )
@@ -226,7 +231,7 @@ const unset = { model: null, thinking: null }
 async function main() {
   const opts = parseScenarioArgs(process.argv.slice(2))
   process.env.GRAPH_PI_DATA_DIR = DATA
-  for (const dir of [DATA, REPO, HUB_DIR, SESSIONS]) mkdirSync(dir, { recursive: true })
+  for (const dir of [DATA, REPO, PROJECT_FOLDER, HUB_DIR, SESSIONS]) mkdirSync(dir, { recursive: true })
   writeFileSync(LOG, '')
 
   writeFileSync(join(REPO, 'package.json'), JSON.stringify({ name: 'scenario-router', private: true, scripts: { test: 'node --test' } }, null, 2))
@@ -282,7 +287,7 @@ async function main() {
           id: PROJECT,
           name: '라우터 시나리오',
           slug: 'router-scenario',
-          folder: HUB_DIR,
+          folder: PROJECT_FOLDER,
           folderRepoId: null,
           repos: [],
           botSessionId: null,
@@ -300,7 +305,8 @@ async function main() {
   const { runVerify } = await import('../src/main/harness/verify.ts')
   const { randomUUID } = await import('node:crypto')
   const { readSessionStats } = await import('../src/main/pi/stats.ts')
-  const store = createHarnessStore({ dataDir: DATA })
+  const { stateFile } = await import('../src/main/paths.ts')
+  const store = createHarnessStore({ stateFile: stateFile(HUB_DIR) })
 
   const roleModels = {
     bot: unset,
@@ -376,7 +382,7 @@ async function main() {
             return { ok: true, result: { terminalId: `scn-router-audit-${String(launchCount)}` } }
           },
         },
-        { role: 'auditor', modelSlot: slot, cwd, title, sessionId, systemPrompt: systemPrompt(sessionId), ...(firstPrompt === undefined ? {} : { firstPrompt }) },
+        { role: 'auditor', modelSlot: slot, cwd, title, sessionId, systemPrompt: systemPrompt(sessionId), scope: groupScope(PROJECT_FOLDER, HUB_DIR), ...(firstPrompt === undefined ? {} : { firstPrompt }) },
       )
       if (!launched.ok) return { ok: false, error: launched.error }
       const args = parseArgs(captured.command)

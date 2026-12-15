@@ -7,8 +7,7 @@
  * 수용기준 22: pending 질문이 있는 세션 행은 `session-attn` + `?` + `data-question="true"` 로 강조한다.
  */
 import { IconButton, Selector } from '@astryxdesign/core';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useState, type ReactElement } from 'react';
 import type { PiSession, WorktreeView } from '../../../shared/contract/index.ts';
 import type { SessionTreeRow, SlotKind } from '../board/layout.ts';
 import { clockOf, sessionRows } from '../board/layout.ts';
@@ -33,11 +32,9 @@ import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 import { SlotBadges } from '../state/slot-badges.tsx';
 import { DIALOG_EVENT, openDialog, openGroupDialog, openProjectDialog } from '../dialogs/DialogHost.tsx';
 import { buildProjectTree, projectFlag, type ProjectTreeNode } from '../state/project-tree.ts';
-import * as stylex from '@stylexjs/stylex';
 import { selectedProjectId } from '../state/projects.ts';
 import { orcaConnected } from '../state/orca-connected.ts';
 import { cx } from '../styles/cx.ts';
-import { HISTORY_SEARCH_ID, shouldOpenHistorySearch, summarizeTarget } from './shortcuts.ts';
 import { sidebarStyles as s } from './sidebar.stylex.ts';
 import { ViewSwitch } from './ViewSwitch.tsx';
 import { atoms } from '../styles/atoms.stylex.ts';
@@ -431,70 +428,9 @@ export function Sidebar(): ReactElement {
     );
   };
 
-  /**
-   * 히스토리 검색 입력을 연다(UX-07). `검색` 버튼과 `Ctrl K` 가 이 동작 하나를 같이 쓴다.
-   * 입력은 히스토리 화면에만 있으므로 화면 전환을 동기 커밋(flushSync)한 뒤 같은 동작 안에서 찾아 포커스하고 내용을 전부 선택한다.
-   * 이미 히스토리 화면이면 전환 없이 포커스·선택만 한다.
-   */
-  const openHistorySearch = (): void => {
-    if (settings.view !== 'history') {
-      flushSync(() => {
-        actions.setView('history');
-      });
-    }
-    const input = document.getElementById(HISTORY_SEARCH_ID);
-    if (!(input instanceof HTMLInputElement)) return;
-    input.focus();
-    input.select();
-  };
-
-  const asideRef = useRef<HTMLElement>(null);
-  const openHistorySearchRef = useRef(openHistorySearch);
-  // 렌더 중에 ref 를 쓰지 않는다. 커밋 직후 최신 동작으로 바꾼다.
-  useLayoutEffect(() => {
-    openHistorySearchRef.current = openHistorySearch;
-  });
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      // 모달 다이얼로그가 열리면 DialogHost 가 사이드바에 inert 를 준다. 버튼을 누를 수 없을 때는 단축키도 하지 않는다.
-      const aside = asideRef.current;
-      if (aside === null || aside.closest('[inert]') !== null) return;
-      // 글을 쓰는 중이거나 조합 중이면 열지 않는다: 화면이 바뀌면 작성 중인 글이 사라진다.
-      if (!shouldOpenHistorySearch(event, summarizeTarget(event.target))) return;
-      event.preventDefault();
-      openHistorySearchRef.current();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
-
   return (
-    <aside className={cx('sidebar', s.sidebar)} ref={asideRef}>
-      <button className={cx('nav-search', s.navSearch)} type="button" aria-keyshortcuts="Control+K Meta+K" onClick={openHistorySearch}>
-        <svg
-          {...stylex.props(s.navSearchIcon)}
-          width={16}
-          height={16}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.75}
-          strokeLinecap="round"
-        >
-          <title>세션 검색</title>
-          <circle cx={11} cy={11} r={7} />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        검색
-        <span className={cx('kbd', s.kbd)}>
-          <i {...stylex.props(s.kbdKey)}>Ctrl</i>
-          <i {...stylex.props(s.kbdKey)}>K</i>
-        </span>
-      </button>
-
-      {/* 목업 순서: 검색 → 내비 5개(개수 배지) → 프로젝트 트리 → 하단(mock/index.html:607-618). */}
+    <aside className={cx('sidebar', s.sidebar)}>
+      {/* 목업 순서: 내비(개수 배지) → 프로젝트 트리 → 하단(mock/index.html:607-618). */}
       <ViewSwitch />
 
       <div className={cx('side-sec', s.sideSec)}>

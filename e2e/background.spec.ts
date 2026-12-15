@@ -28,7 +28,7 @@ test('배경 토글이 보드 캔버스에만 적용되고 노드 카드는 불�
   const sessions = join(base, 'sessions')
   const data = join(base, 'data')
   const repo = join(base, 'repo')
-  const groupDir = join(data, 'groups', 'bg')
+  const groupDir = join(data, 'projects', 'e2e', 'group_bg')
   mkdirSync(repo, { recursive: true })
   mkdirSync(groupDir, { recursive: true })
 
@@ -58,7 +58,6 @@ test('배경 토글이 보드 캔버스에만 적용되고 노드 카드는 불�
       worktrees: [
         { id: 'wt-1', displayName: 'bg', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
 

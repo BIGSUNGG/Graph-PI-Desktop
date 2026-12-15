@@ -45,7 +45,7 @@ tags: [hub, preset, harness, chat, goal, list, loop, audit]
 - 프리셋을 그룹 데이터에 저장하는 것. 프리셋은 생성 시점의 초기 지시로만 쓴다.
 - @로 없는 프로젝트(레포지토리)나 없는 파일·폴더를 만드는 것. 워크트리와 브랜치만 확인 후 만들 수 있다.
 - OS 알림, 소리, 외부 메신저 전송.
-- 하네스 패키지의 배포 방식. 패키지 경로·이름·저장 형식·앱 연동 방식은 [[ADR-0007-electron-mock-parity-app]] 에서 정했다(`packages/harness`, `groups/<groupId>/state.jsonl` JSONL, 앱은 읽기 전용 재생).
+- 하네스 패키지의 배포 방식. 패키지 경로·이름·저장 형식·앱 연동 방식은 [[ADR-0007-electron-mock-parity-app]] 에서 정했다(`packages/harness`, `<그룹 폴더>/.graph-pi/state.jsonl` JSONL, 앱은 읽기 전용 재생). 그룹 폴더는 `<프로젝트 폴더>/group_<폴더 이름>`이고 프로젝트 하네스 상태는 `<프로젝트 폴더>/root/.graph-pi/state.jsonl` 이다(2026-12-15 폴더 배치 v2, [[20-decisions/ADR-0018-project-folder-layout-v2]]).
 - Loop의 최대 회차·시간·토큰 기본값, 정체(plateau) 판정, 측정 명령 안전 정책의 확정 값. 아래 미정사항에 남긴다.
 - Manual 플레이스홀더의 최종 문구. 아래 미정사항에 남긴다.
 
@@ -135,7 +135,7 @@ Manual에는 프리셋 지시가 없다. 허브의 판단이 곧 그룹 구조�
 - 경로는 `simple`·`normal`·`complex` 3종이다. `auth`·`payment`·`concurrency`·`db-migration`·`architecture`·`core-feature` 위험이 하나라도 있으면 `complex` 여야 하고, 낮은 경로에 위험을 붙이면 CLI 가 종료 코드 2 로 거부한다.
 - 4번째 구현 시도는 구현자 대신 시니어 구현자를 쓴다. 지식 관리자는 모든 경로에서 허용한다. 역할의 쓰기 권한은 [[20-decisions/ADR-0017-hub-router]] D9 를 따른다.
 - `create-session --item <List 항목 id>` 를 주면 그 항목의 최신 경로 roles 와 `knowledge` 밖의 역할을 거부한다. `--item` 이 없으면 기존 Loop·Manual 흐름처럼 검사하지 않는다.
-- 세션 산출물은 `<dataDir>/groups/<groupId>/artifacts/<listItemId>/` 에 두고, 허브는 파일을 읽지 않는다. 허브는 산출물 폴더 경로만 `--prompt` 로 전달한다.
+- 세션 산출물은 `<그룹 폴더>/.graph-pi/artifacts/<listItemId>/` 에 두고, 허브는 파일을 읽지 않는다. 허브는 산출물 폴더 경로만 `--prompt` 로 전달한다(그룹 폴더는 `<프로젝트 폴더>/group_<폴더 이름>`, [[20-decisions/ADR-0018-project-folder-layout-v2]]).
 - 허브가 만든·바꾼·지운 결과는 보드, 사이드바, 인스펙터에 반영된다.
 - 허브는 그룹의 모든 워크트리와 세션을 대상으로 관리할 수 있다.
 - 허브의 Goal은 직접 구현이 아니라 하위 세션의 Goal을 오케스트레이션해 완료한다. 허브 List 항목은 여러 하위 Goal로 fan-out할 수 있고, 유효 하위 Goal이 모두 승인되어야 다음 항목으로 넘어간다.

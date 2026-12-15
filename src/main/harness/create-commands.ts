@@ -13,7 +13,8 @@ import type { AgentCommandRecord, RouteRecord } from '../../shared/contract/harn
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
 import { slugify } from '../../shared/slug.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
-import type { LaunchRequest } from '../pi/launch.ts';
+import { groupScope, projectScope, type LaunchRequest } from '../pi/launch.ts';
+import { rootDir } from '../paths.ts';
 import { hubFirstPrompt, hubSystemPrompt, querierSystemPrompt, roleFirstPrompt, roleSystemPrompt } from '../preset.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
@@ -34,20 +35,22 @@ export const NO_HUB_MESSAGE = '이 그룹에는 허브 세션이 없습니다.';
 export const NOT_PROJECT_GROUP_MESSAGE = '프로젝트에 속한 그룹이 아닙니다.';
 export const notProjectQuerierMessage = (target: string): string => `이 프로젝트의 질의자가 아닙니다: ${target}`;
 export const NO_BOT_SESSION_MESSAGE = '이 프로젝트에는 봇 세션이 없습니다.';
+export const GROUP_FOLDER_INVALID_MESSAGE = '--folder 는 영문, 숫자, -, _ 만 쓸 수 있습니다.';
+const GROUP_FOLDER_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 const SESSION_ROLE_LIST: readonly Exclude<SessionRole, 'querier'>[] = ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'];
 
 export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId' | 'querySessions'>;
-export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId' | 'hubCwd' | 'sessionRoles' | 'sessionTerminals'>;
+export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId' | 'hubCwd' | 'hubRepoId' | 'sessionRoles' | 'sessionTerminals'>;
 
 // ── create-group ────────────────────────────────────────────────
 
-export type CreateGroupInput = { value: string | null; preset: string | undefined; prompt: string | undefined };
+export type CreateGroupInput = { value: string | null; folder: string | undefined; preset: string | undefined; prompt: string | undefined };
 
 export type CreateGroupOk = {
   ok: true;
   name: string;
-  /** 그룹 폴더 `<프로젝트 폴더>/<그룹 슬러그>`(결정 9). */
+  /** 그룹 폴더 `<프로젝트 폴더>/group_<폴더 이름>`. */
   folder: string;
   preset: PresetKind;
   firstPrompt: string;
@@ -68,12 +71,14 @@ export function planCreateGroup(
   const others = groups.filter((group) => group.projectId === project.id).map((group) => group.name);
   const nameError = validateGroupName(name, others);
   if (nameError !== null) return { ok: false, error: nameError };
+  const folderName = (input.folder ?? '').trim();
+  if (!GROUP_FOLDER_PATTERN.test(folderName)) return { ok: false, error: GROUP_FOLDER_INVALID_MESSAGE };
   const presetText = input.preset ?? '';
   const preset = PRESET_KINDS.find((kind) => kind === presetText);
   if (preset === undefined) return { ok: false, error: presetInvalidMessage(presetText) };
   const firstPrompt = (input.prompt ?? '').trim();
   if (preset !== 'manual' && firstPrompt === '') return { ok: false, error: FIRST_PROMPT_REQUIRED_MESSAGE };
-  return { ok: true, name, folder: join(project.folder, slugify(name)), preset, firstPrompt };
+  return { ok: true, name, folder: join(project.folder, `group_${folderName}`), preset, firstPrompt };
 }
 
 // ── create-session ──────────────────────────────────────────────
@@ -223,7 +228,7 @@ export function uniqueWorktreeName(base: string, repo: ProjectRepo, context: Ses
 
 /** 플랜이 쓰는 입력을 명령 레코드에서 꺼낸다(`--value`·`--target` 은 기존 필드, 나머지는 `args`). */
 export function createGroupInputOf(record: AgentCommandRecord): CreateGroupInput {
-  return { value: record.value, preset: record.args?.preset, prompt: record.args?.prompt };
+  return { value: record.value, folder: record.args?.folder, preset: record.args?.preset, prompt: record.args?.prompt };
 }
 
 export function createSessionInputOf(record: AgentCommandRecord): CreateSessionInput {
@@ -356,7 +361,8 @@ export async function executeCreateProjectQuery(
     const sessionId = deps.newSessionId();
     const launched = await deps.launch({
       role: 'querier',
-      cwd: project.folder,
+      cwd: rootDir(project.folder),
+      scope: projectScope(project.folder),
       title: plan.sessionName,
       sessionId,
       systemPrompt: (id) =>
@@ -452,7 +458,7 @@ export type CreateExecDeps = {
   resolveRepoId(repo: ProjectRepo): Promise<OrcaRunResult<string>>;
   /** 저장소 본 체크아웃의 현재 브랜치. 모르면 null. */
   baseBranchOf(repoId: string): string | null;
-  createWorktree(req: { repo: string; name: string; branch: string; base: string }): Promise<OrcaRunResult<OrcaWorktree | null>>;
+  createWorktree(req: { repo: string; repoFolderName: string; groupFolder: string; name: string; branch: string; base: string; groupRepoId: string }): Promise<OrcaRunResult<OrcaWorktree | null>>;
   launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
   /** 시작한 터미널을 닫는다. 롤백·삭제와의 경합 정리에 쓴다. */
   closeTerminal(terminalId: string): Promise<OrcaRunResult<void>>;
@@ -461,9 +467,9 @@ export type CreateExecDeps = {
   cliPath(): string;
   newSessionId(): string;
   /** 지식 관리자 세션을 띄우기 전에 그 세션 id 를 프로젝트 위키 작성자 목록에 넣는다(영구 결제: 위키는 작성자만 쓴다). */
-  addWikiWriter(projectId: string, sessionId: string): Promise<void>;
+  addWikiWriter(projectFolder: string, sessionId: string): Promise<void>;
   /** 역할 세션이 산출물을 쓰는 폴더. `--item` 이 없으면 그룹 산출물 루트. */
-  artifactDir(groupId: string, listItemId: string | null): string;
+  artifactDir(groupFolder: string, listItemId: string | null): string;
   /** 지식 관리자가 위키 본문 임시 파일을 쓰는 scratch 폴더. 없으면 지시에 넣지 않는다. */
   scratchDir?(sessionId: string): string;
 };
@@ -522,6 +528,7 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
     const launched = await deps.launch({
       role: 'hub',
       cwd: plan.folder,
+      scope: groupScope(project.folder, plan.folder),
       title: hubName(plan.name),
       sessionId: hubSessionId,
       systemPrompt: (id) => hubSystemPrompt(hubContext(deps, project, group.id, plan, id)),
@@ -595,9 +602,12 @@ export async function executeCreateSession(
       if (!repo.ok) return { ok: false, error: `저장소를 Orca에 등록하지 못했습니다: ${repo.error}` };
       const made = await deps.createWorktree({
         repo: repo.result,
+        repoFolderName: lastSegment(plan.repo.path),
+        groupFolder: group.hubCwd,
         name: plan.worktreeName,
         branch: plan.worktreeName,
         base: deps.baseBranchOf(repo.result) ?? DEFAULT_BASE_BRANCH,
+        groupRepoId: group.hubRepoId ?? '',
       });
       if (!made.ok) return { ok: false, error: `워크트리를 만들지 못했습니다: ${made.error}` };
       if (made.result === null) return { ok: false, error: '워크트리 생성 결과를 해석하지 못했습니다' };
@@ -608,10 +618,11 @@ export async function executeCreateSession(
     }
     sessionId = deps.newSessionId();
     // 띄운 뒤가 아니라 띄우기 전에 등록한다 — 첫 쓰기가 등록과 경합하지 않는다.
-    if (plan.role === 'knowledge') await deps.addWikiWriter(project.id, sessionId);
+    if (plan.role === 'knowledge') await deps.addWikiWriter(project.folder, sessionId);
     const launched = await deps.launch({
       role: plan.role,
       cwd,
+      scope: groupScope(project.folder, group.hubCwd),
       title: plan.sessionName,
       sessionId,
       systemPrompt: (id) =>
@@ -624,7 +635,7 @@ export async function executeCreateSession(
           hubSessionId,
           sessionId: id,
           cliPath: deps.cliPath(),
-          artifactDir: deps.artifactDir(group.id, plan.item ?? null),
+          artifactDir: deps.artifactDir(group.hubCwd, plan.item ?? null),
           ...(deps.scratchDir === undefined ? {} : { scratchDir: deps.scratchDir(id) }),
         }),
       firstPrompt: roleFirstPrompt(plan.prompt),
@@ -666,6 +677,7 @@ export async function executeCreateQuery(
     const launched = await deps.launch({
       role: 'querier',
       cwd: group.hubCwd,
+      scope: groupScope(project.folder, group.hubCwd),
       title: plan.sessionName,
       sessionId,
       systemPrompt: (id) =>

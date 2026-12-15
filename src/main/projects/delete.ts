@@ -5,14 +5,14 @@
  * - `deleteProject`: 삭제 중 표시 → 터미널 정지 → 목록 다시 계산·비교(결정 21) → 집행 → 기록 제거.
  * 지우는 대상은 앱이 만들거나 기록한 것뿐이다. 모든 경로는 고정된 루트 안인지 확인한 뒤에만 지운다.
  */
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, parse, relative, resolve } from 'node:path';
 import type { OrcaWorktree } from '../../shared/contract/orca.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import type { Project, ProjectDeletePreview, ProjectDeleteRequest, ProjectDeleteResult } from '../../shared/contract/bots.ts';
 import type { OrcaRunResult } from '../orca/cli.ts';
 import type { GroupRecord } from '../state/groups.ts';
 import { repoPathKey } from '../state/projects.ts';
-import { recordedSessionIds, recordedSessions } from './recorded.ts';
+import { recordedSessions } from './recorded.ts';
 
 export const ORCA_REQUIRED_DELETE_MESSAGE = 'Orca 연결이 없어 삭제할 수 없습니다';
 export const DELETE_NAME_MISMATCH_MESSAGE = '프로젝트 이름이 일치하지 않습니다.';
@@ -48,12 +48,7 @@ export type DeleteFacts = {
   /** `git branch --no-merged` 가 실패한 저장소(`repoPathKey`) → 사유. 그 저장소의 브랜치는 병합 여부를 몰라 강제로 지우지 않는다. */
   uncheckedRepos: ReadonlyMap<string, string>;
   sessionsRoot: string;
-  workspacesRoot: string;
   dataDir: string;
-  /** 프로젝트 작업 폴더 바로 아래 항목 이름. 폴더가 없으면 null. 앱이 만들지 않은 항목을 남겨 둘 목록으로 가려내는 데 쓴다(결정 33). */
-  projectFolderEntries: readonly string[] | null;
-  /** 그룹 폴더(`hubCwd`) 바로 아래 항목 이름. 그룹 id 로 찾는다. 폴더가 없으면 null. */
-  groupFolderEntries: Readonly<Record<string, readonly string[] | null>>;
 };
 
 /** `force: false` 는 미커밋 여부를 확인하지 못한 워크트리라 `--force` 없이 지운다(Orca 가 변경이 있으면 거부한다). */
@@ -76,6 +71,8 @@ export type ProjectDeletePlan = {
   stateDirs: string[];
   /** 앱이 만든 그룹 폴더와 그 작업공간 id. */
   groupFolders: { groupId: string; folder: string; repoId: string | null }[];
+  /** 기록된 그룹 폴더 작업공간 id(폴더가 프로젝트 밖이어도 등록은 숨긴다). */
+  groupRepos: { groupId: string; folder: string; repoId: string }[];
   /** 그룹 폴더가 프로젝트 폴더 밖이라 지우지 않은 경로. */
   rejectedFolders: string[];
   folderRepoId: string | null;
@@ -104,33 +101,12 @@ export function isStrictlyInside(root: string, child: string): boolean {
 function otherGroupOwners(facts: DeleteFacts, folderOk: boolean): { path: string; group: string }[] {
   if (!folderOk) return [];
   const root = facts.project.folder;
-  const entryPaths = new Map((facts.projectFolderEntries ?? []).map((name) => [pathKey(join(root, name)), join(root, name)] as const));
   const names = new Map<string, string[]>();
   for (const other of facts.otherGroups) {
     if (other.hubCwd === '' || !isStrictlyInside(root, other.hubCwd)) continue;
-    const first = relative(resolve(root), resolve(other.hubCwd)).split(/[\\/]/)[0] ?? '';
-    const path = entryPaths.get(pathKey(join(root, first)));
-    if (path !== undefined) names.set(path, [...(names.get(path) ?? []), other.name]);
+    names.set(other.hubCwd, [...(names.get(other.hubCwd) ?? []), other.name]);
   }
   return [...names].map(([path, group]) => ({ path, group: group.join(', ') })).sort((a, b) => a.path.localeCompare(b.path));
-}
-
-/**
- * 남겨 둘 항목(결정 33): 앱이 만든 것은 그룹 폴더뿐이다. 프로젝트 폴더의 그 밖의 항목과 그룹 폴더 안의 항목은 지우지 않는다.
- * 프로젝트 폴더를 지우지 않는 경우(`folderOk` 가 false)에는 그 폴더의 항목을 알리지 않는다 — 건드리지 않기 때문이다.
- */
-function plannedKept(facts: DeleteFacts, groupFolders: ProjectDeletePlan['groupFolders'], folderOk: boolean): string[] {
-  const kept: string[] = [];
-  const groupFolderKeys = new Set(groupFolders.map((entry) => pathKey(entry.folder)));
-  for (const entry of groupFolders) {
-    for (const name of facts.groupFolderEntries[entry.groupId] ?? []) kept.push(join(entry.folder, name));
-  }
-  if (!folderOk) return kept;
-  for (const name of facts.projectFolderEntries ?? []) {
-    const path = join(facts.project.folder, name);
-    if (!groupFolderKeys.has(pathKey(path))) kept.push(path);
-  }
-  return kept;
 }
 
 export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
@@ -222,16 +198,8 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
     else rejectedSessionFiles.push(session.filePath);
   }
 
-  // 상태 폴더는 폴더 종류마다 정해진 루트 안인 것만 지운다(검토 04c R-08): `..` 가 든 id 가 다른 루트의 폴더를 가리키지 못한다.
-  const projectsRoot = resolve(facts.dataDir, 'projects');
-  const groupsRoot = resolve(facts.dataDir, 'groups');
-  const launchRoot = resolve(facts.dataDir, 'launch');
-  const stateCandidates: { root: string; dir: string }[] = [
-    { root: projectsRoot, dir: resolve(projectsRoot, project.id) },
-    ...groups.map((group) => ({ root: groupsRoot, dir: resolve(groupsRoot, group.id) })),
-    ...[...recordedSessionIds(project, groups)].map((id) => ({ root: launchRoot, dir: resolve(launchRoot, id) })),
-  ];
-  const stateDirs = stateCandidates.filter((item) => isStrictlyInside(item.root, item.dir)).map((item) => item.dir);
+  // 폴더 v2 에서는 고정 데이터 폴더 상태 경로를 따로 지우지 않는다. 상태는 프로젝트·그룹 폴더 안에 있고 폴더와 함께 지워진다.
+  const stateDirs: string[] = [];
 
   const terminals = new Set<string>();
   if (project.botTerminalId !== null) terminals.add(project.botTerminalId);
@@ -245,17 +213,24 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
   }
 
   const groupFolders: ProjectDeletePlan['groupFolders'] = [];
+  const groupRepos: ProjectDeletePlan['groupRepos'] = [];
   const rejectedFolders: string[] = [];
   for (const group of groups) {
     if (group.hubCwd === '') continue;
-    // 이동한 그룹의 폴더는 옛 프로젝트 폴더 안에 있다: 소유는 그룹을 따라간다(결정 41). 작업공간 루트 아래인 것만 앱이 만든 폴더로 본다.
-    if (isStrictlyInside(facts.workspacesRoot, group.hubCwd)) groupFolders.push({ groupId: group.id, folder: group.hubCwd, repoId: group.hubRepoId });
+    if (group.hubRepoId !== null) groupRepos.push({ groupId: group.id, folder: group.hubCwd, repoId: group.hubRepoId });
+    if (isStrictlyInside(project.folder, group.hubCwd)) groupFolders.push({ groupId: group.id, folder: group.hubCwd, repoId: group.hubRepoId });
     else rejectedFolders.push(group.hubCwd);
   }
 
-  const folderOk = pathKey(dirname(resolve(project.folder))) === pathKey(facts.workspacesRoot) && isStrictlyInside(facts.workspacesRoot, project.folder);
+  const resolvedFolder = resolve(project.folder);
+  const folderOk =
+    project.folder.trim() !== '' &&
+    dirname(resolvedFolder) !== resolvedFolder &&
+    dirname(resolvedFolder) !== parse(resolvedFolder).root &&
+    pathKey(resolvedFolder) !== pathKey(facts.dataDir) &&
+    pathKey(resolvedFolder) !== pathKey(facts.sessionsRoot);
 
-  const kept = plannedKept(facts, groupFolders, folderOk);
+  const kept: string[] = [];
   const keptOwners = otherGroupOwners(facts, folderOk);
 
   return {
@@ -268,9 +243,10 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
     rejectedSessionFiles,
     stateDirs,
     groupFolders,
+    groupRepos,
     rejectedFolders,
     folderRepoId: project.folderRepoId,
-    projectFolder: folderOk ? project.folder : null,
+    projectFolder: folderOk ? resolvedFolder : null,
     preview: {
       groups: groups.length,
       worktrees: worktrees.length,
@@ -282,7 +258,6 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
       unchecked,
       kept: [...kept].sort(),
       ...(keptOwners.length === 0 ? {} : { keptOwners }),
-      // 정지 전에 센 값. 비교에서는 뺀다(멈춘 뒤 줄어든다).
       runningSessions: terminals.size,
       queriers: Object.keys(project.querySessions).length + groups.reduce((sum, group) => sum + Object.values(group.sessionRoles).filter((role) => role === 'querier').length, 0),
     },
@@ -350,36 +325,19 @@ export async function executeProjectDelete(deps: DeleteExecDeps, plan: ProjectDe
   for (const dir of plan.stateDirs) note(`상태 폴더 ${basename(dir)}`, await deps.removePath(dir));
   if (errors.length > 0) return { ok: false, errors, kept };
 
-  // 8. 그룹 폴더(작업공간 숨김 → 폴더 삭제) → 그룹 기록. 폴더를 먼저 지워야 실패했을 때 다시 시도할 정보(기록)가 남는다.
-  // 폴더를 지우기 직전에 다시 읽는다(결정 33): 앱이 만들지 않은 항목이 들어 있으면 폴더째 남긴다. 사용자 파일을 재귀 삭제로 지우지 않는다.
-  const keptGroupFolders = new Set<string>();
-  for (const folder of plan.groupFolders) {
-    if (folder.repoId !== null) note(`작업공간 ${basename(folder.folder)}`, await hideMissingOk(deps, folder.repoId));
-    const inside = await deps.listDir(folder.folder);
-    if (inside !== null && inside.length > 0) {
-      keptGroupFolders.add(pathKey(folder.folder));
-      kept.push(...inside.map((name) => join(folder.folder, name)));
-      continue;
-    }
-    note(`폴더 ${basename(folder.folder)}`, await deps.removePath(folder.folder));
+  // 8. 프로젝트 폴더(그룹 폴더·워크트리·상태 포함)를 통째로 지운다. 바깥 저장소는 건드리지 않는다.
+  // 폴더를 먼저 지워야 실패했을 때 다시 시도할 정보(기록)가 남는다.
+  for (const repo of plan.groupRepos) {
+    note(`작업공간 ${basename(repo.folder)}`, await hideMissingOk(deps, repo.repoId));
   }
   if (errors.length > 0) return { ok: false, errors, kept };
-  for (const groupId of plan.groupIds) await deps.removeGroup(groupId);
-
   if (plan.folderRepoId !== null) note('프로젝트 작업공간', await hideMissingOk(deps, plan.folderRepoId));
-  if (plan.projectFolder !== null) {
-    // 남은 항목이 있으면 프로젝트 폴더도 그대로 둔다. 남긴 항목은 실패가 아니라 결과로 알린다(결정 33).
-    const left = await deps.listDir(plan.projectFolder);
-    if (left !== null && left.length > 0) {
-      for (const name of left) {
-        const path = join(plan.projectFolder, name);
-        if (!keptGroupFolders.has(pathKey(path))) kept.push(path);
-      }
-    } else if (left !== null) {
-      note('프로젝트 폴더', await deps.removePath(plan.projectFolder));
-    }
-  }
   if (errors.length > 0) return { ok: false, errors, kept };
+  if (plan.projectFolder !== null) {
+    note('프로젝트 폴더', await deps.removePath(plan.projectFolder));
+    if (errors.length > 0) return { ok: false, errors, kept };
+  }
+  for (const groupId of plan.groupIds) await deps.removeGroup(groupId);
 
   // 9. 프로젝트 기록(마지막).
   await deps.removeProject(plan.projectId);

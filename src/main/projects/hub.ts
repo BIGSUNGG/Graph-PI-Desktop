@@ -8,6 +8,7 @@
 import { hubName } from '../../shared/bots/names.ts';
 import type { PresetKind } from '../../shared/contract/app.ts';
 import { hubFirstPrompt, hubSystemPrompt } from '../preset.ts';
+import { groupScope } from '../pi/launch.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import type { ProjectServiceDeps } from './service.ts';
@@ -67,6 +68,7 @@ export function createProjectHub(deps: ProjectHubDeps): ProjectHub {
       const launched = await deps.launch({
         role: 'hub',
         cwd: group.hubCwd,
+        scope: groupScope(project.folder, group.hubCwd),
         title: hubName(group.name),
         sessionId,
         systemPrompt: (id) => hubSystemPrompt(context(id)),

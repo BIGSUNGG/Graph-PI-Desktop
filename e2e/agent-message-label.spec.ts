@@ -32,7 +32,7 @@ test('에이전트 메시지는 보낸 세션 채팅과 받은 세션 채팅에 
   const data = join(base, 'data')
   const repo = join(base, 'repo')
   mkdirSync(repo, { recursive: true })
-  mkdirSync(join(data, 'groups', GROUP_ID), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', `group_${GROUP_ID}`, '.graph-pi'), { recursive: true })
   const now = Date.now()
   writeSession(sessions, SENDER, repo, 'SENDER', now - 120_000)
   writeSession(sessions, RECEIVER, repo, 'RECEIVER', now - 60_000)
@@ -74,7 +74,7 @@ test('에이전트 메시지는 보낸 세션 채팅과 받은 세션 채팅에 
     failureReason: null,
     resumeAttempted: false,
   }
-  writeFileSync(join(data, 'groups', GROUP_ID, 'state.jsonl'), `${JSON.stringify(record)}\n`)
+  writeFileSync(join(data, 'projects', 'e2e', `group_${GROUP_ID}`, '.graph-pi', 'state.jsonl'), `${JSON.stringify(record)}\n`)
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: GROUP_ID, view: 'chat', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
@@ -85,7 +85,6 @@ test('에이전트 메시지는 보낸 세션 채팅과 받은 세션 채팅에 
       reachable: true,
       projects: [{ id: 'p-1', displayName: '에이전트메시지', path: repo, repoIds: ['r-1'] }],
       worktrees: [{ id: 'wt-1', displayName: 'agent-msg', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null }],
-      orchestration: null,
     }),
   )
 

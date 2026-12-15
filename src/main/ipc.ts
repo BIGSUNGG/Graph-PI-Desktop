@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type {
   AnswerQuestionRequest,
   AppStatus,
@@ -14,8 +14,6 @@ import type {
   GroupDeletePreviewRequest,
   HarnessAvailability,
   HarnessSnapshot,
-  HistorySearchResult,
-  IndexProgress,
   MutationResult,
   PushEvent,
   RefCandidate,
@@ -31,7 +29,6 @@ import type {
   WorktreeChangesStateResult,
 } from '../shared/contract/index.ts';
 import { EVT_CHANNEL, type IpcChannel, type IpcRequest, type IpcResult } from '../shared/contract/index.ts';
-import type { HistoryListQuery, HistorySearchQuery } from '../shared/contract/history.ts';
 import type { HarnessRecord, QuestionRecord } from '../shared/contract/harness.ts';
 import type { PiSession } from '../shared/contract/pi.ts';
 import type { OrcaLaunchReceipt, OrcaSnapshot } from '../shared/contract/orca.ts';
@@ -42,10 +39,10 @@ import { readTerminal, isNotWritableError, isStaleHandleError } from './orca/ter
 import { isPiScreen } from './pi/screen.ts';
 import { runPendingAudits } from './harness/audit-run.ts';
 import { runVerify } from './harness/verify.ts';
-import { launchRoleSession, userResumeCommand, LAUNCH_SHELL } from './pi/launch.ts';
+import { launchRoleSession, userResumeCommand, LAUNCH_SHELL, groupScope } from './pi/launch.ts';
 
 /** 감사 세션을 띄울 때 쓰는 모델. */
-import { groupStateFile, projectStateFile, dataDir } from './paths.ts';
+import { stateFile, rootDir, dataDir, defaultProjectFolder } from './paths.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub } from './pi/hub.ts';
 import { claimLaunchedSessions, isLaunchExpired, type UserLaunch } from './pi/claim.ts';
@@ -89,7 +86,6 @@ import {
 import type { PiService } from './pi/index.ts';
 import type { OrcaService } from './orca/index.ts';
 import { createOrcaHealth } from './orca/health.ts';
-import type { IndexService } from './db/index.ts';
 import type { SettingsStore } from './state/store.ts';
 
 /**
@@ -122,7 +118,6 @@ export type IpcDeps = {
   settings: SettingsStore;
   orca: OrcaService;
   pi: PiService;
-  index: IndexService;
   /** 프로젝트 범위 create-group·create-session 실행과 프로젝트 소속 검사(단위 15). */
   createCommands: CreateCommandDeps;
   harness: {
@@ -138,7 +133,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, index, harness } = deps;
+  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   /** 앱이 띄운 사용자 세션 실행 중 아직 세션과 짝짓지 못한 것. 앱을 다시 켜면 비워진다. */
   let userLaunches: UserLaunch[] = [];
@@ -613,12 +608,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         // 세션 파일이 생긴 뒤 감사 세션 id 를 채우려고 여기서 id 를 먼저 만든다.
         launch: async ({ cwd, slot, systemPrompt, firstPrompt, title }) => {
           const sessionId = randomUUID();
+          const project = group.projectId === null ? null : projects.get(group.projectId);
           const result = await launchRoleSession(
             { dataDir: dataDir(), roleModels, guardExtension: wikiGuardPath(), createTerminal: orca.createTerminal },
             {
               role: 'auditor',
               modelSlot: slot,
               cwd,
+              scope: groupScope(project?.folder ?? '', group.hubCwd),
               title,
               sessionId,
               systemPrompt: systemPrompt(sessionId),
@@ -663,7 +660,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    */
   const seenState = new Map<string, number>();
   const syncGroup = async (groupId: string, ensure: boolean, reuseScan: boolean): Promise<void> => {
-    const current = await mtimeOf(groupStateFile(groupId));
+    const groupForSync = groups.get(groupId);
+    const current = groupForSync === null || groupForSync.hubCwd === '' ? -1 : await mtimeOf(stateFile(groupForSync.hubCwd));
     const previous = seenState.get(groupId) ?? Number.NaN;
     if (current !== previous) {
       seenState.set(groupId, current);
@@ -684,7 +682,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    */
   const seenRoom = new Map<string, string>();
   const syncRoom = async (projectId: string): Promise<void> => {
-    const files = [projectStateFile(projectId), ...groups.list().filter((group) => group.projectId === projectId).map((group) => groupStateFile(group.id))];
+    const project = projects.get(projectId);
+    const files = [
+      ...(project === null ? [] : [stateFile(rootDir(project.folder))]),
+      ...groups
+        .list()
+        .filter((group) => group.projectId === projectId && group.hubCwd !== '')
+        .map((group) => stateFile(group.hubCwd)),
+    ];
     const signature = (await Promise.all(files.map((file) => mtimeOf(file)))).join('|');
     if (seenRoom.get(projectId) === signature) return;
     // 읽기가 던지면 서명을 남기지 않아 다음 주기에 다시 시도한다.
@@ -904,8 +909,16 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     }
     const filePath = info?.filePath ?? null;
     if (filePath === null) return fail('이 세션은 앱에서 재개할 수 없습니다');
-    const cwd = info?.worktreeId ?? dataDir();
-    const command = await userResumeCommand(dataDir(), sessionId, filePath, prompt);
+    const group = groups.get(groupId);
+    const project = group === null || group.projectId === null ? null : projects.get(group.projectId);
+    const cwd = info?.worktreeId ?? group?.hubCwd ?? (project === null ? dataDir() : rootDir(project.folder));
+    const stateDir = group !== null ? group.hubCwd : project === null ? cwd : rootDir(project.folder);
+    const command = await userResumeCommand(
+      { dataDir: dataDir(), projectDir: project?.folder ?? '', groupDir: group?.hubCwd ?? null, stateDir },
+      sessionId,
+      filePath,
+      prompt,
+    );
     const created = await orca.createTerminal({ cwd, title: info?.title ?? sessionId, command, shell: LAUNCH_SHELL });
     if (!created.ok) return fail(created.error);
     try {
@@ -1053,9 +1066,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return result;
   });
 
-  // ── 검색 인덱스 ───────────────────────────────────────────────
-  handle('history:list', (query: HistoryListQuery) => index.list(query));
-  handle('history:search', async (query: HistorySearchQuery): Promise<HistorySearchResult> => index.search(query));
+  // ── 모델 ──────────────────────────────────────────────────────
   /** 모델 선택지 — `pi --list-models`. 앱 설정·새 세션·워크트리 추가 대화상자가 같이 쓴다(UX-15). */
   handle('models:pi', () => listPiModels());
 
@@ -1065,14 +1076,32 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     push({ type: 'status', status: await statusOf() });
   };
   handle('project:create', async (request) => {
-    const result = await projectService.create(request);
+    const result = await projectService.create(request, (progress) => push({ type: 'project-progress', progress }));
     await pushStatus();
     return result;
   });
   handle('project:update', async (request) => {
-    const result = await projectService.update(request);
+    const result = await projectService.update(request, (progress) => push({ type: 'project-progress', progress }));
     await pushStatus();
     return result;
+  });
+  handle('project:cancel', (request) => projectService.cancel(request.jobId));
+  handle('project:default-folder', (request) => ({ path: defaultProjectFolder(request.name) }));
+  handle('project:check-folder', (request) => projectService.checkFolder(request));
+  handle('dialog:pick-folder', async (request) => {
+    try {
+      const stubbed = nextE2ePickFolder();
+      if (stubbed !== undefined) return { ok: true, path: stubbed };
+      const options = {
+        properties: ['openDirectory' as const],
+        ...(request.defaultPath === undefined || request.defaultPath === '' ? {} : { defaultPath: request.defaultPath }),
+      };
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const result = win === undefined ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(win, options);
+      return { ok: true, path: result.canceled || result.filePaths.length === 0 ? null : (result.filePaths[0] ?? null) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
   });
   handle('project:restart-bot', async ({ projectId }) => {
     const result = await projectService.restartBot(projectId);
@@ -1080,6 +1109,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return result;
   });
   handle('project:check-repo', (request) => projectService.checkRepo(request));
+  handle('project:check-repo-dest', (request) => projectService.checkRepoDest(request));
   handle('project:repo-usage', ({ projectId }) => projectService.repoUsage(projectId));
   handle('project:delete-preview', ({ projectId }) => previewProjectDelete(projectDelete, projectId));
   handle('project:delete', async (request) => {
@@ -1093,7 +1123,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return result;
   });
 
-  handle('history:index', (): IndexProgress => index.progress());
 
   // ── 참조 ──────────────────────────────────────────────────────
   handle('refs:candidates', async ({ groupId, head }) =>
@@ -1136,12 +1165,17 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
 
   handle('worktree:create', async (request: CreateWorktreeRequest): Promise<CreateWorktreeResult> => {
+    const group = groups.get(request.groupId);
+    const repoPath = orca.get().worktrees.find((row) => row.repoId === request.repo && row.isMainWorktree === true)?.path ?? request.repo;
     const created = await orca.createWorktree({
       repo: request.repo,
       name: request.name,
       branch: request.branch,
       base: request.base,
       parentWorktreeId: request.parentWorktreeId,
+      groupFolder: group?.hubCwd ?? '',
+      groupRepoId: group?.hubRepoId ?? '',
+      repoFolderName: basename(repoPath.replace(/[\\/]+$/, '')),
     });
     if (!created.ok) return { ok: false, error: created.error, worktreeId: null, piError: null };
     if (created.result === null) {
@@ -1203,7 +1237,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         console.error('[orca status push]', error);
       });
     }),
-    index.onChange((progress: IndexProgress) => push({ type: 'index', progress })),
   );
 
   async function answerQuestion(
@@ -1271,6 +1304,26 @@ function fail(error: string): MutationResult {
   return { ok: false, error };
 }
 
+/**
+ * E2E 에서 OS 폴더 창 대신 돌려줄 경로. `GRAPH_PI_E2E_PICK_FOLDER` 는 매번 같은 경로,
+ * `GRAPH_PI_E2E_PICK_FOLDERS`(JSON 배열)는 호출마다 하나씩 꺼내 쓴다. 둘 다 없으면 `undefined`.
+ */
+function nextE2ePickFolder(): string | null | undefined {
+  const single = process.env.GRAPH_PI_E2E_PICK_FOLDER;
+  if (single !== undefined && single !== '') return single;
+  const list = process.env.GRAPH_PI_E2E_PICK_FOLDERS;
+  if (list === undefined || list === '') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(list);
+    if (!Array.isArray(parsed) || parsed.length === 0) return undefined;
+    const next: unknown = parsed[0];
+    process.env.GRAPH_PI_E2E_PICK_FOLDERS = JSON.stringify(parsed.slice(1));
+    return typeof next === 'string' ? next : null;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 답은 이미 기록됐다. 이어 가지 못한 사유는 입력창에 그대로 알린다(검토 M-2). */
 function answerResult(failure: string | null): MutationResult {
   return failure === null ? { ok: true, error: null } : fail(answerResumeFailedMessage(failure));
@@ -1290,9 +1343,6 @@ const ipcChannels = [
   'pi:start',
   'harness:snapshot',
   'harness:answer',
-  'history:list',
-  'history:search',
-  'history:index',
   'refs:candidates',
   'refs:resolve',
   'refs:create',
@@ -1307,8 +1357,13 @@ const ipcChannels = [
   'bots:send',
   'project:create',
   'project:update',
+  'project:cancel',
+  'project:default-folder',
+  'project:check-folder',
+  'dialog:pick-folder',
   'project:restart-bot',
   'project:check-repo',
+  'project:check-repo-dest',
   'project:repo-usage',
   'project:delete-preview',
   'project:delete',

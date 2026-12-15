@@ -29,7 +29,6 @@ const REPO_NAME = `gpd-scn-repo-${Date.now().toString(36)}`
 const repoDir = join(root, REPO_NAME)
 for (const dir of [dataRoot, workspaces, sessionsDir, repoDir]) mkdirSync(dir, { recursive: true })
 process.env['GRAPH_PI_DATA_DIR'] = dataRoot
-process.env['GRAPH_PI_WORKSPACES_DIR'] = workspaces
 process.env['PI_SESSIONS_DIR'] = sessionsDir // 앱이 세션 파일을 찾는 폴더
 process.env['PI_CODING_AGENT_SESSION_DIR'] = sessionsDir // pi 가 세션 파일을 쓰는 폴더(앱 변수와 이름이 다르다)
 
@@ -38,14 +37,14 @@ const cliPath = join(cwd, 'packages/harness/src/cli.ts').replaceAll('\\', '/')
 const { runCommands, ownedWorktreeName, hubWorktreeRemover } = await import('../src/main/harness/commands.ts')
 const { executeCreateGroup, executeCreateSession } = await import('../src/main/harness/create-commands.ts')
 const { createExecDeps } = await import('../src/main/harness/create-wire.ts')
-const { readSnapshot, readProjectSnapshot, appendAnswer, appendProjectRecord } = await import('../src/main/harness/bridge.ts')
+const { readGroupSnapshot, readProjectSnapshot: readProjectSnapshotOf, appendGroupRecord, appendProjectRecord: appendProjectRecordOf } = await import('../src/main/harness/bridge.ts')
 const { launchRoleSession } = await import('../src/main/pi/launch.ts')
 const { createPiService } = await import('../src/main/pi/index.ts')
 const { createOrcaService } = await import('../src/main/orca/index.ts')
 const { createGroupStore } = await import('../src/main/state/groups.ts')
 const { createProjectStore, normalizeRepoPath, repoPathKey } = await import('../src/main/state/projects.ts')
 const { createSettingsStore } = await import('../src/main/state/store.ts')
-const { appSettingsFile, dataDir, groupStateFile, projectStateFile, groupsDir, projectsDir, launchDir } = await import('../src/main/paths.ts')
+const { appSettingsFile, dataDir, rootDir, stateFile } = await import('../src/main/paths.ts')
 const { createProjectService } = await import('../src/main/projects/service.ts')
 const { projectServiceDeps, repoPathOfRepoId } = await import('../src/main/projects/wire.ts')
 const { projectDeleteDeps } = await import('../src/main/projects/delete-wire.ts')
@@ -101,6 +100,14 @@ const orca = createOrcaService({ intervalMs: 3000 })
 const pi = createPiService()
 const groups = createGroupStore()
 const projects = createProjectStore()
+const projectFolder = (projectId) => projects.get(projectId)?.folder ?? ''
+const groupFolder = (groupId) => groups.get(groupId)?.hubCwd ?? ''
+const projectStateFile = (projectId) => stateFile(rootDir(projectFolder(projectId)))
+const groupStateFile = (groupId) => stateFile(groupFolder(groupId))
+const readProjectSnapshot = (projectId) => readProjectSnapshotOf(projectFolder(projectId) || null, projectId)
+const appendProjectRecord = (projectId, record) => appendProjectRecordOf(projectFolder(projectId) || null, record)
+const readSnapshot = (groupId) => readGroupSnapshot(groupFolder(groupId) || null, groupId)
+const appendAnswer = (groupId, record) => appendGroupRecord(groupFolder(groupId) || null, record)
 
 /** 허브·봇 시작은 인자만 기록하는 대역(2단계, 3단계가 허브를 `-p` 로 돌린다). 파일 쓰기와 인자 조립은 실제 `launchRoleSession` 이다. */
 const launches = []
@@ -175,7 +182,7 @@ const bots = createBotsService(
     },
     projectSessions: async (projectId, fresh) => {
       const project = projects.get(projectId)
-      return project === null ? [] : (await pi.sessions(projectId, [project.folder], project.botSessionId, [], { reuseScan: !fresh })).sessions
+      return project === null ? [] : (await pi.sessions(projectId, [rootDir(project.folder)], project.botSessionId, [], { reuseScan: !fresh })).sessions
     },
     terminalIdFor: () => null,
     cliPath: () => cliPath,
@@ -384,7 +391,7 @@ try {
       scope: { file, read: () => readProjectSnapshot(project.id), append: (record) => appendProjectRecord(project.id, record) },
       argsFirst: args,
       argsResume: withoutFirstPrompt(args),
-      dir: project.folder,
+      dir: rootDir(project.folder),
       text:
         '새 기능: 로그인 화면 추가. (시나리오 실행 중이라 명령은 앱이 나중에 처리한다. 명령을 기록한 뒤 결과를 기다리지 말고 한 줄로 알리고 끝낸다.)',
       followText: '질문에 사용자의 답이 기록됐다. show --project 로 확인하고 요청을 이어서 처리해라. 명령을 기록한 뒤 결과를 기다리지 말고 끝낸다.',
@@ -399,6 +406,8 @@ try {
             typeof command.value === 'string' &&
             command.value.trim() !== '' &&
             PRESETS.includes(command.args?.preset) &&
+            typeof command.args?.folder === 'string' &&
+            /^[A-Za-z0-9_-]+$/u.test(command.args.folder) &&
             // 설계: feature·loop 만 첫 프롬프트가 있어야 한다(manual 은 비어도 된다).
             (command.args.preset === 'manual' || (typeof command.args?.prompt === 'string' && command.args.prompt.trim() !== '')),
         ) ?? null,
@@ -661,7 +670,7 @@ try {
     need(project !== null, '프로젝트 레코드가 이미 없습니다')
     await orca.refresh()
     // 삭제 목록은 앱의 세션 스캔(`pi.files()`)에서 오므로 직전에 스캔을 한 번 돌린다.
-    await pi.sessions(project.id, [project.folder], project.botSessionId, [], {})
+    await pi.sessions(project.id, [rootDir(project.folder)], project.botSessionId, [], {})
     const groupRecords = groups.list().filter((group) => group.projectId === project.id)
     for (const group of groupRecords) await pi.sessions(group.id, rootsOf(group), group.hubSessionId, [project.botSessionId ?? ''], { hubByIdOnly: true })
     const recordedSessions = [project.botSessionId, ...groupRecords.flatMap((group) => [group.hubSessionId, ...Object.keys(group.sessionRoles)])].filter((id) => typeof id === 'string')
@@ -688,12 +697,9 @@ try {
     if (JSON.stringify(branches) !== JSON.stringify(beforeBranches)) leftovers.push(`본 체크아웃 브랜치가 바뀜 ${branches.join(',')} (원래 ${beforeBranches.join(',')})`)
     for (const file of sessionFiles) if (existsSync(file)) leftovers.push(`세션 파일 ${file}`)
     for (const group of groupRecords) {
-      if (existsSync(join(groupsDir(), group.id))) leftovers.push(`groups/${group.id}`)
       if (existsSync(group.hubCwd)) leftovers.push(`그룹 폴더 ${group.hubCwd}`)
       if (groups.get(group.id) !== null) leftovers.push(`그룹 레코드 ${group.id}`)
     }
-    if (existsSync(join(projectsDir(), project.id))) leftovers.push(`projects/${project.id}`)
-    for (const id of recordedSessions) if (existsSync(launchDir(id))) leftovers.push(`launch/${id}`)
     if (existsSync(project.folder)) leftovers.push(`프로젝트 폴더 ${project.folder}`)
     if (projects.get(project.id) !== null) leftovers.push(`프로젝트 레코드 ${project.id}`)
     await sleep(1500)

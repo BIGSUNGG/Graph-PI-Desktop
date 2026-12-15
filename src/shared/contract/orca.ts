@@ -56,47 +56,6 @@ export type OrcaTerminalOutput = {
   output: string;
 };
 
-export type OrcaRun = {
-  id: string;
-  /** UI 라벨은 `목적` 이다(`SPEC-mvp-acceptance` 31행). 저장 필드는 goal. */
-  goal: string;
-  status: string;
-  startedAt: string | null;
-};
-
-export type OrcaTask = {
-  id: string;
-  runId: string;
-  title: string;
-  state: 'running' | 'done' | 'queued' | 'blocked';
-  dependsOn: string[];
-};
-
-export type OrcaWorker = {
-  id: string;
-  runId: string;
-  taskId: string;
-  state: 'working' | 'done' | 'waiting';
-  terminalState: OrcaTerminalState;
-  attention: boolean;
-  host: string;
-};
-
-export type OrcaGate = {
-  id: string;
-  runId: string;
-  name: string;
-  state: 'passed' | 'pending';
-};
-
-/** 오케스트레이션 화면이 한 번에 받는 스냅샷. 조회 전용(쓰기 계약 없음). */
-export type OrcaOrchestration = {
-  runs: OrcaRun[];
-  tasks: OrcaTask[];
-  workers: OrcaWorker[];
-  gates: OrcaGate[];
-};
-
 /** 3초 폴링이 만드는 Orca 스냅샷. 폴링 실패 시 직전 성공 값을 유지하고 stale 을 표시한다. */
 export type OrcaSnapshot = {
   reachable: boolean;
@@ -104,7 +63,6 @@ export type OrcaSnapshot = {
   fetchedAt: string;
   projects: OrcaProject[];
   worktrees: OrcaWorktree[];
-  orchestration: OrcaOrchestration;
 };
 
 export const EMPTY_ORCA_SNAPSHOT: OrcaSnapshot = {
@@ -113,5 +71,4 @@ export const EMPTY_ORCA_SNAPSHOT: OrcaSnapshot = {
   fetchedAt: '',
   projects: [],
   worktrees: [],
-  orchestration: { runs: [], tasks: [], workers: [], gates: [] },
 };

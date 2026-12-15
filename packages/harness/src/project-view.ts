@@ -9,7 +9,9 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hubName } from '../../../src/shared/bots/names.ts';
-import type { AgentCommandRecord } from '../../../src/shared/contract/harness.ts';
+import type { AgentCommandRecord, HarnessSnapshot } from '../../../src/shared/contract/harness.ts';
+import { EMPTY_HARNESS_SNAPSHOT } from '../../../src/shared/contract/harness.ts';
+import { stateFile } from './paths.ts';
 import { createHarnessStore } from './store.ts';
 import type { HarnessStore } from './store.ts';
 
@@ -86,6 +88,47 @@ function commandView(record: AgentCommandRecord): ProjectViewCommand {
   };
 }
 
+export type FolderLookup = { ok: true; folder: string } | { ok: false; error: string };
+
+/** `projects.json` 에서 `--project` id 의 프로젝트 폴더를 찾는다. 파일 오류와 없는 id 를 구분해 알린다. */
+export async function projectFolderOf(dataDir: string, projectId: string): Promise<FolderLookup> {
+  const projectsFile = join(dataDir, 'projects.json');
+  const projectsRaw = await readJson(projectsFile, '프로젝트 정의');
+  if (!projectsRaw.ok) return { ok: false, error: projectsRaw.error };
+  const projectList = isRecord(projectsRaw.value) ? projectsRaw.value['projects'] : undefined;
+  if (!Array.isArray(projectList)) return { ok: false, error: `프로젝트 정의 형식이 맞지 않습니다: ${projectsFile}` };
+  const project = projectList.find((item): item is Record<string, unknown> => isRecord(item) && item['id'] === projectId);
+  if (project === undefined) return { ok: false, error: `프로젝트를 찾을 수 없습니다: ${projectId}` };
+  const folder = text(project['folder']);
+  if (folder === null || folder === '') return { ok: false, error: `프로젝트 폴더가 없습니다: ${projectId}` };
+  return { ok: true, folder };
+}
+
+/** `groups.json` 에서 `--group` id 의 그룹 폴더(`hubCwd`)를 찾는다. */
+export async function groupFolderOf(dataDir: string, groupId: string): Promise<FolderLookup> {
+  const groupsFile = join(dataDir, 'groups.json');
+  const groupsRaw = await readJson(groupsFile, '그룹 정의');
+  if (!groupsRaw.ok) {
+    if (groupsRaw.missing) return { ok: false, error: `그룹을 찾을 수 없습니다: ${groupId}` };
+    return { ok: false, error: groupsRaw.error };
+  }
+  const groupList = isRecord(groupsRaw.value) ? groupsRaw.value['groups'] : undefined;
+  if (!Array.isArray(groupList)) return { ok: false, error: `그룹 정의 형식이 맞지 않습니다: ${groupsFile}` };
+  const group = groupList.find((item): item is Record<string, unknown> => isRecord(item) && item['id'] === groupId);
+  if (group === undefined) return { ok: false, error: `그룹을 찾을 수 없습니다: ${groupId}` };
+  const folder = text(group['hubCwd']);
+  if (folder === null || folder === '') return { ok: false, error: `그룹을 찾을 수 없습니다: ${groupId}` };
+  return { ok: true, folder };
+}
+
+/** 그룹이 속한 프로젝트의 폴더. 그룹·프로젝트를 찾지 못하면 null. */
+export async function projectFolderOfGroup(dataDir: string, groupId: string): Promise<string | null> {
+  const projectId = await projectIdOfGroup(dataDir, groupId);
+  if (projectId === null) return null;
+  const resolved = await projectFolderOf(dataDir, projectId);
+  return resolved.ok ? resolved.folder : null;
+}
+
 export async function projectView(input: {
   dataDir: string;
   projectId: string;
@@ -111,7 +154,6 @@ export async function projectView(input: {
   const groupList = groupsRaw.ok ? (isRecord(groupsRaw.value) ? groupsRaw.value['groups'] : undefined) : [];
   if (!Array.isArray(groupList)) return { ok: false, error: `그룹 정의 형식이 맞지 않습니다: ${groupsFile}` };
 
-  const groupStore = createHarnessStore({ dataDir: input.dataDir });
   const groups: ProjectViewGroup[] = [];
   for (const group of groupList) {
     if (!isRecord(group) || group['projectId'] !== input.projectId) continue;
@@ -122,13 +164,17 @@ export async function projectView(input: {
     const worktrees = Object.entries(paths)
       .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
       .map(([worktreeId, path]) => ({ id: worktreeId, path, branch: branchOf(path) }));
-    const snapshot = await groupStore.snapshot(id);
+    const hubCwd = text(group['hubCwd']) ?? '';
+    const snapshot: HarnessSnapshot =
+      hubCwd === ''
+        ? { ...EMPTY_HARNESS_SNAPSHOT, groupId: id, availability: 'missing' }
+        : await createHarnessStore({ stateFile: stateFile(hubCwd) }).snapshot(id);
     groups.push({
       id,
       name,
       hubName: hubName(name),
       preset: text(group['preset']) ?? 'manual',
-      hubCwd: text(group['hubCwd']) ?? '',
+      hubCwd,
       worktrees,
       commands: snapshot.commands.map(commandView),
     });

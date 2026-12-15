@@ -30,7 +30,7 @@ test('워크트리 밖 세션은 외부 라벨이 붙고 전송이 막힌다', a
   const sessions = join(base, 'sessions')
   const data = join(base, 'data')
   const inside = join(base, 'repo')
-  const groupDir = join(data, 'groups', 'ext')
+  const groupDir = join(data, 'projects', 'e2e', 'group_ext')
   const outside = groupDir
   mkdirSync(outside, { recursive: true })
   mkdirSync(data, { recursive: true })
@@ -62,7 +62,6 @@ test('워크트리 밖 세션은 외부 라벨이 붙고 전송이 막힌다', a
       worktrees: [
         { id: 'wt-1', displayName: 'ext', branch: 'main', path: inside, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
 

@@ -8,9 +8,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { projectStateFile as appProjectStateFile } from '../../../src/main/paths.ts';
+import { rootDir as appRootDir, stateFile as appStateFile } from '../../../src/main/paths.ts';
 import type { AgentCommandRecord } from '../../../src/shared/contract/harness.ts';
-import { projectStateFile } from './paths.ts';
+import { rootDir, stateFile } from './paths.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
 
@@ -41,6 +41,24 @@ function tempData(label: string): string {
   return mkdtempSync(join(tmpdir(), `harness-project-${label}-`));
 }
 
+function seedProjects(data: string, folder = join(data, 'projects', 'p1')): void {
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({
+    version: 1,
+    projects: [{ id: 'p1', name: 'Nimbus 웹', slug: 'nimbus-web', folder, repos: [], botSessionId: 'bot1' }],
+  }));
+}
+
+function seedGroup(data: string, hubCwd = join(data, 'projects', 'p1', 'group_g1')): void {
+  writeFileSync(join(data, 'groups.json'), JSON.stringify({
+    version: 1,
+    groups: [{ id: 'g1', name: '고객 온보딩', preset: 'feature', projectId: 'p1', hubCwd, worktreePaths: {} }],
+  }));
+}
+
+function groupStatePath(data: string): string {
+  return stateFile(join(data, 'projects', 'p1', 'group_g1'));
+}
+
 function readLines(file: string): Record<string, unknown>[] {
   return readFileSync(file, 'utf8')
     .split('\n')
@@ -53,16 +71,18 @@ test('프로젝트 상태 파일 경로는 앱(src/main/paths.ts)과 같은 규�
   const before = process.env['GRAPH_PI_DATA_DIR'];
   process.env['GRAPH_PI_DATA_DIR'] = data;
   try {
-    assert.equal(projectStateFile('p1'), appProjectStateFile('p1'));
-    assert.equal(projectStateFile('p1'), join(data, 'projects', 'p1', 'state.jsonl'));
+    const folder = join(data, 'projects', 'p1');
+    assert.equal(stateFile(rootDir(folder)), appStateFile(appRootDir(folder)));
+    assert.equal(stateFile(rootDir(folder)), join(folder, 'root', '.graph-pi', 'state.jsonl'));
   } finally {
     if (before === undefined) delete process.env['GRAPH_PI_DATA_DIR'];
     else process.env['GRAPH_PI_DATA_DIR'] = before;
   }
 });
 
-test('say·ask·command(create-group) 는 projects/<id>/state.jsonl 에 projectId 만 담아 순서대로 쓴다', () => {
+test('say·ask·command(create-group) 는 프로젝트 root/.graph-pi/state.jsonl 에 projectId 만 담아 순서대로 쓴다', () => {
   const data = tempData('write');
+  seedProjects(data);
   const said = run(data, ['say', '--project', 'p1', '--writer', 'bot1', '--to', '로그인/허브', '--text', '시작하세요']);
   assert.equal(said.status, 0, said.stderr);
   assert.match(said.stdout, /^ok message \S+ seq=1\n$/u);
@@ -70,12 +90,12 @@ test('say·ask·command(create-group) 는 projects/<id>/state.jsonl 에 projectI
   assert.equal(asked.status, 0, asked.stderr);
   const created = run(data, [
     'command', '--project', 'p1', '--writer', 'bot1', '--action', 'create-group',
-    '--value', '로그인', '--preset', 'feature', '--prompt', '로그인 화면을 만든다',
+    '--value', '로그인', '--folder', 'login', '--preset', 'feature', '--prompt', '로그인 화면을 만든다',
   ]);
   assert.equal(created.status, 0, created.stderr);
   assert.match(created.stdout, /^ok command \S+ seq=3\n$/u);
 
-  const lines = readLines(join(data, 'projects', 'p1', 'state.jsonl'));
+  const lines = readLines(stateFile(rootDir(join(data, 'projects', 'p1'))));
   assert.deepEqual(lines.map((line) => line['seq']), [1, 2, 3]);
   for (const line of lines) {
     assert.equal(line['projectId'], 'p1');
@@ -87,10 +107,10 @@ test('say·ask·command(create-group) 는 projects/<id>/state.jsonl 에 projectI
   assert.equal(command.action, 'create-group');
   assert.equal(command.target, '');
   assert.equal(command.value, '로그인');
-  assert.deepEqual(command.args, { preset: 'feature', prompt: '로그인 화면을 만든다' });
+  assert.deepEqual(command.args, { folder: 'login', preset: 'feature', prompt: '로그인 화면을 만든다' });
   assert.equal(command.status, 'pending');
   // 그룹 범위 폴더는 만들지 않는다.
-  assert.equal(existsSync(join(data, 'groups')), false);
+  assert.equal(existsSync(join(data, 'projects', 'p1', 'group_g1')), false);
 });
 
 test('--group 과 --project 는 정확히 하나만: 둘 다·둘 다 없음·빈 값은 exit 2 이고 아무것도 쓰지 않는다', () => {
@@ -125,12 +145,14 @@ test('--project 범위에서는 command·say·ask·show 만 쓴다', () => {
 test('create-group 은 --value·--preset·--prompt 가 필요하고 프리셋 값을 검증하며 --project 범위만 쓴다', () => {
   const data = tempData('create-group');
   const base = ['command', '--project', 'p1', '--action', 'create-group'];
-  const full = ['--value', '로그인', '--preset', 'feature', '--prompt', '만든다'];
+  const full = ['--value', '로그인', '--folder', 'login', '--preset', 'feature', '--prompt', '만든다'];
   const cases: { argv: string[]; pattern: RegExp }[] = [
     { argv: [...base, '--preset', 'feature', '--prompt', '만든다'], pattern: /--value 값이 필요합니다/u },
-    { argv: [...base, '--value', '로그인', '--prompt', '만든다'], pattern: /--preset 값이 필요합니다/u },
-    { argv: [...base, '--value', '로그인', '--preset', 'feature'], pattern: /--prompt 값이 필요합니다/u },
-    { argv: [...base, '--value', '로그인', '--preset', 'feture', '--prompt', '만든다'], pattern: /--preset/u },
+    { argv: [...base, '--value', '로그인', '--preset', 'feature', '--prompt', '만든다'], pattern: /--folder 값이 필요합니다/u },
+    { argv: [...base, '--value', '로그인', '--folder', 'login', '--prompt', '만든다'], pattern: /--preset 값이 필요합니다/u },
+    { argv: [...base, '--value', '로그인', '--folder', 'login', '--preset', 'feature'], pattern: /--prompt 값이 필요합니다/u },
+    { argv: [...base, '--value', '로그인', '--folder', 'login', '--preset', 'feture', '--prompt', '만든다'], pattern: /--preset/u },
+    { argv: [...base, '--value', '로그인', '--folder', 'bad name', '--preset', 'feature', '--prompt', '만든다'], pattern: /--folder 는 영문, 숫자, -, _ 만 쓸 수 있습니다/u },
     { argv: [...base, ...full, '--target', 'wt1'], pattern: /--target 는 create-group 에서 쓰지 않습니다/u },
     { argv: [...base, ...full, '--role', 'planner'], pattern: /--role 는 create-group 에서 쓰지 않습니다/u },
     { argv: ['command', '--group', 'g1', '--action', 'create-group', ...full], pattern: /create-group 는 --project 범위 명령입니다/u },
@@ -162,10 +184,11 @@ test('create-session 은 --role·--value·--repo·--prompt 가 필요하고 --gr
     assert.match(failed.stderr, pattern, argv.join(' '));
   }
   assert.deepEqual(readdirSync(data), []);
+  seedGroup(data);
 
   const ok = run(data, [...base, ...full, '--target', 'wt1']);
   assert.equal(ok.status, 0, ok.stderr);
-  const line = readLines(join(data, 'groups', 'g1', 'state.jsonl'))[0] as unknown as AgentCommandRecord;
+  const line = readLines(groupStatePath(data))[0] as unknown as AgentCommandRecord;
   assert.equal(line.groupId, 'g1');
   assert.equal(line.action, 'create-session');
   assert.equal(line.target, 'wt1');
@@ -188,10 +211,11 @@ test('create-query 는 --value·--prompt 만 받고 args 에 prompt 를 남긴�
     assert.match(failed.stderr, pattern, argv.join(' '));
   }
   assert.deepEqual(readdirSync(data), []);
+  seedGroup(data);
 
   const ok = run(data, [...base, '--value', '로그인 조사', '--prompt', '로그인 코드가 어디 있나']);
   assert.equal(ok.status, 0, ok.stderr);
-  const line = readLines(join(data, 'groups', 'g1', 'state.jsonl'))[0] as unknown as AgentCommandRecord;
+  const line = readLines(groupStatePath(data))[0] as unknown as AgentCommandRecord;
   assert.equal(line.action, 'create-query');
   assert.equal(line.value, '로그인 조사');
   assert.deepEqual(line.args, { prompt: '로그인 코드가 어디 있나' });
@@ -204,10 +228,11 @@ test('remove-query 는 --target 만 받고 결과가 보드 조작 기록으로 
   assert.equal(extra.status, 2);
   assert.match(extra.stderr, /--value 는 remove-query 에서 쓰지 않습니다/u);
   assert.deepEqual(readdirSync(data), []);
+  seedGroup(data);
 
   const ok = run(data, [...base, '--target', 'q1']);
   assert.equal(ok.status, 0, ok.stderr);
-  const line = readLines(join(data, 'groups', 'g1', 'state.jsonl'))[0] as unknown as AgentCommandRecord;
+  const line = readLines(groupStatePath(data))[0] as unknown as AgentCommandRecord;
   assert.equal(line.action, 'remove-query');
   assert.equal(line.target, 'q1');
   assert.equal('args' in line, false);
@@ -233,10 +258,11 @@ test('기존 보드 조작은 그대로 --target 이 필요하고 새 플래그�
   assert.equal(extra.status, 2);
   assert.match(extra.stderr, /--prompt 는 rename-worktree 에서 쓰지 않습니다/u);
   assert.deepEqual(readdirSync(data), []);
+  seedGroup(data);
 
   const ok = run(data, ['command', '--group', 'g1', '--action', 'rename-worktree', '--target', 'wt1', '--value', '로그인 API']);
   assert.equal(ok.status, 0, ok.stderr);
-  const line = readLines(join(data, 'groups', 'g1', 'state.jsonl'))[0] as unknown as AgentCommandRecord;
+  const line = readLines(groupStatePath(data))[0] as unknown as AgentCommandRecord;
   assert.equal(line.target, 'wt1');
   assert.equal('args' in line, false);
 });
@@ -251,8 +277,8 @@ test('show --project: 저장소 경로·그룹·허브 이름·워크트리 브�
     JSON.stringify({
       version: 1,
       projects: [
-        { id: 'p1', name: 'Nimbus 웹', slug: 'nimbus-web', folder: 'C:/ws/nimbus-web', repos: [{ path: repo, orcaRepoId: null }], botSessionId: 'bot1' },
-        { id: 'p2', name: '다른 프로젝트', slug: 'other', folder: 'C:/ws/other', repos: [], botSessionId: null },
+        { id: 'p1', name: 'Nimbus 웹', slug: 'nimbus-web', folder: join(data, 'projects', 'nimbus'), repos: [{ path: repo, orcaRepoId: null }], botSessionId: 'bot1' },
+        { id: 'p2', name: '다른 프로젝트', slug: 'other', folder: join(data, 'projects', 'other'), repos: [], botSessionId: null },
       ],
     }),
   );
@@ -261,8 +287,8 @@ test('show --project: 저장소 경로·그룹·허브 이름·워크트리 브�
     JSON.stringify({
       version: 1,
       groups: [
-        { id: 'g1', name: '고객 온보딩', preset: 'feature', projectId: 'p1', hubCwd: 'C:/ws/nimbus-web/gogaek-onboding', worktreePaths: { wt1: repo, wt2: join(data, 'missing') } },
-        { id: 'g2', name: '남의 그룹', preset: 'manual', projectId: 'p2', hubCwd: 'C:/ws/other/x', worktreePaths: {} },
+        { id: 'g1', name: '고객 온보딩', preset: 'feature', projectId: 'p1', hubCwd: join(data, 'projects', 'nimbus', 'group_gogaek-onboding'), worktreePaths: { wt1: repo, wt2: join(data, 'missing') } },
+        { id: 'g2', name: '남의 그룹', preset: 'manual', projectId: 'p2', hubCwd: join(data, 'projects', 'other', 'group_x'), worktreePaths: {} },
       ],
     }),
   );
@@ -303,7 +329,7 @@ test('show --project: 프로젝트·정의 파일이 없으면 상태 오류(exi
 
 test('show --project: 그룹 정의 파일이 깨졌거나 읽을 수 없으면 빈 목록이 아니라 상태 오류(exit 1)다(검토 04b H2)', () => {
   const data = tempData('show-groups-broken');
-  writeFileSync(join(data, 'projects.json'), JSON.stringify({ version: 1, projects: [{ id: 'p1', name: 'N', repos: [] }] }));
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ version: 1, projects: [{ id: 'p1', name: 'N', folder: join(data, 'projects', 'p1'), repos: [] }] }));
   // 파일이 없을 때만 그룹 없는 프로젝트다.
   const missing = run(data, ['show', '--project', 'p1']);
   assert.equal(missing.status, 0, missing.stderr);

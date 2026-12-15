@@ -32,6 +32,7 @@
 
 const { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { basename, dirname, join } = require('node:path')
+const { execFileSync } = require('node:child_process')
 
 // argv = [node, '<cwd>/repo.js', 'add', '--path', …]  →  ['repo', 'add', '--path', …]
 const args = [basename(process.argv[1] ?? '', '.js'), ...process.argv.slice(2)]
@@ -79,6 +80,16 @@ const refuse = (code, message) => {
 }
 let result = {}
 if (args[0] === 'repo' && args[1] === 'add') result = { repo: { id: `fake-repo-${stamp}`, path: value('--path'), kind: 'folder' } }
+else if (args[0] === 'project' && args[1] === 'list') {
+  const fixture = process.env['GP_ORCA_FIXTURE'] ?? ''
+  const snapshot = fixture !== '' && existsSync(fixture) ? JSON.parse(readFileSync(fixture, 'utf8')) : {}
+  result = { projects: (snapshot.projects ?? []).map((project) => ({ id: project.id, displayName: project.displayName, path: project.path, sourceRepoIds: project.repoIds ?? [] })) }
+}
+else if (args[0] === 'repo' && args[1] === 'list') {
+  const fixture = process.env['GP_ORCA_FIXTURE'] ?? ''
+  const snapshot = fixture !== '' && existsSync(fixture) ? JSON.parse(readFileSync(fixture, 'utf8')) : {}
+  result = { repos: (snapshot.projects ?? []).flatMap((project) => (project.repoIds ?? []).map((id) => ({ id, hiddenAt: null }))) }
+}
 else if (args[0] === 'terminal' && args[1] === 'create') result = { terminal: { handle: `fake-term-${stamp}` } }
 else if (args[0] === 'terminal' && (args[1] === 'read' || args[1] === 'send')) {
   const handle = value('--terminal')
@@ -111,6 +122,58 @@ else if (args[0] === 'worktree' && args[1] === 'create') {
     }
   }
   result = { worktree }
+}
+else if (args[0] === 'repo' && args[1] === 'set') {
+  const selector = value('--repo').replace(/^id:/, '')
+  result = { repo: { id: selector, externalWorktreeVisibility: value('--external-worktree-visibility') } }
+}
+else if (args[0] === 'worktree' && args[1] === 'list') {
+  const fixture = process.env['GP_ORCA_FIXTURE'] ?? ''
+  const selector = value('--repo').replace(/^id:/, '')
+  const matches = (row) => selector === '' || row.repoId === selector || row.repoId === `id:${selector}`
+  let rows = []
+  if (fixture !== '' && existsSync(fixture)) {
+    const snapshot = JSON.parse(readFileSync(fixture, 'utf8'))
+    rows = Array.isArray(snapshot.worktrees) ? snapshot.worktrees : []
+    // 실제 git worktree add 로 만든 외부 워크트리도 Orca 가 목록에 싣도록 흉내 낸다.
+    for (const project of snapshot.projects ?? []) {
+      if (selector !== '' && !matches({ repoId: project.id }) && !(project.repoIds ?? []).includes(selector)) continue
+      const repoId = selector === '' ? (project.repoIds ?? [])[0] ?? project.id : selector
+      if (!project.path || !existsSync(project.path)) continue
+      let porcelain = ''
+      try { porcelain = execFileSync('git', ['-C', project.path, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }) } catch { continue }
+      let current = null
+      for (const line of porcelain.split(/\r?\n/)) {
+        if (line.startsWith('worktree ')) { current = { path: line.slice('worktree '.length).trim() } }
+        else if (line.startsWith('branch ') && current) { current.branch = line.slice('branch '.length).trim().replace(/^refs\/heads\//, '') }
+        else if (line === '' && current) {
+          if (!rows.some((row) => join(row.path).toLowerCase() === join(current.path).toLowerCase())) {
+            rows.push({ id: `fake-wt-${basename(current.path)}`, displayName: basename(current.path), branch: current.branch ?? 'main', path: current.path, repoId, parentWorktreeId: null, isMainWorktree: join(current.path).toLowerCase() === join(project.path).toLowerCase() })
+          }
+          current = null
+        }
+      }
+    }
+    snapshot.worktrees = rows
+    writeFileSync(fixture, JSON.stringify(snapshot))
+  }
+  const filtered = rows.filter(matches)
+  result = { worktrees: filtered, totalCount: filtered.length, truncated: false }
+}
+else if (args[0] === 'worktree' && args[1] === 'set') {
+  const fixture = process.env['GP_ORCA_FIXTURE'] ?? ''
+  const selector = value('--worktree')
+  if (fixture !== '' && existsSync(fixture)) {
+    const snapshot = JSON.parse(readFileSync(fixture, 'utf8'))
+    const rows = Array.isArray(snapshot.worktrees) ? snapshot.worktrees : []
+    const row = rows.find((item) => item.id === selector)
+    if (row) {
+      row.parentWorktreeId = value('--parent-worktree')
+      snapshot.worktrees = rows
+      writeFileSync(fixture, JSON.stringify(snapshot))
+      result = { worktree: row }
+    }
+  }
 }
 process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`)
 process.exit(0)

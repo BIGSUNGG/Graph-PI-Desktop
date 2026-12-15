@@ -16,7 +16,7 @@
  * `agent launch` 인자에 실리는지·실패했을 때 대화상자가 열린 채 `닫기` 만 남는지를 확인한다(아래 마지막 세 테스트).
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import {
   launchProjectApp,
@@ -320,14 +320,14 @@ test('앱이 시작할 때 목록을 한 번 미리 읽어 두어, 새 세션을
   })
 })
 
-/** 가짜 Orca 가 받은 `worktree create` 호출. */
+/** 가짜 Orca 가 받은 `repo set --external-worktree-visibility` 호출(명시 경로 워크트리 등록). */
 function worktreeCreates(fx: ProjectFixture): string[][] {
-  return readFakeOrcaCalls(fx).filter((args) => args[0] === 'worktree' && args[1] === 'create')
+  return readFakeOrcaCalls(fx).filter((args) => args[0] === 'repo' && args[1] === 'set' && args.includes('--external-worktree-visibility'))
 }
 
-/** 가짜 Orca 스텁이 만드는 워크트리 경로(픽스처 옆 `fake-worktrees/<이름>`). */
-function fakeWorktreePath(fx: ProjectFixture, name: string): string {
-  return join(dirname(fx.orcaFixture), 'fake-worktrees', name)
+/** 그룹 폴더 아래 명시 경로에 만드는 새 워크트리 경로. */
+function fakeWorktreePath(fx: ProjectFixture, _name: string): string {
+  return join(fx.workspaces, 'nimbus', 'group_g1', 'repository', 'repo-a').replaceAll('\\', '/')
 }
 
 /** 인자 목록의 `--worktree` 값으로 그 경로에 시작한 `agent launch` 만 고른다. */
@@ -354,9 +354,10 @@ test('워크트리 추가: 첫 프롬프트를 적으면 가짜 Orca 로 worktre
     await expect.poll(() => launchesAt(fx, path).length, { timeout: 15_000 }).toBe(1)
     const calls = readFakeOrcaCalls(fx)
     const launchAt = calls.findIndex((args) => args[0] === 'agent' && args[1] === 'launch' && args[args.indexOf('--worktree') + 1] === `path:${path}`)
-    const createAt = calls.findIndex((args) => args[0] === 'worktree' && args[1] === 'create')
+    const createAt = calls.findIndex((args) => args[0] === 'repo' && args[1] === 'set' && args.includes('--external-worktree-visibility'))
     expect(createAt).toBeGreaterThanOrEqual(0)
     expect(launchAt).toBeGreaterThan(createAt)
+    expect(calls.some((args) => args[0] === 'repo' && args[1] === 'set' && args.includes('--external-worktree-visibility'))).toBe(true)
     const launch = calls[launchAt] ?? []
     expect(modelArg(launch)).toBe(FREE_ID)
     expect(launch[launch.indexOf('--prompt') + 1]).toBe('청구서 화면을 만들어 줘')

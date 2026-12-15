@@ -362,6 +362,8 @@ export type AgentCommandAction =
 
 /** `create-group`·`create-session`·`create-query` 가 싣는 인자. `--value`·`--target` 은 기존 `value`·`target` 필드를 쓴다. */
 export type AgentCommandArgs = {
+  /** create-group: 그룹 폴더 이름(`group_<folder>`). */
+  folder?: string;
   /** create-group: 프리셋. */
   preset?: PresetKind;
   /** create-group: 첫 프롬프트, create-session: 세션에 줄 지시. */

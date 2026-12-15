@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HarnessRecord, HarnessSnapshot, QuestionRecord } from '../../../src/shared/contract/harness.ts';
 import { COMMAND_HELP } from './cli-help.ts';
-import { groupStateFile, projectStateFile } from './store.ts';
+import { stateFile } from './paths.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
 
@@ -36,6 +36,7 @@ function tempData(label: string): string {
 /** 그룹 g1 에 모든 종류의 레코드를 만든다. 질문 3개(pending 2·answered 1)·Goal 2개(active·paused). */
 function groupFixture(label: string): string {
   const data = tempData(label);
+  writeFileSync(join(data, 'groups.json'), JSON.stringify({ version: 1, groups: [{ id: 'g1', name: 'g1', hubCwd: join(data, 'group_g1') }] }));
   const w = ['--group', 'g1', '--writer', 'hub'];
   ok(data, ['goal', ...w, '--id', 'goal_1', '--objective', '목표', '--check', '확인']);
   ok(data, ['goal', ...w, '--id', 'goal_2', '--objective', '둘째', '--check', '확인', '--status', 'paused']);
@@ -49,7 +50,7 @@ function groupFixture(label: string): string {
   ok(data, ['ask', ...w, '--id', 'q_3', '--question', '질문3', '--option', 'a', '--option', 'b']);
   ok(data, ['command', ...w, '--id', 'cmd_1', '--action', 'rename-worktree', '--target', 'wt1', '--value', '이름']);
   // CLI 에는 답변 명령이 없다 — 앱이 하듯 같은 id 로 answered 레코드를 append 한다.
-  const file = groupStateFile(data, 'g1');
+  const file = stateFile(join(data, 'group_g1'));
   const q3 = readFileSync(file, 'utf8')
     .split('\n')
     .filter((line) => line !== '')
@@ -69,8 +70,8 @@ function projectFixture(label: string): string {
     JSON.stringify({
       version: 1,
       projects: [
-        { id: 'p1', name: 'Nimbus 웹', slug: 'nimbus-web', folder: 'C:/ws/nimbus-web', repos: [], botSessionId: 'bot1' },
-        { id: 'p2', name: '다른 프로젝트', slug: 'other', folder: 'C:/ws/other', repos: [], botSessionId: null },
+        { id: 'p1', name: 'Nimbus 웹', slug: 'nimbus-web', folder: join(data, 'projects', 'nimbus'), repos: [], botSessionId: 'bot1' },
+        { id: 'p2', name: '다른 프로젝트', slug: 'other', folder: join(data, 'projects', 'other'), repos: [], botSessionId: null },
       ],
     }),
   );
@@ -78,14 +79,14 @@ function projectFixture(label: string): string {
     join(data, 'groups.json'),
     JSON.stringify({
       version: 1,
-      groups: [{ id: 'g1', name: '고객 온보딩', preset: 'feature', projectId: 'p1', hubCwd: 'C:/ws/nimbus-web/g1', worktreePaths: {} }],
+      groups: [{ id: 'g1', name: '고객 온보딩', preset: 'feature', projectId: 'p1', hubCwd: join(data, 'projects', 'nimbus', 'group_g1'), worktreePaths: {} }],
     }),
   );
   const w = ['--project', 'p1', '--writer', 'bot1'];
   ok(data, ['say', ...w, '--id', 'pmsg_1', '--to', 'Bot', '--text', '프로젝트 메시지']);
   ok(data, ['ask', ...w, '--id', 'pq_1', '--question', '프로젝트 질문1', '--option', 'a', '--option', 'b']);
   ok(data, ['ask', ...w, '--id', 'pq_2', '--question', '프로젝트 질문2', '--option', 'a', '--option', 'b']);
-  ok(data, ['command', ...w, '--id', 'pcmd_1', '--action', 'create-group', '--value', '로그인', '--preset', 'feature', '--prompt', '시작']);
+  ok(data, ['command', ...w, '--id', 'pcmd_1', '--action', 'create-group', '--value', '로그인', '--folder', 'login', '--preset', 'feature', '--prompt', '시작']);
   return data;
 }
 
@@ -162,10 +163,10 @@ test('맞는 레코드가 없으면 빈 배열과 exit 0 이다', () => {
   assert.equal(none.status, 0, none.stderr);
   assert.equal(none.stdout, '[]\n');
   assert.equal(run(data, ['show', '--group', 'g1', '--id', 'nope']).stdout, '[]\n');
-  // 상태 파일이 없는 그룹(availability missing)도 빈 배열이다.
+  // 그룹 정의에 없는 id 는 상태 오류다(부모 결정).
   const missing = run(data, ['show', '--group', 'nobody', '--type', 'question']);
-  assert.equal(missing.status, 0, missing.stderr);
-  assert.equal(missing.stdout, '[]\n');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /그룹을 찾을 수 없습니다: nobody/u);
 });
 
 test('필터가 없으면 지금처럼 스냅샷 객체 전체를 낸다', () => {
@@ -269,10 +270,13 @@ test('사용법 오류: 값이 없거나 비어 있는 필터 플래그는 exit 
   assert.deepEqual(readdirSync(data), []);
 });
 
+const groupStatePath = (data: string): string => stateFile(join(data, 'group_g1'));
+const projectStatePath = (data: string): string => stateFile(join(data, 'projects', 'nimbus', 'root'));
+
 test('스키마 버전이 다른 상태 파일: 필터 출력은 상태 오류(exit 1)로 알리고, 필터 없는 출력은 그대로다', () => {
   const data = groupFixture('mismatch');
   const stale = JSON.stringify({ type: 'message', id: 'msg_future', groupId: 'g1', seq: 200, at: 'x', schemaVersion: 2, writer: 'w' });
-  appendFileSync(groupStateFile(data, 'g1'), `${stale}\n`);
+  appendFileSync(groupStatePath(data), `${stale}\n`);
   const filtered = run(data, ['show', '--group', 'g1', '--type', 'question']);
   assert.equal(filtered.status, 1);
   assert.match(filtered.stderr, /스키마 버전 2/u);
@@ -285,7 +289,7 @@ test('스키마 버전이 다른 상태 파일: 필터 출력은 상태 오류(e
 test('프로젝트 상태 파일의 스키마 버전이 다르면 프로젝트 범위 필터도 상태 오류(exit 1)다', () => {
   const data = projectFixture('mismatch-project');
   const stale = JSON.stringify({ type: 'message', id: 'pmsg_future', projectId: 'p1', seq: 200, at: 'x', schemaVersion: 2, writer: 'w' });
-  appendFileSync(projectStateFile(data, 'p1'), `${stale}\n`);
+  appendFileSync(projectStatePath(data), `${stale}\n`);
   const filtered = run(data, ['show', '--project', 'p1', '--type', 'question']);
   assert.equal(filtered.status, 1);
   assert.match(filtered.stderr, /스키마 버전 2/u);
@@ -293,7 +297,7 @@ test('프로젝트 상태 파일의 스키마 버전이 다르면 프로젝트 �
 
 test('읽지 못한 줄이 있으면 필터 출력도 stderr 에 경고를 쓰고 stdout 배열과 exit 0 은 그대로다', () => {
   const data = groupFixture('warn');
-  appendFileSync(groupStateFile(data, 'g1'), '{"broken json\n');
+  appendFileSync(groupStatePath(data), '{"broken json\n');
   const unfiltered = run(data, ['show', '--group', 'g1']);
   const warnings = (JSON.parse(unfiltered.stdout) as HarnessSnapshot).warnings;
   assert.ok(warnings.length > 0, '손상 줄이 있으면 필터 없는 출력에 warnings 가 있다');
@@ -305,7 +309,7 @@ test('읽지 못한 줄이 있으면 필터 출력도 stderr 에 경고를 쓰�
 
 test('프로젝트 범위 필터도 읽지 못한 줄이 있으면 stderr 에 경고를 쓴다', () => {
   const data = projectFixture('warn-project');
-  appendFileSync(projectStateFile(data, 'p1'), '{"broken json\n');
+  appendFileSync(projectStatePath(data), '{"broken json\n');
   const filtered = run(data, ['show', '--project', 'p1', '--type', 'question']);
   assert.equal(filtered.status, 0, filtered.stderr);
   assert.deepEqual(ids(filtered), ['pq_1', 'pq_2']);

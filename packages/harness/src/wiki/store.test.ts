@@ -22,19 +22,19 @@ import {
   writePage,
 } from './store.ts';
 
-type Fixture = { data: string; repo: string };
+type Fixture = { project: string; repo: string };
 
 function fixture(): Fixture {
   const base = mkdtempSync(join(tmpdir(), 'graph-pi-wiki-'));
-  const data = join(base, 'data');
+  const project = join(base, 'project');
   const repo = join(base, 'repo');
-  mkdirSync(data, { recursive: true });
+  mkdirSync(project, { recursive: true });
   mkdirSync(join(repo, 'src'), { recursive: true });
   git(repo, 'init', '-q');
   writeFileSync(join(repo, 'src', 'auth.ts'), "export const AUTH = 'one';\n");
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', 'first');
-  return { data, repo };
+  return { project, repo };
 }
 
 /** 사용자 설정과 무관하게 동작하도록 신원을 매 호출에 준다. */
@@ -64,28 +64,28 @@ function meta(patch: Partial<WikiMeta> = {}): Omit<WikiMeta, 'updated' | 'update
 }
 
 test('비지식 역할은 페이지를 쓰거나 요청을 닫을 수 없고, 지식 관리자는 쓸 수 있다', async () => {
-  const { data } = fixture();
-  await addWikiWriter(data, 'p_t', 'km');
+  const { project } = fixture();
+  await addWikiWriter(project, 'km');
 
-  const denied = await writePage(data, 'p_t', 'impl', 'architecture/auth.md', meta(), '본문');
+  const denied = await writePage(project, 'impl', 'architecture/auth.md', meta(), '본문');
   assert.equal(denied.ok, false);
   if (denied.ok) return;
   assert.equal(denied.code, 1);
   assert.equal(denied.error, '위키는 지식 관리자만 쓸 수 있습니다');
   // 거부는 아무것도 남기지 않는다 — 페이지도 log.md 도 없다.
-  assert.equal(existsSync(join(wikiDir(data, 'p_t'), 'architecture', 'auth.md')), false);
-  assert.equal(existsSync(join(wikiDir(data, 'p_t'), 'log.md')), false);
+  assert.equal(existsSync(join(wikiDir(project), 'architecture', 'auth.md')), false);
+  assert.equal(existsSync(join(wikiDir(project), 'log.md')), false);
 
-  const ok = await writePage(data, 'p_t', 'km', 'architecture/auth.md', meta(), '본문');
+  const ok = await writePage(project, 'km', 'architecture/auth.md', meta(), '본문');
   assert.deepEqual(ok, { ok: true, path: 'architecture/auth.md' });
-  const root = wikiDir(data, 'p_t');
+  const root = wikiDir(project);
   assert.equal(readFileSync(join(root, 'architecture', 'auth.md'), 'utf8').startsWith('---\ntitle: "인증 흐름"\n'), true);
   assert.match(readFileSync(join(root, 'index.md'), 'utf8'), /\(architecture\/auth\.md\)/);
   assert.match(readFileSync(join(root, 'log.md'), 'utf8'), /km\tarchitecture\/auth\.md\tdraft/);
   assert.equal(existsSync(join(root, 'SCHEMA.md')), true);
 
-  const request = await addRequest(data, 'p_t', { requestedBy: 'impl', question: '왜?', reason: '모름', scope: ['src/auth.ts'] });
-  const resolvedDenied = await resolveRequest(data, 'p_t', 'impl', request.id, 'architecture/auth.md', []);
+  const request = await addRequest(project, { requestedBy: 'impl', question: '왜?', reason: '모름', scope: ['src/auth.ts'] });
+  const resolvedDenied = await resolveRequest(project, 'impl', request.id, 'architecture/auth.md', []);
   assert.equal(resolvedDenied.ok, false);
   if (resolvedDenied.ok) return;
   assert.equal(resolvedDenied.code, 1);
@@ -93,12 +93,12 @@ test('비지식 역할은 페이지를 쓰거나 요청을 닫을 수 없고, �
 });
 
 test('검색은 제목 일치를 먼저 내고 점수 0 페이지는 빼며, 읽기는 왕복하고 잘못된 경로는 거부한다', async () => {
-  const { data } = fixture();
-  await addWikiWriter(data, 'p_t', 'km');
-  await writePage(data, 'p_t', 'km', 'architecture/auth.md', meta({ title: '토큰 검증' }), '토큰 검증은 서명으로 한다.');
-  await writePage(data, 'p_t', 'km', 'implementation/board.md', meta({ title: '보드 그리기' }), '캔버스에 카드를 그린다.');
+  const { project } = fixture();
+  await addWikiWriter(project, 'km');
+  await writePage(project, 'km', 'architecture/auth.md', meta({ title: '토큰 검증' }), '토큰 검증은 서명으로 한다.');
+  await writePage(project, 'km', 'implementation/board.md', meta({ title: '보드 그리기' }), '캔버스에 카드를 그린다.');
 
-  const hits = await searchPages(data, 'p_t', '토큰 검증', 10);
+  const hits = await searchPages(project, '토큰 검증', 10);
   assert.equal(hits[0]?.path, 'architecture/auth.md');
   assert.equal(hits[0]?.title, '토큰 검증');
   assert.equal(hits[0]?.status, 'draft');
@@ -107,9 +107,9 @@ test('검색은 제목 일치를 먼저 내고 점수 0 페이지는 빼며, 읽
     hits.map((hit) => hit.path),
     ['architecture/auth.md'],
   );
-  assert.deepEqual(await searchPages(data, 'p_t', '없는단어', 10), []);
+  assert.deepEqual(await searchPages(project, '없는단어', 10), []);
 
-  const read = await readPage(data, 'p_t', 'architecture/auth.md');
+  const read = await readPage(project, 'architecture/auth.md');
   assert.ok(read.ok);
   if (!read.ok) return;
   assert.equal(read.page.meta.title, '토큰 검증');
@@ -118,14 +118,14 @@ test('검색은 제목 일치를 먼저 내고 점수 0 페이지는 빼며, 읽
   assert.equal(read.staleReason, null);
 
   for (const bad of ['../x.md', 'C:/x.md', 'other/x.md']) {
-    const result = await readPage(data, 'p_t', bad);
+    const result = await readPage(project, bad);
     assert.equal(result.ok, false);
   }
 });
 
 test('소스 파일이 바뀌면 verified 페이지가 stale 이 되고, 관계없는 변경은 그대로다', async () => {
-  const { data, repo } = fixture();
-  await addWikiWriter(data, 'p_t', 'km');
+  const { project, repo } = fixture();
+  await addWikiWriter(project, 'km');
   const first = head(repo);
   const verified = meta({
     status: 'verified',
@@ -134,11 +134,11 @@ test('소스 파일이 바뀌면 verified 페이지가 stale 이 되고, 관계�
     sourceFiles: ['src/auth.ts'],
   });
   assert.deepEqual(
-    await writePage(data, 'p_t', 'km', 'architecture/auth.md', verified, 'AUTH 는 one 이다.'),
+    await writePage(project, 'km', 'architecture/auth.md', verified, 'AUTH 는 one 이다.'),
     { ok: true, path: 'architecture/auth.md' },
   );
 
-  const before = await readPage(data, 'p_t', 'architecture/auth.md');
+  const before = await readPage(project, 'architecture/auth.md');
   assert.ok(before.ok);
   if (!before.ok) return;
   assert.equal(before.status, 'verified');
@@ -147,7 +147,7 @@ test('소스 파일이 바뀌면 verified 페이지가 stale 이 되고, 관계�
   writeFileSync(join(repo, 'README.md'), 'readme\n');
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', 'readme');
-  const unrelated = await readPage(data, 'p_t', 'architecture/auth.md');
+  const unrelated = await readPage(project, 'architecture/auth.md');
   assert.ok(unrelated.ok);
   if (!unrelated.ok) return;
   assert.equal(unrelated.status, 'verified');
@@ -156,12 +156,12 @@ test('소스 파일이 바뀌면 verified 페이지가 stale 이 되고, 관계�
   writeFileSync(join(repo, 'src', 'auth.ts'), "export const AUTH = 'two';\n");
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', 'change auth');
-  const changed = await readPage(data, 'p_t', 'architecture/auth.md');
+  const changed = await readPage(project, 'architecture/auth.md');
   assert.ok(changed.ok);
   if (!changed.ok) return;
   assert.equal(changed.status, 'stale');
   assert.match(changed.staleReason ?? '', /src\/auth\.ts/);
-  const stale = await stalePages(data, 'p_t');
+  const stale = await stalePages(project);
   assert.deepEqual(
     stale.map((page) => page.path),
     ['architecture/auth.md'],
@@ -169,14 +169,13 @@ test('소스 파일이 바뀌면 verified 페이지가 stale 이 되고, 관계�
 
   // 기준 커밋을 확인할 수 없으면 stale 이고 이유가 그 문구다.
   await writePage(
-    data,
-    'p_t',
+    project,
     'km',
     'implementation/unknown.md',
     meta({ status: 'verified', repo, verifiedCommit: 'b'.repeat(40), sourceFiles: ['src/auth.ts'] }),
     '모르는 커밋',
   );
-  const unknown = await readPage(data, 'p_t', 'implementation/unknown.md');
+  const unknown = await readPage(project, 'implementation/unknown.md');
   assert.ok(unknown.ok);
   if (!unknown.ok) return;
   assert.equal(unknown.status, 'stale');
@@ -184,23 +183,23 @@ test('소스 파일이 바뀌면 verified 페이지가 stale 이 되고, 관계�
 });
 
 test('지식 요청은 번호가 늘고, 같은 id 의 마지막 줄이 이긴다', async () => {
-  const { data } = fixture();
-  await addWikiWriter(data, 'p_t', 'km');
-  const one = await addRequest(data, 'p_t', { requestedBy: 'impl', question: '첫 질문', reason: '이유', scope: [] });
-  const two = await addRequest(data, 'p_t', { requestedBy: 'rev', question: '둘째 질문', reason: '이유', scope: ['src/a.ts'] });
+  const { project } = fixture();
+  await addWikiWriter(project, 'km');
+  const one = await addRequest(project, { requestedBy: 'impl', question: '첫 질문', reason: '이유', scope: [] });
+  const two = await addRequest(project, { requestedBy: 'rev', question: '둘째 질문', reason: '이유', scope: ['src/a.ts'] });
   assert.equal(one.id, 'KR-001');
   assert.equal(two.id, 'KR-002');
 
-  await writePage(data, 'p_t', 'km', 'known-issues/why.md', meta(), '답');
-  const resolved = await resolveRequest(data, 'p_t', 'km', one.id, 'known-issues/why.md', ['모르는 점']);
+  await writePage(project, 'km', 'known-issues/why.md', meta(), '답');
+  const resolved = await resolveRequest(project, 'km', one.id, 'known-issues/why.md', ['모르는 점']);
   assert.deepEqual(resolved, { ok: true, path: 'known-issues/why.md' });
 
-  const missed = await resolveRequest(data, 'p_t', 'km', 'KR-999', 'known-issues/why.md', []);
+  const missed = await resolveRequest(project, 'km', 'KR-999', 'known-issues/why.md', []);
   assert.equal(missed.ok, false);
   if (missed.ok) return;
   assert.equal(missed.error, '없는 지식 요청입니다: KR-999');
 
-  const listed = await listRequests(data, 'p_t');
+  const listed = await listRequests(project);
   assert.deepEqual(
     listed.map((request) => `${request.id}:${request.status}`),
     ['KR-001:resolved', 'KR-002:open'],

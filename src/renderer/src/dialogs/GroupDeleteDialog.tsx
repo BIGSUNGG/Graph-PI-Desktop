@@ -1,7 +1,7 @@
 /**
  * 그룹 삭제 확인 대화상자(목업 `groupDeleteDialog`, 기존 그룹 삭제 기획 = SPEC-graph-pi-ade §6 8번, UX-10).
  * `삭제` 를 명시적으로 눌렀을 때만 그룹의 워크트리를 하나씩 `worktree:remove` 로 지우고 `group:delete` 로 그룹을 지운다.
- * 배경 클릭·Esc·취소로 닫히면 아무것도 지우지 않는다. 세션 기록(JSONL)·하네스 상태는 히스토리에 남는다.
+ * 배경 클릭·Esc·취소로 닫히면 아무것도 지우지 않는다. 세션 기록(JSONL)·하네스 상태는 로컬에 남는다.
  * 열릴 때 행 목록을 고정하고(지운 행이 사라지지 않게), 행마다 미커밋 변경(`worktree:changes`)을 확인하고, 그룹의 실행 중 세션 수는 사용자 상태를 바꾸지 않는
  * `group:delete-preview` 로 한 번 묻는다 — `pi:sessions` 는 허브를 되살리고 지운 그룹을 사이드바에 남기므로 부르지 않는다.
  * 확인이 끝나기 전에는 `삭제` 를 막는다(세션 수를 읽지 못하면 확인 못 함으로 보이고 막지 않는다). 첫 실패에서 멈추고 지운 것·남은 것을 알리며, 다시 누르면 남은 것부터 이어서 지운다.
@@ -138,7 +138,7 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
         <p {...stylex.props(dlg.text)}>
           <b>{snapshot.name}</b> 그룹을 삭제할까요?
         </p>
-        <p {...stylex.props(dlg.text)}>이 그룹의 워크트리 {present.length}개가 Orca에서 함께 삭제됩니다. 세션과 질의자 세션 기록은 히스토리에 남습니다.</p>
+        <p {...stylex.props(dlg.text)}>이 그룹의 워크트리 {present.length}개가 Orca에서 함께 삭제됩니다. 세션과 질의자 세션 기록은 로컬에 남습니다.</p>
         {queriers === 0 ? null : (
           <p>
             <span className={pillClassName()} data-querier-count="true">

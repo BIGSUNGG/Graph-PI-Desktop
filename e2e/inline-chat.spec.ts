@@ -60,7 +60,6 @@ test('인스펙터 인라인 대화가 선택한 세션에 붙는다', async () 
       worktrees: [
         { id: 'wt-1', displayName: 'in', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
 

@@ -11,7 +11,7 @@ const PROJECT: SeedOptions['projects'] = (fx) => [{ id: 'p1', name: 'Nimbus', sl
 
 /** 하네스 상태(`<dataDir>/groups/<그룹 id>/state.jsonl`)를 심는다. 자동 삭제는 이 파일을 지우지 않는다. */
 function seedHarnessState(fx: ProjectFixture, groupId: string): string {
-  const file = join(fx.data, 'groups', groupId, 'state.jsonl')
+  const file = join(fx.data, 'projects', 'e2e', `group_${groupId}`, '.graph-pi', 'state.jsonl')
   mkdirSync(join(file, '..'), { recursive: true })
   writeFileSync(file, `${JSON.stringify({ type: 'note', groupId })}\n`)
   return file

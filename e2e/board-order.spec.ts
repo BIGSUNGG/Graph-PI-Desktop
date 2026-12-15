@@ -23,7 +23,7 @@ test('허브는 전폭으로 위에, 워크트리 컬럼은 그 아래에 놓인
   const repoB = join(base, 'repo-b')
   const sessions = join(base, 'sessions')
   for (const dir of [repoA, repoB]) mkdirSync(dir, { recursive: true })
-  mkdirSync(join(data, 'groups', 'order'), { recursive: true })
+  mkdirSync(join(data, 'projects', 'e2e', 'group_order'), { recursive: true })
 
   const at = new Date(Date.now() - 60_000).toISOString()
   const slug = (dir: string): string => dir.replace(/[/:\\]/g, '-')
@@ -72,10 +72,9 @@ test('허브는 전폭으로 위에, 워크트리 컬럼은 그 아래에 놓인
         { id: 'wt-a', displayName: 'a', branch: 'main', path: repoA, repoId: 'p-1', parentWorktreeId: null },
         { id: 'wt-b', displayName: 'b', branch: 'main', path: repoB, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
-  writeFileSync(join(data, 'groups', 'order', 'state.jsonl'), '')
+  writeFileSync(join(data, 'projects', 'e2e', 'group_order', 'state.jsonl'), '')
 
   const { app, page } = await launch({
     GRAPH_PI_DATA_DIR: data,

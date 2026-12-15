@@ -1,7 +1,7 @@
 ---
 type: guide
 status: active
-updated: 2026-12-08
+updated: 2026-12-15
 tags: [guide, build, verification]
 ---
 
@@ -17,7 +17,7 @@ tags: [guide, build, verification]
 npm install          # 루트에서 1회. npm workspaces(packages/*) 를 함께 설치한다
 ```
 
-요구: Node 26 이상, Windows(Orca CLI 경로 가정), Visual Studio 는 필요 없다(Electron 사전 빌드 사용, `node:sqlite` 는 Electron 내장 Node 24.22.3 에서 FTS5 포함 동작 확인).
+요구: Node 26 이상, Windows(Orca CLI 경로 가정), Visual Studio 는 필요 없다(Electron 사전 빌드 사용).
 
 ## 검증 순서
 
@@ -49,10 +49,10 @@ npm run typecheck && npm run build && npm test && npx playwright test
 
 | 변수 | 쓰임 | 기본값 |
 | --- | --- | --- |
-| `GRAPH_PI_DATA_DIR` | 앱·하네스 데이터 루트(그룹/설정/상태/인덱스) | `~/.graph-pi/data` |
+| `GRAPH_PI_DATA_DIR` | 앱·하네스 데이터 루트(프로젝트·그룹 기록/설정과 기본 프로젝트 폴더의 부모) | `~/.graph-pi/data` |
 | `PI_SESSIONS_DIR` | Pi 세션 JSONL 루트(읽기 전용) | `~/.pi/agent/sessions` |
 | `GP_ORCA_BIN` | Orca CLI 실행 파일 경로 | Windows 기본 설치 경로 후보 |
-| `GRAPH_PI_WORKSPACES_DIR` | 앱이 프로젝트·그룹 폴더를 만드는 작업 폴더 루트 | `~/orca/workspaces` |
+| `GRAPH_PI_E2E_PICK_FOLDER`·`GRAPH_PI_E2E_PICK_FOLDERS` | E2E 에서 OS 폴더 선택 창 대신 돌려줄 경로. 앞은 매번 같은 경로, 뒤는 JSON 배열을 호출마다 하나씩 소비한다 | 없음(실제 창을 연다) |
 | `PI_CODING_AGENT_SESSION_DIR` | **pi 자신이** 세션 파일을 쓰는 루트(`PI_SESSIONS_DIR`는 앱만 읽는다). 시나리오가 임시 폴더로 준다 | `~/.pi/agent/sessions` |
 | `SCENARIO_MODEL`·`SCENARIO_THINKING` | `scripts/scenario-bots.mjs`·`scenario-hub`·`scenario-loop`·`scenario-manual`의 모델·사고 수준 | `scenario-bots`: `opencode-go/deepseek-v4.1-flash`·`max`. hub·loop·manual: `anthropic/claude-haiku-5-5`·`xhigh` |
 | `SCENARIO_PI_CLI`·`SCENARIO_ORCA_BIN` | hub·loop·manual 이 쓰는 pi `cli.js`(가짜 pi 로 바꿔 모델 없이 돌릴 때)와 Orca CLI 실행 파일 | 이 PC 의 npm 전역 pi 번들 · `%LOCALAPPDATA%/Programs/Orca/resources/bin/orca.exe` |

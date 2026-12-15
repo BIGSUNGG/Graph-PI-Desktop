@@ -3,7 +3,7 @@
  * 메서드의 첫 인자는 범위 id 다: `scope: 'group'` 이면 그룹 id, `'project'` 면 프로젝트 id(ADR-0013).
  */
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import type { HarnessRecord, HarnessSnapshot } from '../../../src/shared/contract/harness.ts';
 import { EMPTY_HARNESS_SNAPSHOT } from '../../../src/shared/contract/harness.ts';
 import { nextSeq } from './envelope.ts';
@@ -18,20 +18,9 @@ export type HarnessStore = {
   nextSeqFor(scopeId: string): Promise<number>;
 };
 
-/** 앱의 `src/main/paths.ts` 와 같은 규칙이어야 앱이 이 파일을 읽는다. */
-export function groupStateFile(dataDir: string, groupId: string): string {
-  return join(dataDir, 'groups', groupId, 'state.jsonl');
-}
-
-/** 프로젝트 범위 상태 파일. 앱의 `src/main/paths.ts` `projectStateFile` 과 같은 규칙이어야 앱이 이 파일을 읽는다. */
-export function projectStateFile(dataDir: string, projectId: string): string {
-  return join(dataDir, 'projects', projectId, 'state.jsonl');
-}
-
-export function createHarnessStore(input: { dataDir: string; scope?: HarnessScope }): HarnessStore {
+export function createHarnessStore(input: { stateFile: string; scope?: HarnessScope }): HarnessStore {
   const scope = input.scope ?? 'group';
-  const fileOf = (scopeId: string): string =>
-    scope === 'project' ? projectStateFile(input.dataDir, scopeId) : groupStateFile(input.dataDir, scopeId);
+  const fileOf = (_scopeId: string): string => input.stateFile;
   return {
     async append(scopeId, record) {
       const file = fileOf(scopeId);

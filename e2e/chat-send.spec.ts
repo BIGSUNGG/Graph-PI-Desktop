@@ -150,7 +150,7 @@ test('터미널을 기록한 워크트리 세션에 대화 화면에서 보낸�
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      const hubCwd = join(fx.workspaces, 'nimbus', 'login')
+      const hubCwd = join(fx.workspaces, 'nimbus', 'group_g1')
       writeSession(fx, 'hub-1', hubCwd, 20)
       writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', worktreeTerminals: { wt1: 'term-worktree' } })
@@ -165,7 +165,7 @@ test('터미널을 기록한 역할 세션에 대화 화면에서 보낸다', as
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      const hubCwd = join(fx.workspaces, 'nimbus', 'login')
+      const hubCwd = join(fx.workspaces, 'nimbus', 'group_g1')
       writeSession(fx, 'hub-1', hubCwd, 20)
       // 역할 세션은 워크트리 경로에서 돈다. 워크트리에는 터미널 기록이 없고 세션 기록(sessionTerminals)만 있다.
       writeSession(fx, 'role-1', join(fx.base, 'wt', 'wt1'), 10)
@@ -185,7 +185,7 @@ test('대화 화면이 보내는 중과 결과를 role=status 로 알리고 전�
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, _fx, app) => {
@@ -202,7 +202,7 @@ test('대화 화면이 보내는 중과 결과를 role=status 로 알리고 전�
         })
       })
       await page.getByRole('tab', { name: '대화' }).click()
-      const item = page.locator('#view-chat .chat-item[title="login"]')
+      const item = page.locator('#view-chat .chat-item[title="group_g1"]')
       await item.click()
       const box = page.locator('#view-chat textarea')
       const status = page.locator('#view-chat .composer .status')
@@ -238,7 +238,7 @@ test('보내는 중에 다른 세션으로 옮겨도 그 세션에는 상태가 
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 20)
       writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
       patchGroup(fx, 'g1', {
         hubSessionId: 'hub-1',
@@ -258,7 +258,7 @@ test('보내는 중에 다른 세션으로 옮겨도 그 세션에는 상태가 
       })
       await page.getByRole('tab', { name: '대화' }).click()
       const a = page.locator('#view-chat .chat-item[title="wt1"]')
-      const b = page.locator('#view-chat .chat-item[title="login"]')
+      const b = page.locator('#view-chat .chat-item[title="group_g1"]')
       const box = page.locator('#view-chat textarea')
       const status = page.locator('#view-chat .composer .status')
       const send = page.locator('#view-chat .composer button[type="submit"]')
@@ -298,7 +298,7 @@ test('보내는 중에 다른 화면에 갔다 와도 보내는 중 잠금과 �
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, _fx, app) => {
@@ -315,7 +315,7 @@ test('보내는 중에 다른 화면에 갔다 와도 보내는 중 잠금과 �
       const box = page.locator('#view-chat textarea')
       const status = page.locator('#view-chat .composer .status')
       const send = page.locator('#view-chat .composer button[type="submit"]')
-      await page.locator('#view-chat .chat-item[title="login"]').click()
+      await page.locator('#view-chat .chat-item[title="group_g1"]').click()
       await expect(box).toBeEnabled({ timeout: 20_000 })
       await box.fill(SENT)
       await box.press('Enter')
@@ -338,12 +338,12 @@ test('터미널을 기록한 허브 세션에 대화 화면에서 보낸다', as
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      const hubCwd = join(fx.workspaces, 'nimbus', 'login')
+      const hubCwd = join(fx.workspaces, 'nimbus', 'group_g1')
       writeSession(fx, 'hub-1', hubCwd, 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, fx) => {
-      expectSentTo(await sendFromChat(page, fx, 'login'), 'term-hub')
+      expectSentTo(await sendFromChat(page, fx, 'group_g1'), 'term-hub')
     },
   )
 })
@@ -420,7 +420,7 @@ test('같은 워크트리에서 띄운 두 세션이 각자 자기 터미널로 
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 20)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1' })
     },
     async (page, fx) => {
@@ -460,7 +460,7 @@ test('같은 워크트리에서 띄운 두 세션이 각자 자기 터미널로 
 test('세션 터미널이 기록된 세션의 삭제 명령은 워크트리 터미널이 아니라 그 세션 터미널을 닫는다', async () => {  await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 20)
       writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
       patchGroup(fx, 'g1', {
         hubSessionId: 'hub-1',
@@ -473,9 +473,10 @@ test('세션 터미널이 기록된 세션의 삭제 명령은 워크트리 터�
       await page.getByRole('tab', { name: '대화' }).click()
       await expect(page.locator('#view-chat .chat-item[title="wt1"]')).toHaveCount(1)
       const at = new Date().toISOString()
-      mkdirSync(join(fx.data, 'groups', 'g1'), { recursive: true })
+      const groupStateDir = join(fx.workspaces, 'nimbus', 'group_g1', '.graph-pi')
+      mkdirSync(groupStateDir, { recursive: true })
       appendFileSync(
-        join(fx.data, 'groups', 'g1', 'state.jsonl'),
+        join(groupStateDir, 'state.jsonl'),
         `${JSON.stringify({
           type: 'command',
           id: 'close-session-1',
@@ -553,11 +554,11 @@ test('끝난 세션에 보내면 확인하고, 취소하면 아무것도 보내�
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, fx) => {
-      const box = await openChatAndSend(page, 'login')
+      const box = await openChatAndSend(page, 'group_g1')
       const dialog = page.locator('#dialog')
       await expect(dialog).toBeVisible()
       await expect(dialog.locator('#dialog-title')).toHaveText('세션이 실행 중이 아닙니다')
@@ -581,7 +582,7 @@ test('끝난 세션 확인 창은 Escape 로 닫히고, 잠금이 풀려 다시 
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 20)
       writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', sessionTerminals: { 'wt-sess': 'term-wt' } })
     },
@@ -650,11 +651,11 @@ test('끝난 세션에서 `터미널에 그대로 보내기` 를 고르면 기�
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, fx) => {
-      await openChatAndSend(page, 'login')
+      await openChatAndSend(page, 'group_g1')
       const dialog = page.locator('#dialog')
       await dialog.getByRole('button', { name: '터미널에 그대로 보내기' }).click()
       await expect(dialog).toHaveCount(0)
@@ -672,7 +673,7 @@ test('끝난 세션에서 `재개하고 보내기` 를 고르면 새 터미널�
     PROJECT_SEED,
     (fx) => {
       // 허브는 따로 있고, 보낼 세션은 앱이 재개할 수 있는(파일이 있는) 사용자 세션이다.
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 20)
       writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
       // 터미널 기록이 없으므로 `그대로 보내기` 는 없다.
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1' })
@@ -716,11 +717,11 @@ test('실행 중으로 보이지 않아도 기록된 터미널이 pi 화면이�
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, fx) => {
-      await openChatAndSend(page, 'login')
+      await openChatAndSend(page, 'group_g1')
       const dialog = page.locator('#dialog')
       await expect(page.locator('#view-chat .composer .status')).toHaveText(STATUS)
       await expect(dialog).toHaveCount(0)
@@ -787,7 +788,7 @@ test('`재개하고 보내기` 가 같은 세션에 두 번 동시에 와도 터
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 20)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 20)
       writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', worktreeTerminals: { wt1: 'term-wt' } })
     },
@@ -856,12 +857,12 @@ test('기록된 터미널이 닫혔으면 대화 화면은 그 터미널로 보�
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
       writeHandles(fx, 'closed', ['term-hub'])
     },
     async (page, fx) => {
-      const box = await openChatAndSend(page, 'login')
+      const box = await openChatAndSend(page, 'group_g1')
       // 예전에는 닫힌 터미널로 `그대로 보내기` 를 권했고, 고르면 Orca 오류가 떴다.
       await expectNoDeliverChoice(page)
       expect(readFakeOrcaCalls(fx).filter((args) => args[0] === 'terminal' && args[1] === 'send')).toHaveLength(0)
@@ -891,12 +892,12 @@ test('실행 중인 세션의 기록된 터미널이 닫혔으면 Orca 오류 �
     PROJECT_SEED,
     (fx) => {
       // 최근 활동(실행 중) 세션 + 닫힌 터미널 기록.
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 0)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 0)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
       writeHandles(fx, 'closed', ['term-hub'])
     },
     async (page, fx) => {
-      const box = await openChatAndSend(page, 'login')
+      const box = await openChatAndSend(page, 'group_g1')
       // 확인 창이 뜬 뒤에 보낸 호출을 센다(보내기는 비동기다).
       await expectNoDeliverChoice(page)
       // 닫힘을 확인할 때만 그 터미널로 한 번 시도하고, 그 뒤로는 보내지 않는다.
@@ -919,11 +920,11 @@ test('확인 창이 뜬 뒤 터미널이 닫히면 그대로 보내기는 실패
   await withApp(
     PROJECT_SEED,
     (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'login'), 10)
+      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 10)
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page, fx) => {
-      const box = await openChatAndSend(page, 'login')
+      const box = await openChatAndSend(page, 'group_g1')
       const dialog = page.locator('#dialog')
       // 아직 살아 있는(셸) 터미널이라 `그대로 보내기` 선택지가 있다.
       await expect(dialog.getByRole('button', { name: '터미널에 그대로 보내기' })).toBeVisible()

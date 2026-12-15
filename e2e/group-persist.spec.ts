@@ -54,7 +54,7 @@ test('마지막 그룹이 복원되고 그룹을 바꾸면 저장된다', async 
   )
   writeFileSync(
     join(data, 'orca.json'),
-    JSON.stringify({ reachable: true, projects: [], worktrees: [], orchestration: null }),
+    JSON.stringify({ reachable: true, projects: [], worktrees: [] }),
   )
 
   const app = await electron.launch({

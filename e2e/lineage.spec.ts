@@ -70,7 +70,6 @@ test('부모·자식 세션이 계보 트리로 보이고 감사 세션에 배�
       worktrees: [
         { id: 'wt-1', displayName: 'lin', branch: 'main', path: inside, repoId: 'p-1', parentWorktreeId: null },
       ],
-      orchestration: null,
     }),
   )
 

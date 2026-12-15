@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HarnessSnapshot, RouteRecord } from '../../../src/shared/contract/index.ts';
+import { stateFile } from './paths.ts';
 import { createHarnessStore } from './store.ts';
 import { listRequests } from './wiki/store.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
 
+function ensureGroup(data: string): void {
+  const file = join(data, 'groups.json');
+  if (!existsSync(file)) writeFileSync(file, JSON.stringify({ version: 1, groups: [{ id: 'g1', name: 'g1', projectId: 'p1', hubCwd: join(data, 'group_g1') }] }));
+  const projects = join(data, 'projects.json');
+  if (!existsSync(projects)) writeFileSync(projects, JSON.stringify({ version: 1, projects: [{ id: 'p1', name: 'P', slug: 'p', folder: join(data, 'projects', 'p1'), repos: [] }] }));
+}
+
 function run(data: string, argv: string[]): string {
+  ensureGroup(data);
   return execFileSync(process.execPath, [CLI, ...argv], {
     encoding: 'utf8',
     env: childEnv(data),
@@ -31,7 +40,7 @@ function idOf(out: string, kind: string): string {
 }
 
 async function snapshot(data: string): Promise<HarnessSnapshot> {
-  return await createHarnessStore({ dataDir: data }).snapshot('g1');
+  return await createHarnessStore({ stateFile: stateFile(join(data, 'group_g1')) }).snapshot('g1');
 }
 
 function routesOf(data: string): RouteRecord[] {
@@ -141,7 +150,7 @@ test('--cause wiki 재라우팅은 KR 을 만들고 경로에 krId 를 남긴다
   const data = mkdtempSync(join(tmpdir(), 'harness-route-'));
   const itemId = listItem(data, '로그인 API');
   const goalId = goal(data, itemId);
-  writeFileSync(join(data, 'groups.json'), JSON.stringify({ groups: [{ id: 'g1', projectId: 'p1', name: 'g1' }] }), 'utf8');
+
 
   run(data, ['route', '--group', 'g1', '--writer', 'hub', '--item', itemId, '--path', 'normal', '--reason', '기본 흐름']);
   run(data, ['audit', 'start', '--group', 'g1', '--writer', 'audit-agent', '--goal', goalId]);
@@ -151,7 +160,7 @@ test('--cause wiki 재라우팅은 KR 을 만들고 경로에 krId 를 남긴다
   ]);
   assert.match(finished, /ok request KR-\d+/);
 
-  const requests = await listRequests(data, 'p1');
+  const requests = await listRequests(join(data, 'projects', 'p1'));
   assert.equal(requests.length, 1);
   const request = requests[0];
   assert.equal(request?.question, '토큰 만료 문서 없음');
