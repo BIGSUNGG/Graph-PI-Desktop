@@ -28,9 +28,10 @@ tags: []
 | [[20-decisions/ADR-0013-project-scope-harness-channel]] | active | 하네스에 프로젝트 범위(`--project`)와 `create-group`·`create-session` 명령을 더해 봇↔허브↔세션 메시지와 생성 요청을 같은 채널로 처리한다 |
 | [[20-decisions/ADR-0014-groups-require-project]] | active | 모든 그룹은 프로젝트에 속하고, `프로젝트 없음` 그룹은 시작 시 확인 없이 자동 삭제하며 그룹 이동을 없앤다(ADR-0011 결정 4의 `프로젝트 없음` 문장을 대체) |
 | [[20-decisions/ADR-0015-astryx-ui]] | active (P1~P12 완료) | 화면 요소는 Astryx, 레이아웃·색은 StyleX·토큰으로. 목업 DOM·표식 클래스 유지, 옮긴 `mock.css` 규칙은 같은 단계에서 삭제(ADR-0007 제약 1·ADR-0008 목업 CSS 재사용 부분을 대체) |
-| [[20-decisions/ADR-0016-llm-wiki]] | active | 프로젝트 단위 위키를 지식 관리자(역할 슬롯+가드)만 쓰고 stale을 읽을 때 git으로 계산한다 (2026-12-15 위치를 `<프로젝트 폴더>/root/wiki/`로, 가드를 세션 환경 경로 기준으로 변경) |
+| [[20-decisions/ADR-0016-llm-wiki]] | superseded by [[20-decisions/ADR-0019-llm-wiki-v2]] | 프로젝트 단위 위키를 지식 관리자(역할 슬롯+가드)만 쓰고 stale을 읽을 때 git으로 계산한다 (ADR-0019로 대체) |
 | [[20-decisions/ADR-0017-hub-router]] | active | 허브는 List 항목마다 경로(단순·일반·복잡)를 `route` 레코드로 판정하고, 그 경로의 역할만 세션으로 만들며, 감사 거부는 원인에 따라 재시도·승격·차단으로 다시 정한다 |
 | [[20-decisions/ADR-0018-project-folder-layout-v2]] | active | 프로젝트 폴더 배치 v2: 기본 `<dataDir>/projects/<이름>`(팝업에서 수정), `root/`=봇 cwd·위키·`group_<폴더>`=허브 cwd, 워크트리는 그룹 폴더 아래, 삭제는 폴더 통째·옛 데이터는 기록만 삭제 |
+| [[20-decisions/ADR-0019-llm-wiki-v2]] | active | LLM Wiki v2: Root·Group 두 겹 위키, Merge 프리셋·병합자·프로젝트 전용 지식 관리자·`remove-group`, 9 kind 템플릿·lint·앵커 stale·FTS5+로컬 임베딩 하이브리드 검색(ADR-0016 대체) |
 
 ## 작성 규칙
 

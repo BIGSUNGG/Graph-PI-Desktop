@@ -1,17 +1,17 @@
 ---
 type: architecture
-status: draft
+status: active
 updated: 2026-12-15
-tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, draft]
+tags: [architecture, wiki, knowledge, harness, search, freshness, embedding]
 ---
 
 # llm-wiki-v2-design — 프로젝트 LLM 위키 v2 설계안
 
 한 줄 요약: 위키를 프로젝트의 Root Wiki(메인 브랜치 기준 지식)와 그룹마다의 Group Wiki(그룹 작업 지식) 두 겹으로 나눈다. 사용자가 병합을 요청하면 봇이 새 Merge 프리셋으로 병합 전용 그룹을 만들고, 그 허브가 새 고정 역할 병합자에게 병합·충돌 해결·검증을 맡긴 뒤 프로젝트 전용 지식 관리자 세션(프로젝트를 만들 때 앱이 만들고 재사용) 하나에 Root 반영을 요청한다. 페이지는 9가지 종류(kind)별 템플릿과 기계 검사(lint)로 품질을 맞추고, stale 은 메인 브랜치의 git blob id 로 판정하며, 검색은 `node:sqlite` FTS5 와 로컬 임베딩(`snowflake-arctic-embed-m-v2.0`, `onnxruntime-node` + `@huggingface/tokenizers`)을 RRF 로 합친 하이브리드다.
 
-관련 문서: [[90-reference/llm-wiki-v2-research]], [[90-reference/llm-wiki-v2-embedding-licenses]], [[10-architecture/llm-wiki]], [[20-decisions/ADR-0016-llm-wiki]], [[30-specs/SPEC-llm-wiki]], [[10-architecture/hub-router]], [[20-decisions/ADR-0017-hub-router]], [[10-architecture/projects-and-bots]], [[30-specs/SPEC-bots]], [[30-specs/SPEC-hub-orchestration]]
+관련 문서: [[90-reference/llm-wiki-v2-research]], [[90-reference/llm-wiki-v2-embedding-licenses]], [[20-decisions/ADR-0019-llm-wiki-v2]], [[20-decisions/ADR-0016-llm-wiki]], [[30-specs/SPEC-llm-wiki]], [[10-architecture/hub-router]], [[20-decisions/ADR-0017-hub-router]], [[10-architecture/projects-and-bots]], [[30-specs/SPEC-bots]], [[30-specs/SPEC-hub-orchestration]]
 
-> 이 문서는 **설계안(draft)** 이다. 코드는 바꾸지 않았다. 2026-12-15 사용자 결정(이하 "사용자 결정")을 반영해 초안(커밋 8d72eff)을 고쳤고(커밋 ef8a61c), 같은 날 2차 결정(U1~U6)을 다시 반영했고(커밋 d513d2f), 3차 결정(N1~N5 → D22~D26)을 다시 반영했다. 구현 전에 §14.2 의 남은 미정 사항 결정, 목업(`mock/`), 설계 승인, 새 ADR 이 필요하다.
+> 이 문서는 2026-12-15 사용자 **승인**을 받은 설계서다(결정 ADR: [[20-decisions/ADR-0019-llm-wiki-v2]]). 코드는 이 문서 작업에서 바꾸지 않았다. 2026-12-15 사용자 결정(이하 "사용자 결정")을 반영해 초안(커밋 8d72eff)을 고쳤고(커밋 ef8a61c), 같은 날 2차 결정(U1~U6)을 반영했고(커밋 d513d2f), 3차 결정(N1~N5 → D22~D26)에 이어 N6 → D27 을 반영했다. 구현은 목업(`mock/`) 확인 뒤 별도로 승인한다.
 
 표기 규칙 — 각 주장 앞에 근거 종류를 붙인다.
 
@@ -28,8 +28,7 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 
 ### 1.1 현재 상태 [사실]
 
-- 이 워크트리(커밋된 main 기준)의 위키 위치는 `<dataDir>/projects/<id>/wiki/` 다. `packages/harness/src/wiki/store.ts` 의 `wikiDir(dataDir, projectId)` 가 `join(dataDir, 'projects', projectId, 'wiki')` 를 돌려준다.
-- 메인 워크트리(`C:/Projects/Graph-PI-Desktop`)에는 **커밋되지 않은** 구조 변경이 있다. 거기서는 `packages/harness/src/paths.ts`·`src/main/paths.ts` 에 `rootDir(projectFolder) = <projectFolder>/root`(봇·질의 세션 cwd, Orca 폴더 저장소로 등록), `wikiDir(projectFolder) = <projectFolder>/root/wiki`, 그룹 상태 `stateFile(dir) = <dir>/.graph-pi/state.jsonl` 이 정의돼 있다. 그룹 폴더는 `src/main/harness/create-commands.ts` 에서 `join(project.folder, \`group_${folderName}\`)` 로 만든다. 그룹 삭제(`src/main/projects/group-edit.ts` `remove`)는 그룹 폴더가 프로젝트 폴더 안이면 `removeFolder(group.hubCwd)` 로 통째로 지운다. 이 문서는 사용자 결정대로 이 새 구조를 전제로 한다. 이 변경이 언제 커밋되는지는 이 설계의 범위 밖이다.
+- 이 워크트리(커밋된 main 기준)의 옛 위키 위치는 `<dataDir>/projects/<id>/wiki/` 였다. 현재 구조는 프로젝트 폴더 규칙 v2([[20-decisions/ADR-0018-project-folder-layout-v2]], 커밋 f2bfe48)와 현재 코드를 따른다: `packages/harness/src/paths.ts`·`src/main/paths.ts` 에 `rootDir(projectFolder) = <projectFolder>/root`(봇·질의 세션 cwd, Orca 폴더 저장소로 등록), `wikiDir(projectFolder) = <projectFolder>/root/wiki`, 그룹 상태 `stateFile(dir) = <dir>/.graph-pi/state.jsonl` 이 정의돼 있다. 그룹 폴더는 `src/main/harness/create-commands.ts` 에서 `join(project.folder, \`group_${folderName}\`)` 로 만든다. 그룹 삭제(`src/main/projects/group-edit.ts` `remove`)는 그룹 폴더가 프로젝트 폴더 안이면 `removeFolder(group.hubCwd)` 로 통째로 지운다. 이 문서는 이 새 구조를 전제로 한다.
 - 구조는 6개 고정 폴더(business, architecture, implementation, decisions, known-issues, failed-attempts)와 `SCHEMA.md`·`index.md`·`log.md`, `.meta/writers.json`, `.meta/requests.jsonl` 이다. 앞머리(front matter)는 한 줄에 JSON 값 하나다.
 - stale 은 읽을 때 페이지마다 `git -C <repo> diff --name-only <commit> HEAD -- <files>` 로 계산한다. 바뀌었다가 되돌린 파일도 stale 로 나온다.
 - 검색은 전수 스캔 점수(제목×3, 모듈×2, 본문×1)다.
@@ -79,7 +78,7 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 
 | | Root Wiki | Group Wiki |
 | --- | --- | --- |
-| 위치 [결정] | `<프로젝트 작업 폴더>/root/wiki` | `<그룹 폴더>/wiki`. 그룹 폴더는 `<프로젝트 작업 폴더>/group_<이름>`([사실] 메인 워크트리 미커밋 코드) |
+| 위치 [결정] | `<프로젝트 작업 폴더>/root/wiki` | `<그룹 폴더>/wiki`. 그룹 폴더는 `<프로젝트 작업 폴더>/group_<이름>`([사실] ADR-0018·현재 코드) |
 | 기준 [결정] | 메인 브랜치에 들어간 것 | 그 그룹의 작업 브랜치에서 한 것 |
 | 내용 [결정] | 구조·기능·기획·용어·결정·문제·실패 시도 대부분. 진행 중·완료 작업 현황 | 그룹에서 한 작업, 그 작업으로 바뀐 구조·기획·용어, 그룹에서 내린 결정 |
 | 작성자 [결정] | 프로젝트 전용 지식 관리자 세션 하나(프로젝트를 만들 때 앱이 만들고 프로젝트가 끝날 때까지 재사용, §4.5.3) | 그 그룹의 지식 관리자(들) |
@@ -191,10 +190,10 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 
 ### 3.1 위치 [결정]
 
-- Root Wiki: `<프로젝트 작업 폴더>/root/wiki`. [사실] 메인 워크트리 미커밋 코드의 `wikiDir(projectFolder)` 와 같다.
+- Root Wiki: `<프로젝트 작업 폴더>/root/wiki`. [사실] 현재 코드의 `wikiDir(projectFolder)` 와 같다(ADR-0018).
 - Group Wiki: `<그룹 폴더>/wiki`. [제안] 하네스 패키지에 `groupWikiDir(groupFolder) = join(groupFolder, 'wiki')` 를 더한다. 그룹 폴더는 그룹 기록의 `hubCwd` 다.
 - 두 위키는 저장소 밖(프로젝트 작업 폴더)에 있다. 저장소를 git 으로 더럽히지 않는다.
-- 프로젝트를 지우면 프로젝트 작업 폴더째 지워지고(SPEC-bots 결정 16), 그룹을 지우면 그룹 폴더째 지워진다([사실] 미커밋 `group-edit.ts`). 위키 정리 경로를 새로 만들 필요가 없다.
+- 프로젝트를 지우면 프로젝트 작업 폴더째 지워지고(SPEC-bots 결정 16), 그룹을 지우면 그룹 폴더째 지워진다([사실] 현재 `group-edit.ts`, ADR-0018). 위키 정리 경로를 새로 만들 필요가 없다.
 
 ### 3.2 디렉터리 [제안]
 
@@ -215,7 +214,7 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 │        └─ lock               # 쓰기 직렬화 잠금
 ├─ root/wiki.v1-<YYYYMMDD>/    # v1 데이터(이름만 바꿔 둔 것, §11.3)
 └─ group_<이름>/
-   ├─ .graph-pi/               # 그룹 상태(미커밋 구조)
+   ├─ .graph-pi/               # 그룹 상태(ADR-0018)
    └─ wiki/                    # Group Wiki. 구조는 Root 와 같고 STATUS.md 만 없다
 
 <dataDir>/models/<모델 id>/<리비전>/   # 임베딩 모델 파일(프로젝트 공유, §6.3)
@@ -483,7 +482,7 @@ sequenceDiagram
 
   - Merge 그룹은 대상 그룹을 먼저 지워도 자기 기록의 `mergeTarget.groupId` 와 Root 사건으로 검사하므로 순서대로 지워진다. 반영 완료는 하네스 공개 함수 `isReflected(rootWikiDir, groupId)`(§8)로 판정한다: Root 사건에서 그 그룹의 `merged`·`reflected` 사건 중 마지막이 `reflected` 이면 참이다. `created`·`deleted` 는 보지 않으므로 대상 그룹을 먼저 지워도 참으로 남고, 같은 그룹이 다시 병합되면 새 `merged` 때문에 거짓이 된다. 삭제 미리보기의 `unreflectedWiki` 도 같은 함수를 쓴다.
   - 한계: "사용자가 승인했다" 는 앱이 기계적으로 확인하지 않는다. [사실] `ask` 답은 `QuestionRecord.answer` 로 남지만(`src/shared/contract/harness.ts`) 자유 문구라 어느 질문이 삭제 승인인지 앱이 알 수 없다. 앱은 "병합·반영이 끝난 두 그룹만" 으로 대상을 좁히고, 승인 여부는 허브·봇 지시문에 맡긴다(§15 협조적 장치).
-- [결정] 반영된 Group Wiki 는 그룹 삭제 때 함께 지운다. [사실] 미커밋 코드의 그룹 삭제가 그룹 폴더를 통째로 지우므로 Group Wiki 도 함께 지워진다. 앱은 삭제 직후 Root 에 `group` 사건(state=`deleted`)을 남긴다(Merge 그룹 제외).
+- [결정] 반영된 Group Wiki 는 그룹 삭제 때 함께 지운다. [사실] 현재 코드의 그룹 삭제가 그룹 폴더를 통째로 지우므로 Group Wiki 도 함께 지워진다(ADR-0018). 앱은 삭제 직후 Root 에 `group` 사건(state=`deleted`)을 남긴다(Merge 그룹 제외).
 - **반영되지 않은 그룹 삭제** [결정 D18]: 삭제 미리보기에 경고만 보인다. [제안] `GroupDeletePreviewResult` 의 성공 값에 `unreflectedWiki: boolean` 을 더한다. 값은 "그 그룹의 Group Wiki 에 활성 페이지가 하나 이상 있고, `isReflected` 가 거짓이다" 이다. 참이면 삭제 확인에 `이 그룹의 위키는 아직 Root 위키에 반영되지 않았습니다. 삭제하면 그룹 위키도 함께 지워집니다.`(문구는 목업에서 확정)를 보인다. 삭제를 막지는 않는다.
 
 #### 4.5.6 봇·허브 병합 규칙 변경 [결정 + 제안]
@@ -729,7 +728,7 @@ sequenceDiagram
 - **실패 대응** [결정 D22]: S10 이 실패하면 `BAAI/bge-m3`(모델 MIT) + `Xenova/bge-m3`(ONNX 변환 저장소, MIT 표기, 568M)로 바꾼다. [근거] 후보 중 ONNX 저장소까지 라이선스가 명시된 것은 이 조합뿐이다([[90-reference/llm-wiki-v2-embedding-licenses]]).
   - **교체 절차** [제안]: ① S10 의 실패 항목과 측정값을 `docs/90-reference` 에 기록한다 → ② `MODEL_SPEC` 후보값을 bge-m3 로 바꾼다(저장소·고정 리비전·파일 목록·sha256·크기·라이선스·저작권자·출처 URL. 접두어·풀링·차원은 bge-m3 카드로 확인할 값이며 지금은 **미확인**) → ③ 같은 검증 1~6 을 다시 돌린다(S10b, §13). 검증 1 은 `Xenova/bge-m3` 고정 리비전의 ONNX 파일, 검증 3 은 같은 리비전의 `tokenizer.json`, 검증 4 의 차원은 bge-m3 카드 값, 비교 기준은 `BAAI/bge-m3` 카드의 사용 예로 바꾼다 → ④ 통과하면 S11 을 진행하고 §10 표·§10.1 고지(MIT 전문과 저작권자)·§6.6 첫 알림의 모델 이름·크기·라이선스를 `MODEL_SPEC` 값으로 갱신한다.
   - 검색·CLI 코드는 `Embedder` 인터페이스 뒤라 바뀌지 않는다. 바뀌는 것은 `MODEL_SPEC`, 고지 파일, 문서다. 벡터 차원이 바뀌어도 `vectors.model`·`dim` 이 다르면 다시 임베딩하는 규칙(§6.5)으로 처리된다.
-  - bge-m3 도 S10b 에 실패하면 S11 을 멈추고 사용자에게 묻는다([미정] N6, §14.2).
+  - **bge-m3 도 실패할 때** [결정 D27]: S10b 가 실패하면 `Qwen/Qwen3-Embedding-0.6B` + `onnx-community/Qwen3-Embedding-0.6B-ONNX` 로 바꾼다. ONNX 변환 저장소에는 라이선스 표기가 없어 **조건부**다. 교체 절차의 ②에서 변환 저장소의 라이선스를 다시 확인하는 단계를 넣는다. 풀링 방식은 **미확인**이라 S10c 에서 같은 검증 1~6(§6.3)을 다시 거친다. Qwen3 도 검증에 실패하면 S11 을 멈추고 사용자에게 묻는다.
 - 모델 파일은 **특정 커밋(리비전)에 고정**해 내려받는다. 같은 이름의 저장소가 바뀌어도 앱이 받는 파일과 라이선스가 바뀌지 않게 하려는 것이다.
 
 **런타임** [결정 D19]: `onnxruntime-node` 와 `@huggingface/tokenizers` 를 직접 쓴다. `@huggingface/transformers`(transformers.js)와 `sharp` 는 쓰지 않는다.
@@ -887,7 +886,7 @@ search.ts ──▶ embed.ts(Embedder 인터페이스) ◀── onnx-embedder.t
 
 | 파일 | 책임 | 공개 API(시그니처 제안) | 이유 |
 | --- | --- | --- | --- |
-| `packages/harness/src/paths.ts` (수정) | 위키 경로 | `wikiDir(projectFolder)`(미커밋 코드 유지), `groupWikiDir(groupFolder): string`(신규), `modelsDir(): string`(신규, `<dataDir>/models`) | 경로 규칙을 한 곳에 |
+| `packages/harness/src/paths.ts` (수정) | 위키 경로 | `wikiDir(projectFolder)`(ADR-0018·현재 코드 유지), `groupWikiDir(groupFolder): string`(신규), `modelsDir(): string`(신규, `<dataDir>/models`) | 경로 규칙을 한 곳에 |
 | `packages/harness/src/wiki/kinds.ts` (신규) | kind 목록·필수 절·절 안내·검사 매개변수의 단일 기준 | `type WikiKind = 'structure' \| 'feature' \| 'plan' \| 'term' \| 'work' \| 'decision' \| 'issue' \| 'attempt' \| 'howto'`<br>`const KIND_SPECS: Record<WikiKind, { label; purpose; sections: { title; required; guide }[] }>`<br>`renderTemplate(kind): string` | 템플릿·SCHEMA·검사가 어긋나지 않게(§4.6) |
 | `packages/harness/src/wiki/page.ts` (재작성) | 앞머리·본문 파싱/렌더, 절 목록·링크·callout 추출 | `type WikiPage = { slug; title; kind; summary; status; revision; anchors: Anchor[]; supersedes; amends; updated; updatedBy; body }`<br>`parsePage(slug, text): Result<WikiPage>` / `renderPage(p): string`<br>`validateSlug(s): string \| null`<br>`sections(body): { title; text }[]` / `extractLinks(body): Link[]`(`{ scope: 'same' \| 'root' \| 'group'; slug }`) | 형식 규칙을 한 곳에. 순수 함수 |
 | `packages/harness/src/wiki/lint.ts` (신규) | §4.8 규칙 전부. 쓰기 검사와 전체 lint 가 같은 함수 | `checkPage(p, ctx: { scope: 'root' \| 'group'; mainBranch: Map<string,string> }): Issue[]`(E·W)<br>`lintWiki(pages, fresh: Map<slug, Freshness>, scope): Issue[]`<br>`type Issue = { rule; level: 'E' \| 'W'; slug; detail; filesRequest: boolean }` | 판정을 IO 와 분리 |
@@ -921,7 +920,7 @@ search.ts ──▶ embed.ts(Embedder 인터페이스) ◀── onnx-embedder.t
 | 그룹 삭제 확인·프리셋 선택 화면(renderer, 파일은 목업 뒤 확정) | 미반영 경고 문구, Merge 프리셋 표시 여부 | — | [사실] renderer 는 `PRESETS` 를 쓰지 않는다. Merge 를 사용자 화면에서도 고를 수 있게 할지는 목업 검토 때 묻는다 |
 | `src/main/preset.ts` (수정) | §7.4 지시문, `PRESET_STEPS.merge`, `HubContext.mergeTarget` | 내부 함수만 | — |
 
-- CLI 가 `--project` 로 프로젝트 폴더·저장소 목록을, `--group` 으로 그룹 폴더(`hubCwd`)를 찾는 방법은 미커밋 구조의 프로젝트·그룹 기록 파일을 읽는 것이다. 지금 CLI 가 이 기록들을 어떤 함수로 읽는지는 **미확인**이다(구현 전 미커밋 코드 확인).
+- CLI 가 `--project` 로 프로젝트 폴더·저장소 목록을, `--group` 으로 그룹 폴더(`hubCwd`)를 찾는 방법은 ADR-0018 구조의 프로젝트·그룹 기록 파일을 읽는 것이다. 지금 CLI 가 이 기록들을 어떤 함수로 읽는지는 **미확인**이다(구현 전 현재 코드 확인).
 
 ## 9. 외부 라이브러리 사용 설명서
 
@@ -1002,7 +1001,7 @@ await opened.embedder.close();
 
 ## 10. 의존성·라이선스 표
 
-버전·라이선스·근거는 [[90-reference/llm-wiki-v2-embedding-licenses]](2026-12-15 확인)를 따른다. 법률 자문이 아니다. 런타임은 D19, 모델은 D20 으로 정했다. S10 이 실패하면 bge-m3 로 바꾼다(D22). Qwen3 는 bge-m3 도 실패할 때의 선택지([미정] N6)로만 남긴다.
+버전·라이선스·근거는 [[90-reference/llm-wiki-v2-embedding-licenses]](2026-12-15 확인)를 따른다. 법률 자문이 아니다. 런타임은 D19, 모델은 D20 으로 정했다. S10 이 실패하면 bge-m3 로 바꾸고(D22), S10b 도 실패하면 Qwen3-Embedding-0.6B(D27)로 바꾼다. Qwen3 의 ONNX 변환 저장소는 라이선스 표기가 없어 조건부이며 바꿀 때 라이선스를 다시 확인한다.
 
 | 이름 | 버전 | 라이선스 | 근거 URL | 상태 |
 | --- | --- | --- | --- | --- |
@@ -1013,7 +1012,7 @@ await opened.embedder.close();
 | `@huggingface/tokenizers` | 0.2.0 | Apache-2.0 | [npm](https://www.npmjs.com/package/@huggingface/tokenizers) | 채택(D19, 직접 의존). 네이티브 바인딩이 따라오면 그 패키지 라이선스를 S10 에서 확인해 이 표에 더한다 |
 | `Snowflake/snowflake-arctic-embed-m-v2.0` (모델) | 리비전 고정(구현 때 확인) | Apache-2.0, 카드에 상용 무료 명시 | [모델 카드](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) | 채택(D20). ONNX 파일·런타임 지원은 S10 에서 확인 |
 | `BAAI/bge-m3` + `Xenova/bge-m3`(ONNX) | 리비전 고정 | MIT (ONNX 저장소도 MIT 표기) | [모델 카드](https://huggingface.co/BAAI/bge-m3), [ONNX](https://huggingface.co/Xenova/bge-m3) | S10 실패 때 교체 모델(D22), S10b 검증 |
-| `Qwen/Qwen3-Embedding-0.6B` + `onnx-community/Qwen3-Embedding-0.6B-ONNX` | 리비전 고정 | Apache-2.0 (변환 저장소는 표기 없음 → 조건부) | [모델 카드](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B), [ONNX](https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX) | N6 선택지, **조건부** |
+| `Qwen/Qwen3-Embedding-0.6B` + `onnx-community/Qwen3-Embedding-0.6B-ONNX` | 리비전 고정 | Apache-2.0 (변환 저장소는 표기 없음 → 조건부, 교체 시 재확인) | [모델 카드](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B), [ONNX](https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX) | S10b 실패 때 교체 모델(D27), S10c 검증, **조건부** |
 
 쓰지 않는 것: `@huggingface/transformers` 4.3.2(D19. 의존성 `sharp` 의 Windows libvips 가 LGPL-3.0-or-later)와 그가 끌고 오는 `sharp`·`@img/sharp-*`·`onnxruntime-web`·`@huggingface/jinja`, `sqlite-vec`(MIT OR Apache-2.0 이지만 pre-v1·Windows 로드 실패 사례), LanceDB(네이티브 의존성이 큼), QMD(기본 모델 embeddinggemma 가 수동 게이트·Gemma 약관), `jina-embeddings-v3`(CC-BY-NC-4.0, 비상업), `nomic-embed-text-v2-moe`·`KURE-v3`(조건부 미해소), Ragas(§12).
 
@@ -1058,7 +1057,7 @@ await opened.embedder.close();
 - 판정 [제안]: 위키 폴더가 있고 `.wiki/` 가 없으면 v1 으로 본다(v1 은 `.meta/` 를 쓴다).
 - 시점 [제안]: Root store 를 처음 열 때(`ensureV2`). 잠금 파일이 v2 폴더 안에 있으므로 잠금보다 먼저 한다. 두 프로세스가 동시에 바꾸려 하면 한쪽의 `rename` 이 `ENOENT` 로 실패하는데, 그쪽은 다시 판정해 v2 로 진행한다.
 - 이름: `wiki.v1-<YYYYMMDD>`(로컬 날짜). 같은 이름이 있으면 `-2`, `-3` 을 붙인다. 이름을 바꾼 사실은 새 Root `events.jsonl` 첫 사건(`type: "migrate"`, `renamedTo`)과 `log.md` 에 남긴다.
-- 커밋된 main 의 옛 위치(`<dataDir>/projects/<id>/wiki`)를 미커밋 구조 변경이 어떻게 다루는지는 **미확인**이다. 그 위치는 이 설계가 건드리지 않는다.
+- 커밋된 main 의 옛 위치(`<dataDir>/projects/<id>/wiki`)는 ADR-0018 구조에서 옮기지 않는다. 이 설계가 건드리지 않는 위치다.
 
 ## 12. 평가 계획 [제안]
 
@@ -1086,7 +1085,7 @@ await opened.embedder.close();
 
 ## 13. 단계별 구현 계획 [제안]
 
-"통과" 는 실패 0 을 뜻한다. 각 단계는 커밋 1개다. S10 은 S11 의 전제 조건이다. S10 이 실패하면 S10b(bge-m3 교체, D22)를 하고, S10b 까지 실패하면 S11 을 멈추고 사용자에게 실패 항목과 함께 N6 을 묻는다. 나머지 단계(키워드 검색, 병합 흐름)는 S10 결과와 상관없이 진행할 수 있다.
+"통과" 는 실패 0 을 뜻한다. 각 단계는 커밋 1개다. S10 은 S11 의 전제 조건이다. S10 이 실패하면 S10b(bge-m3 교체, D22)를 하고, S10b 까지 실패하면 S10c(Qwen3 교체, D27)를 한다. S10c 도 실패하면 S11 을 멈추고 사용자에게 실패 항목과 함께 묻는다. 나머지 단계(키워드 검색, 병합 흐름)는 S10 결과와 상관없이 진행할 수 있다.
 
 | # | 내용 | 검증 명령 | 기대 결과 |
 | --- | --- | --- | --- |
@@ -1101,7 +1100,8 @@ await opened.embedder.close();
 | S8 | CLI·도움말 12개 명령 + 테스트 | `node --test packages/harness/src/cli-wiki.test.ts packages/harness/src/cli-help.test.ts` | 통과, 종료 코드 표 일치 |
 | S9 | 가드, `launch.ts` 환경변수, `preset.ts` 지시문, `create-commands.ts`·`group-edit.ts` 사건·작성자 + 테스트 | `npm test` | typecheck 0, 전체 통과 |
 | S10 | 임베딩 사전 검증(D19·D20): `onnxruntime-node`·`@huggingface/tokenizers` 를 설치하고 §6.3 검증 1~6 을 호스트 Node·패키징된 앱 경로에서 실행. 고정 리비전·파일 sha256·크기, 접두어·풀링, 로드 시간, `@huggingface/tokenizers` 의 네이티브 여부와 라이선스를 `docs/90-reference` 에 기록 | `node scripts/spike-embed.mjs` (일회용) | 검증 1~6 모두 통과. 하나라도 실패하면 실패로 기록하고 S10b 로 간다 |
-| S10b | (S10 실패 때만) bge-m3 교체(D22): §6.3 교체 절차대로 `MODEL_SPEC` 후보값을 `BAAI/bge-m3`·`Xenova/bge-m3` 로 바꾸고 검증 1~6 재실행, 결과를 `docs/90-reference` 에 기록 | `node scripts/spike-embed.mjs` (일회용) | 검증 1~6 모두 통과. 실패하면 N6 을 묻는다 |
+| S10b | (S10 실패 때만) bge-m3 교체(D22): §6.3 교체 절차대로 `MODEL_SPEC` 후보값을 `BAAI/bge-m3`·`Xenova/bge-m3` 로 바꾸고 검증 1~6 재실행, 결과를 `docs/90-reference` 에 기록 | `node scripts/spike-embed.mjs` (일회용) | 검증 1~6 모두 통과. 실패하면 S10c 로 간다 |
+| S10c | (S10b 실패 때만) Qwen3 교체(D27): ONNX 변환 저장소(`onnx-community/Qwen3-Embedding-0.6B-ONNX`)의 라이선스를 먼저 다시 확인해 기록하고, 풀링 방식 등 모델 사용법을 카드에서 확인해 `MODEL_SPEC` 후보값을 `Qwen/Qwen3-Embedding-0.6B`·변환 저장소로 바꾼 뒤 검증 1~6 재실행, 결과를 `docs/90-reference` 에 기록 | `node scripts/spike-embed.mjs` (일회용) | 라이선스 확인 기록, 검증 1~6 모두 통과. 실패하면 S11 을 멈추고 사용자에게 묻는다 |
 | S11 | `embed.ts`·`onnx-embedder.ts`·`model-spec.ts`·`model-download.ts` + 하이브리드 검색 연결 + 테스트(가짜 fetch·sha 불일치·429 재시도, 모델 없음 대체) | `node --test packages/harness/src/wiki/embed.test.ts packages/harness/src/wiki/model-download.test.ts packages/harness/src/wiki/search.test.ts` | 통과 |
 | S12 | 앱 다운로드 연결(`model-wire.ts`), `BannerKind` `'model-download'` 첫 알림·진행 표시(§6.6, 목업 기준), 고지 파일 포함(§10.1) | `npm test`, `npm run build`, `npm ls --all` | 통과, 빌드 산출물에 고지 파일 존재, 의존성에 `sharp`·`@img/*` 없음 |
 | S13 | Merge 프리셋과 병합자(§4.5.1·4.5.2): 계약(`PresetKind`·`SessionRole`·`RoleSlot`·`AgentCommandAction`), `mergeTarget`, `ROLE_ARGS.merger`, 설정 라벨, `create-group --preset merge` 검사, 병합자 제한·병합 워크트리(D23), Merge 그룹 역할 제한(D26), 지시문(`PRESET_STEPS.merge`, `mergerWikiLines`, 봇·허브 병합 규칙) + 테스트 | `npm test`, `npm run e2e -- e2e/role-models.spec.ts` | typecheck 0, 통과 |
@@ -1142,16 +1142,11 @@ await opened.embedder.close();
 | D24 | 삭제 실행자(3차 N3) | Merge 허브가 봇에게 알리고 봇이 새 action `remove-group` 으로 지움 | §4.5.5, §7 |
 | D25 | 프로젝트 전용 지식 관리자 생성 시점(3차 N4) | 프로젝트를 만들 때. Root KR 도 바로 처리 | §4.5.3, §5.3 |
 | D26 | Merge 그룹 역할(3차 N5) | 병합자와 질의자만 | §4.5.1, §7 |
+| D27 | S10b 실패 때 모델(4차 N6) | `Qwen/Qwen3-Embedding-0.6B` + `onnx-community/Qwen3-Embedding-0.6B-ONNX`(ONNX 변환 저장소 라이선스를 교체 시 다시 확인, 풀링 방식 미확인이라 S10c 검증). 실패하면 S11 을 멈추고 사용자에게 묻는다 | §6.3, §10, §13 |
 
 ### 14.2 남은 미정 사항
 
-2차 결정(U1~U6)은 D16~D21, 3차 결정(N1~N5)은 D22~D26 으로 §14.1 에 옮겼다. 아래는 3차 결정을 설계로 옮기며 새로 생긴 질문이다. 사용자 노출 동작(문구·배너 모양·Merge 를 화면에서 고를 수 있는지·지식 관리자 세션의 화면 표시)은 목업 검토 때 따로 묻는다.
-
-| # | 질문 | 선택지 | 장점 | 단점 |
-| --- | --- | --- | --- | --- |
-| N6 | bge-m3 도 S10b 검증(§6.3)에 실패하면 무엇을 할까? | A. `Qwen3-Embedding-0.6B` + `onnx-community/…-ONNX` | 인용 성능 수치가 후보 중 가장 높음, 모델은 Apache-2.0 | 596M. 변환 저장소에 라이선스 표기가 없어 조건부(보고서). 디코더 기반이라 풀링 방식이 다를 수 있음(**미확인**). 같은 검증이 다시 필요 |
-|  |  | B. snowflake 를 직접 ONNX 로 바꿔 우리가 고정 위치에 올림 | 결정한 모델(D20)을 그대로 씀, 변환 출처를 우리가 통제 | 변환 도구·검증·호스팅을 우리가 맡음. 호스팅 위치와 재배포 고지 의무가 새로 생김 |
-|  |  | C. 의미 검색을 미루고 키워드 검색만 출시 | 일정·의존성 위험 없음 | [결정] D10(하이브리드 검색)을 당장 지키지 못함 |
+설계 결정으로 남은 미정 사항은 없다. 1차~4차 결정은 모두 §14.1 에 있다. 사용자에게 보이는 문구·배너 모양·화면 배치는 목업(`mock/`) 검토에서 확정한다. 문구가 정해지지 않은 곳은 목업에 `[문구 미정]` 으로 표시한다.
 
 ## 15. 위험과 한계
 
