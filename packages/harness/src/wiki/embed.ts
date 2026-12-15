@@ -2,7 +2,10 @@
  * 임베딩 인터페이스와 청크 나누기. 실제 ONNX 구현은 S11 에서 이 인터페이스 뒤에 붙는다.
  * 설계: `docs/10-architecture/llm-wiki-v2-design.md` §6.3·§8.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { sections, type WikiPage } from './page.ts';
+import { MODEL_SPEC, modelFolder } from './model-spec.ts';
 
 export interface Embedder {
   readonly model: string;
@@ -44,6 +47,29 @@ function vectorize(text: string, dim: number): Float32Array {
     for (let i = 0; i < dim; i += 1) vec[i] = vec[i]! / norm;
   }
   return vec;
+}
+
+export type OpenEmbedderResult =
+  | { ok: true; embedder: Embedder }
+  | { ok: false; reason: 'model-missing' | 'model-error'; error: string };
+
+/**
+ * `ready.json` 이 있는 모델 폴더면 ONNX 임베더를 연다. 없으면 model-missing, 로드·추론 준비 실패는 model-error.
+ * 네이티브 모듈은 동적 import 로 불러 실패를 이 결과로 바꾼다.
+ */
+export async function openEmbedder(modelsDir: string): Promise<OpenEmbedderResult> {
+  const folder = modelFolder(modelsDir, MODEL_SPEC);
+  if (!existsSync(join(folder, 'ready.json'))) {
+    return { ok: false, reason: 'model-missing', error: '임베딩 모델을 내려받지 않았습니다' };
+  }
+  try {
+    const module = await import('./onnx-embedder.ts');
+    const embedder = await module.createOnnxEmbedder(folder, MODEL_SPEC);
+    return { ok: true, embedder };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, reason: 'model-error', error: message.replace(/\s+/g, ' ').trim() };
+  }
 }
 
 /** S6 테스트·S7 store 용 결정적 가짜 임베더. 문자 3-gram 해시를 정규화한다. */

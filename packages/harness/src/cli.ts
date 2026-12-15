@@ -49,11 +49,12 @@ import {
 import type { CommandName } from './cli-help.ts';
 import { ANY_STATUS_VALUES, GOAL_STATUSES, LOOP_STATUSES, TODO_STATUSES, contractValues, statusValuesOf } from './contract-values.ts';
 import { makeEnvelope } from './envelope.ts';
-import { dataDir, groupWikiDir, rootDir, stateFile, wikiDir } from './paths.ts';
+import { dataDir, groupWikiDir, modelsDir, rootDir, stateFile, wikiDir } from './paths.ts';
 import { groupFolderOf, projectFolderOf, projectFolderOfGroup, projectIdOfGroup, projectReposOf, projectView } from './project-view.ts';
 import { createHarnessStore } from './store.ts';
 import type { HarnessStore } from './store.ts';
 import { createGitRunner, repoKeys } from './wiki/anchors.ts';
+import { openEmbedder } from './wiki/embed.ts';
 import { WIKI_KINDS, isWikiKind, renderTemplate } from './wiki/kinds.ts';
 import { validateSlug } from './wiki/page.ts';
 import { createWikiStore } from './wiki/store.ts';
@@ -1712,7 +1713,12 @@ function wikiStoreFor(dir: string, scope: 'root' | 'group', repos: RepoRef[], ro
     scope,
     repos,
     git: createGitRunner(),
-    embedder: async () => null,
+    embedder: async () => {
+      const opened = await openEmbedder(modelsDir());
+      if (opened.ok) return opened.embedder;
+      if (opened.reason === 'model-error') throw new Error(opened.error);
+      return null;
+    },
   };
   return createWikiStore(rootDirPath === undefined ? base : { ...base, rootDir: rootDirPath });
 }
