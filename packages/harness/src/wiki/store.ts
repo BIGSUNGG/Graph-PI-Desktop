@@ -661,7 +661,9 @@ async function updateIndexPage(
     } catch {
       embedder = null;
     }
-    if (embedder !== null) {
+    if (embedder === null) {
+      index.upsert(page);
+    } else {
       let vectors: Float32Array[] | undefined;
       try {
         index.setVectorModel(embedder.model, embedder.dim);
@@ -676,8 +678,6 @@ async function updateIndexPage(
       } catch {
         // 닫기 실패는 무시한다.
       }
-    } else {
-      index.upsert(page);
     }
   } finally {
     index.close();
@@ -895,12 +895,12 @@ export function createWikiStore(options: WikiStoreOptions): WikiStore {
         try {
           const vectors = await embedder.embed([q], 'query');
           const first = vectors[0];
-          if (first !== undefined) {
+          if (first === undefined) {
+            reason = 'model-error';
+          } else {
             queryVector = first;
             mode = 'hybrid';
             reason = undefined;
-          } else {
-            reason = 'model-error';
           }
         } catch (error) {
           reason = 'model-error';
@@ -1242,7 +1242,7 @@ export function createWikiStore(options: WikiStoreOptions): WikiStore {
         const events = await readEvents(dir);
         const records = foldRequests(events);
         const record = records.find((candidate) => candidate.id === input.id);
-        if (record === undefined) return fail(`없는 요청입니다: ${input.id}`, 1);
+        if (record === undefined) return fail(`없는 지식 요청입니다: ${input.id}`, 1);
         if (record.status === 'resolved') return fail(`이미 해결한 요청입니다: ${input.id}`, 1);
         if (page !== null) {
           const scan = await scanPages(dir);

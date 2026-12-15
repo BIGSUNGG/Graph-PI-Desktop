@@ -104,6 +104,24 @@ export async function projectFolderOf(dataDir: string, projectId: string): Promi
   return { ok: true, folder };
 }
 
+/** `projects.json` 에서 `--project` id 의 git 저장소 경로 목록. 위키 앵커의 repoKey 계산에 쓴다. */
+export async function projectReposOf(
+  dataDir: string,
+  projectId: string,
+): Promise<{ ok: true; repos: string[] } | { ok: false; error: string }> {
+  const projectsFile = join(dataDir, 'projects.json');
+  const projectsRaw = await readJson(projectsFile, '프로젝트 정의');
+  if (!projectsRaw.ok) return { ok: false, error: projectsRaw.error };
+  const projectList = isRecord(projectsRaw.value) ? projectsRaw.value['projects'] : undefined;
+  if (!Array.isArray(projectList)) return { ok: false, error: `프로젝트 정의 형식이 맞지 않습니다: ${projectsFile}` };
+  const project = projectList.find((item): item is Record<string, unknown> => isRecord(item) && item['id'] === projectId);
+  if (project === undefined) return { ok: false, error: `프로젝트를 찾을 수 없습니다: ${projectId}` };
+  const repos = (Array.isArray(project['repos']) ? project['repos'] : [])
+    .map((repo) => (isRecord(repo) ? text(repo['path']) : null))
+    .filter((path): path is string => path !== null);
+  return { ok: true, repos };
+}
+
 /** `groups.json` 에서 `--group` id 의 그룹 폴더(`hubCwd`)를 찾는다. */
 export async function groupFolderOf(dataDir: string, groupId: string): Promise<FolderLookup> {
   const groupsFile = join(dataDir, 'groups.json');

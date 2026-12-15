@@ -49,21 +49,17 @@ import {
 import type { CommandName } from './cli-help.ts';
 import { ANY_STATUS_VALUES, GOAL_STATUSES, LOOP_STATUSES, TODO_STATUSES, contractValues, statusValuesOf } from './contract-values.ts';
 import { makeEnvelope } from './envelope.ts';
-import { dataDir, rootDir, stateFile } from './paths.ts';
-import { groupFolderOf, projectFolderOf, projectFolderOfGroup, projectIdOfGroup, projectView } from './project-view.ts';
+import { dataDir, groupWikiDir, rootDir, stateFile, wikiDir } from './paths.ts';
+import { groupFolderOf, projectFolderOf, projectFolderOfGroup, projectIdOfGroup, projectReposOf, projectView } from './project-view.ts';
 import { createHarnessStore } from './store.ts';
 import type { HarnessStore } from './store.ts';
-import { validatePagePath } from './wiki/page.ts';
-import type { WikiLevel, WikiStatus } from './wiki/page.ts';
-import {
-  addRequest,
-  listRequests,
-  readPage,
-  resolveRequest,
-  searchPages,
-  stalePages,
-  writePage,
-} from './wiki/store.ts';
+import { createGitRunner, repoKeys } from './wiki/anchors.ts';
+import { WIKI_KINDS, isWikiKind, renderTemplate } from './wiki/kinds.ts';
+import { validateSlug } from './wiki/page.ts';
+import { createWikiStore } from './wiki/store.ts';
+import type { Actor, RepoRef, WikiStore } from './wiki/store.ts';
+import { SESSION_ROLE_LABELS } from '../../../src/shared/contract/bots.ts';
+import { botSessionName } from '../../../src/shared/bots/names.ts';
 import { cancelGoal } from './state/goal.ts';
 import type { LoopResult } from './state/loop.ts';
 import { recordMeasurement, stopLoop } from './state/loop.ts';
@@ -258,9 +254,16 @@ const REQUIRED_FLAGS: Partial<Record<CommandName, readonly FlagRequirement[]>> =
   wiki: [
     { sub: 'search', flags: [['query']] },
     { sub: 'read', flags: [['page']] },
-    { sub: 'write', flags: [['page'], ['title'], ['module'], ['body-file']] },
+    { sub: 'template', flags: [['kind']] },
+    {
+      sub: 'write',
+      flags: [['page'], ['base-revision'], ['title'], ['kind'], ['summary'], ['body-file'], ['reason']],
+    },
+    { sub: 'archive', flags: [['page'], ['base-revision'], ['reason']] },
+    { sub: 'history', flags: [['page']] },
     { sub: 'request', flags: [['question'], ['reason']] },
-    { sub: 'resolve', flags: [['id'], ['page']] },
+    { sub: 'resolve', flags: [['id']] },
+    { sub: 'reflected', flags: [['group'], ['pages']] },
   ],
 };
 
@@ -278,7 +281,7 @@ const NUMBER_FLAGS: Partial<Record<CommandName, readonly string[]>> = {
   loop: ['value', 'iteration', 'max', 'time-limit', 'token-limit', 'tokens-used', 'exit-code'],
   audit: ['revision'],
   ask: ['sequence'],
-  wiki: ['limit'],
+  wiki: ['limit', 'base-revision'],
 };
 
 /** 반복 지정이 정상인 플래그 — 값이 여러 개여도 따옴표 누락으로 보지 않는다. */
@@ -292,6 +295,10 @@ const REPEATABLE_FLAGS: ReadonlySet<string> = new Set([
   'related',
   'scope',
   'unknown',
+  'anchor',
+  'supersedes',
+  'amends',
+  'pages',
 ]);
 
 /** 검증을 통과한 유니언 값을 계약 타입으로 좁힌다 — 목록 밖 값은 null(호출부가 기본값을 쓴다). */
@@ -408,8 +415,14 @@ function refusedVerdictLines(command: CommandName, sub: string | null, args: Arg
  */
 function wikiScopeLines(command: CommandName, args: Args): string[] | null {
   if (command !== 'wiki') return null;
-  if (args.flags.has('group')) return ['wiki 는 --project 범위 전용입니다', helpLine(command)];
   if (blank(one(args, 'project'))) return ['wiki 는 --project 범위 전용입니다', helpLine(command)];
+  const sub = args.positionals[0] ?? null;
+  if (sub === 'status' && args.flags.has('group')) {
+    return ['wiki status 는 Root 위키 전용입니다 — --group 을 쓸 수 없습니다', helpLine(command)];
+  }
+  if (sub === 'lint' && args.flags.has('group') && args.flags.has('file-requests')) {
+    return ['--group 과 --file-requests 는 함께 쓸 수 없습니다', helpLine(command)];
+  }
   return null;
 }
 
@@ -427,18 +440,25 @@ function wikiValueLines(command: CommandName, args: Args): string[] | null {
   const sub = args.positionals[0] ?? null;
   const page = one(args, 'page');
   if (page !== null) {
-    const invalid = validatePagePath(page);
+    const invalid = validateSlug(page);
     if (invalid !== null) return [invalid, helpLine(command)];
   }
-  const level = one(args, 'level');
-  if (level !== null && level !== '1' && level !== '2' && level !== '3') {
-    return ['--level 은 1|2|3 중 하나여야 합니다', helpLine(command)];
+  for (const slug of args.flags.get('pages') ?? []) {
+    const invalid = validateSlug(slug);
+    if (invalid !== null) return [invalid, helpLine(command)];
+  }
+  const kind = one(args, 'kind');
+  if (kind !== null && !isWikiKind(kind)) {
+    return [`모르는 위키 kind 입니다: ${kind} (가능: ${WIKI_KINDS.join(', ')})`, helpLine(command)];
+  }
+  const status = one(args, 'status');
+  if (sub === 'write' && status !== null && status !== 'verified' && status !== 'draft') {
+    return ['--status 는 verified|draft 중 하나여야 합니다', helpLine(command)];
+  }
+  if (sub === 'requests' && status !== null && status !== 'open' && status !== 'resolved') {
+    return ['--status 는 open|resolved 중 하나여야 합니다', helpLine(command)];
   }
   if (sub === 'write') {
-    const status = one(args, 'status');
-    if (status !== null && status !== 'verified' && status !== 'draft') {
-      return ['--status 는 verified|draft 중 하나여야 합니다', helpLine(command)];
-    }
     const bodyFile = one(args, 'body-file');
     if (bodyFile !== null) {
       try {
@@ -446,6 +466,12 @@ function wikiValueLines(command: CommandName, args: Args): string[] | null {
       } catch {
         return [`${bodyFile} 를 읽을 수 없습니다`, helpLine(command)];
       }
+    }
+  }
+  if (sub === 'resolve') {
+    const unknown = (args.flags.get('unknown') ?? []).filter((value) => value.trim() !== '');
+    if (blank(page) && unknown.length === 0) {
+      return ['--page 또는 --unknown 값이 필요합니다', helpLine(command)];
     }
   }
   return null;
@@ -545,6 +571,7 @@ function scopeOf(args: Args): Scope {
 
 /** `--group`(그룹 범위)과 `--project`(프로젝트 범위) 중 정확히 하나가 필요하다 — 저장소 경로가 여기서 정해진다. */
 function scopeFlagLines(command: CommandName, args: Args): string[] | null {
+  if (command === 'wiki') return null;
   if (args.flags.has('group') && args.flags.has('project')) {
     return ['--group 과 --project 는 함께 쓸 수 없습니다', helpLine(command)];
   }
@@ -1479,15 +1506,27 @@ async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<nu
       process.stderr.write(`경고: 그룹의 프로젝트를 찾을 수 없어 KR 을 만들지 않았습니다: ${ctx.groupId}
 `);
     } else {
-      const request = await addRequest(projectFolder, {
-        requestedBy: audit.writer,
-        question: audit.evidenceSummary ?? audit.report ?? '',
-        reason: `감사 실패 원인: 위키 공백 (${audit.goalId})`,
-        scope: [],
-      });
-      krId = request.id;
-      process.stdout.write(`ok request ${request.id}
-`);
+      const groupFolder = await groupFolderOf(ctx.dataDir, ctx.groupId);
+      const repos = await wikiReposOf(ctx.dataDir, projectId);
+      if (!groupFolder.ok || !repos.ok) {
+        process.stderr.write(`경고: 그룹 위키를 찾을 수 없어 KR 을 만들지 않았습니다: ${ctx.groupId}\n`);
+      } else {
+        const store = wikiStoreFor(groupWikiDir(groupFolder.folder), 'group', repos.repos, wikiDir(projectFolder));
+        const request = await store.request(
+          {
+            question: audit.evidenceSummary ?? audit.report ?? '',
+            reason: `감사 실패 원인: 위키 공백 (${audit.goalId})`,
+            scope: [],
+          },
+          { sessionId: audit.writer, role: 'auditor' },
+        );
+        if (!request.ok) {
+          process.stderr.write(`경고: KR 을 만들지 못했습니다: ${request.error}\n`);
+        } else {
+          krId = request.value.id;
+          process.stdout.write(`ok request ${request.value.id}\n`);
+        }
+      }
     }
   }
 
@@ -1647,111 +1686,334 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
  * 좁히고 결과를 정해진 출력으로 옮긴다. 쓰기권한 거부는 exit 1(상태 오류), 경로·값 오류는 이미 validateUsage 가
  * exit 2 로 걸렀다.
  */
-async function wikiCommand(projectFolder: string, args: Args, writer: string): Promise<number> {
+function wikiActor(writer: string): Actor {
+  const role = (process.env['GRAPH_PI_ROLE'] ?? '').trim();
+  return { sessionId: writer, role: role === '' ? 'knowledge' : role };
+}
+
+function wikiFail(result: { ok: false; error: string; code?: 1 | 2 }): number {
+  return result.code === 2 ? usageFail([result.error, helpLine('wiki')]) : fail(result.error);
+}
+
+async function wikiReposOf(
+  dataDir: string,
+  projectId: string,
+): Promise<{ ok: true; repos: RepoRef[] } | { ok: false; error: string }> {
+  const found = await projectReposOf(dataDir, projectId);
+  if (!found.ok) return found;
+  const keys = repoKeys(found.repos.map((path) => ({ path })));
+  return { ok: true, repos: [...keys.entries()].map(([key, path]) => ({ key, path })) };
+}
+
+function wikiStoreFor(dir: string, scope: 'root' | 'group', repos: RepoRef[], rootDirPath?: string): WikiStore {
+  const base = {
+    dir,
+    scope,
+    repos,
+    git: createGitRunner(),
+    embedder: async () => null,
+  };
+  return createWikiStore(rootDirPath === undefined ? base : { ...base, rootDir: rootDirPath });
+}
+
+type WikiStores =
+  | { ok: true; root: WikiStore; group: WikiStore | null; repos: RepoRef[] }
+  | { ok: false; error: string };
+
+async function wikiStoresOf(
+  dataDir: string,
+  projectId: string,
+  projectFolder: string,
+  groupId: string | null,
+): Promise<WikiStores> {
+  const repos = await wikiReposOf(dataDir, projectId);
+  if (!repos.ok) return repos;
+  const root = wikiStoreFor(wikiDir(projectFolder), 'root', repos.repos);
+  if (groupId === null) return { ok: true, root, group: null, repos: repos.repos };
+  const owner = await projectIdOfGroup(dataDir, groupId);
+  const folder = await groupFolderOf(dataDir, groupId);
+  if (owner !== projectId || !folder.ok) return { ok: false, error: `그룹을 찾을 수 없습니다: ${groupId}` };
+  const group = wikiStoreFor(groupWikiDir(folder.folder), 'group', repos.repos, wikiDir(projectFolder));
+  return { ok: true, root, group, repos: repos.repos };
+}
+
+async function notifyRootKr(
+  projectStore: HarnessStore,
+  projectId: string,
+  writer: string,
+  ids: string[],
+): Promise<boolean> {
+  try {
+    const seq = await projectStore.nextSeqFor(projectId);
+    const now = new Date().toISOString();
+    const record: AgentMessageRecord = {
+      ...makeEnvelope({
+        type: 'message',
+        projectId,
+        seq,
+        writer,
+        id: `say-${Date.now().toString(36)}`,
+        at: now,
+      }),
+      fromSessionId: writer,
+      toSessionId: botSessionName(SESSION_ROLE_LABELS.knowledge),
+      body: `Root KR ${ids.join(', ')}`,
+      status: 'pending',
+      createdAt: now,
+      deliveredAt: null,
+      failureReason: null,
+      resumeAttempted: false,
+    };
+    await projectStore.append(projectId, record);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function wikiCommand(input: {
+  dataDir: string;
+  projectId: string;
+  projectFolder: string;
+  args: Args;
+  writer: string;
+  projectStore: HarnessStore;
+}): Promise<number> {
+  const { dataDir, projectId, projectFolder, args, writer } = input;
   const sub = args.positionals[0] ?? '';
+  const actor = wikiActor(writer);
+  const flagGroup = one(args, 'group');
+  const groupId = sub === 'reflected' || sub === 'status' ? null : flagGroup;
+  const stores = await wikiStoresOf(dataDir, projectId, projectFolder, groupId);
+  if (!stores.ok) return fail(stores.error);
+  const target = groupId === null ? stores.root : stores.group;
+  if (target === null) return fail(`그룹을 찾을 수 없습니다: ${groupId ?? ''}`);
   const page = one(args, 'page') ?? '';
+
   switch (sub) {
     case 'search': {
-      const hits = await searchPages(projectFolder, required(args, 'query'), num(args, 'limit', 10));
-      if (hits.length === 0) {
-        process.stdout.write('ok search hits=0\n');
-        return 0;
+      const query = required(args, 'query');
+      const limit = num(args, 'limit', 10);
+      const kind = one(args, 'kind') ?? undefined;
+      const includeArchived = args.flags.has('all');
+      const parts: { label: 'group' | 'root'; store: WikiStore }[] = [];
+      if (groupId !== null && stores.group !== null) parts.push({ label: 'group', store: stores.group });
+      parts.push({ label: 'root', store: stores.root });
+      let hits = 0;
+      let mode: 'hybrid' | 'keyword' = 'hybrid';
+      let reason: string | undefined;
+      let detail: string | undefined;
+      for (const part of parts) {
+        const result = await part.store.search(query, {
+          ...(kind === undefined ? {} : { kind }),
+          limit,
+          includeArchived,
+        });
+        if (!result.ok) return wikiFail(result);
+        hits += result.value.hits.length;
+        if (result.value.mode === 'keyword') {
+          mode = 'keyword';
+          if (reason === undefined) reason = result.value.reason;
+          if (detail === undefined) detail = result.value.error;
+        }
+        for (const hit of result.value.hits) {
+          process.stdout.write(
+            `${part.label}\t${hit.slug}\t${hit.kind}\t${hit.status}\t${hit.freshness.state}\t${hit.title}\t${hit.summary}\n`,
+          );
+        }
       }
-      for (const hit of hits) {
-        process.stdout.write(`${hit.path}\t${hit.status}\t${hit.title}\t${hit.snippet}\n`);
+      if (mode === 'keyword' && reason === 'model-error' && detail !== undefined) {
+        process.stderr.write(`${detail}\n`);
       }
+      process.stdout.write(`ok search hits=${hits} mode=${mode}${reason === undefined ? '' : ` reason=${reason}`}\n`);
       return 0;
     }
     case 'read': {
-      const result = await readPage(projectFolder, page);
-      if (!result.ok) return fail(result.error);
-      const lines = [`page: ${page}`, `status: ${result.status}`];
-      if (result.staleReason !== null) lines.push(`reason: ${result.staleReason}`);
-      lines.push('---', result.page.body, '');
+      const result = await target.read(page);
+      if (!result.ok) return wikiFail(result);
+      const read = result.value;
+      const lines = [
+        `page: ${read.page.slug}`,
+        `wiki: ${groupId === null ? 'root' : `group ${groupId}`}`,
+        `kind: ${read.page.kind}`,
+        `status: ${read.page.status}`,
+        `revision: ${read.page.revision}`,
+        `freshness: ${read.freshness.state}`,
+      ];
+      if (read.freshness.state === 'stale') {
+        for (const reason of read.freshness.reasons) {
+          lines.push(`stale: ${reason.name} ${reason.repoKey}@${reason.branch}:${reason.path}`);
+        }
+      }
+      lines.push(
+        `backlinks: ${read.backlinks.length === 0 ? '-' : read.backlinks.join(', ')}`,
+        `amends: ${read.page.amends.length === 0 ? '-' : read.page.amends.join(', ')}`,
+        '---',
+        read.page.body,
+        '',
+      );
       process.stdout.write(lines.join('\n'));
       return 0;
     }
+    case 'template': {
+      const kind = required(args, 'kind');
+      if (!isWikiKind(kind)) return usageFail([`모르는 위키 kind 입니다: ${kind}`, helpLine('wiki')]);
+      process.stdout.write(renderTemplate(kind));
+      return 0;
+    }
     case 'write': {
-      const status = (one(args, 'status') ?? 'draft') as WikiStatus;
-      const body = readFileSync(required(args, 'body-file'), 'utf8');
-      const result = await writePage(
-        projectFolder,
-        writer,
-        page,
+      const status = one(args, 'status');
+      const result = await target.write(
         {
+          slug: page,
+          baseRevision: num(args, 'base-revision', 0),
           title: required(args, 'title'),
-          module: required(args, 'module'),
-          level: Number(one(args, 'level') ?? '2') as WikiLevel,
-          status,
-          repo: one(args, 'repo'),
-          verifiedCommit: status === 'verified' ? wikiCommit(args) : one(args, 'commit'),
-          sourceFiles: args.flags.get('source') ?? [],
-          relatedPages: args.flags.get('related') ?? [],
+          kind: required(args, 'kind'),
+          summary: required(args, 'summary'),
+          body: readFileSync(required(args, 'body-file'), 'utf8'),
+          ...(status === 'verified' || status === 'draft' ? { status } : {}),
+          anchors: args.flags.get('anchor') ?? [],
+          supersedes: args.flags.get('supersedes') ?? [],
+          amends: args.flags.get('amends') ?? [],
+          kr: one(args, 'kr'),
+          reason: required(args, 'reason'),
         },
-        body,
+        actor,
       );
-      if (!result.ok) return result.code === 2 ? usageFail([result.error, helpLine(sub)]) : fail(result.error);
-      process.stdout.write(`ok wiki ${result.path}\n`);
+      if (!result.ok) return wikiFail(result);
+      process.stdout.write(`ok wiki ${result.value.slug} rev=${result.value.revision}\n`);
+      for (const warning of result.value.warnings) {
+        process.stdout.write(`warn\t${warning.rule}\t${warning.detail}\n`);
+      }
+      for (const note of result.value.notes) process.stdout.write(`note: ${note}\n`);
+      return 0;
+    }
+    case 'archive': {
+      const result = await target.archive(
+        {
+          slug: page,
+          baseRevision: num(args, 'base-revision', 0),
+          reason: required(args, 'reason'),
+        },
+        actor,
+      );
+      if (!result.ok) return wikiFail(result);
+      process.stdout.write(`ok archive ${result.value.slug} rev=${result.value.revision}\n`);
+      for (const note of result.value.notes) process.stdout.write(`note: ${note}\n`);
+      return 0;
+    }
+    case 'history': {
+      const result = await target.history(page);
+      if (!result.ok) return wikiFail(result);
+      for (const entry of result.value) {
+        process.stdout.write(`${entry.rev}\t${entry.at}\t${entry.by}\t${entry.reason}\n`);
+      }
       return 0;
     }
     case 'request': {
-      const request = await addRequest(projectFolder, {
-        requestedBy: writer,
-        question: required(args, 'question'),
-        reason: required(args, 'reason'),
-        scope: args.flags.get('scope') ?? [],
-      });
-      process.stdout.write(`ok request ${request.id}\n`);
+      const requestPage = one(args, 'page');
+      const result = await target.request(
+        {
+          question: required(args, 'question'),
+          reason: required(args, 'reason'),
+          scope: args.flags.get('scope') ?? [],
+          ...(requestPage === null ? {} : { page: requestPage }),
+        },
+        actor,
+      );
+      if (!result.ok) return wikiFail(result);
+      process.stdout.write(`ok request ${result.value.id}${result.value.duplicate ? ' duplicate' : ''}\n`);
+      if (groupId === null && !result.value.duplicate) {
+        const notified = await notifyRootKr(input.projectStore, projectId, writer, [result.value.id]);
+        if (!notified) process.stdout.write('note: 지식 관리자에게 알리지 못했습니다\n');
+      }
       return 0;
     }
     case 'requests': {
       const status = one(args, 'status');
       const id = one(args, 'id');
-      const listed = (await listRequests(projectFolder)).filter(
-        (request) => (status === null || request.status === status) && (id === null || request.id === id),
-      );
-      for (const request of listed) {
-        process.stdout.write(
-          `${request.id}\t${request.status}\t${request.page ?? '-'}\t${request.requestedBy}\t${request.question}\n`,
-        );
+      const filter: { status?: 'open' | 'resolved'; id?: string } = {};
+      if (status === 'open' || status === 'resolved') filter.status = status;
+      if (id !== null) filter.id = id;
+      const result = await target.requests(filter);
+      if (!result.ok) return wikiFail(result);
+      for (const request of result.value) {
+        process.stdout.write(`${request.id}\t${request.status}\t${request.requestedBy}\t${request.question}\n`);
       }
       return 0;
     }
     case 'resolve': {
-      const result = await resolveRequest(
-        projectFolder,
-        writer,
-        required(args, 'id'),
-        page,
-        args.flags.get('unknown') ?? [],
+      const resolvePage = one(args, 'page');
+      const result = await target.resolve(
+        {
+          id: required(args, 'id'),
+          ...(resolvePage === null ? {} : { page: resolvePage }),
+          unknown: args.flags.get('unknown') ?? [],
+        },
+        actor,
       );
-      if (!result.ok) return fail(result.error);
-      process.stdout.write(`ok resolve ${required(args, 'id')} page=${result.path}\n`);
+      if (!result.ok) return wikiFail(result);
+      process.stdout.write(`ok resolve ${result.value.id} page=${result.value.page ?? '-'}\n`);
       return 0;
     }
-    case 'sync': {
-      const stale = await stalePages(projectFolder);
-      if (stale.length === 0) {
-        process.stdout.write('ok sync stale=0\n');
+    case 'lint': {
+      const lintPage = one(args, 'page');
+      const result = await target.lint(
+        {
+          ...(lintPage === null ? {} : { page: lintPage }),
+          fileRequests: args.flags.has('file-requests'),
+        },
+        actor,
+      );
+      if (!result.ok) return wikiFail(result);
+      for (const issue of result.value.issues) {
+        process.stdout.write(`${issue.rule}\t${issue.slug}\t${issue.detail}\n`);
+      }
+      if (args.flags.has('file-requests')) {
+        process.stdout.write(`ok lint requests=${result.value.requestsCount}\n`);
+        if (groupId === null && result.value.createdRequests.length > 0) {
+          const notified = await notifyRootKr(
+            input.projectStore,
+            projectId,
+            writer,
+            result.value.createdRequests,
+          );
+          if (!notified) process.stdout.write('note: 지식 관리자에게 알리지 못했습니다\n');
+        }
+      } else if (result.value.issues.length === 0) {
+        process.stdout.write('ok lint issues=0\n');
+      }
+      for (const note of result.value.notes) process.stdout.write(`note: ${note}\n`);
+      return 0;
+    }
+    case 'status': {
+      const pending = args.flags.has('pending');
+      const result = await stores.root.status({ pending });
+      if (!result.ok) return wikiFail(result);
+      if (pending) {
+        for (const row of result.value.pending) {
+          process.stdout.write(`${row.groupId}\t${row.name}\t${row.mergedAt}\t${row.mergeHubSessionId ?? '-'}\n`);
+        }
+        process.stdout.write(`ok status pending=${result.value.pending.length}\n`);
         return 0;
       }
-      for (const entry of stale) process.stdout.write(`${entry.path}\t${entry.reason}\n`);
+      for (const row of result.value.rows) {
+        process.stdout.write(`${row.name}\t${row.label}\t${row.startedAt}\t${row.lastChange}\t${row.summary}\n`);
+      }
+      return 0;
+    }
+    case 'reflected': {
+      if (flagGroup === null) return usageFail(['--group 값이 필요합니다', helpLine('wiki')]);
+      const result = await stores.root.reflected(
+        { groupId: flagGroup, pages: args.flags.get('pages') ?? [] },
+        actor,
+      );
+      if (!result.ok) return wikiFail(result);
+      process.stdout.write(`ok reflected ${result.value.groupId} pages=${result.value.pages.length}\n`);
       return 0;
     }
     default:
       return usageFail([`알 수 없는 하위 명령: ${sub}`, helpLine('wiki')]);
-  }
-}
-
-/** `--commit` 생략 시 --repo 의 현재 HEAD — 위키를 쓰는 순간이 곧 검증 시점이다. */
-function wikiCommit(args: Args): string | null {
-  const repo = one(args, 'repo');
-  const explicit = one(args, 'commit');
-  if (explicit !== null || repo === null) return explicit;
-  try {
-    return execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  } catch {
-    throw new UsageError('wiki', `--repo 의 커밋을 확인할 수 없습니다: ${repo}`);
   }
 }
 
@@ -1816,7 +2078,16 @@ async function run(argv: string[]): Promise<number> {
     const resolved = await projectFolderOf(dir, scope.id);
     if (!resolved.ok) return fail(resolved.error);
     const projectStore = createHarnessStore({ stateFile: stateFile(rootDir(resolved.folder)), scope: 'project' });
-    if (args.command === 'wiki') return await wikiCommand(resolved.folder, args, writerFor(args));
+    if (args.command === 'wiki') {
+      return await wikiCommand({
+        dataDir: dir,
+        projectId: scope.id,
+        projectFolder: resolved.folder,
+        args,
+        writer: writerFor(args),
+        projectStore,
+      });
+    }
     if (args.command === 'show') {
       const view = await projectView({ dataDir: dir, projectId: scope.id, projectStore });
       if (!view.ok) return fail(view.error);
