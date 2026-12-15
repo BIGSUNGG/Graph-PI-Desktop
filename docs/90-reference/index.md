@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-15
+updated: 2026-12-16
 tags: []
 ---
 
@@ -19,6 +19,8 @@ tags: []
 | [[90-reference/pi-extension-api]] | active | pi 1.6.1 `tool_call` 차단(`{ block: true }`)·`-e` 로드(`--no-extensions` 에서도 명시 경로 로드)·실패 시 세션 시작 실패와 이 저장소 가드 사용 근거 |
 | [[90-reference/llm-wiki-v2-research]] | draft | LLM Wiki 개편용 외부 사례·메모리 논문·로컬 검색 기술·평가 방법 조사와 후보별 라이선스 비교 |
 | [[90-reference/llm-wiki-v2-embedding-licenses]] | draft | LLM Wiki v2 임베딩 모델·ONNX 변환본·리랭커·런타임·Hugging Face 다운로드 조건의 1차 출처 라이선스 검토(2026-12-15)와 한국어 상용 후보 순위 |
+
+| [[90-reference/llm-wiki-v2-embedding-spike]] | active | Snowflake/snowflake-arctic-embed-m-v2.0 fp32 ONNX S10 사전 검증: 고정 리비전·해시, onnxruntime-node·@huggingface/tokenizers 로드, Python 기준 코사인 1.0, 한국어 top-5 10/10 |
 
 ## 작성 규칙
 
