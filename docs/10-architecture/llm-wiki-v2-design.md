@@ -7,11 +7,11 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 
 # llm-wiki-v2-design — 프로젝트 LLM 위키 v2 설계안
 
-한 줄 요약: 위키를 프로젝트의 Root Wiki(메인 브랜치 기준 지식)와 그룹마다의 Group Wiki(그룹 작업 지식) 두 겹으로 나누고, 그룹이 병합되면 프로젝트 전용 지식 관리자가 Group Wiki 를 Root Wiki 에 반영한다. 페이지는 종류(kind)별 템플릿과 기계 검사(lint)로 품질을 맞추고, stale 은 메인 브랜치의 git blob id 로 판정하며, 검색은 `node:sqlite` FTS5 와 로컬 임베딩을 RRF 로 합친 하이브리드다.
+한 줄 요약: 위키를 프로젝트의 Root Wiki(메인 브랜치 기준 지식)와 그룹마다의 Group Wiki(그룹 작업 지식) 두 겹으로 나눈다. 사용자가 병합을 요청하면 봇이 새 Merge 프리셋으로 병합 전용 그룹을 만들고, 그 허브가 새 고정 역할 병합자에게 병합·충돌 해결·검증을 맡긴 뒤 프로젝트 전용 지식 관리자 세션(앱이 만들고 재사용) 하나에 Root 반영을 요청한다. 페이지는 9가지 종류(kind)별 템플릿과 기계 검사(lint)로 품질을 맞추고, stale 은 메인 브랜치의 git blob id 로 판정하며, 검색은 `node:sqlite` FTS5 와 로컬 임베딩(`snowflake-arctic-embed-m-v2.0`, `onnxruntime-node` + `@huggingface/tokenizers`)을 RRF 로 합친 하이브리드다.
 
 관련 문서: [[90-reference/llm-wiki-v2-research]], [[90-reference/llm-wiki-v2-embedding-licenses]], [[10-architecture/llm-wiki]], [[20-decisions/ADR-0016-llm-wiki]], [[30-specs/SPEC-llm-wiki]], [[10-architecture/hub-router]], [[20-decisions/ADR-0017-hub-router]], [[10-architecture/projects-and-bots]], [[30-specs/SPEC-bots]], [[30-specs/SPEC-hub-orchestration]]
 
-> 이 문서는 **설계안(draft)** 이다. 코드는 바꾸지 않았다. 2026-12-15 사용자 결정(이하 "사용자 결정")을 반영해 초안(커밋 8d72eff)을 고쳤다. 구현 전에 §14.2 의 남은 미정 사항 결정, 목업(`mock/`), 설계 승인, 새 ADR 이 필요하다.
+> 이 문서는 **설계안(draft)** 이다. 코드는 바꾸지 않았다. 2026-12-15 사용자 결정(이하 "사용자 결정")을 반영해 초안(커밋 8d72eff)을 고쳤고(커밋 ef8a61c), 같은 날 2차 결정(U1~U6)을 다시 반영했다. 구현 전에 §14.2 의 남은 미정 사항 결정, 목업(`mock/`), 설계 승인, 새 ADR 이 필요하다.
 
 표기 규칙 — 각 주장 앞에 근거 종류를 붙인다.
 
@@ -36,7 +36,11 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 - 가드: `src/main/pi/launch.ts` 의 `buildPiArgs` 는 `guardExtension` 이 있으면 모든 역할에 `-e` 를 붙인다. `guard.ts` 는 모든 역할의 위키 경로 직접 `write`/`edit` 를 막고, 위키 쓰기는 CLI 로만 허용한다.
 - 작성자 식별: CLI 의 작성자 id 는 `--writer` ?? `PI_SESSION_ID` ?? `cli` 다.
 - 지식 관리자는 지금 허브만 만든다. 허브 지시문(`src/main/preset.ts`)에 `create-session --role knowledge` 가 있고, 앱은 `create-commands.ts` 에서 `plan.role === 'knowledge'` 이면 `addWikiWriter(project.id, sessionId)` 로 작성자를 등록한다. 봇이 쓸 수 있는 action 은 `create-group`·`create-query`·`remove-query` 뿐이라 **프로젝트 범위의 지식 관리자를 만드는 경로는 없다**.
-- 병합은 봇이 한다. 사용자가 요청하면 봇이 저장소에서 `git merge` 를 하고, 충돌하면 `git merge --abort` 한다([[30-specs/SPEC-bots]] 결정 6). 앱은 병합을 관찰하지 않는다.
+- 병합은 봇이 한다. 사용자가 요청하면 봇이 저장소에서 `git merge` 를 하고, 충돌하면 `git merge --abort` 한 뒤 허브에 넘긴다([[30-specs/SPEC-bots]] §6, 결정 6). 이 규칙은 `MERGE_RULE_LINES`(`src/main/preset.ts`)로 봇과 허브 지시문에 함께 들어간다. 앱은 병합을 관찰하지 않는다. **[결정] 이 규칙은 §4.5 의 Merge 프리셋으로 바뀐다.**
+- 프리셋 [사실]: `PresetKind = 'feature' | 'loop' | 'manual'`, `PRESET_KINDS`(`src/shared/contract/app.ts:135-137`), 메타 `PRESETS`(`src/shared/contract/index.ts:256`, `required` = 첫 프롬프트 필수). 렌더러는 `PRESETS` 를 쓰지 않는다. 그룹은 봇의 `create-group` 명령으로만 만든다. `planCreateGroup`(`create-commands.ts`)은 Manual 이 아니면 첫 프롬프트를 요구하고, `create-group` 은 명령 기록의 `target` 을 쓰지 않는다(`src/shared/contract/harness.ts:383` 주석). 그룹 기록은 `preset` 을 저장한다(`src/main/state/groups.ts:124`).
+- 역할과 모델 슬롯 [사실]: `SessionRole`·`SESSION_ROLE_LABELS`·`RoleSlot`·`ROLE_SLOTS`·`emptyRoleModels`(`src/shared/contract/bots.ts`), 역할별 pi 인자 `ROLE_ARGS`(`src/main/pi/launch.ts:20`), 역할 화이트리스트(`src/main/state/groups.ts:323`, `create-commands.ts:38` `SESSION_ROLE_LIST`), 설정 화면 라벨(`src/renderer/src/dialogs/SettingsDialog.tsx:33`). 설정 파일을 읽을 때 `sanitizeRoleModels`(`src/main/state/store.ts:120`)가 `ROLE_SLOTS` 를 돌며 빠진 슬롯을 기본값으로 채운다. `e2e/role-models.spec.ts` 는 슬롯 목록을 값으로 적어 비교한다.
+- 그룹 삭제 미리보기 [사실]: `GroupDeletePreviewResult = { ok: true; runningSessions; totalSessions } | { ok: false; error }`(`src/shared/contract/index.ts:155`), 계산은 `src/main/projects/group-delete-preview.ts`. 앱 배너는 `BannerKind`(`src/shared/contract/app.ts:48`)와 `{ kind; message; actionLabel }` 이다.
+- 세션 사이 메시지 [사실]: 에이전트는 `say --to <세션 id>` 로 다른 세션에 보낸다(`src/main/preset.ts:93`).
 - 메인 브랜치: 앱은 새 워크트리의 기준 브랜치를 "그 저장소의 Orca 메인 워크트리가 체크아웃한 브랜치" 로 정한다(`src/main/harness/create-wire.ts` `baseBranchOf`, 없으면 `DEFAULT_BASE_BRANCH = 'main'`, `create-commands.ts:472`). 프로젝트 삭제 미리보기도 같은 규칙으로 "현재 브랜치" 를 제외한다(`src/main/projects/delete.ts:141`). 프로젝트 기록(`repos: { path; orcaRepoId }[]`)에는 브랜치 이름 필드가 없다.
 
 ### 1.2 목표 [제안]
@@ -58,6 +62,7 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 - [제안] LLM 이 모순을 자동 판정하는 것. lint 는 기계 검사만 하고 내용 판단은 지식 관리자가 한다.
 - [제안] 위키의 팀 공유·원격 동기화, 리랭커(LLM 재순위). 리랭커는 상용 가능 후보만 기록해 둔다(조사 보고서 [[90-reference/llm-wiki-v2-embedding-licenses]] §2.4).
 - [제안] 메인 브랜치 이름을 사용자가 따로 설정하는 기능(§5.1 의 감지 규칙만 쓴다).
+- [제안] 앱 밖에서(사용자가 직접 git 으로) 한 병합을 감지해 반영하는 것. 반영은 Merge 프리셋으로 한 병합에서만 시작한다(§4.5).
 - [결정] 사람 승인 단계. 모든 변경은 기록되고 되돌릴 수 있으면 된다.
 
 ## 2. 지식 모델
@@ -77,10 +82,12 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 | 위치 [결정] | `<프로젝트 작업 폴더>/root/wiki` | `<그룹 폴더>/wiki`. 그룹 폴더는 `<프로젝트 작업 폴더>/group_<이름>`([사실] 메인 워크트리 미커밋 코드) |
 | 기준 [결정] | 메인 브랜치에 들어간 것 | 그 그룹의 작업 브랜치에서 한 것 |
 | 내용 [결정] | 구조·기능·기획·용어·결정·문제·실패 시도 대부분. 진행 중·완료 작업 현황 | 그룹에서 한 작업, 그 작업으로 바뀐 구조·기획·용어, 그룹에서 내린 결정 |
-| 작성자 [결정] | 프로젝트 전용 지식 관리자(들) | 그 그룹의 지식 관리자(들) |
+| 작성자 [결정] | 프로젝트 전용 지식 관리자 세션 하나(앱이 만들고 프로젝트가 끝날 때까지 재사용, §4.5.3) | 그 그룹의 지식 관리자(들) |
 | 나머지 역할 | KR(`wiki request`)만 | KR 만 |
 | 수명 | 프로젝트와 같다 | 그룹과 같다. 그룹을 지우면 그룹 폴더와 함께 지워진다 |
 | 생성물 | `SCHEMA.md`, `index.md`, `log.md`, `STATUS.md` | `SCHEMA.md`, `index.md`, `log.md` |
+
+- **Merge 그룹에는 Group Wiki 가 생기지 않는다** [제안]. Merge 그룹(§4.5.1)은 지식 관리자를 두지 않고, 병합자는 대상 그룹의 Group Wiki 를 읽고 남길 지식은 Root 로 KR 을 보낸다(§4.5.2). 병합 뒤의 지식은 메인 브랜치 기준이므로 Root 에 속하기 때문이다. 그래서 Merge 그룹은 `STATUS.md` 행도 만들지 않는다(§2.5).
 
 - **Root Wiki 는 혼자 읽혀야 한다** [결정]. 그래서 Root 페이지는 Group Wiki 를 링크하지 않는다(lint `root-links-group`, §4.8). 진행 중인 그룹은 `STATUS.md` 가 알려준다(§2.5).
 - **Group Wiki 는 Root 와의 차이만 적는다** [제안]. 그룹 페이지가 Root 페이지의 내용을 바꾸는 것이면 앞머리 `amends: ["<root slug>"]` 에 대상을 적는다. 새 주제면 `amends: []` 다. 반영할 때 프로젝트 전용 지식 관리자는 이 값을 보고 어느 Root 페이지를 고칠지 정한다(§4.5).
@@ -106,9 +113,9 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 - **그래프는 위키링크만 쓴다.** [근거] A-MEM 은 Zettelkasten 식 노트 연결과 갱신을 쓴다([arXiv 2502.12110](https://arxiv.org/abs/2502.12110)). Karpathy 의 lint 도 고아 페이지와 빠진 교차 참조를 잡는다.
 - **시간은 지우지 않고 쌓는다.** [근거] Mem0 의 하드 삭제는 이력을 잃는다는 비판이 있다([arXiv 2504.19413](https://arxiv.org/abs/2504.19413), [2차 분석](https://github.com/lhl/agentic-memory/blob/HEAD/ANALYSIS-arxiv-2504.19413-mem0.md)). Zep/Graphiti 는 유효 구간을 따로 둔다([arXiv 2501.13956](https://arxiv.org/abs/2501.13956)). 이 설계는 판 번호·`archived`·`supersedes` 와 [결정] 전부 보관하는 스냅숏으로 충분하다고 본다.
 
-### 2.4 종류(kind) 목록 [제안, 승인 때 확정 — §14.2 U1]
+### 2.4 종류(kind) 목록 [결정 D16: 9종]
 
-사용자가 요청한 분류(구조, 기능, 기획, 용어, 작업 현황)와 기존 분류(결정, 문제, 실패 시도)를 그대로 kind 로 둔다.
+사용자가 요청한 분류(구조, 기능, 기획, 용어, 작업 현황)와 기존 분류(결정, 문제, 실패 시도)에 절차(`howto`)를 더한 9종이다.
 
 | kind | 이름 | 담는 것 | 담지 않는 것 | Root | Group |
 | --- | --- | --- | --- | --- | --- |
@@ -120,8 +127,8 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 | `decision` | 결정 | 결정·배경·선택지·이유·영향 | 결정 전의 논의 기록 | O | O |
 | `issue` | 문제 | 증상(정확한 오류 문구)·재현·원인·해결 또는 우회·상태 | 해결된 기능 설명 | O | O |
 | `attempt` | 실패 시도 | 시도한 것·실패 이유·교훈 | 성공한 방법(→ `feature`/`structure`) | O | O |
+| `howto` | 절차 | 반복해서 실행하는 절차(셋업·빌드·검증·복구 명령), 전제와 성공 판정 | 한 번뿐인 작업 기록(→ `work`), 동작 설명(→ `feature`), 실패한 방법(→ `attempt`) | O | O |
 
-- 후보로만 둔 것: `howto`(반복 절차). 사용자 목록에 없어 넣지 않았다. 필요하면 승인 때 추가한다.
 - 종류마다의 템플릿·필수 절은 부록 A, 검사 규칙은 §4.8 에 있다. 템플릿과 검사는 같은 상수 하나(`kinds.ts`)에서 나온다(§8).
 
 ### 2.5 작업 현황 문서 [결정 + 제안]
@@ -152,13 +159,15 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding, dra
 | --- | --- | --- | --- |
 | `group-created` | 앱 | 그룹 생성 명령(`create-group`)을 실행한 직후 | 진행 중 |
 | (Group `work` 페이지 쓰기) | 그룹 지식 관리자 | 허브가 시킬 때(하위 Goal 승인 뒤마다, §7.3) | 진행 중(요약 갱신) |
-| `group-merged` | [미정] 반영 시작 주체(§4.5, U2) | 병합이 끝난 뒤 반영을 시작할 때 | 병합됨·반영 대기 |
+| `group-merged` | 앱(Merge 허브의 `reflect` 명령을 실행할 때, §4.5) | 병합·검증이 끝나고 메인 브랜치가 갱신된 뒤 | 병합됨·반영 대기 |
 | `group-reflected` | 프로젝트 전용 지식 관리자(`wiki reflected`) | Root 반영을 마쳤을 때 | 반영 완료 |
 | `group-deleted` | 앱 | 그룹 삭제 직후 | 반영 완료였으면 "반영 완료(삭제됨)", 아니면 "삭제됨·미반영" |
 
 - 요약 칸은 진행 중이면 Group `work` 페이지의 `summary`, 반영 완료면 Root `work-<그룹 키>` 페이지의 `summary` 다. 없으면 `-` 다.
 - `STATUS.md` 는 Root 사건 append 와 Root 쓰기마다, 그리고 Group `work` 페이지 쓰기 때 다시 렌더링한다(§4.3 잠금 순서).
 - 삭제된 그룹의 행은 남긴다. 완료 기록은 Root `work-*` 페이지가 들고 있다.
+- Merge 그룹은 행을 만들지 않는다. 앱은 `preset: 'merge'` 그룹의 생성·삭제에는 `group` 사건을 남기지 않는다 [제안]. 병합 진행은 대상 그룹의 행이 "진행 중 → 병합됨·반영 대기 → 반영 완료" 로 보여 준다.
+- 병합이 실패하면(충돌을 풀지 못했거나 검증 실패) `reflect` 가 없으므로 대상 그룹은 "진행 중" 으로 남는다. 실패는 Merge 허브가 사용자에게 알린다(§4.5.4).
 
 ### 2.6 3층 구조와 버린 대안
 
@@ -266,17 +275,23 @@ flowchart LR
     GK[그룹 지식 관리자들] -- write/archive/resolve --group --> GS[Group Wiki]
     GK -- wiki request (Root 에 남길 것) --> RE
   end
+  subgraph Merge[Merge 그룹]
+    MG[병합자] -. 읽기 --group 대상 .-> GS
+    MG -- wiki request (Root) --> RE
+    MH[Merge 허브] -- command reflect --> App
+  end
   subgraph Project[프로젝트]
     B[봇·질의자] -- wiki request --> RE[(Root events)]
-    RK[프로젝트 전용 지식 관리자들] -- write/archive/resolve/reflected --> RS[Root Wiki]
+    RK[프로젝트 전용 지식 관리자 1개] -- write/archive/resolve/reflected --> RS[Root Wiki]
     RK -. 읽기 .-> GS
   end
-  App[앱] -- group-created/deleted 사건 --> RE
+  App[앱] -- group created/merged/deleted 사건 --> RE
+  App -- 없으면 만들고 say --> RK
   X[모든 역할] -. 위키 파일 직접 쓰기 .-x Guard[pi 가드 차단]
 ```
 
-- [결정] Group Wiki 는 그 그룹의 지식 관리자만 쓴다. Root Wiki 는 프로젝트 전용 지식 관리자만 쓴다. 다른 역할은 KR 을 보낸다.
-- [결정] 지식 관리자는 여러 세션이 동시에 있을 수 있다. 충돌은 `--base-revision` 으로 막는다(§4.3).
+- [결정] Group Wiki 는 그 그룹의 지식 관리자만 쓴다. Root Wiki 는 프로젝트 전용 지식 관리자만 쓴다. 다른 역할(병합자 포함)은 KR 을 보낸다.
+- [결정] 지식 관리자는 여러 세션이 동시에 있을 수 있다. 충돌은 `--base-revision` 으로 막는다(§4.3). 그룹 지식 관리자가 여럿이거나, 다른 그룹의 `work` 쓰기가 Root `STATUS.md` 를 다시 렌더링하는 경우가 여기에 해당한다. [결정] Root 를 쓰는 프로젝트 전용 지식 관리자는 세션 하나지만, 사람이 Obsidian 에서 고친 파일과의 충돌을 위해 같은 검사를 적용한다.
 - [결정] 사람 승인은 없다. 모든 변경은 사건·스냅숏으로 기록되고 되돌릴 수 있다(§4.4).
 - 그룹 지식 관리자가 Root 에 바로 남겨야 할 것(예: 메인 브랜치에 이미 있는 구조를 발견)은 Root 로 KR 을 보낸다(`wiki request` 에 `--group` 없이).
 
@@ -288,7 +303,7 @@ flowchart LR
 | 2. pi 가드 확장 | 위키 경로(Root·Group 모두) 직접 쓰기 차단, 비지식 역할의 `wiki write\|archive\|resolve\|reflected` bash 차단 | 정규식에 `archive`·`reflected` 추가, 경로 판정을 `root/wiki`·`group_*/wiki` 두 형태로 |
 | 3. CLI 작성자 검사 | `GRAPH_PI_ROLE=knowledge` 이고 `GRAPH_PI_SESSION_ID` 가 **대상 위키**의 `writers.json` 에 있어야 함 | `--writer` 를 없애고 앱이 넣는 환경변수로 바꾼다 |
 
-- 작성자 등록: 그룹 지식 관리자는 지금처럼 `create-session --role knowledge` 때 앱이 등록하되, 대상이 그 그룹의 Group Wiki `writers.json` 이 된다. 프로젝트 전용 지식 관리자는 그 세션을 만드는 경로(§4.5, [미정] U2)에서 Root `writers.json` 에 등록한다. 그래서 그룹 지식 관리자는 Root 를, 다른 그룹의 Group Wiki 를 쓸 수 없다.
+- 작성자 등록: 그룹 지식 관리자는 지금처럼 `create-session --role knowledge` 때 앱이 등록하되, 대상이 그 그룹의 Group Wiki `writers.json` 이 된다. 프로젝트 전용 지식 관리자는 앱이 그 세션을 만들 때(§4.5.3) Root `writers.json` 에 등록한다. 그래서 그룹 지식 관리자는 Root 를, 다른 그룹의 Group Wiki 를 쓸 수 없다. 병합자는 어느 `writers.json` 에도 들어가지 않는다.
 - [사실] `toShellCommand` 는 지금 `GRAPH_PI_DATA_DIR`·`GRAPH_PI_ROLE` 만 넣는다. `GRAPH_PI_SESSION_ID` 를 추가한다.
 - 한계: 환경변수와 플래그는 같은 셸 안에서 바꿀 수 있다. 실수를 막는 협조적 장치이지 보안 경계가 아니다(§15, 현행과 같다).
 
@@ -316,50 +331,133 @@ flowchart LR
 - [결정] 덮어쓰기 직전 판은 `history/<slug>/<rev>.md` 에 그대로 복사하고 **지우지 않는다**. 판 사이 diff 와 되돌리기는 이 파일로 한다. 되돌리기도 새 판을 쓰는 것이다(`wiki write --body-file history/…`). 이력이 거꾸로 사라지지 않는다.
 - `archive` 는 파일을 지우지 않고 `status: archived` 로 바꾼다. 검색 기본 결과에서 뺀다.
 
-### 4.5 병합 반영 흐름 [결정 + 제안 + 미정]
+### 4.5 병합과 Root 반영 흐름 [결정 + 제안 + 미정]
 
-[결정] 메인 브랜치에 병합되면 프로젝트 전용 지식 관리자가 Group Wiki 를 보고 Root Wiki 를 고친다. 반영된 Group Wiki 는 그룹을 지울 때 지운다.
+[결정] 사용자가 봇에게 병합을 요청하면 봇은 새 프리셋 **Merge** 로 병합 전용 그룹을 새로 만든다. Merge 그룹의 허브가 대상 그룹의 git merge, 충돌 해결, 검증, Root 반영 요청까지 맡는다. 병합과 충돌 해결은 새 고정 역할 **병합자**(`merger`)가 하고, Root 반영은 **프로젝트 전용 지식 관리자 세션 하나**가 한다. 이 세션은 앱이 만들고 프로젝트가 끝날 때까지 다시 쓴다. 반영이 끝나면 대상 그룹과 Merge 그룹을 지울지 사용자에게 묻는다.
 
-[사실] 지금 구조에는 (1) 앱이 병합을 알 길이 없고(봇이 bash 로 `git merge` 한다), (2) 프로젝트 범위 지식 관리자를 만드는 경로가 없다. 그래서 **누가 반영을 시작하고 세션을 만드는지는 [미정] U2** 다. 아래는 U2 와 상관없이 같은 부분과, 선택지마다 달라지는 부분을 나눈 것이다.
+[사실] 지금은 봇이 bash 로 `git merge` 를 하고 앱은 병합을 모른다(§1.1). 아래 설계는 이 규칙을 바꾼다(§4.5.6).
 
 ```mermaid
 sequenceDiagram
   participant U as 사용자
   participant Bot as 봇
-  participant T as 반영 시작 주체(U2)
   participant App as 앱
+  participant MH as Merge 허브
+  participant MG as 병합자
   participant RK as 프로젝트 전용 지식 관리자
   participant CLI as wiki CLI
   U->>Bot: "로그인 그룹을 main 에 병합해"
-  Bot->>Bot: git merge (결정 6). 충돌이면 --abort 후 허브로
-  Bot->>CLI: wiki lint --project P --file-requests (Root stale → KR)
-  T->>App: 반영 시작(그룹 G)
-  App->>CLI: group 사건 state=merged (Root)
-  App->>RK: (없으면 만들고 Root writers 등록) 반영 지시 전달
-  RK->>CLI: wiki search/read --group G (Group Wiki 전체, work 페이지부터)
-  RK->>CLI: wiki read (amends 대상 Root 페이지)
-  RK->>CLI: wiki write … --base-revision N (Root, 앵커는 메인 브랜치)
-  RK->>CLI: wiki write --page work-<그룹 키> (완료 기록)
-  RK->>CLI: wiki resolve (반영으로 풀린 Root KR)
-  RK->>CLI: wiki reflected --project P --group G --pages <slug…>
-  CLI-->>App: (STATUS.md: 반영 완료)
+  Bot->>App: command create-group --preset merge --target 로그인 --value 병합-로그인
+  App->>MH: Merge 그룹·허브 생성(첫 컨텍스트: 대상 그룹·워크트리·브랜치)
+  MH->>App: command create-session --role merger --repo <저장소>
+  App->>MG: 병합 워크트리(메인 브랜치에서 분기)와 세션
+  MG->>CLI: wiki search/read --group <대상>(대상 Group Wiki 읽기)
+  MG->>MG: git merge <대상 브랜치> → 충돌 해결 → 검증 명령
+  MG->>CLI: wiki request (Root, 충돌 해결로 생긴 지식)
+  MG->>MH: say 결과(병합 커밋·검증 결과)
+  MH->>MH: git -C <본 체크아웃> merge --ff-only <병합 브랜치>
+  MH->>CLI: wiki lint --project P --file-requests (Root stale → KR)
+  MH->>App: command reflect
+  App->>CLI: Root group 사건 state=merged(대상 그룹, Merge 허브 세션 id)
+  App->>RK: (없으면 만들고 Root writers 등록) say "반영 대기 있음"
+  RK->>CLI: wiki status --pending (가장 오래된 것부터 하나씩)
+  RK->>CLI: wiki read/search --group <대상> → wiki write (Root) … → wiki reflected
+  RK->>MH: say --to <Merge 허브 세션 id> "반영 완료"
+  MH->>U: ask "대상 그룹과 Merge 그룹을 지울까요?"
+  MH->>Bot: say (사용자가 승인하면) 삭제 요청
+  Bot->>App: command remove-group --target 로그인 / 병합-로그인
 ```
 
-U2 와 상관없이 같은 부분 [제안]:
+#### 4.5.1 Merge 프리셋 [결정 + 제안]
 
-- **반영 지시문의 순서**(프로젝트 전용 지식 관리자 지시문에 넣는다): ① Group `work` 페이지를 읽는다 → ② Group 의 모든 활성 페이지를 `amends` 별로 묶는다 → ③ `amends` 가 있는 페이지는 해당 Root 페이지를 읽고 고친다. 없는 페이지는 Root 에 같은 주제가 있는지 `wiki search` 로 확인한 뒤 새로 쓰거나 합친다 → ④ 앵커를 메인 브랜치 기준으로 다시 단다(CLI 가 Root 쓰기에서 메인 브랜치 blob 을 계산한다) → ⑤ `work-<그룹 키>` 완료 기록을 쓴다 → ⑥ 열린 Root KR 중 이 반영으로 풀린 것을 `resolve` 한다 → ⑦ `wiki reflected` 로 반영 완료를 기록한다.
-- **완료 표시**: `wiki reflected --project P --group G --pages <slug…>` 가 Root 에 `group` 사건(state=`reflected`, 반영한 Root slug 목록 포함)을 남기고 `STATUS.md` 를 다시 렌더링한다. 작성자 검사는 Root `writers.json` 이다. 같은 그룹을 다시 반영하면(추가 병합) 사건이 하나 더 쌓인다.
-- **반영 중 실패**: 세션이 도중에 끝나면 `reflected` 사건이 없으므로 `STATUS.md` 는 "병합됨·반영 대기" 로 남는다. 다시 반영을 시작하면 된다. 이미 쓴 Root 판은 그대로 둔다(판 번호가 이중 쓰기를 막는다).
-- **그룹 삭제와 Group Wiki**: [결정] 반영된 Group Wiki 는 그룹 삭제 때 지운다. [사실] 미커밋 코드의 그룹 삭제가 그룹 폴더를 통째로 지우므로 Group Wiki 도 함께 지워진다. 앱은 삭제 직후 Root 에 `group` 사건(state=`deleted`)을 남긴다. **반영 전 그룹을 지울 때 어떻게 할지는 [미정] U3** 다.
-- **병합 후 lint**: [결정] 병합 뒤 lint 가 stale 페이지마다 KR 을 자동으로 만든다. 병합을 한 쪽(봇, 또는 [[30-specs/SPEC-hub-orchestration]] 의 공통 병합 규칙을 따르는 허브)이 병합 직후 `wiki lint --project P --file-requests` 를 실행한다. 지시문(`MERGE_RULE_LINES`)에 넣는다. 반영 시작 주체가 앱이면(U2-A·B) 앱이 반영 지시 전에 같은 lint 를 한 번 더 돌려도 된다. 열린 KR 이 같은 페이지·같은 종류에 이미 있으면 새로 만들지 않으므로 두 번 돌려도 KR 은 늘지 않는다.
+- [결정] Merge 는 Feature·Loop·Manual 과 나란히 놓이는 네 번째 프리셋이다. 봇은 프리셋을 부르기만 하고 git 병합을 하지 않는다.
+- 계약 변경 [제안]:
+  - `PresetKind = 'feature' | 'loop' | 'manual' | 'merge'`, `PRESET_KINDS` 에 `'merge'` 를 더한다(`src/shared/contract/app.ts`).
+  - `PRESETS` 에 `{ id: 'merge', name: 'Merge', required: false, flow: ['대상 확인', '병합·충돌 해결', '검증·메인 반영', 'Root 위키 반영', '정리 질문'] }` 를 더한다(`desc`·`placeholder` 문구는 목업에서 정한다).
+  - 그룹 기록에 `mergeTarget: { groupId: string } | null` 을 더한다(`src/main/state/groups.ts`). Merge 그룹만 값이 있다. 앱이 `reflect`·삭제 질문에서 대상 그룹을 찾는 데 쓴다.
+- 봇 명령 [제안]: `command --project P --action create-group --value <Merge 그룹 이름> --preset merge --target <대상 그룹 이름> [--prompt "<사용자 요청 원문>"]`.
+  - `--target` 은 **필수**다. 지금 `create-group` 은 `target` 을 쓰지 않으므로(§1.1) 그 필드를 대상 그룹 이름으로 쓴다.
+  - `--prompt` 는 선택이다. 사용자가 덧붙인 조건(검증할 명령, 병합할 저장소 일부 등)을 그대로 넣는다. 대상 그룹 하나로 할 일이 정해지므로 첫 프롬프트를 필수로 두지 않는다.
+  - 그룹 이름은 봇 지시문에서 `병합-<대상 그룹 이름>` 으로 짓게 한다. 이름 검사는 기존 `validateGroupName` 이다.
+- `planCreateGroup` 검사 [제안] — 실패하면 명령 `failed` 와 한국어 한 줄 오류:
 
-U2 선택지(§14.2 에 장단점 표):
+  | 조건 | 오류 문구(제안) |
+  | --- | --- |
+  | `--target` 이 비어 있음 | `Merge 프리셋은 --target 으로 대상 그룹을 정해야 합니다.` |
+  | 같은 프로젝트에 그 이름의 그룹이 없음 | `대상 그룹이 없습니다: <이름>` |
+  | 대상이 Merge 그룹 | `Merge 그룹은 병합 대상이 될 수 없습니다.` |
+  | 대상을 가리키는 Merge 그룹이 이미 있음 | `이미 병합 중입니다: <Merge 그룹 이름>` |
+  | 대상 그룹에 워크트리가 없음 | `대상 그룹에 병합할 워크트리가 없습니다.` |
 
-| 선택지 | 반영 시작 | 세션 생성 | 세션 수명 |
-| --- | --- | --- | --- |
-| A [추천] | 봇이 병합을 마친 뒤 새 action `command --project P --action reflect --group G` | 앱. 프로젝트 기록에 `knowledgeSessions` 를 두고 없으면 만든다(cwd `root/`, 질의자와 같은 방식). 있으면 그 세션에 `say` 로 지시 | 프로젝트와 같다. 반영이 끝나도 닫지 않고 다음 반영·Root KR 처리에 다시 쓴다. 프로젝트 삭제 때 정리 |
-| B | 앱이 주기적으로 그룹 브랜치가 메인 브랜치에 들어갔는지 `git merge-base --is-ancestor` 로 검사 | 앱(A 와 같음) | A 와 같음 |
-| C | 허브가 봇에게 `say --to Bot` 으로 알리고, 봇이 A 의 action 실행 | A 와 같음 | A 와 같음 |
+- Merge 허브의 첫 컨텍스트 [제안]: 기존 `HubContext` 에 `mergeTarget: { groupId; name; worktrees: { repo: string; branch: string }[] } | null` 을 더한다. 앱이 그룹 기록의 `worktreeIds` 와 Orca 워크트리 목록에서 저장소·브랜치를 채운다. 허브가 브랜치를 찾으려고 따로 조회하지 않게 하려는 것이다.
+- Merge 허브의 단계(`PRESET_STEPS.merge`) [제안]:
+  1. 첫 컨텍스트의 대상 그룹·저장소·브랜치를 확인한다. 사용자 조건(`--prompt`)이 흐름과 어긋나면 `ask` 로 묻는다.
+  2. 대상 워크트리가 있는 저장소마다 `create-session --role merger --repo <저장소>` 로 병합자를 만들고, 대상 브랜치·검증 조건을 보낸다.
+  3. 병합자의 보고(병합 커밋·검증 결과)를 받는다. 실패면 §4.5.4 의 실패 처리.
+  4. 모든 저장소의 병합 브랜치가 검증을 통과하면 저장소마다 `git -C <본 체크아웃> merge --ff-only <병합 브랜치>` 로 메인 브랜치를 갱신한다(병합자 작업 위치는 [미정] N2).
+  5. `wiki lint --project P --file-requests` 를 실행한다([결정] 병합 후 lint 가 KR 자동 생성).
+  6. `command --group <Merge 그룹> --action reflect` 로 Root 반영을 요청한다.
+  7. 프로젝트 전용 지식 관리자의 "반영 완료" 를 받으면 `ask` 로 삭제를 묻는다(§4.5.5).
+- Merge 그룹에서 허브가 만들 수 있는 역할 [제안, [미정] N5]: 병합자와 질의자만. Merge 그룹에는 지식 관리자를 만들지 않는다(§2.2).
+
+#### 4.5.2 병합자 역할 [결정 + 제안]
+
+| 항목 | 설계 |
+| --- | --- |
+| 이름 | `SessionRole` 에 `'merger'`, 표시 이름 `병합자`([결정]) |
+| 만들 수 있는 곳 | Merge 그룹에서만. 다른 프리셋 그룹에서 `create-session --role merger` 는 `병합자는 Merge 그룹에서만 만들 수 있습니다.` 로 실패. `--item` 경로 검사에서는 `knowledge` 처럼 항상 허용(`create-commands.ts:180` 의 허용 목록에 더함) |
+| 책임 | 대상 브랜치를 병합 브랜치에 병합, 충돌 해결, 검증 명령 실행, 결과 보고. 기능 추가·리팩터링은 하지 않는다. 충돌을 기계적으로 풀 수 없으면(양쪽 의도가 다름) 고치지 않고 허브에 묻는다 |
+| pi 인자(`ROLE_ARGS`) | `['--no-mcp']`. 충돌 해결에 `edit`·`write` 가 필요하다. 위키 파일 직접 쓰기는 가드가 막는다(§4.2) |
+| 모델 슬롯 | [결정] 전용 슬롯. `RoleSlot` 에 `'merger'`, `ROLE_SLOTS` 에서 `knowledge` 다음, `emptyRoleModels` 에 추가. 설정 화면에 `병합자` 줄이 생긴다. 예전 설정 파일은 `sanitizeRoleModels` 가 빈 슬롯을 기본값(pi 기본 모델)으로 채우므로 이전 작업이 필요 없다([사실] §1.1) |
+| 지시문 | `ROLE_LABEL.merger`, `ROLE_DUTY.merger`(위 책임 + 아래 순서), `ROLE_TOOL_LIMIT.merger`(위키 직접 쓰기 금지), 새 `mergerWikiLines` |
+| 위키 권한 | 대상 Group Wiki 와 Root 읽기(`wiki search/read --group <대상>`), Root 로 `wiki request`. 쓰기 없음(가드 + CLI 작성자 검사) |
+| 작업 순서 | ① 대상 Group Wiki 의 `work` 페이지와 결정·구조 페이지를 읽는다 → ② 병합 워크트리에서 `git merge --no-ff <대상 브랜치>` → ③ 충돌이 있으면 위키·커밋 기록을 근거로 해결하고 해결 근거를 커밋 메시지에 남긴다 → ④ 허브가 준 검증 명령(없으면 저장소 문서의 테스트 명령)을 실행한다 → ⑤ 충돌 해결로 생긴 결정·주의점은 Root 로 `wiki request` → ⑥ 허브에 `say` 로 병합 커밋·검증 결과·KR 번호를 보고 |
+
+영향 파일과 테스트 [사실: 파일 존재 확인 / 제안: 수정 내용]:
+
+| 파일 | 바꿀 것 | 테스트 |
+| --- | --- | --- |
+| `src/shared/contract/bots.ts` | `SessionRole`·`SESSION_ROLE_LABELS`·`RoleSlot`·`ROLE_SLOTS`·`emptyRoleModels` | 타입 검사(`npm test` 의 typecheck) |
+| `src/main/pi/launch.ts` | `ROLE_ARGS.merger` | `src/main/pi/launch.test.ts` |
+| `src/main/state/groups.ts` | 역할 화이트리스트(`:323`), `mergeTarget` 필드 | `src/main/state/groups.test.ts` |
+| `src/main/state/store.ts` | 변경 없음(`ROLE_SLOTS` 를 돈다) | `src/main/state/store.test.ts` 에 merger 슬롯 왕복·옛 파일 읽기 케이스 |
+| `src/main/harness/create-commands.ts` | `SESSION_ROLE_LIST`, Merge 그룹 전용 검사, Merge 프리셋 검사 | `src/main/harness/create-commands.test.ts` |
+| `src/main/preset.ts` | 병합자 지시문, Merge 단계, 봇·허브 병합 규칙 | `src/main/preset.test.ts` |
+| `src/renderer/src/dialogs/SettingsDialog.tsx` | 라벨 `병합자` | `e2e/role-models.spec.ts`(슬롯 목록 기대값에 `merger` 추가) |
+
+#### 4.5.3 프로젝트 전용 지식 관리자 세션 [결정 + 제안]
+
+- [결정] 앱이 만들고 프로젝트가 끝날 때까지 다시 쓴다. 모든 Merge 허브가 이 세션 하나에 반영을 요청한다.
+- 언제 만드나 [제안, [미정] N4]: 앱이 `reflect` 명령을 처음 처리할 때 없으면 만든다. 반영할 일이 없는 프로젝트에 세션을 띄우지 않기 위해서다.
+- 기록 [제안]: 프로젝트 기록(`Project`, `src/shared/contract/bots.ts`)에 `knowledgeSession: { sessionId: string; terminalId: string } | null` 을 더한다. 질의자(`querySessions`)와 같은 방식이다. 옛 기록은 `null` 로 읽는다.
+- 만드는 방법 [제안]: 질의자 생성 경로(`src/main/projects/wire.ts` 의 역할 세션 시작)를 따른다. 역할 `knowledge`, cwd `<프로젝트 작업 폴더>/root`, 지시문 `rootKnowledgeLines`, 모델 슬롯 `knowledge`. 만든 직후 Root `writers.json` 에 `addWikiWriter` 로 등록한다. 표시 이름은 `Bot/지식 관리자` 를 제안한다(사용자에게 보이므로 목업에서 확인).
+- 재시작 [제안]: 세션 id 는 바꾸지 않는다. [사실] 앱은 `--session-id` 로 세션 파일 id 를 정하고, 세션은 메시지가 오면 재개된다([[30-specs/SPEC-bots]] 삭제 절). 앱이 다시 켜진 뒤 `reflect` 가 오면 같은 세션 id 로 `say` 하고, 터미널이 없으면 같은 id 로 다시 띄운다. 세션 파일이 사라졌으면 새 id 로 만들고 `writers.json` 에 새 id 를 등록한다(옛 id 는 남겨도 해가 없다).
+- 정리: 프로젝트 삭제가 프로젝트의 모든 세션을 정리할 때 함께 닫는다. 따로 닫는 경로는 만들지 않는다.
+- **순서대로 처리** [결정 + 제안]: 대기열을 따로 만들지 않고 Root `events.jsonl` 을 대기열로 쓴다. 상태가 `merged` 이고 그 뒤 `reflected` 가 없는 그룹이 반영 대기다. `wiki status --pending` 이 이를 `merged` 시각 순으로 보여 준다. 지시문은 "가장 오래된 하나를 반영하고 `wiki reflected` 를 한 뒤 다시 `--pending` 을 본다" 를 반복하게 한다. 앱의 `say` 는 "반영 대기가 있다" 는 신호일 뿐이라, 세션이 바쁠 때 메시지가 여러 개 쌓여도 같은 그룹을 두 번 반영하지 않는다(반영 대기 목록에서 빠지므로). 세션이 바쁜 동안 들어온 `say` 가 어떻게 전달되는지(대기 후 전달 여부)는 **미확인**이다. 전달되지 않아도 다음 `say` 나 반영 종료 후 `--pending` 확인에서 처리된다.
+
+#### 4.5.4 반영 순서·완료 표시·실패
+
+- **반영 지시문의 순서**(`rootKnowledgeLines`): ① `wiki status --pending` 의 첫 그룹 G 를 고른다 → ② Group `work` 페이지를 읽는다 → ③ Group 의 모든 활성 페이지를 `amends` 별로 묶는다 → ④ `amends` 가 있는 페이지는 해당 Root 페이지를 읽고 고친다. 없는 페이지는 Root 에 같은 주제가 있는지 `wiki search` 로 확인한 뒤 새로 쓰거나 합친다 → ⑤ 앵커를 메인 브랜치 기준으로 다시 단다(CLI 가 Root 쓰기에서 메인 브랜치 blob 을 계산한다) → ⑥ `work-<그룹 키>` 완료 기록을 쓴다 → ⑦ 열린 Root KR 중 이 반영으로 풀린 것(병합 후 lint KR, 병합자 KR 포함)을 `resolve` 한다 → ⑧ `wiki reflected` → ⑨ `merged` 사건의 Merge 허브 세션 id 로 `say --to <id> "반영 완료: <G>"` → ⑩ ①로 돌아간다.
+- **완료 표시**: `wiki reflected --project P --group G --pages <slug…>` 가 Root 에 `group` 사건(state=`reflected`, 반영한 Root slug 목록 포함)을 남기고 `STATUS.md` 를 다시 렌더링한다. 작성자 검사는 Root `writers.json` 이다. 상태가 `merged` 가 아니면 exit 1 `반영 대기 상태가 아닙니다: <G>` 다.
+- **`merged` 사건** [제안]: 앱이 `reflect` 를 처리할 때 `{"type":"group","groupId":<대상>,"state":"merged","mergeGroupId":<Merge 그룹>,"mergeHubSessionId":<id>,"by":{"actor":"app"}}` 를 Root 에 남긴다. 같은 대상에 다시 `reflect` 가 오면(이미 `merged` 이고 `reflected` 전) 사건을 더 쌓지 않고 `say` 만 다시 보낸다.
+- **병합 실패**: 병합자가 충돌을 풀지 못했거나 검증이 실패하면 Merge 허브는 메인 브랜치를 갱신하지 않고, `reflect` 도 하지 않으며, 사용자에게 `say` 로 이유를 알리고 지시를 기다린다. 대상 그룹은 `STATUS.md` 에서 "진행 중" 으로 남는다.
+- **반영 중 실패**: 세션이 도중에 끝나면 `reflected` 사건이 없으므로 "병합됨·반영 대기" 로 남는다. 다음 `reflect` 나 세션 재개 때 `--pending` 에 다시 나온다. 이미 쓴 Root 판은 그대로 둔다(판 번호가 이중 쓰기를 막는다).
+
+#### 4.5.5 그룹 삭제 [결정 + 제안 + 미정]
+
+- [결정] 병합과 반영이 끝나면 대상 그룹과 Merge 그룹을 지울지 사용자에게 묻는다. [제안] Merge 허브가 "반영 완료" 를 받으면 `ask` 로 묻는다. 질문에는 두 그룹 이름과 "반영된 그룹 위키도 함께 지워집니다" 를 넣는다.
+- 승인 뒤 실행 경로 [제안, [미정] N3]: Merge 허브가 봇에게 `say --to Bot` 으로 알리고, 봇이 새 action `command --project P --action remove-group --target <그룹 이름>` 을 대상 그룹, Merge 그룹 순서로 실행한다. 앱은 기존 그룹 삭제(`src/main/projects/group-edit.ts` `remove`)를 그대로 부른다. Merge 그룹을 지우면 Merge 허브도 닫히므로 허브가 스스로 지우지 않고 프로젝트 범위의 봇이 지운다. `remove-group` 은 `mergeTarget` 이 있는 그룹 또는 그 대상 그룹만 받는다(봇이 사용자 확인 없는 다른 그룹을 지우지 않게) [제안].
+- [결정] 반영된 Group Wiki 는 그룹 삭제 때 함께 지운다. [사실] 미커밋 코드의 그룹 삭제가 그룹 폴더를 통째로 지우므로 Group Wiki 도 함께 지워진다. 앱은 삭제 직후 Root 에 `group` 사건(state=`deleted`)을 남긴다(Merge 그룹 제외).
+- **반영되지 않은 그룹 삭제** [결정 D18]: 삭제 미리보기에 경고만 보인다. [제안] `GroupDeletePreviewResult` 의 성공 값에 `unreflectedWiki: boolean` 을 더한다. 값은 "그 그룹의 Group Wiki 에 활성 페이지가 하나 이상 있고, Root 사건에서 그 그룹의 마지막 상태가 `reflected` 가 아니다" 이다. 참이면 삭제 확인에 `이 그룹의 위키는 아직 Root 위키에 반영되지 않았습니다. 삭제하면 그룹 위키도 함께 지워집니다.`(문구는 목업에서 확정)를 보인다. 삭제를 막지는 않는다.
+
+#### 4.5.6 봇·허브 병합 규칙 변경 [결정 + 제안]
+
+- [[30-specs/SPEC-bots]] §6 과 결정 6 의 "봇이 승인으로 보고 저장소에서 `git merge` 를 한다" 를 "봇은 Merge 프리셋으로 병합 그룹을 만든다. git 병합·충돌 해결·검증은 Merge 그룹이 한다" 로 바꾼다. "병합은 사용자가 요청할 때만" 은 유지한다. 충돌 시 `git merge --abort` 후 허브에 넘기는 규칙(Q-A18)은 병합자의 충돌 해결로 바뀐다.
+- `MERGE_RULE_LINES` 를 나눈다 [제안]:
+  - 봇: `병합은 사용자가 요청했거나 승인한 뒤에만 한다. 직접 git merge 를 하지 않고 create-group --preset merge --target <그룹> 으로 Merge 그룹을 만든다.`
+  - Feature·Loop·Manual 허브: 그룹 안 워크트리 사이 병합 규칙은 그대로 두고, `메인 브랜치로의 병합은 하지 않는다. 사용자가 원하면 봇에게 say --to Bot 으로 알린다.` 를 더한다.
+  - Merge 허브: §4.5.1 단계. 메인 브랜치 갱신은 `--ff-only` 로만 한다.
+- [제안] 봇·허브의 pi 인자(`--exclude-tools read,edit,write`)는 바꾸지 않는다. Merge 허브의 `git merge --ff-only` 는 지금 허용된 "git 상태/병합 명령" 범위다.
 
 ### 4.6 작성 품질 체계 [제안]
 
@@ -382,7 +480,7 @@ U2 선택지(§14.2 에 장단점 표):
 | 금지 패턴 | 추측어, 빈 절, 자리표시자, 근거 없는 코드 경로 등(§4.8) | 위와 같음 |
 | 예시 | 좋은 예·나쁜 예 쌍(§4.9) | `SCHEMA.md` 와 지식 관리자 지시문 |
 
-**단일 기준**: kind 목록, 필수 절, 절별 안내, 검사 규칙의 매개변수는 `packages/harness/src/wiki/kinds.ts` 의 상수 `KIND_SPECS` 하나에 둔다. `SCHEMA.md` 렌더링, `wiki template` 출력, `wiki write` 검사, `wiki lint` 가 모두 이 상수를 읽는다. 그래서 문서의 규칙과 실제 검사가 어긋날 수 없다.
+**단일 기준**: kind 목록, 필수 절, 절별 안내, 검사 규칙의 매개변수는 `packages/harness/src/wiki/kinds.ts` 의 상수 `KIND_SPECS` 하나에 둔다. `SCHEMA.md` 렌더링, `wiki template` 출력, `wiki write` 검사, `wiki lint` 가 모두 이 상수를 읽는다. 그래서 문서의 규칙과 실제 검사가 어긋날 수 없다. `howto` 를 더한 9종(D16)도 `KIND_SPECS` 에 한 항목을 넣으면 `SCHEMA.md` 의 kind 표·템플릿 절과 `howto-steps` 규칙 설명이 함께 렌더링된다.
 
 ### 4.7 쓰기 체크리스트 [제안]
 
@@ -422,6 +520,7 @@ U2 선택지(§14.2 에 장단점 표):
 | `duplicate-title` | W | 같은 위키에서 정규화(소문자·공백 제거) 제목이 같은 활성 페이지 | `제목이 같은 페이지가 있습니다: [[<slug>]]` | — |
 | `long-page` | W | 본문 300줄 초과(값은 제안) | `페이지가 깁니다(<n>줄). 주제를 나누세요` | — |
 | `work-state` | W | `work` 페이지 `## 상태` 첫 줄이 `진행 중`·`병합됨`·`중단`·`완료` 중 하나로 시작하지 않음 | `## 상태 첫 줄은 진행 중·병합됨·중단·완료 중 하나여야 합니다` | — |
+| `howto-steps` | W | `howto` 페이지 `## 절차` 에 번호 목록(`^\d+\. `)이 없거나 백틱 명령이 하나도 없음 | `## 절차 는 번호 목록과 백틱으로 감싼 명령으로 씁니다` | — |
 | `stale` | W | 앵커 blob 이 기준 ref 의 현재 blob 과 다름(§5) | `근거 파일이 바뀌었습니다: <path>` | O |
 | `anchor-missing` | W | 앵커 경로가 기준 ref 에 없음 | `근거 파일이 없습니다: <path>` | O |
 | `anchor-repo-missing` | W | 앵커 repoKey 가 프로젝트 저장소에 없음 | `프로젝트에 없는 저장소입니다: <repoKey>` | O |
@@ -527,10 +626,10 @@ U2 선택지(§14.2 에 장단점 표):
 
 ```mermaid
 sequenceDiagram
-  participant M as 병합한 쪽(봇·허브)
+  participant M as Merge 허브
   participant CLI as wiki CLI
   participant K as 프로젝트 전용 지식 관리자
-  M->>CLI: (병합 직후) wiki lint --project P --file-requests
+  M->>CLI: (메인 브랜치 갱신 직후) wiki lint --project P --file-requests
   CLI-->>M: stale\tcli-exit-codes\tpackages/harness/src/cli.ts … / ok lint requests=2
   CLI->>CLI: 열린 KR 이 없으면 "stale: cli-exit-codes" KR 생성(중복 방지)
   K->>CLI: wiki requests --project P --status open
@@ -539,7 +638,7 @@ sequenceDiagram
   K->>CLI: wiki resolve --id KR-012 --page cli-exit-codes
 ```
 
-- [결정] 병합 후에는 항상 `--file-requests` 로 KR 을 만든다. 표 §4.8 의 KR 열이 O 인 규칙만 KR 이 된다. KR 질문은 `<규칙>: <slug> — <detail>` 이다.
+- [결정] 병합 후에는 항상 `--file-requests` 로 KR 을 만든다. 실행하는 쪽은 Merge 허브다(§4.5.1 단계 5). 이 KR 은 프로젝트 전용 지식 관리자가 반영 직후 처리한다(§4.5.4 ⑦). 표 §4.8 의 KR 열이 O 인 규칙만 KR 이 된다. KR 질문은 `<규칙>: <slug> — <detail>` 이다.
 - 현행 `wiki sync` 는 `wiki lint` 로 흡수한다.
 - Group Wiki 의 lint 는 KR 을 자동으로 만들지 않는다(그룹 지식 관리자가 지시문대로 직접 본다). 병합 전 그룹 작업 중의 stale 은 자주 바뀌어 KR 이 쏟아지기 때문이다.
 
@@ -577,14 +676,24 @@ sequenceDiagram
 
 ### 6.3 의미: 로컬 임베딩 [결정 + 제안 + 미정]
 
-**모델** [제안, 승인 때 확정 — §14.2 U5]: `Snowflake/snowflake-arctic-embed-m-v2.0`.
+**모델** [결정 D20]: `Snowflake/snowflake-arctic-embed-m-v2.0`.
 
-- 이유: 라이선스 검토 보고서 §7 순위 1위다. Apache-2.0 이고 모델 카드에 "상용 목적으로 무료 사용 가능" 이 명시돼 있다. 전체 305M(비임베딩 113M)으로 2위 Qwen3-Embedding-0.6B(596M)의 약 절반이라 CPU 추론과 첫 다운로드 부담이 작다. 한국어가 지원 언어 태그에 있고, 8192 토큰 문맥이다([카드](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), [[90-reference/llm-wiki-v2-embedding-licenses]] §2.1·§7).
-- 걸리는 점: 공식 저장소에 ONNX 파일이 있는지 **미확인**이다. 보고서가 확인한 ONNX 변환본은 커뮤니티 저장소(`electroglyph/…`, `apache-2.0` 태그, 비공식)뿐이다. 이 모델 구조를 아래 런타임이 지원하는지도 **미확인**이다. 질의 접두어(카드 기준 `query: `) 같은 사용법도 구현 전 카드로 다시 확인한다.
-- 대안: ① ONNX 저장소 자체에 MIT 가 명시된 유일한 후보 `Xenova/bge-m3`(568M, 보고서 순위 6위) ② `Qwen3-Embedding-0.6B` + `onnx-community/Qwen3-Embedding-0.6B-ONNX`(변환 저장소 라이선스 표기 없음 → 조건부). 비교는 §14.2 U5.
+- 고른 이유: 라이선스 검토 보고서 §7 순위 1위다. Apache-2.0 이고 모델 카드에 "상용 목적으로 무료 사용 가능" 이 명시돼 있다. 전체 305M(비임베딩 113M)으로 2위 Qwen3-Embedding-0.6B(596M)의 약 절반이라 CPU 추론과 첫 다운로드 부담이 작다. 한국어가 지원 언어 태그에 있고, 8192 토큰 문맥이다([카드](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), [[90-reference/llm-wiki-v2-embedding-licenses]] §2.1·§7).
+- 걸리는 점: 공식 저장소에 ONNX 파일이 있는지 **미확인**이다. 보고서가 확인한 ONNX 변환본은 커뮤니티 저장소(`electroglyph/…`, `apache-2.0` 태그, 비공식)뿐이다. 이 모델 구조를 아래 런타임이 지원하는지도 **미확인**이다. 질의 접두어(카드 기준 `query: `), 풀링 방식(CLS 또는 평균), 정규화 여부도 **미확인**이라 구현 전 카드로 다시 확인한다.
+- **검증 단계** [결정 + 제안]: 구현 전에 §13 의 S10 에서 다음을 모두 확인한다. 하나라도 실패하면 S10 을 실패로 본다.
+  1. 공식 저장소(`Snowflake/snowflake-arctic-embed-m-v2.0`)의 고정 리비전에 ONNX 파일이 있는지. 없으면 커뮤니티 변환본을 쓸지가 곧 실패 대응([미정] N1)이다.
+  2. 그 ONNX 파일을 `onnxruntime-node` 1.31.1 의 CPU 실행으로 열 수 있는지(모델이 쓰는 연산자를 런타임이 지원하는지).
+  3. 같은 리비전의 `tokenizer.json` 을 `@huggingface/tokenizers` 0.2.0 으로 불러 한국어·영어 문장을 토큰으로 바꿀 수 있는지.
+  4. 출력 벡터가 768차원이고, 같은 문장에 대해 모델 카드의 사용 예(파이썬)와 코사인 유사도가 거의 같은지(기준 0.99 이상, 제안 값).
+  5. 호스트 Node 와 패키징된 앱 경로 양쪽에서 네이티브 모듈을 불러 위 1~4 가 도는지(아래 "어디서 도나").
+  6. 한국어 질의 10개로 키워드 검색만 쓸 때보다 상위 5 적중이 나아지는지(§12 평가 세트의 축소판).
+- **실패 대응** [미정 — §14.2 N1]: 예비 후보로 바꾸는 방안이다. 후보는 ① `BAAI/bge-m3` + `Xenova/bge-m3`(ONNX 저장소에도 MIT 표기, 568M) ② `Qwen/Qwen3-Embedding-0.6B` + `onnx-community/Qwen3-Embedding-0.6B-ONNX`(변환 저장소 라이선스 표기 없음 → 조건부) ③ snowflake 를 직접 ONNX 로 바꿔 우리가 고정 위치에 올리기 ④ 임베딩을 미루고 키워드 검색만 내기. 어느 쪽이든 `Embedder` 인터페이스 뒤라 검색·CLI 코드는 바뀌지 않고, 모델 상수(`MODEL_SPEC`)와 고지 파일만 바뀐다.
 - 모델 파일은 **특정 커밋(리비전)에 고정**해 내려받는다. 같은 이름의 저장소가 바뀌어도 앱이 받는 파일과 라이선스가 바뀌지 않게 하려는 것이다.
 
-**런타임** [미정 — §14.2 U4]: 텍스트 임베딩에는 이미지 처리가 필요 없는데, `@huggingface/transformers` 4.3.2 는 `sharp ^0.35.4` 를 의존성으로 설치하고 sharp 의 Windows 사전 빌드 libvips 는 LGPL-3.0-or-later 다(보고서 §4.1). 그래서 (a) transformers.js 를 쓰되 sharp 를 설치·패키징에서 뺄 수 있는지, (b) `onnxruntime-node` 와 `@huggingface/tokenizers` 를 직접 쓸지, (c) LGPL 의무를 지키며 함께 배포할지를 결정해야 한다. 이 문서의 모듈 설계(§8)는 `Embedder` 인터페이스 뒤에 런타임을 숨겨 어느 쪽을 골라도 나머지 코드가 바뀌지 않게 한다.
+**런타임** [결정 D19]: `onnxruntime-node` 와 `@huggingface/tokenizers` 를 직접 쓴다. `@huggingface/transformers`(transformers.js)와 `sharp` 는 쓰지 않는다.
+
+- [근거] transformers.js 4.3.2 는 `sharp ^0.35.4` 를 의존성으로 설치하고, sharp 의 Windows 사전 빌드 libvips 는 LGPL-3.0-or-later 다(보고서 §4.1). 텍스트 임베딩에는 이미지 처리가 필요 없다.
+- 대가: transformers.js 가 해 주던 토큰화 결과를 텐서로 바꾸기, 풀링, 정규화를 직접 쓴다(`onnx-embedder.ts` 한 파일, §8·§9.3). 모델별 사용법(접두어·풀링)은 S10 에서 확인한 값을 `MODEL_SPEC` 에 둔다.
 
 **어디서 도나** [제안]: 검색은 CLI(호스트 Node)에서 질의 임베딩을 계산한다. 그래서 런타임 네이티브 모듈(`onnxruntime-node` 의 `onnxruntime_binding.node`·`onnxruntime.dll`)을 **호스트 Node 가 앱 설치 폴더에서 불러올 수 있어야** 한다. 패키징된 앱에서 CLI 가 이 모듈을 찾는 경로(asar 밖 배치), 호스트 Node 버전 호환은 **미확인**이다. §13 의 S10(사전 검증)에서 확인하고, 실패하면 이 절을 다시 설계한다(§15).
 
@@ -624,19 +733,26 @@ sequenceDiagram
 
 - 검색 자체는 모델 문제로 실패(exit≠0)하지 않는다.
 
-### 6.6 모델 다운로드 [결정 + 제안 + 미정]
+### 6.6 모델 다운로드 [결정 + 제안]
 
-[결정] 처음 쓸 때 HF 에서 한 번 내려받는다.
+[결정] 처음 쓸 때 HF 에서 한 번 내려받는다. [결정 D21] 처음 받을 때 사용자에게 **한 번** 알리고(모델 이름·크기·라이선스·출처), 이어서 진행 상황을 보인다. 사용자에게 보이는 동작이므로 구현 전에 목업(`mock/`)으로 확인받는다.
 
 - **저장 위치** [제안]: `<dataDir>/models/<모델 id 의 / 를 -- 로>/<리비전>/`. 모든 프로젝트가 함께 쓴다(같은 파일을 프로젝트마다 받지 않는다). 폴더 안에 모델 파일, 그 모델의 `LICENSE` 사본, `NOTICE.md`(저작권자·출처 URL·리비전·라이선스 이름), 완료 표시 `ready.json`(파일별 크기·sha256)을 둔다. [근거] 보고서 §4.2 가 다운로드한 모델 폴더에 라이선스 파일을 저장하라고 제안한다.
-- **누가·언제** [제안]: 앱 메인 프로세스가 받는다. 에이전트 CLI 가 받으면 검색 한 번이 수백 MB 다운로드를 기다리게 되기 때문이다. 시작 시점은 "앱이 처음으로 지식 관리자 세션을 띄울 때(그 시점에 `ready.json` 이 없으면)" 를 제안한다. 다운로드 진행·라이선스 고지를 UI 에 어떻게 보일지는 목업이 필요한 사용자 노출 동작이라 [미정] U6 이다.
+- **누가·언제** [제안]: 앱 메인 프로세스가 받는다. 에이전트 CLI 가 받으면 검색 한 번이 수백 MB 다운로드를 기다리게 되기 때문이다. 시작 시점은 "앱이 처음으로 지식 관리자 세션을 띄울 때(그 시점에 `ready.json` 이 없으면)" 를 제안한다.
+- **알림과 진행 표시** [결정 D21 + 제안, 목업으로 확정]:
+  - 표시 위치는 기존 앱 배너(`Banner`, `src/shared/contract/app.ts`)를 쓴다. 새 대화상자나 화면을 만들지 않는다. `BannerKind` 에 `'model-download'` 를 더한다.
+  - 첫 알림(다운로드 시작 때 한 번): `검색 모델을 내려받습니다: Snowflake/snowflake-arctic-embed-m-v2.0 · 약 <크기> · Apache-2.0 · 출처 Hugging Face(huggingface.co)`. 크기는 `MODEL_SPEC` 의 파일 크기 합이다. 라이선스 전문은 링크(모델 폴더의 `LICENSE` 또는 HF 카드)로 연다.
+  - 진행: 같은 배너의 문구를 `검색 모델 내려받는 중 <받은 MB>/<전체 MB>` 로 바꾼다. 갱신 간격은 1초 이상(제안 값).
+  - 끝: 성공하면 배너를 닫는다. 실패하면 `검색 모델을 받지 못했습니다. 키워드 검색만 씁니다. 다음에 다시 시도합니다.` 를 보이고 닫을 수 있게 한다.
+  - "한 번" 의 기준: 첫 알림은 `<dataDir>/models/<모델>/<리비전>/` 에 `ready.json` 이 없을 때만 보인다. 받는 도중 앱을 끄고 다시 켜면 처음부터 다시 받으며 알림을 다시 보인다(제안). 알림을 껐다는 기록은 따로 두지 않는다.
+  - 사용자가 다운로드를 거절하거나 미루는 선택지는 결정에 없어 넣지 않는다. 필요하면 목업 검토 때 묻는다.
 - **절차** [제안]:
   1. 고정 리비전의 파일 목록과 sha256 은 코드 상수(`MODEL_SPEC`)에 둔다(구현 때 HF 에서 확인해 적는다).
   2. 파일마다 `https://huggingface.co/<repo>/resolve/<리비전>/<파일>` 을 `fetch` 로 받아 `<파일>.partial` 에 쓴다. 로그인·토큰은 쓰지 않는다([근거] 후보는 모두 `gated: false`, 보고서 §5).
   3. 받은 파일의 sha256 이 상수와 같으면 이름을 바꾼다. 다르면 지우고 실패로 처리한다.
   4. 모두 끝나면 `LICENSE`·`NOTICE.md` 를 쓰고 마지막에 `ready.json` 을 쓴다. CLI 는 `ready.json` 이 있을 때만 모델을 쓴다.
 - **실패·재시도** [제안]: 네트워크 오류·HTTP 429·5xx 는 지수 백오프로 최대 5회 재시도한다. [근거] HF 익명 요청에는 5분당 한도(resolver 3,000회 등)가 있고 바뀔 수 있다(보고서 §5, [rate limits](https://huggingface.co/docs/hub/rate-limits)). 끝내 실패하면 앱을 다시 켜거나 다음 지식 관리자 세션을 띄울 때 다시 시도한다. 그동안 검색은 키워드로 돈다(§6.5). 중단된 다운로드를 `Range` 요청으로 이어받는지는 HF CDN 동작이 **미확인**이라, 확인 전에는 처음부터 다시 받는다.
-- **원격 사용 범위**: 모델 다운로드 말고는 네트워크를 쓰지 않는다. 런타임이 원격 모델을 찾지 못하게 로컬 경로만 넘긴다(transformers.js 를 쓰면 `env.allowRemoteModels = false`, 동작은 **미확인**).
+- **원격 사용 범위**: 모델 다운로드 말고는 네트워크를 쓰지 않는다. `onnxruntime-node`·`@huggingface/tokenizers` 에는 로컬 파일 경로만 넘긴다(두 패키지 모두 파일 경로나 버퍼로 연다, §9.3).
 
 ## 7. 에이전트 연동
 
@@ -644,9 +760,11 @@ sequenceDiagram
 
 | 역할 | 범위 | 읽기 | 쓰기 | 요청 | 시점 |
 | --- | --- | --- | --- | --- | --- |
-| 봇 | 프로젝트 | Root search·read·status | — | Root request | 사용자 질문 답변 전 search. 병합 직후 `lint --file-requests`, (U2-A 면) `reflect` |
+| 봇 | 프로젝트 | Root search·read·status | — | Root request | 사용자 질문 답변 전 search. 병합 요청이면 Merge 그룹 생성, 삭제 승인이 오면 `remove-group`(§4.5) |
 | 질의자 | 프로젝트 또는 그룹 | 자기 범위 search·read | — | request | 현행 유지 |
-| 허브 | 그룹 | Group→Root search·read | — | Group request | 경로 판단 전 search(ADR-0017 D1). 하위 Goal 승인 뒤 그룹 지식 관리자에게 Group 갱신 지시. 병합을 했다면 `lint --file-requests` |
+| 허브(Feature·Loop·Manual) | 그룹 | Group→Root search·read | — | Group request | 경로 판단 전 search(ADR-0017 D1). 하위 Goal 승인 뒤 그룹 지식 관리자에게 Group 갱신 지시. 메인 브랜치 병합은 하지 않는다 |
+| Merge 허브 | 그룹(Merge) | 대상 Group→Root search·read | — | Root request | §4.5.1 단계. 메인 브랜치 갱신 뒤 `lint --file-requests`, `reflect`, 반영 완료 뒤 삭제 질문 |
+| 병합자 | 그룹(Merge) | 대상 Group→Root search·read | — | Root request | 병합 전 대상 Group Wiki 읽기, 충돌 해결로 생긴 지식은 request(§4.5.2) |
 | 기획자·설계자·구현자·리뷰어 | 그룹 | Group→Root search·read | — | Group request(Root 에 남길 것은 Root request) | 일 시작 전 search, 끝낸 뒤 남길 지식이 있으면 request |
 | 감사자 | 그룹 | — | — | — | 현행 유지. 감사 원인이 `wiki` 면 앱이 **Group** KR 을 만든다(ADR-0017 D10 유지, 대상 위키만 바뀜) |
 | 그룹 지식 관리자 | 그룹 | 전부 | Group write·archive·resolve | Root request | Group KR 처리 → Group lint → `work` 페이지 갱신 |
@@ -670,20 +788,32 @@ sequenceDiagram
 | `wiki requests` | `[--group G] [--status open\|resolved] [--id KR-n]` | 줄마다 `<id>\t<status>\t<requestedBy>\t<question>` | — |
 | `wiki resolve` | `--id KR-n (--page <slug> \| --unknown U …) [--group G]` | `ok resolve KR-<n> page=<slug>` | 1: 작성자 아님·없는 KR·이미 해결 |
 | `wiki lint` | `[--group G] [--page <slug>] [--file-requests]` | 줄마다 `<규칙 id>\t<slug>\t<detail>`(§4.8), 문제가 없으면 `ok lint issues=0`. `--file-requests` 면 마지막 줄 `ok lint requests=<n>` | 2: `--group` 과 `--file-requests` 를 함께 씀(§5.3) |
-| `wiki status` | (Root 전용) | 줄마다 `<그룹 이름>\t<상태>\t<시작>\t<마지막 변화>\t<요약>`. `STATUS.md` 를 다시 렌더링 | 2: `--group` 을 씀 |
-| `wiki reflected` | `--group G --pages <slug> …` (대상은 Root) | `ok reflected <G> pages=<n>` | 1: 작성자 아님, 없는 Root slug |
+| `wiki status` | (Root 전용) `[--pending]` | 줄마다 `<그룹 이름>\t<상태>\t<시작>\t<마지막 변화>\t<요약>`. `STATUS.md` 를 다시 렌더링. `--pending` 이면 "병합됨·반영 대기" 그룹만 `merged` 시각 순으로 `<그룹 id>\t<그룹 이름>\t<merged 시각>\t<Merge 허브 세션 id>`, 마지막 줄 `ok status pending=<n>` | 2: `--group` 을 씀 |
+| `wiki reflected` | `--group G --pages <slug> …` (대상은 Root) | `ok reflected <G> pages=<n>` | 1: 작성자 아님, 없는 Root slug, `반영 대기 상태가 아닙니다: <G>` |
 
 - `--writer` 는 없앤다(환경변수 `GRAPH_PI_SESSION_ID`). `--module`·`--level`·`--repo`·`--commit`·`--source`·`--related` 는 `--kind`·`--summary`·`--anchor` 와 본문 링크로 바꾼다. `sync` 는 `lint` 로 흡수한다. `template`·`archive`·`history`·`status`·`reflected` 를 새로 넣는다.
 - `--anchor` 의 브랜치를 생략하면 메인 브랜치다. Root 대상 쓰기에서 메인 브랜치가 아닌 브랜치를 적으면 E `root-anchor-branch` 다.
 - `--json` 출력은 넣지 않는다(현행 다른 명령도 텍스트만 쓴다).
+- `wiki reflected`·`wiki status --pending` 의 그룹은 프로젝트에서 이미 삭제됐을 수도 있다. 그래서 이 두 명령은 "그룹이 프로젝트 소속인가" 대신 Root `events.jsonl` 에 그 그룹의 `merged` 사건이 있는지를 본다.
+
+**봇·허브 `command` 변경** [제안] (하네스 `command` 명령, 현행 형식 유지):
+
+| action | 부르는 쪽 | 인자 | 앱 동작 | 실패 |
+| --- | --- | --- | --- | --- |
+| `create-group`(변경) | 봇 | `--preset merge --target <대상 그룹> --value <이름> [--prompt]` | Merge 그룹·허브 생성, `mergeTarget` 기록. Merge 그룹은 Root `group` 사건을 남기지 않는다 | §4.5.1 검사 표 |
+| `create-session`(변경) | 허브 | `--role merger --repo <저장소>` | Merge 그룹에서만 병합자 생성 | `병합자는 Merge 그룹에서만 만들 수 있습니다.` |
+| `reflect`(신규) | Merge 허브 | `--group <Merge 그룹>` | Root 에 대상 그룹 `merged` 사건, 프로젝트 전용 지식 관리자 보장 후 `say` (§4.5.3·4.5.4) | `Merge 그룹이 아닙니다.`, 세션 생성 실패 문구 |
+| `remove-group`(신규) | 봇 | `--project P --target <그룹 이름>` | 기존 그룹 삭제 경로 | `병합이 끝난 그룹과 Merge 그룹만 지울 수 있습니다.`, 기존 삭제 오류 |
+
+- `AgentCommandAction` 에 `'reflect' | 'remove-group'` 를 더한다(`src/shared/contract/harness.ts`). 하네스 CLI 의 action 목록과 사용법 검사도 같이 바꾼다.
 
 ### 7.3 허브·봇 연동 [제안]
 
 - 유지: ADR-0017 D1(경로 판단 전 `wiki search`, 이제 `--group` 포함), D10(감사 원인 `wiki` → 지식 관리자 + 자동 KR, `route.krId`. KR 대상은 Group Wiki). [사실] `FailureCause` 는 `src/shared/contract/harness.ts:79` 에 있다.
 - 허브: 하위 Goal 이 승인될 때마다 그룹 지식 관리자에게 "이번 Goal 로 바뀐 지식과 `work` 페이지를 Group Wiki 에 갱신하라" 고 `say` 로 시킨다(그룹 지식 관리자가 없으면 `create-session --role knowledge`). 그래서 진행 중 현황이 Goal 단위로 `STATUS.md` 에 드러난다.
-- 병합 규칙(`MERGE_RULE_LINES`, 봇·허브 공통): 병합이 끝나면 `wiki lint --project P --file-requests` 를 실행한다. 현행 허브 지시문의 `wiki sync` 줄을 대신한다.
-- 봇: (U2-A 를 고르면) 병합이 끝나면 `command --project P --action reflect --group G` 를 실행하고, 사용자에게 "반영을 시작했다" 고 알린다. `wiki status` 로 사용자 질문("지금 무슨 작업이 진행 중이야?")에 답한다.
-- 앱: `create-group` 실행 직후와 그룹 삭제 직후 Root 에 `group` 사건을 남긴다(하네스 `appendGroupEvent`, §8). 실패해도 그룹 생성·삭제를 막지 않고 로그만 남긴다(사건 누락은 `STATUS.md` 에서 그룹이 빠져 보이는 것으로 끝난다).
+- 병합 규칙: §4.5.6 대로 봇·보통 허브·Merge 허브로 나눈다. `wiki lint --project P --file-requests` 는 Merge 허브만 실행하고, 현행 허브 지시문의 `wiki sync` 줄은 없앤다.
+- 봇: 사용자가 병합을 요청하면 Merge 그룹을 만들고 "병합을 시작했다" 고 알린다. Merge 허브가 삭제 승인을 알려 오면 `remove-group` 을 실행한다. `wiki status` 로 사용자 질문("지금 무슨 작업이 진행 중이야?")에 답한다.
+- 앱: `create-group` 실행 직후와 그룹 삭제 직후 Root 에 `group` 사건을 남기고(Merge 그룹 제외), `reflect` 때 `merged` 사건을 남긴다(하네스 `appendGroupEvent`, §8). 실패해도 그룹 생성·삭제를 막지 않고 로그만 남긴다(사건 누락은 `STATUS.md` 에서 그룹이 빠져 보이는 것으로 끝난다).
 
 ### 7.4 지시문 변경 [제안]
 
@@ -692,9 +822,11 @@ sequenceDiagram
 - `wikiReadLines`: Root(봇·프로젝트 질의자)와 Group→Root(그룹 역할) 두 형태. search 결과의 `group`/`root` 칸 읽는 법, `mode=keyword` 일 때 다른 표현으로 한 번 더 찾으라는 안내.
 - `memberWikiLines`: `--writer` 삭제, `--group` 추가, "Root 에 남길 것은 `--group` 없이 request".
 - `knowledgeWikiLines`(그룹): §4.7 체크리스트, `wiki template` 먼저, `--base-revision` 규칙, 충돌 시 다시 읽기, §5.4 모순 규칙, `amends` 쓰는 법, `work` 페이지 갱신 시점.
-- 새 `rootKnowledgeLines`(프로젝트 전용 지식 관리자): §4.5 반영 순서 ①~⑦, §4.7 체크리스트, Root 앵커는 메인 브랜치, Root KR 처리 순서.
-- 허브 줄: `wiki sync` → 병합 규칙의 `lint --file-requests`, Goal 승인 뒤 Group 갱신 지시.
-- 봇 줄: `wiki status`, (U2-A) `reflect`.
+- 새 `rootKnowledgeLines`(프로젝트 전용 지식 관리자): §4.5.4 반영 순서 ①~⑩(한 번에 한 그룹, `--pending` 반복), §4.7 체크리스트, Root 앵커는 메인 브랜치, Root KR 처리 순서.
+- 새 `mergerWikiLines`(병합자): §4.5.2 작업 순서, 대상 Group Wiki 읽는 법, Root request.
+- 허브 줄: `wiki sync` 제거, Goal 승인 뒤 Group 갱신 지시, 메인 브랜치 병합 금지(§4.5.6).
+- Merge 허브: `PRESET_STEPS.merge`(§4.5.1), 첨 컨텍스트의 `mergeTarget` 표시.
+- 봇 줄: `wiki status`, Merge 그룹 생성 규칙, `remove-group` 규칙(§4.5.5·4.5.6).
 
 ## 8. 모듈 설계
 
@@ -703,37 +835,45 @@ sequenceDiagram
 ```text
 app(src/main) ──▶ harness 공개 함수(appendGroupEvent, addWikiWriter, wikiDir, groupWikiDir, downloadModel)
 cli.ts ──▶ wiki/store.ts ──▶ { kinds, page, lint, catalog, events, anchors, search, lock, embed }
-search.ts ──▶ embed.ts(Embedder 인터페이스) ◀── onnx-embedder.ts(런타임, U4)
+search.ts ──▶ embed.ts(Embedder 인터페이스) ◀── onnx-embedder.ts(onnxruntime-node + @huggingface/tokenizers)
 순수 모듈: kinds, page, lint, catalog, events(fold) — 파일·프로세스를 모른다
 ```
 
 - 하네스 패키지는 Electron 을 import 하지 않는다(현행 경계, [[10-architecture/mvp-app-and-harness]]). 클래스는 수명주기가 있는 핸들(DB, 모델 세션)에만 쓰고, 나머지는 함수와 `createX` 팩토리로 만든다(`createGroupStore`, `createProjectStore` 관례).
-- 패턴: `Embedder` 인터페이스 하나만 둔다. 런타임이 [미정] U4 이고, 모델이 없을 때의 대체 동작과 테스트 가짜 구현이 실제로 필요하기 때문이다(의존 역전). 다른 계층·인터페이스는 만들지 않는다.
+- 패턴: `Embedder` 인터페이스 하나만 둔다. 모델이 없을 때의 대체 동작, 테스트 가짜 구현, S10 실패 때 모델 교체([미정] N1)에 실제로 필요하기 때문이다(의존 역전). 다른 계층·인터페이스는 만들지 않는다.
 
 | 파일 | 책임 | 공개 API(시그니처 제안) | 이유 |
 | --- | --- | --- | --- |
 | `packages/harness/src/paths.ts` (수정) | 위키 경로 | `wikiDir(projectFolder)`(미커밋 코드 유지), `groupWikiDir(groupFolder): string`(신규), `modelsDir(): string`(신규, `<dataDir>/models`) | 경로 규칙을 한 곳에 |
-| `packages/harness/src/wiki/kinds.ts` (신규) | kind 목록·필수 절·절 안내·검사 매개변수의 단일 기준 | `type WikiKind = 'structure' \| 'feature' \| 'plan' \| 'term' \| 'work' \| 'decision' \| 'issue' \| 'attempt'`<br>`const KIND_SPECS: Record<WikiKind, { label; purpose; sections: { title; required; guide }[] }>`<br>`renderTemplate(kind): string` | 템플릿·SCHEMA·검사가 어긋나지 않게(§4.6) |
+| `packages/harness/src/wiki/kinds.ts` (신규) | kind 목록·필수 절·절 안내·검사 매개변수의 단일 기준 | `type WikiKind = 'structure' \| 'feature' \| 'plan' \| 'term' \| 'work' \| 'decision' \| 'issue' \| 'attempt' \| 'howto'`<br>`const KIND_SPECS: Record<WikiKind, { label; purpose; sections: { title; required; guide }[] }>`<br>`renderTemplate(kind): string` | 템플릿·SCHEMA·검사가 어긋나지 않게(§4.6) |
 | `packages/harness/src/wiki/page.ts` (재작성) | 앞머리·본문 파싱/렌더, 절 목록·링크·callout 추출 | `type WikiPage = { slug; title; kind; summary; status; revision; anchors: Anchor[]; supersedes; amends; updated; updatedBy; body }`<br>`parsePage(slug, text): Result<WikiPage>` / `renderPage(p): string`<br>`validateSlug(s): string \| null`<br>`sections(body): { title; text }[]` / `extractLinks(body): Link[]`(`{ scope: 'same' \| 'root' \| 'group'; slug }`) | 형식 규칙을 한 곳에. 순수 함수 |
 | `packages/harness/src/wiki/lint.ts` (신규) | §4.8 규칙 전부. 쓰기 검사와 전체 lint 가 같은 함수 | `checkPage(p, ctx: { scope: 'root' \| 'group'; mainBranch: Map<string,string> }): Issue[]`(E·W)<br>`lintWiki(pages, fresh: Map<slug, Freshness>, scope): Issue[]`<br>`type Issue = { rule; level: 'E' \| 'W'; slug; detail; filesRequest: boolean }` | 판정을 IO 와 분리 |
 | `packages/harness/src/wiki/anchors.ts` (신규) | 앵커 파싱·포맷, repoKey 해석, 메인 브랜치 감지, `ls-tree` 일괄 조회, freshness | `type Anchor = { repoKey; branch; path; blob }`<br>`parseAnchor(s)` / `formatAnchor(a)`<br>`repoKeys(repos: { path }[]): Map<key, path>`<br>`type GitRunner = (repo, args) => Promise<Result<string>>`<br>`mainBranch(git, repoPath): Promise<Result<string>>`<br>`readBlobs(git, repo, ref, paths): Promise<Result<Map<path, blob>>>`<br>`freshness(anchors, current): { state: 'fresh' \| 'stale' \| 'unknown'; reasons }` | git 호출 주입 → 테스트에서 가짜 runner |
 | `packages/harness/src/wiki/events.ts` (신규) | `events.jsonl` append/read, KR·판 이력·그룹 현황 접기 | `type WikiEvent = Write \| Archive \| Request \| Resolve \| Group`<br>`appendEvent(dir, e)` / `readEvents(dir)`<br>`foldRequests(es)` / `pageHistory(es, slug)` / `foldGroups(es): GroupStatus[]`(순수) | 원본 하나로 KR·로그·현황 |
 | `packages/harness/src/wiki/catalog.ts` (신규) | `index.md`·`log.md`·`SCHEMA.md`·`STATUS.md` 렌더 | `renderIndex(pages, fresh)` / `renderLog(events, limit)` / `renderSchema(KIND_SPECS, rules)` / `renderStatus(groups, summaries)`(순수) | 생성물 렌더를 store 에서 분리 |
 | `packages/harness/src/wiki/lock.ts` (신규) | 잠금 획득·해제·만료 | `withLock<T>(dir, fn, o?: { waitMs; staleMs }): Promise<Result<T>>` | 직렬화 지점 하나 |
-| `packages/harness/src/wiki/embed.ts` (신규) | 임베딩 인터페이스, 모델 준비 확인, 청크 나누기 | `interface Embedder { readonly model: string; readonly dim: number; embed(texts: string[], kind: 'query' \| 'doc'): Promise<Float32Array[]>; close(): Promise<void> }`<br>`openEmbedder(modelsDir): Promise<{ ok: true; embedder } \| { ok: false; reason: 'model-missing' \| 'model-error'; error }>`<br>`chunkPage(p): string[]`(순수) | 런타임(U4)을 숨긴다 |
-| `packages/harness/src/wiki/onnx-embedder.ts` (신규, U4 에 따라 내용 결정) | 고른 런타임으로 `Embedder` 구현 | `createOnnxEmbedder(modelDir, spec): Promise<Embedder>` | 네이티브 의존을 한 파일에 가둔다 |
-| `packages/harness/src/wiki/model-spec.ts` (신규) | 모델 id·리비전·파일 목록·sha256·접두어·라이선스 정보 상수 | `const MODEL_SPEC: { repo; revision; files: { name; sha256; bytes }[]; queryPrefix; docPrefix; license; copyright; sourceUrl }` | 다운로드·로드·고지가 같은 값을 쓴다 |
+| `packages/harness/src/wiki/embed.ts` (신규) | 임베딩 인터페이스, 모델 준비 확인, 청크 나누기 | `interface Embedder { readonly model: string; readonly dim: number; embed(texts: string[], kind: 'query' \| 'doc'): Promise<Float32Array[]>; close(): Promise<void> }`<br>`openEmbedder(modelsDir): Promise<{ ok: true; embedder } \| { ok: false; reason: 'model-missing' \| 'model-error'; error }>`<br>`chunkPage(p): string[]`(순수) | 런타임을 숨긴다 |
+| `packages/harness/src/wiki/onnx-embedder.ts` (신규) | `onnxruntime-node` 세션과 `@huggingface/tokenizers` 로 `Embedder` 구현: 토큰화 → 텐서 → `run` → 풀링 → L2 정규화 | `createOnnxEmbedder(modelDir, spec): Promise<Embedder>`<br>`pool(out, mask, how: 'cls' \| 'mean'): Float32Array[]`(순수, 테스트용 export) | 네이티브 의존을 한 파일에 가둔다 |
+| `packages/harness/src/wiki/model-spec.ts` (신규) | 모델 id·리비전·파일 목록·sha256·접두어·라이선스 정보 상수 | `const MODEL_SPEC: { repo; revision; files: { name; sha256; bytes }[]; onnxFile; tokenizerFile; pooling: 'cls' \| 'mean'; dim; queryPrefix; docPrefix; license; copyright; sourceUrl }`(접두어·풀링·파일 이름은 S10 에서 확인한 값) | 다운로드·로드·고지가 같은 값을 쓴다 |
 | `packages/harness/src/wiki/model-download.ts` (신규) | §6.6 다운로드·검증·`ready.json` | `downloadModel(o: { modelsDir; spec; fetch; onProgress? }): Promise<Result<void>>` | 앱이 부르지만 Electron 이 필요 없어 하네스에 둔다 |
 | `packages/harness/src/wiki/search.ts` (신규) | `search.sqlite` 열기·검사·재구축, FTS·벡터 upsert, 하이브리드 질의(RRF) | `class WikiSearchIndex { static open(file, loadPages, signature): Result<WikiSearchIndex>; upsert(p, vectors?: Float32Array[]): void; markPending(slug): void; pending(): string[]; search(q, o: { kind?; limit; includeArchived; queryVector?: Float32Array }): SearchHit[]; close(): void }`<br>`rrf(lists: string[][], k = 60): string[]`(순수, export) | DB 수명주기가 있어 클래스. 실패는 Result |
 | `packages/harness/src/wiki/store.ts` (재작성) | 위키 하나(Root 또는 Group)의 진입점: 작성자 검사, 쓰기 트랜잭션, 검색·lint 조합 | `createWikiStore(o: { dir; scope: 'root' \| 'group'; repos: { key; path }[]; git: GitRunner; embedder: () => Promise<Embedder \| null>; rootDir?: string }): WikiStore`<br>`WikiStore = { search; read; write; archive; history; request; requests; resolve; lint; status; reflected }` 각 `Promise<Result<…>>`<br>`addWikiWriter(dir, sessionId)`(유지, 인자를 위키 폴더로)<br>`appendGroupEvent(rootWikiDir, e)`(신규, 앱용)<br>`ensureV2(dir): Promise<Result<{ renamedTo: string \| null }>>`(v1 이름 바꾸기, §11.3) | 앱이 쓰는 공개 함수 이름(`addWikiWriter`) 유지 |
 | `packages/harness/src/wiki/guard.ts` (수정) | 정규식에 `archive`·`reflected` 추가, 위키 경로 판정을 `root/wiki`·`group_*/wiki` 로 | `guardDecision(...)` 시그니처 유지 | 집행 2겹째 |
 | `packages/harness/src/cli.ts`, `cli-help.ts` (수정) | `wiki` 하위 명령 12개, `--group` 해석(그룹 기록에서 그룹 폴더 찾기), 작성자 판정 | `wikiCommand(ctx: { projectFolder; groupFolder: string \| null; repos }, args, actor: { sessionId; role })` | 현행 구조 유지 |
-| `src/main/pi/launch.ts` (수정) | `toShellCommand` 에 `GRAPH_PI_SESSION_ID` | 인자에 `sessionId` 추가 | `--writer` 제거 |
-| `src/main/harness/create-commands.ts` (수정) | 지식 관리자 작성자 등록 대상을 Group Wiki 로, `create-group` 뒤 `group-created` 사건, (U2-A) `reflect` action | `CreateExecDeps.addWikiWriter(wikiDir, sessionId)`, `appendGroupEvent(projectId, e)` 추가 | 기존 실행 경로 재사용 |
-| `src/main/projects/group-edit.ts` (수정) | 그룹 삭제 뒤 `group-deleted` 사건(U3 결과에 따라 미리보기 경고) | `deps.appendGroupEvent` 추가 | — |
-| `src/main/projects/service.ts` 또는 새 `src/main/projects/knowledge.ts` (U2 결과에 따라) | 프로젝트 전용 지식 관리자 세션 보장(`ensureRootKnowledge(projectId): Promise<Result<{ sessionId }>>`), 프로젝트 기록 `knowledgeSessions` | 질의자(`querySessions`) 생성 경로를 따른다 | U2 가 정해진 뒤 확정 |
-| `src/main/wiki/model-wire.ts` (신규) | 지식 관리자 세션을 처음 띄울 때 `downloadModel` 을 백그라운드로 시작(중복 실행 방지), 상태 로그 | `ensureModel(): void` | U6 에 따라 UI 연결 |
-| `src/main/preset.ts` (수정) | §7.4 지시문 | 내부 함수만 | — |
+| `src/shared/contract/app.ts` (수정) | 프리셋·배너 계약 | `PresetKind` 에 `'merge'`, `PRESET_KINDS`, `BannerKind` 에 `'model-download'` | §4.5.1·§6.6 |
+| `src/shared/contract/index.ts` (수정) | 프리셋 메타·삭제 미리보기 | `PRESETS` 에 Merge, `GroupDeletePreviewResult` 성공 값에 `unreflectedWiki: boolean` | §4.5.1·§4.5.5 |
+| `src/shared/contract/bots.ts` (수정) | 역할·모델 슬롯·프로젝트 기록 | `SessionRole`·`RoleSlot` 에 `'merger'`, `ROLE_SLOTS`·`SESSION_ROLE_LABELS`·`emptyRoleModels`, `Project.knowledgeSession: { sessionId; terminalId } \| null` | §4.5.2·§4.5.3 |
+| `src/shared/contract/harness.ts` (수정) | 봇·허브 명령 | `AgentCommandAction` 에 `'reflect' \| 'remove-group'`, `target` 주석 갱신(create-group merge 에서 씁) | §7.2 |
+| `src/main/state/groups.ts` (수정) | 그룹 기록 | `mergeTarget: { groupId } \| null`, 역할 화이트리스트에 `merger` | 옛 기록은 `null` 로 읽는다 |
+| `src/main/pi/launch.ts` (수정) | `toShellCommand` 에 `GRAPH_PI_SESSION_ID`, `ROLE_ARGS.merger = ['--no-mcp']` | 인자에 `sessionId` 추가 | `--writer` 제거 |
+| `src/main/harness/create-commands.ts` (수정) | 지식 관리자 작성자 등록 대상을 Group Wiki 로, `create-group` 뒤 `group-created` 사건, Merge 프리셋 검사와 `mergeTarget` 기록, 병합자 검사, `reflect`·`remove-group` action | `CreateExecDeps.addWikiWriter(wikiDir, sessionId)`, `appendGroupEvent(projectId, e)`, `ensureRootKnowledge`, `removeGroup` 추가 | 기존 실행 경로 재사용 |
+| `src/main/projects/group-edit.ts` (수정) | 그룹 삭제 뒤 `group-deleted` 사건(Merge 그룹 제외) | `deps.appendGroupEvent` 추가 | — |
+| `src/main/projects/group-delete-preview.ts` (수정) | 반영 안 된 Group Wiki 판정 | 결과에 `unreflectedWiki` | §4.5.5 |
+| 새 `src/main/projects/knowledge.ts` | 프로젝트 전용 지식 관리자 세션 보장·재사용·작성자 등록, `reflect` 처리(`merged` 사건 + `say`) | `ensureRootKnowledge(projectId): Promise<Result<{ sessionId }>>`<br>`reflect(projectId, mergeGroupId, hubSessionId): Promise<Result<void>>` | 질의자(`querySessions`) 생성 경로(`src/main/projects/wire.ts`)를 따른다. 서비스 파일을 키우지 않으려고 분리 |
+| `src/main/wiki/model-wire.ts` (신규) | 지식 관리자 세션을 처음 띄울 때 `downloadModel` 을 백그라운드로 시작(중복 실행 방지), §6.6 배너 갱신 | `ensureModel(): void` | 배너는 기존 배너 전달 경로를 쓴다 |
+| `src/renderer/src/dialogs/SettingsDialog.tsx` (수정) | 모델 슬롯 라벨 | `병합자` 줄 | §4.5.2 |
+| 그룹 삭제 확인·프리셋 선택 화면(renderer, 파일은 목업 뒤 확정) | 미반영 경고 문구, Merge 프리셋 표시 여부 | — | [사실] renderer 는 `PRESETS` 를 쓰지 않는다. Merge 를 사용자 화면에서도 고를 수 있게 할지는 목업 검토 때 묻는다 |
+| `src/main/preset.ts` (수정) | §7.4 지시문, `PRESET_STEPS.merge`, `HubContext.mergeTarget` | 내부 함수만 | — |
 
 - CLI 가 `--project` 로 프로젝트 폴더·저장소 목록을, `--group` 으로 그룹 폴더(`hubCwd`)를 찾는 방법은 미커밋 구조의 프로젝트·그룹 기록 파일을 읽는 것이다. 지금 CLI 가 이 기록들을 어떤 함수로 읽는지는 **미확인**이다(구현 전 미커밋 코드 확인).
 
@@ -767,24 +907,38 @@ db.close();
 - blob 조회: `git -C <repo> ls-tree -z <ref> -- <path1> <path2> …` → NUL 로 구분된 `<mode> SP <type> SP <object>\t<path>`. 없는 경로는 나오지 않으므로 입력에서 출력을 뺀 차집합이 `anchor-missing` 이다. ref 가 없으면 exit≠0 → `ref-missing`(Group) 또는 `main-unknown`(Root).
 - Windows: 경로 인자가 많으면 명령줄 길이 한도(약 32K 자)에 걸릴 수 있어 나눠 부른다. 실제 한도에 닿는 페이지 수는 **미확인**이다.
 
-### 9.3 임베딩 런타임 (채택, 구체 패키지는 [미정] U4)
+### 9.3 임베딩 런타임: `onnxruntime-node` + `@huggingface/tokenizers` (채택, [결정 D19])
 
-U4 선택지별 사용법. 아래 사용법은 패키지 README·문서 기준이며 이번에 직접 실행하지 않았다(**미확인**).
+아래 사용법은 패키지 README·문서 기준이며 이번에 직접 실행하지 않았다(**미확인**). §13 의 S10 에서 실제로 돌려 확인하고, 다르면 이 절을 고친다.
 
-**(a)·(c) `@huggingface/transformers` 4.3.2**
+- 준비: `npm i onnxruntime-node@1.31.1 @huggingface/tokenizers@0.2.0`(버전은 보고서 확인 값, 두 패키지만 추가한다). `onnxruntime-node` 는 설치 때 플랫폼별 네이티브 바이너리(`onnxruntime_binding.node`, Windows 는 `onnxruntime.dll`)를 둔다. `@huggingface/tokenizers` 0.2.0 이 순수 JS 인지 네이티브 바인딩인지는 보고서가 실행으로 확인하지 않았다(**미확인**). 모델 폴더에는 `MODEL_SPEC.onnxFile`(ONNX)과 `tokenizer.json` 이 있어야 한다(§6.6).
+- 호출 순서:
+  1. 토크나이저: `tokenizer.json` 을 읽어 토크나이저를 만든다. 정확한 생성 함수 이름과 인자(파일 경로인지 JSON 문자열인지)는 **미확인**이다.
+  2. 접두어: 질의는 `MODEL_SPEC.queryPrefix + text`, 문서는 `docPrefix + text`.
+  3. 토큰화: 문장 배치를 `input_ids`·`attention_mask`(필요하면 `token_type_ids`)로 바꾸고 가장 긴 문장에 맞춰 채운다(padding). 길이 제한은 청크 길이(§6.3)로 맞춘다.
+  4. 세션: `const session = await ort.InferenceSession.create(onnxPath, { executionProviders: ['cpu'] })`. 한 번 만들고 검색 한 번(CLI 프로세스 하나) 동안 다시 쓴다.
+  5. 입력: `session.inputNames` 로 이름을 확인하고 `new ort.Tensor('int64', BigInt64Array.from(ids), [n, len])` 로 넣는다.
+  6. 실행: `const out = await session.run(feeds)` → `out[session.outputNames[0]]` 의 `.data`(Float32Array)와 `.dims`([n, len, dim] 또는 [n, dim]).
+  7. 풀링·정규화: 출력이 3차원이면 `MODEL_SPEC.pooling`(CLS 또는 마스크 평균)으로 문장 벡터를 만들고 L2 정규화한다(`pool` 순수 함수, 단위 테스트).
+  8. 정리: `await session.release()`.
+- 오류: `InferenceSession.create`·`run` 은 Promise reject 로 실패한다(파일 없음, 지원하지 않는 연산자, 메모리 부족). 네이티브 모듈을 못 찾으면 `import` 자체가 실패한다. `openEmbedder` 가 동적 `import()` 와 생성을 모두 try/catch 로 감싸 `model-error` 로 바꾸고, 검색은 키워드로 돈다(§6.5).
+- 특징: 풀링·정규화·접두어를 우리가 맞춘다. 모델 카드의 파이썬 예제와 같은 문장의 벡터를 비교하는 테스트를 S10 에서 만들어 남긴다(§6.3 검증 4).
 
-- 준비: `npm i @huggingface/transformers@4.3.2`. 의존성으로 `onnxruntime-node 1.30.0`, `onnxruntime-web`, `@huggingface/tokenizers`, `@huggingface/jinja`, `sharp` 가 함께 설치된다(보고서 §4.1). (a) 는 sharp 를 설치·패키징에서 빼는 방법이 필요하다(방법 **미확인**: npm `overrides`·설치 옵션·패키징 제외 목록 후보).
-- 호출 순서: `env.allowRemoteModels = false; env.localModelPath = <modelsDir>` → `const extractor = await pipeline('feature-extraction', <모델 폴더 이름>)` → `const t = await extractor(texts, { pooling: 'mean', normalize: true })` → `t.tolist()` 또는 `t.data`(Float32Array) → 끝나면 `extractor.dispose()`.
-- 오류: 모델 로드 실패·메모리 부족은 예외(Promise reject). `openEmbedder` 가 잡아 `model-error` 로 바꾼다.
+**최소 예시(패키지 쪽, 토크나이저 생성 부분은 미확인이라 비워 둠)**
 
-**(b) `onnxruntime-node` + `@huggingface/tokenizers`**
+```ts
+import * as ort from 'onnxruntime-node';
+const session = await ort.InferenceSession.create(onnxPath, { executionProviders: ['cpu'] });
+const { ids, mask, len } = tokenize([spec.queryPrefix + query]); // @huggingface/tokenizers 호출(구현 때 확인)
+const out = await session.run({
+  input_ids: new ort.Tensor('int64', BigInt64Array.from(ids), [1, len]),
+  attention_mask: new ort.Tensor('int64', BigInt64Array.from(mask), [1, len]),
+});
+const [vec] = pool(out[session.outputNames[0]], mask, spec.pooling); // L2 정규화 포함
+await session.release();
+```
 
-- 준비: `npm i onnxruntime-node @huggingface/tokenizers`. 모델 폴더의 `tokenizer.json`·ONNX 파일을 쓴다.
-- 호출 순서: 토크나이저를 `tokenizer.json` 으로 만든다(정확한 생성 API 는 **미확인**) → 텍스트를 `input_ids`·`attention_mask` 로 바꾼다 → `const session = await ort.InferenceSession.create(<onnx 경로>)` → `await session.run({ input_ids: new ort.Tensor('int64', ids, [n, len]), attention_mask: … })` → 출력 텐서에 mean pooling·L2 정규화를 직접 한다 → 끝나면 `await session.release()`.
-- 오류: `create`·`run` 은 Promise reject. 입력 이름은 모델마다 다르므로 `session.inputNames` 로 확인한다.
-- 특징: 풀링·정규화·접두어 처리를 우리가 직접 맞춰야 한다(모델 카드의 사용법과 같게, 테스트로 확인).
-
-**공통 최소 예시(인터페이스 사용 쪽)**
+**인터페이스 사용 쪽 최소 예시**
 
 ```ts
 const opened = await openEmbedder(modelsDir());
@@ -802,37 +956,31 @@ await opened.embedder.close();
 
 ## 10. 의존성·라이선스 표
 
-버전·라이선스·근거는 [[90-reference/llm-wiki-v2-embedding-licenses]](2026-12-15 확인)를 따른다. 법률 자문이 아니다. "상태" 열의 U4·U5 는 §14.2 결정에 따라 채택 여부가 갈린다.
+버전·라이선스·근거는 [[90-reference/llm-wiki-v2-embedding-licenses]](2026-12-15 확인)를 따른다. 법률 자문이 아니다. 런타임은 D19, 모델은 D20 으로 정했다. 예비 후보는 S10 이 실패할 때만 쓰며 채택 여부는 [미정] N1 이다.
 
 | 이름 | 버전 | 라이선스 | 근거 URL | 상태 |
 | --- | --- | --- | --- | --- |
 | Node.js (`node:sqlite`, `fetch` 포함) | 호스트 v26.13.0 실측 | MIT | [LICENSE](https://github.com/nodejs/node/blob/main/LICENSE) | 채택(기존 사용) |
 | SQLite (FTS5, trigram) | 3.54.0 (Node 내장, 실측) | Public Domain | [copyright](https://www.sqlite.org/copyright.html) | 채택(기존 사용) |
 | Git | 사용자 설치본(버전 미확인) | GPL-2.0, 외부 프로세스 호출만 | [about](https://git-scm.com/about/free-and-open-source) | 채택(기존 사용) |
-| `onnxruntime-node` | 1.31.1 (transformers.js 4.3.2 는 1.30.0 고정) | MIT | [npm](https://www.npmjs.com/package/onnxruntime-node), [LICENSE](https://github.com/microsoft/onnxruntime/blob/main/LICENSE), [ThirdPartyNotices.txt](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt) | 채택(U4 어느 쪽이든 실행 엔진) |
-| `@huggingface/tokenizers` | 0.2.0 | Apache-2.0 | [npm](https://www.npmjs.com/package/@huggingface/tokenizers) | U4-(b) 직접, (a)·(c) 간접 |
-| `@huggingface/transformers` | 4.3.2 | Apache-2.0 | [npm](https://www.npmjs.com/package/@huggingface/transformers), [LICENSE](https://github.com/huggingface/transformers.js/blob/main/LICENSE) | U4-(a)·(c) |
-| `@huggingface/jinja` | ^0.5.10 (transformers.js 의존) | MIT | [npm](https://www.npmjs.com/package/@huggingface/jinja) | U4-(a)·(c) 간접 |
-| `onnxruntime-web` | 1.31.0-dev 스냅숏(transformers.js 의존) | MIT | [npm](https://www.npmjs.com/package/onnxruntime-web) | U4-(a)·(c) 간접 |
-| `sharp` | 0.35.6 | Apache-2.0 | [npm](https://www.npmjs.com/package/sharp) | U4-(c) 간접, (a) 는 제외 시도 |
-| `@img/sharp-win32-x64` | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later | [npm](https://www.npmjs.com/package/@img/sharp-win32-x64) | U4-(c) 만, **조건부** |
-| `@img/sharp-libvips-win32-x64` | 1.3.5 | LGPL-3.0-or-later | [npm](https://www.npmjs.com/package/@img/sharp-libvips-win32-x64) | U4-(c) 만, **조건부** |
-| `Snowflake/snowflake-arctic-embed-m-v2.0` (모델) | 리비전 고정(구현 때 확인) | Apache-2.0, 카드에 상용 무료 명시 | [모델 카드](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) | 제안 모델(U5) |
-| `BAAI/bge-m3` + `Xenova/bge-m3`(ONNX) | 리비전 고정 | MIT (ONNX 저장소도 MIT 표기) | [모델 카드](https://huggingface.co/BAAI/bge-m3), [ONNX](https://huggingface.co/Xenova/bge-m3) | U5 대안 |
-| `Qwen/Qwen3-Embedding-0.6B` + `onnx-community/Qwen3-Embedding-0.6B-ONNX` | 리비전 고정 | Apache-2.0 (변환 저장소는 표기 없음 → 조건부) | [모델 카드](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B), [ONNX](https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX) | U5 대안 |
+| `onnxruntime-node` | 1.31.1 | MIT | [npm](https://www.npmjs.com/package/onnxruntime-node), [LICENSE](https://github.com/microsoft/onnxruntime/blob/main/LICENSE), [ThirdPartyNotices.txt](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt) | 채택(D19, 직접 의존) |
+| `@huggingface/tokenizers` | 0.2.0 | Apache-2.0 | [npm](https://www.npmjs.com/package/@huggingface/tokenizers) | 채택(D19, 직접 의존). 네이티브 바인딩이 따라오면 그 패키지 라이선스를 S10 에서 확인해 이 표에 더한다 |
+| `Snowflake/snowflake-arctic-embed-m-v2.0` (모델) | 리비전 고정(구현 때 확인) | Apache-2.0, 카드에 상용 무료 명시 | [모델 카드](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) | 채택(D20). ONNX 파일·런타임 지원은 S10 에서 확인 |
+| `BAAI/bge-m3` + `Xenova/bge-m3`(ONNX) | 리비전 고정 | MIT (ONNX 저장소도 MIT 표기) | [모델 카드](https://huggingface.co/BAAI/bge-m3), [ONNX](https://huggingface.co/Xenova/bge-m3) | 예비 후보(N1) |
+| `Qwen/Qwen3-Embedding-0.6B` + `onnx-community/Qwen3-Embedding-0.6B-ONNX` | 리비전 고정 | Apache-2.0 (변환 저장소는 표기 없음 → 조건부) | [모델 카드](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B), [ONNX](https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX) | 예비 후보(N1), **조건부** |
 
-쓰지 않는 것: `sqlite-vec`(MIT OR Apache-2.0 이지만 pre-v1·Windows 로드 실패 사례), LanceDB(네이티브 의존성이 큼), QMD(기본 모델 embeddinggemma 가 수동 게이트·Gemma 약관), `jina-embeddings-v3`(CC-BY-NC-4.0, 비상업), `nomic-embed-text-v2-moe`·`KURE-v3`(조건부 미해소), Ragas(§12).
+쓰지 않는 것: `@huggingface/transformers` 4.3.2(D19. 의존성 `sharp` 의 Windows libvips 가 LGPL-3.0-or-later)와 그가 끌고 오는 `sharp`·`@img/sharp-*`·`onnxruntime-web`·`@huggingface/jinja`, `sqlite-vec`(MIT OR Apache-2.0 이지만 pre-v1·Windows 로드 실패 사례), LanceDB(네이티브 의존성이 큼), QMD(기본 모델 embeddinggemma 가 수동 게이트·Gemma 약관), `jina-embeddings-v3`(CC-BY-NC-4.0, 비상업), `nomic-embed-text-v2-moe`·`KURE-v3`(조건부 미해소), Ragas(§12).
 
 ### 10.1 상용 배포 고지 의무 [근거: 보고서 §4.2]
 
-앱 설치본(또는 모델 폴더)에 다음을 넣는다. 구체 위치(앱 "라이선스" 화면, 설치 폴더 `THIRD-PARTY-NOTICES` 파일 등)는 U6 과 함께 정한다.
+앱 설치본(또는 모델 폴더)에 다음을 넣는다. 설치본 쪽은 설치 폴더의 `THIRD-PARTY-NOTICES` 파일을 제안한다. 앱 안에 "라이선스" 화면을 둘지는 이번 결정(D21)에 없어 범위 밖이다. 모델 쪽은 §6.6 의 첫 알림이 이름·라이선스·출처를 보이고, 모델 폴더에 사본을 둔다.
 
-1. MIT 전문과 저작권 고지: `onnxruntime-node`(npm 패키지에 LICENSE 가 없으므로 저장소 LICENSE 를 복사), 그리고 U4 에 따라 `onnxruntime-web`·`@huggingface/jinja`.
+1. MIT 전문과 저작권 고지: `onnxruntime-node`(npm 패키지에 LICENSE 가 없으므로 저장소 LICENSE 를 복사).
 2. `onnxruntime` 저장소의 `ThirdPartyNotices.txt` 전문(npm 패키지에 없다).
-3. Apache-2.0 전문: `@huggingface/tokenizers`, U4 에 따라 `@huggingface/transformers`·`sharp`. NOTICE 파일은 transformers.js 에 없다(보고서 확인).
-4. U4-(c) 면 LGPL-3.0 전문과 libvips 고지, 그리고 LGPL 이 요구하는 교체 가능성·소스 제공 조건 이행(방법은 U4 결정 뒤 따로 검토).
+3. Apache-2.0 전문: `@huggingface/tokenizers`(패키지에 NOTICE 파일이 있는지는 설치 때 확인).
+4. LGPL 구성요소는 없다(D19 로 transformers.js·sharp 를 뺐다). 설치 후 `npm ls --all` 결과에 `sharp`·`@img/*` 가 없는지를 S12 에서 확인한다.
 5. 모델: 모델 라이선스 사본, 모델 카드의 저작권자, 원본 URL, 고정 리비전. HF 모델 저장소에는 LICENSE 파일이 없는 경우가 많아 앱이 사본을 넣어야 한다. §6.6 의 `<modelsDir>/…/LICENSE`·`NOTICE.md` 가 이것이다.
-6. HF 약관: 앱이 최종 사용자를 대신해 내려받을 때 사용자에게 HF 약관이 어떻게 적용되는지는 약관에 명시가 없다(**미확인**, 보고서 §5). 다운로드 출처를 사용자에게 알리는 방법은 U6 에서 정한다.
+6. HF 약관: 앱이 최종 사용자를 대신해 내려받을 때 사용자에게 HF 약관이 어떻게 적용되는지는 약관에 명시가 없다(**미확인**, 보고서 §5). 다운로드 출처는 §6.6 의 첫 알림이 알린다(D21).
 
 ## 11. 기존 구현에서의 전환
 
@@ -851,10 +999,10 @@ await opened.embedder.close();
 
 ### 11.2 영향 범위 [사실: 파일 존재 확인 / 제안: 수정 내용]
 
-- 테스트: `packages/harness/src/wiki/page.test.ts`·`store.test.ts` 재작성, `guard.test.ts` 에 `archive`·`reflected`·그룹 경로 추가, `packages/harness/src/cli-wiki.test.ts` 재작성, `cli-help.test.ts` 명령 목록, `src/main/pi/launch.test.ts` 환경변수, `src/main/preset.test.ts` 지시문 문구, `src/main/harness/create-commands.test.ts` 작성자 등록 대상·`group-created` 사건, `src/main/projects/group-edit.test.ts` `group-deleted` 사건.
+- 테스트: `packages/harness/src/wiki/page.test.ts`·`store.test.ts` 재작성, `guard.test.ts` 에 `archive`·`reflected`·그룹 경로 추가, `packages/harness/src/cli-wiki.test.ts` 재작성, `cli-help.test.ts` 명령 목록, `src/main/pi/launch.test.ts` 환경변수, `src/main/preset.test.ts` 지시문 문구, `src/main/harness/create-commands.test.ts` 작성자 등록 대상·`group-created` 사건, `src/main/projects/group-edit.test.ts` `group-deleted` 사건. 병합 흐름(§4.5)으로 `src/main/state/store.test.ts`(merger 슬롯), `src/main/state/groups.test.ts`(`mergeTarget`, merger 역할), `src/main/harness/create-commands.test.ts`(Merge 프리셋 검사, 병합자 제한, `reflect`·`remove-group`), `src/main/projects/group-delete-preview.test.ts`(`unreflectedWiki`), `src/main/projects/wire.test.ts`(프로젝트 전용 지식 관리자), 새 `src/main/projects/knowledge.test.ts`.
 - 시나리오: `scripts/scenario-wiki.mjs`(`npm run scenario:wiki`)를 새 흐름으로 다시 작성한다.
-- e2e: 지식 관리자 역할과 모델 슬롯을 유지하므로 `e2e/role-models.spec.ts` 는 영향이 없을 것으로 본다(실행해서 확인). U2·U3·U6 결과에 따라 봇 명령·삭제 대화상자·다운로드 표시 e2e 가 추가될 수 있다.
-- 문서: [[10-architecture/llm-wiki]] superseded, [[30-specs/SPEC-llm-wiki]] 재작성, [[20-decisions/ADR-0016-llm-wiki]] 를 새 ADR 로 대체, [[30-specs/SPEC-bots]]·[[30-specs/SPEC-hub-orchestration]] 의 병합·지식 관리자 문구, 용어집(Root Wiki, Group Wiki, 반영, 메인 브랜치, kind).
+- e2e: 병합자 모델 슬롯이 늘어 `e2e/role-models.spec.ts` 의 슬롯 목록 기대값이 바뀐다. 삭제 확인의 미반영 경고와 모델 다운로드 배너는 목업 확정 뒤 e2e 를 더한다.
+- 문서: [[10-architecture/llm-wiki]] superseded, [[30-specs/SPEC-llm-wiki]] 재작성, [[20-decisions/ADR-0016-llm-wiki]] 를 새 ADR 로 대체, [[30-specs/SPEC-bots]] §6·결정 6(봇 병합 규칙 → Merge 프리셋, §4.5.6), [[30-specs/SPEC-hub-orchestration]] 의 병합·지식 관리자 문구와 Merge 허브 단계, 용어집(Root Wiki, Group Wiki, 반영, 메인 브랜치, kind, Merge 프리셋, 병합자, 프로젝트 전용 지식 관리자).
 
 ### 11.3 v1 데이터 처리 [결정 + 제안]
 
@@ -876,20 +1024,22 @@ await opened.embedder.close();
 | stale 탐지 | 임시 git 저장소에서 메인 브랜치 파일 수정·되돌림·삭제·이동, 본 체크아웃 브랜치 변경, detached HEAD, Group 브랜치 삭제 | 기대 판정 표와 정확히 일치 |
 | 쓰기 충돌 | 두 프로세스가 같은 `--base-revision` 으로 동시에 쓰기, Group `work` 쓰기와 Root 쓰기 동시 | 정확히 1건 성공·1건 `conflict`, 교착 없음, 손상 없음 |
 | 품질 체계 효과 | 같은 시나리오를 약한 모델·강한 모델로 실행해 페이지마다 lint W 위반 수, 체크리스트 10항목 충족률(사람 표본 점검), 쓰기 E 거절 횟수 비교 | 약한 모델의 W 위반 수가 강한 모델의 1.5배 이하(제안 값) |
-| 반영 흐름 | 그룹 생성 → Group 쓰기 → 병합 → lint KR → 반영 → `reflected` → 그룹 삭제 | `STATUS.md` 상태 전이가 §2.5 표와 일치, Root 페이지 앵커가 모두 메인 브랜치 |
+| 병합·반영 흐름 | 그룹 생성 → Group 쓰기 → Merge 그룹 생성 → 병합자 병합·검증 → `--ff-only` → lint KR → `reflect` → 반영 → `reflected` → 삭제 질문 → 두 그룹 삭제 | `STATUS.md` 상태 전이가 §2.5 표와 일치, Root 페이지 앵커가 모두 메인 브랜치, Merge 그룹은 `STATUS.md` 에 없음 |
+| 반영 순서 | Merge 그룹 둘이 연달아 `reflect`(프로젝트 전용 지식 관리자 하나) | 두 그룹이 `merged` 시각 순으로 한 번씩 `reflected`, 같은 그룹 이중 반영 없음 |
+| 병합 실패 | 충돌을 풀 수 없는 대상, 검증 실패 대상 | 메인 브랜치 변화 없음, `merged` 사건 없음, 대상 그룹 "진행 중" 유지 |
 | 대체 동작 | 모델 폴더 없음, `ready.json` 없음, 모델 파일 손상 | 모두 `mode=keyword`, exit 0 |
-| 실제 모델 시나리오 | `scenario-wiki` 재작성(§13 S14) | 전 단계 통과 |
+| 실제 모델 시나리오 | `scenario-wiki` 재작성(§13 S15) | 전 단계 통과 |
 
 - Ragas Faithfulness(Apache-2.0, Python, LLM 판정, [docs](https://docs.ragas.io/en/latest/concepts/metrics/available_metrics/faithfulness/))는 채택하지 않는다. 런타임이 다르고 판정 비용이 든다.
 - stale 비율은 표준 지표가 없어(조사 보고서 §3) "verified 중 stale 페이지 비율" 로 정의하고 lint 출력에서 센다.
 
 ## 13. 단계별 구현 계획 [제안]
 
-"통과" 는 실패 0 을 뜻한다. 각 단계는 커밋 1개다. S10 은 S11 의 전제 조건이고, S10 이 실패하면 §6.3 을 다시 설계하고 사용자에게 알린다.
+"통과" 는 실패 0 을 뜻한다. 각 단계는 커밋 1개다. S10 은 S11 의 전제 조건이다. S10 이 실패하면 S11 을 멈추고 사용자에게 실패 항목과 함께 N1 을 묻는다. 나머지 단계(키워드 검색, 병합 흐름)는 S10 결과와 상관없이 진행할 수 있다.
 
 | # | 내용 | 검증 명령 | 기대 결과 |
 | --- | --- | --- | --- |
-| S0 | 새 ADR(ADR-0016 대체), SPEC 재작성, 목업(`mock/`: CLI 출력·`STATUS.md`·봇 `reflect` 대화·삭제 경고·다운로드 표시), 이 문서 active 전환 | 문서 검토, 사용자 승인 | 승인 기록 |
+| S0 | 새 ADR(ADR-0016 대체, Merge 프리셋·병합자 포함), SPEC 재작성(SPEC-llm-wiki, SPEC-bots §6, SPEC-hub-orchestration), 목업(`mock/`: CLI 출력·`STATUS.md`, 봇에게 병합을 요청하고 Merge 그룹이 생기는 화면, 반영 완료 뒤 삭제 질문, 미반영 삭제 경고, 모델 다운로드 첫 알림·진행 배너, 설정의 `병합자` 모델 줄), 이 문서 active 전환 | 문서 검토, 사용자 승인 | 승인 기록 |
 | S1 | `paths.ts`(`groupWikiDir`·`modelsDir`)·`kinds.ts`·`page.ts` + 테스트 | `node --test packages/harness/src/wiki/kinds.test.ts packages/harness/src/wiki/page.test.ts` | 통과 |
 | S2 | `events.ts`·`lock.ts` + 테스트(fold, 그룹 현황 fold, 동시 잠금, 만료 잠금) | `node --test packages/harness/src/wiki/events.test.ts packages/harness/src/wiki/lock.test.ts` | 통과 |
 | S3 | `anchors.ts` + 임시 git 저장소 테스트(메인 브랜치 감지, Group 브랜치, 수정·되돌림·삭제) | `node --test packages/harness/src/wiki/anchors.test.ts` | 판정 표 일치 |
@@ -899,13 +1049,14 @@ await opened.embedder.close();
 | S7 | `store.ts`(Root·Group, 작성자, 충돌, 스냅숏, 잠금 순서, `ensureV2`, `appendGroupEvent`, 가짜 `Embedder`) + 테스트 | `node --test packages/harness/src/wiki/store.test.ts` | 통과 |
 | S8 | CLI·도움말 12개 명령 + 테스트 | `node --test packages/harness/src/cli-wiki.test.ts packages/harness/src/cli-help.test.ts` | 통과, 종료 코드 표 일치 |
 | S9 | 가드, `launch.ts` 환경변수, `preset.ts` 지시문, `create-commands.ts`·`group-edit.ts` 사건·작성자 + 테스트 | `npm test` | typecheck 0, 전체 통과 |
-| S10 | 임베딩 사전 검증(U4·U5 결정 반영): 고른 런타임을 설치하고 호스트 Node·패키징된 앱 경로에서 모델 로드·임베딩 1회, sharp 제외 여부, 고정 리비전 sha256 기록. 결과를 `docs/90-reference` 에 기록 | `node scripts/spike-embed.mjs` (일회용) | 벡터 차원·정규화 확인, 로드 시간 기록 |
+| S10 | 임베딩 사전 검증(D19·D20): `onnxruntime-node`·`@huggingface/tokenizers` 를 설치하고 §6.3 검증 1~6 을 호스트 Node·패키징된 앱 경로에서 실행. 고정 리비전·파일 sha256·크기, 접두어·풀링, 로드 시간, `@huggingface/tokenizers` 의 네이티브 여부와 라이선스를 `docs/90-reference` 에 기록 | `node scripts/spike-embed.mjs` (일회용) | 검증 1~6 모두 통과. 하나라도 실패하면 실패로 기록하고 N1 을 묻는다 |
 | S11 | `embed.ts`·`onnx-embedder.ts`·`model-spec.ts`·`model-download.ts` + 하이브리드 검색 연결 + 테스트(가짜 fetch·sha 불일치·429 재시도, 모델 없음 대체) | `node --test packages/harness/src/wiki/embed.test.ts packages/harness/src/wiki/model-download.test.ts packages/harness/src/wiki/search.test.ts` | 통과 |
-| S12 | 앱 다운로드 연결(`model-wire.ts`), 고지 파일 포함(§10.1), U6 UI | `npm test`, `npm run build` | 통과, 빌드 산출물에 고지 파일 존재 |
-| S13 | 반영 흐름(U2·U3 결정 반영): 프로젝트 전용 지식 관리자 세션, `reflect` 또는 고른 시작 경로, 삭제 경고 | `npm test`, 해당 e2e | 통과 |
-| S14 | `scenario-wiki.mjs` 재작성: ① 구현자 Group request → ② 그룹 지식 관리자 Group 쓰기(`work` 포함) → ③ 병합 → `lint --file-requests` KR → ④ 반영·`reflected` → ⑤ 리뷰어가 Group→Root search 로 답 → ⑥ 비지식 역할 쓰기 차단 → ⑦ 그룹 삭제 후 `STATUS.md` | `npm run scenario:wiki -- --model <id>` | 전 단계 통과 |
-| S15 | 평가 픽스처(§12 검색·지연·품질) | `node --test packages/harness/src/wiki/eval.test.ts` | 수치 기록 |
-| S16 | 문서: architecture 갱신, 옛 문서 superseded, 용어집, worklog | `npm run build`, `npm run e2e` | build 0, e2e 기존 결과 유지 |
+| S12 | 앱 다운로드 연결(`model-wire.ts`), `BannerKind` `'model-download'` 첫 알림·진행 표시(§6.6, 목업 기준), 고지 파일 포함(§10.1) | `npm test`, `npm run build`, `npm ls --all` | 통과, 빌드 산출물에 고지 파일 존재, 의존성에 `sharp`·`@img/*` 없음 |
+| S13 | Merge 프리셋과 병합자(§4.5.1·4.5.2): 계약(`PresetKind`·`SessionRole`·`RoleSlot`·`AgentCommandAction`), `mergeTarget`, `ROLE_ARGS.merger`, 설정 라벨, `create-group --preset merge` 검사, 병합자 제한, 지시문(`PRESET_STEPS.merge`, `mergerWikiLines`, 봇·허브 병합 규칙) + 테스트 | `npm test`, `npm run e2e -- e2e/role-models.spec.ts` | typecheck 0, 통과 |
+| S14 | Root 반영·삭제(§4.5.3~4.5.5): `knowledge.ts`(프로젝트 전용 지식 관리자, `reflect`), `wiki status --pending`·`reflected` 규칙, `rootKnowledgeLines`, `remove-group`, 미반영 삭제 경고 + 테스트 | `npm test`, 해당 e2e | 통과 |
+| S15 | `scenario-wiki.mjs` 재작성: ① 구현자 Group request → ② 그룹 지식 관리자 Group 쓰기(`work` 포함) → ③ 봇이 Merge 그룹 생성 → ④ 병합자 병합·검증, Merge 허브 `--ff-only`·`lint --file-requests` KR → ⑤ `reflect` → 프로젝트 전용 지식 관리자 반영·`reflected` → ⑥ 리뷰어가 Group→Root search 로 답 → ⑦ 비지식 역할 쓰기 차단 → ⑧ 삭제 질문 승인 후 두 그룹 삭제, `STATUS.md` | `npm run scenario:wiki -- --model <id>` | 전 단계 통과 |
+| S16 | 평가 픽스처(§12 검색·지연·품질) | `node --test packages/harness/src/wiki/eval.test.ts` | 수치 기록 |
+| S17 | 문서: architecture 갱신, 옛 문서 superseded, 용어집, worklog | `npm run build`, `npm run e2e` | build 0, e2e 기존 결과 유지 |
 
 ## 14. 결정 사항과 미정 사항
 
@@ -915,7 +1066,7 @@ await opened.embedder.close();
 | --- | --- | --- | --- |
 | D1 | 위키 위치(초안 Q1) | Root Wiki `<프로젝트 작업 폴더>/root/wiki`, Group Wiki `<그룹 폴더>/wiki` | §2.2, §3 |
 | D2 | 두 위키의 내용 | Root: 메인 브랜치 기준 구조·기능·기획·용어 등 대부분 + 진행 중·완료 작업 현황. Group: 그룹에서 한 작업과 그로 바뀐 구조·기획·용어, 결정 | §2.2, §2.5 |
-| D3 | 작성자 | Group Wiki 는 그 그룹의 지식 관리자만, Root 는 프로젝트 전용 지식 관리자만. 나머지는 KR | §4.1, §4.2 |
+| D3 | 작성자 | Group Wiki 는 그 그룹의 지식 관리자만, Root 는 프로젝트 전용 지식 관리자(프로젝트마다 세션 하나, D17)만. 나머지는 KR | §4.1, §4.2 |
 | D4 | 지식 관리자 동시 실행(초안 Q6) | 여러 세션 허용, `--base-revision` 으로 충돌 방지 | §4.3 |
 | D5 | 병합 반영 | 메인 브랜치 병합 시 프로젝트 전용 지식 관리자가 Group Wiki 로 Root Wiki 를 고침. 반영된 Group Wiki 는 그룹 삭제 때 삭제 | §4.5 |
 | D6 | 사람 승인(초안 Q4) | 없음. 변경은 기록되고 되돌릴 수 있음 | §4.4 |
@@ -928,30 +1079,32 @@ await opened.embedder.close();
 | D13 | 스냅숏 보관(초안 Q8) | 전부 보관 | §4.4 |
 | D14 | 앱 내 위키 뷰어(초안 Q10) | 이번 범위 밖, 다음 기능. 비목표에 둠 | §1.3 |
 | D15 | 코드 변경 | 이번 작업은 설계만, 코드 변경 없음 | — |
+| D16 | kind 목록(2차 U1) | 8종 + `howto`(절차) = 9종, howto 템플릿 추가 | §2.4, §4.8, 부록 A.9 |
+| D17 | 병합·반영 흐름(2차 U2) | 봇이 새 프리셋 Merge 로 병합 전용 그룹을 만든다. Merge 허브가 git merge·충돌 해결·검증·Root 반영 요청을 맡고 봇은 호출만 한다(SPEC-bots §6 변경). 병합·충돌 해결은 새 고정 역할 병합자(전용 지시문·모델 슬롯). Root 반영은 앱이 만들고 프로젝트가 끝날 때까지 재사용하는 프로젝트 전용 지식 관리자 세션 하나가 요청 순서대로 처리. 끝나면 대상 그룹과 Merge 그룹 삭제를 사용자에게 묻는다 | §4.5, §7 |
+| D18 | 미반영 그룹 삭제(2차 U3) | 삭제 미리보기에 경고만 보인다 | §4.5.5 |
+| D19 | 임베딩 런타임(2차 U4) | `onnxruntime-node` + `@huggingface/tokenizers` 직접. transformers.js·sharp 미사용 | §6.3, §9.3, §10 |
+| D20 | 임베딩 모델(2차 U5) | `snowflake-arctic-embed-m-v2.0`. 공식 ONNX·런타임 지원은 미확인이라 S10 검증, 실패 대응은 미정(N1) | §6.3, §13 |
+| D21 | 모델 다운로드 표시(2차 U6) | 처음 받을 때 한 번 알림(이름·크기·라이선스·출처) 후 진행 표시. 구현 전 목업 필요 | §6.6 |
 
 ### 14.2 남은 미정 사항
 
+2차 결정(U1~U6)은 모두 §14.1 의 D16~D21 로 옮겼다. 아래는 그 결정을 설계로 옮기며 새로 생긴 질문이다. 사용자 노출 동작(문구·배너 모양·Merge 를 화면에서 고를 수 있는지)은 목업 검토 때 따로 묻는다.
+
 | # | 질문 | 선택지 | 장점 | 단점 |
 | --- | --- | --- | --- | --- |
-| U1 | kind 목록을 §2.4 의 8종으로 확정할까? | A. 8종(structure·feature·plan·term·work·decision·issue·attempt) [제안] | 사용자 분류와 기존 분류를 그대로 덮음 | 반복 절차를 담을 곳이 없음 |
-|  |  | B. 8종 + `howto`(절차) | 셋업·명령 절차를 분리 | kind 가 늘어 분류 판단이 어려워짐 |
-|  |  | C. 직접 지정 | 맞춤 | 결정 필요 |
-| U2 | Root 반영을 누가 시작하고 프로젝트 전용 지식 관리자 세션을 누가 만들까? (§4.5 표) | A. 봇이 병합 뒤 새 action `reflect`, 앱이 세션을 만들고 재사용 [추천] | 병합을 한 주체가 바로 시작해 누락이 적음. 앱이 세션을 만들어 기록·정리 경로가 기존 질의자와 같음 | 봇 명령·프로젝트 기록 필드(`knowledgeSessions`)가 늘어남. 사용자가 앱 밖에서 병합하면 시작되지 않음 |
-|  |  | B. 앱이 그룹 브랜치의 병합 여부를 주기적으로 검사 | 앱 밖 병합도 잡음. 봇 지시문 의존이 없음 | 검사 주기·비용, 브랜치가 지워진 경우 판정 불가, 앱이 git 을 폴링 |
-|  |  | C. 허브가 봇에게 알리고 봇이 A 의 action 실행 | 그룹 사정을 아는 허브가 판단 | 단계가 하나 더 늘고, 병합은 봇이 하므로 허브가 시점을 모를 수 있음 |
-|  |  | (세션 수명) A-1. 프로젝트 수명 동안 재사용 [추천] / A-2. 반영마다 만들고 끝나면 닫음 | A-1: 문맥 유지, 생성 비용 1회 / A-2: 오래된 문맥이 쌓이지 않음 | A-1: 문맥이 길어짐 / A-2: 매번 생성 대기 |
-| U3 | 반영되지 않은 그룹을 지울 때 Group Wiki 를 어떻게 할까? | A. 삭제 미리보기에 "반영 안 된 그룹 위키가 함께 지워집니다" 경고만 [추천] | 기존 삭제 흐름 유지, 사용자가 알고 지움 | 경고를 넘기면 지식이 사라짐 |
-|  |  | B. 그룹 위키 폴더를 `root/wiki-archive/<그룹 키>-<날짜>` 로 옮긴 뒤 삭제 | 지식 보존 | 보관 폴더가 쌓이고 정리 정책이 또 필요 |
-|  |  | C. 반영 전에는 삭제를 막음 | 손실 없음 | 병합하지 않고 버리는 그룹을 지울 수 없음 |
-| U4 | 임베딩 런타임: transformers.js 가 끌고 오는 `sharp`(Windows libvips LGPL-3.0-or-later)를 어떻게 할까? | (a) transformers.js 를 쓰고 sharp 를 설치·패키징에서 뺌 | 풀링·정규화·토크나이저를 라이브러리가 맞춰 줌. 코드가 가장 적음 | sharp 를 뺄 수 있는지(npm `overrides`, 설치 옵션, 패키징 제외)와 뺐을 때 텍스트 파이프라인이 도는지 **미확인**. 라이브러리 갱신마다 다시 확인 |
-|  |  | (b) `onnxruntime-node` + `@huggingface/tokenizers` 직접 [추천] | sharp·jinja·onnxruntime-web 이 아예 없음. 의존성·고지 목록이 가장 짧음 | 토크나이즈·풀링·정규화·접두어를 직접 구현하고 모델 카드와 같게 테스트해야 함. `@huggingface/tokenizers` 의 Node 사용법 **미확인** |
-|  |  | (c) transformers.js 와 sharp 를 함께 배포하고 LGPL 의무 이행 | 설치 그대로 씀, 구현 가장 쉬움 | LGPL 전문·libvips 소스 제공·교체 가능성 등 의무 이행 비용과 법적 검토 필요. 쓰지 않는 이미지 라이브러리를 배포 |
-| U5 | 임베딩 모델 | A. `snowflake-arctic-embed-m-v2.0` [제안] | 보고서 1순위, Apache-2.0 + 상용 무료 명시, 비임베딩 113M 으로 가벼움, 한국어 지원 | 공식 ONNX 파일 존재 **미확인**(커뮤니티 변환본은 비공식). 런타임이 모델 구조를 지원하는지 **미확인** |
-|  |  | B. `bge-m3` + `Xenova/bge-m3` | ONNX 저장소까지 MIT 명시(유일), 생태계 넓음 | 568M 로 2배 가까이 무겁고 다운로드가 큼. 보고서 순위 6위 |
-|  |  | C. `Qwen3-Embedding-0.6B` + `onnx-community/…-ONNX` | 인용 수치 최고, Apache-2.0 | 596M, 변환 저장소 라이선스 표기 없음(조건부) |
-| U6 | 모델 다운로드를 사용자에게 어떻게 보일까? (사용자 노출 → 목업 필요) | A. 알림 없이 백그라운드로 받고 고지는 앱 "라이선스" 정보에만 | UI 변경 최소 | 수백 MB 네트워크 사용을 사용자가 모름. HF 출처 고지가 약함 |
-|  |  | B. 처음 받을 때 한 번 알림(모델 이름·크기·라이선스·출처) 후 진행 표시 | 투명함, 고지 의무에 유리 | 목업·UI 구현 필요 |
-|  |  | C. 사용자가 설정에서 켜야 받음 | 사용자 통제 | [결정] "처음 사용할 때 한 번 내려받음" 과 어긋날 수 있어 확인 필요 |
+| N1 | S10 검증(§6.3)이 실패하면 무엇으로 바꿀까? | A. `BAAI/bge-m3` + `Xenova/bge-m3` | ONNX 저장소까지 MIT 명시(후보 중 유일), transformers.js 계열 변환본이라 ONNX 구조가 알려져 있음 | 568M 로 snowflake 의 약 2배, 다운로드·CPU 부담이 큼. 보고서 순위 6위. 이 모델도 같은 S10 검증이 필요 |
+|  |  | B. `Qwen3-Embedding-0.6B` + `onnx-community/…-ONNX` | 인용 성능 수치가 후보 중 가장 높음, Apache-2.0 | 596M. 변환 저장소에 라이선스 표기가 없어 조건부(보고서). 디코더 기반이라 풀링 방식이 다를 수 있음(**미확인**) |
+|  |  | C. snowflake 를 직접 ONNX 로 바꿔 우리가 고정 위치에 올림 | 결정한 모델을 그대로 씀, 변환 출처를 우리가 통제 | 변환 도구·검증·호스팅을 우리가 맡음. 호스팅 위치와 재배포 고지 의무가 새로 생김 |
+|  |  | D. 의미 검색을 미루고 키워드 검색만 출시 | 일정·의존성 위험 없음 | [결정] D10(하이브리드 검색)을 당장 지키지 못함 |
+| N2 | 병합자는 어디서 병합할까? | A. 메인 브랜치에서 새 병합 워크트리를 만들어 거기서 병합·검증하고, Merge 허브가 본 체크아웃을 `--ff-only` 로 올림 [추천] | 검증 전에는 메인 브랜치가 바뀌지 않음. 실패하면 워크트리만 버리면 됨. 기존 그룹 워크트리 생성 경로를 그대로 씀 | 워크트리 하나 더 생김. 그 사이 메인 브랜치가 움직이면 `--ff-only` 가 실패해 다시 병합해야 함 |
+|  |  | B. 본 체크아웃(메인 브랜치)에서 바로 병합 | 단계가 적음 | 검증 실패·충돌 중간 상태가 메인 브랜치 작업 폴더에 남음. 사용자가 그 폴더를 쓰고 있으면 섞임 |
+| N3 | 사용자가 삭제를 승인하면 누가 지울까? | A. Merge 허브가 봇에게 알리고 봇이 새 action `remove-group` 으로 지움 [추천] | 사용자가 봇 대화 안에서 끝냄. Merge 그룹을 지우면 허브도 닫히므로 프로젝트 범위의 봇이 지우는 것이 자연스러움 | 봇에게 그룹 삭제 권한(새 action)이 생김. 대상 제한 검사가 필요(§4.5.5) |
+|  |  | B. 앱 UI 의 기존 그룹 삭제를 사용자가 직접 누르도록 안내만 | 새 명령 없음, 기존 삭제 확인을 그대로 거침 | 사용자가 두 번 지워야 함. 대화에서 "예" 라고 답해도 실제로는 지워지지 않아 헷갈릴 수 있음 |
+| N4 | 프로젝트 전용 지식 관리자 세션은 언제 만들까? | A. 첫 `reflect` 때 [추천] | 병합을 안 하는 프로젝트에는 세션이 생기지 않음 | 첫 반영이 세션 시작 시간만큼 늦음. 병합 전에 쌓인 Root KR 은 처리되지 않음 |
+|  |  | B. 프로젝트를 만들 때 | 항상 준비돼 Root KR 도 바로 처리 | 쓰지 않는 세션이 프로젝트마다 하나씩 뜸 |
+|  |  | C. 첫 Root KR 또는 첫 `reflect` 중 먼저 오는 때 | Root KR 도 처리하고 불필요한 세션은 줄임 | KR 생성 경로(하네스 CLI)가 앱에 알리는 연결이 새로 필요 |
+| N5 | Merge 그룹에서 허브가 만들 수 있는 역할은? | A. 병합자와 질의자만 [추천] | 병합 그룹이 기능 작업으로 번지지 않음. Group Wiki 가 없는 그룹에 지식 관리자가 생기지 않음 | 병합 중 큰 수정이 필요하면 원래 그룹으로 돌아가야 함 |
+|  |  | B. 제한 없음 | 병합 중 수정·리뷰를 같은 그룹에서 처리 | Merge 그룹이 사실상 Feature 그룹이 되고 그 작업 기록을 남길 위키가 없음 |
 
 ## 15. 위험과 한계
 
@@ -961,8 +1114,10 @@ await opened.embedder.close();
 - **첫 다운로드 실패·지연.** 네트워크·HF 한도·디스크 부족으로 늦거나 실패할 수 있다. 그동안 검색은 키워드뿐이다. 이어받기 동작은 미확인이다.
 - **메인 브랜치 감지 규칙의 한계.** 사용자가 본 체크아웃에서 다른 브랜치로 바꾸면 stale 기준도 바뀐다(앱의 워크트리 기준 브랜치와 같은 동작). detached HEAD 면 그 저장소는 판정하지 않는다.
 - **파일 단위 앵커의 오탐·미탐.** 포맷만 바꿔도 stale(오탐), 앵커 없는 파일의 동작 변화는 놓침(미탐).
-- **반영 누락.** U2 결정에 따라 앱 밖에서 한 병합은 반영이 시작되지 않을 수 있다. `STATUS.md` 에 그룹이 "진행 중" 으로 남는 것으로 드러난다.
-- **반영 전 그룹 삭제의 지식 손실.** U3 결정 전까지 그룹 삭제는 Group Wiki 를 함께 지운다.
+- **반영 누락.** Merge 프리셋을 거치지 않고 앱 밖에서 한 병합은 반영이 시작되지 않는다(비목표). `STATUS.md` 에 그룹이 "진행 중" 으로 남는 것으로 드러난다.
+- **반영 전 그룹 삭제의 지식 손실.** 경고를 넘기고 지우면 Group Wiki 가 사라진다(D18).
+- **프로젝트 전용 지식 관리자의 문맥 길이.** 프로젝트가 끝날 때까지 같은 세션을 쓰므로 문맥이 길어진다. pi 의 문맥 압축에 맡기고, 반영 순서는 매번 `wiki status --pending`·`wiki read` 로 다시 읽게 해 예전 문맥에 기대지 않게 한다.
+- **병합자의 충돌 해결 품질.** 충돌을 잘못 풀면 메인 브랜치에 들어간다. 검증 명령 통과를 메인 갱신의 조건으로 두고, 의도가 갈리는 충돌은 사용자에게 묻게 한다(§4.5.2). 검증 명령이 없는 저장소는 이 안전장치가 약하다.
 - **Obsidian 위키 사이 링크.** `[[root/wiki/pages/<slug>|…]]` 가 Obsidian 에서 풀리는지 미확인이다. 안 풀려도 CLI·lint 는 동작한다.
 - **품질 체계의 한계.** 템플릿과 lint 는 형식·근거 유무·추측어를 잡을 뿐 내용의 정확성은 보증하지 않는다. 약한 모델 효과는 근거가 없어 측정해야 한다(§12). 추측어 목록 같은 정규식 규칙은 오탐이 있을 수 있다.
 - **trigram 인덱스 크기와 짧은 질의.** 인덱스가 본문보다 커질 수 있고(배수 미확인), 3글자 미만 질의는 `LIKE` 대체라 순위 품질이 낮다(의미 검색이 일부 보완).
@@ -1092,5 +1247,21 @@ await opened.embedder.close();
 ## 교훈 (필수)
 - 하지 말 것: <…>
 - 대신 할 것: <…>
+## 근거 (필수)
+```
+
+### A.9 `howto` 절차
+
+```markdown
+## 목적 (필수)
+<이 절차로 무엇을 얻는지 한 문장>
+## 전제 (필수)
+- <필요한 도구·버전·환경변수·먼저 할 일>
+## 절차 (필수)
+1. <명령은 백틱으로, 실행 위치(폴더)도 적는다>
+## 성공 판정 (필수)
+<명령 출력·종료 코드·생기는 파일처럼 확인할 수 있는 결과>
+## 실패할 때
+- <정확한 오류 문구> → <대응, 관련 issue·attempt 링크>
 ## 근거 (필수)
 ```
