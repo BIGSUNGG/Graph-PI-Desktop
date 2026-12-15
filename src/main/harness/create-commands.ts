@@ -468,6 +468,8 @@ export type CreateExecDeps = {
   isOpen(projectId: string, groupId: string | null): boolean;
   cliPath(): string;
   newSessionId(): string;
+  /** 지식 관리자 세션을 처음 띄울 때 임베딩 모델 다운로드를 시작한다(준비돼 있으면 아무 일도 하지 않는다). */
+  ensureModel?(): void;
   /** 지식 관리자 세션을 띄우기 전에 그 세션 id 를 대상 위키 작성자 목록에 넣는다(영구 결제: 위키는 작성자만 쓴다). */
   addWikiWriter(wikiDirPath: string, sessionId: string): Promise<void>;
   /** Root 위키에 그룹 사건(created·deleted)을 남긴다. 실패는 실행을 막지 않는다. */
@@ -625,7 +627,10 @@ export async function executeCreateSession(
     }
     sessionId = deps.newSessionId();
     // 띄운 뒤가 아니라 띄우기 전에 등록한다 — 첫 쓰기가 등록과 경합하지 않는다.
-    if (plan.role === 'knowledge') await deps.addWikiWriter(groupWikiDir(group.hubCwd), sessionId);
+    if (plan.role === 'knowledge') {
+      deps.ensureModel?.();
+      await deps.addWikiWriter(groupWikiDir(group.hubCwd), sessionId);
+    }
     const launched = await deps.launch({
       role: plan.role,
       cwd,

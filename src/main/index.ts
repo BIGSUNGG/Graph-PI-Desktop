@@ -20,7 +20,8 @@ import { createSettingsStore } from './state/store.ts';
 import { appendGroupRecord, appendProjectRecord, readGroupSnapshot, readProjectSnapshot } from './harness/bridge.ts';
 import { createCommandDeps } from './harness/create-wire.ts';
 import { applyLayoutV2Once } from './layout-v2.ts';
-import { appSettingsFile, dataDir, wikiDir } from './paths.ts';
+import { appSettingsFile, dataDir, modelsDir, wikiDir } from './paths.ts';
+import { createModelWire } from './wiki/model-wire.ts';
 import { appendGroupEvent } from '../../packages/harness/src/wiki/store.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 import type { HarnessRecord } from '../shared/contract/harness.ts';
@@ -154,7 +155,9 @@ void app.whenReady().then(async () => {
     removeGroup: (groupId) => groupEditor.remove(groupId),
     log: (message) => console.warn(message),
   });
-  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath, readSnapshot: readGroupSnapshot, guardExtension: wikiGuardPath() });
+  let notifyModelStatus = (): void => {};
+  const modelWire = createModelWire({ modelsDir: modelsDir(), onChange: () => notifyModelStatus() });
+  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath, readSnapshot: readGroupSnapshot, guardExtension: wikiGuardPath(), ensureModel: () => modelWire.ensureModel() });
   // 창을 열고 펌프를 돌리기 전에 끝낸다. 실패는 앱 시작을 막지 않고 로그만 남긴다(남은 그룹은 숨고 다음 시작에 다시 시도한다).
   await looseCleanup.run({ orcaReady: false }).catch((error: unknown) => { console.error('[looseCleanup]', error); });
   const resumer = createRoleResumer({
@@ -164,7 +167,8 @@ void app.whenReady().then(async () => {
       launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
     sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
   });
-  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, harness });
+  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, harness, modelWire });
+  notifyModelStatus = () => { void ipc.pushStatus(); };
 
   orca.start();
   pi.start();

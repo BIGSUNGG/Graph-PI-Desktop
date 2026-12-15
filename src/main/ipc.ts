@@ -67,6 +67,7 @@ import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import { sessionTerminalOf, type GroupRecord, type GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
 import { createBannerTracker } from './state/banner.ts';
+import type { ModelWire } from './wiki/model-wire.ts';
 import { createHarnessWatch } from './state/harness-watch.ts';
 import { createQuestionCounts, visibleQuestions } from './state/question-counts.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
@@ -118,6 +119,8 @@ export type IpcDeps = {
   settings: SettingsStore;
   orca: OrcaService;
   pi: PiService;
+  /** 임베딩 모델 다운로드 배너·시작. */
+  modelWire: ModelWire;
   /** 프로젝트 범위 create-group·create-session 실행과 프로젝트 소속 검사(단위 15). */
   createCommands: CreateCommandDeps;
   harness: {
@@ -132,8 +135,8 @@ export type IpcDeps = {
 
 type SessionRef = { groupId: string; worktreeId: string | null };
 
-export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, harness } = deps;
+export function registerIpc(deps: IpcDeps): { dispose: () => void; pushStatus: () => Promise<void> } {
+  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, harness, modelWire } = deps;
   const sessions = new Map<string, SessionRef>();
   /** 앱이 띄운 사용자 세션 실행 중 아직 세션과 짝짓지 못한 것. 앱을 다시 켜면 비워진다. */
   let userLaunches: UserLaunch[] = [];
@@ -426,13 +429,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       harness: harnessState,
       pendingQuestions: questionCounts.snapshot(liveGroups(), projects.list()),
       orcaBin: orcaBin(),
-      banner: banners.pick({
-        orcaReachable: orcaStatus !== 'offline',
-        selectedGroupId,
-        groupIds: liveGroups().map((group) => group.id),
-        harness: harnessState,
-        looseRemoved: looseCleanup.summary(),
-      }),
+      banner:
+        banners.pick({
+          orcaReachable: orcaStatus !== 'offline',
+          selectedGroupId,
+          groupIds: liveGroups().map((group) => group.id),
+          harness: harnessState,
+          looseRemoved: looseCleanup.summary(),
+        }) ?? modelWire.banner(),
     };
   };
 
@@ -750,7 +754,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
   // 렌더러가 보낸 값은 믿지 않는다: 요청이 없거나 `kind` 가 닫을 수 없는 종류면 `dismiss` 가 아무것도 기억하지 않는다.
   handle('app:banner:dismiss', async (request?: { kind?: unknown }) => {
-    banners.dismiss(request?.kind, settings.get().lastGroupId);
+    if (request?.kind === 'model-download') modelWire.dismiss();
+    else banners.dismiss(request?.kind, settings.get().lastGroupId);
     return statusOf();
   });
 
@@ -1297,6 +1302,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       for (const off of unsubscribers) off();
       for (const channel of ipcChannels) ipcMain.removeHandler(channel);
     },
+    pushStatus,
   };
 }
 

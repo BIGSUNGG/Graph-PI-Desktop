@@ -45,12 +45,14 @@ export type InspectorTab = 'goal' | 'list' | 'loop' | 'audit';
 
 export type ListFilter = 'all' | 'queued' | 'active' | 'blocked' | 'done';
 
-export type BannerKind = 'orca-off' | 'loose-groups-removed' | 'harness-missing' | 'harness-version' | 'error';
+export type BannerKind = 'orca-off' | 'loose-groups-removed' | 'harness-missing' | 'harness-version' | 'model-download' | 'error';
 
 export type Banner = {
   kind: BannerKind;
   message: string;
   actionLabel: string | null;
+  /** false 면 화면에 닫기 버튼을 두지 않는다(모델 다운로드 진행 중). 없으면 닫을 수 있다. */
+  dismissible?: boolean;
 };
 
 export type HarnessAvailability = 'ok' | 'missing' | 'version-mismatch';

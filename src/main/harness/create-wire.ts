@@ -33,6 +33,8 @@ export type CreateWireInput = {
   readSnapshot(groupFolder: string | null, groupId: string): Promise<HarnessSnapshot>;
   /** 가드 확장 경로. 앱은 `wikiGuardPath()`, 앱 밖(시나리오)은 null 을 넘긴다(electron 없이 이 모듈을 불러오기 위해). */
   guardExtension?: string | null;
+  /** 지식 관리자 세션을 띄울 때 임베딩 모델 다운로드를 시작한다. */
+  ensureModel?: () => void;
 };
 
 /** Orca 에서 이 경로의 저장소 id 를 찾는다. 없으면 등록하고 다시 찾는다. */
@@ -71,6 +73,7 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     },
     cliPath: input.cliPath,
     newSessionId: () => randomUUID(),
+    ensureModel: () => { input.ensureModel?.(); },
     addWikiWriter: (wikiDirPath, sessionId) => addWikiWriter(wikiDirPath, sessionId),
     appendGroupEvent: async (projectId, event) => {
       const project = projects.get(projectId);
