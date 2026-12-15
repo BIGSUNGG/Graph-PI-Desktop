@@ -5,6 +5,7 @@ import { Board } from './Board';
 import { Chat } from './Chat';
 import { Orchestration, History } from './Views';
 import { Dialogs } from './Dialogs';
+import { WikiV2 } from './WikiV2';
 import { Btn } from './ui';
 import { M, ui, useStore, emit, orcaDown, setView, openDialog } from './store';
 import type { View } from './store';
@@ -14,6 +15,7 @@ const META: Record<View, [string, string]> = {
   chat: ['대화', '세션 메시지 열람과 프롬프트 전송'],
   orchestration: ['오케스트레이션', 'run · task · worker 조회 (읽기 전용)'],
   history: ['히스토리', '로컬 세션 본문 검색 · 인덱싱 진행'],
+  'wiki-v2': ['LLM 위키 v2', '모델 배너 · 삭제 경고 · Merge 흐름 · 역할별 모델 병합자'],
 };
 
 // 히스토리 검색창으로 포커스를 옮긴다. 화면이 그려진 뒤에 실행한다.
@@ -113,6 +115,9 @@ export function App() {
             )}
             {view === 'history' && (
               <section className="view" id="view-history"><History /></section>
+            )}
+            {view === 'wiki-v2' && (
+              <section className="view" id="view-wiki-v2"><WikiV2 /></section>
             )}
           </div>
         </main>

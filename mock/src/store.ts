@@ -6,7 +6,7 @@ import type { Data, Session, Group, Worktree, Project, Question } from './types'
 
 export const M: Data = initialData();
 
-export type View = 'board' | 'chat' | 'orchestration' | 'history';
+export type View = 'board' | 'chat' | 'orchestration' | 'history' | 'wiki-v2';
 export type InspTab = 'detail' | 'goal' | 'list' | 'loop' | 'audit';
 export type Sel = { kind: 'hub' | 'session' | 'wt'; id: string };
 export type ChatSel = { kind: 'room' | 'session'; id: string };
@@ -23,7 +23,7 @@ export type Dialog =
   | { kind: 'send-ended'; key: string }
   | { kind: 'hub-recreate' };
 
-const VIEWS: View[] = ['board', 'chat', 'orchestration', 'history'];
+const VIEWS: View[] = ['board', 'chat', 'orchestration', 'history', 'wiki-v2'];
 const savedView = localStorage.getItem('mock.view');
 
 export const ui = {

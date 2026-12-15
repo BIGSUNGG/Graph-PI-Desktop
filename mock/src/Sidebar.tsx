@@ -102,6 +102,7 @@ const NAV: { view: string; label: string; count: () => number }[] = [
   { view: 'chat', label: '대화', count: () => M.sessions.filter((s) => s.status === 'running').length },
   { view: 'orchestration', label: '오케스트레이션', count: () => M.runs.length },
   { view: 'history', label: '히스토리', count: () => M.history.length },
+  { view: 'wiki-v2', label: '위키 v2', count: () => 0 },
 ];
 
 export function Sidebar() {
