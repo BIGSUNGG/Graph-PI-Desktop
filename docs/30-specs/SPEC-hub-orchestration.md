@@ -7,7 +7,7 @@ tags: [hub, preset, harness, chat, goal, list, loop, audit]
 
 # SPEC-hub-orchestration
 
-한 줄 요약: 허브 세션이 그룹의 워크트리·세션을 자율 관리하고, Feature·Loop·Manual 프리셋과 Pi 하네스의 Goal·List·Loop·Audit·TODO·에이전트 대화·에이전트 질문, 채팅 @참조가 어떻게 동작하는지 확정한다.
+한 줄 요약: 허브 세션이 그룹의 워크트리·세션을 자율 관리하고, Feature·Loop·Manual·Merge 프리셋과 Pi 하네스의 Goal·List·Loop·Audit·TODO·에이전트 대화·에이전트 질문, 채팅 @참조가 어떻게 동작하는지 확정한다.
 
 관련 문서: [[30-specs/SPEC-graph-pi-ade]], [[30-specs/SPEC-bots]], [[orca-cli-and-pi-sessions]], [[00-meta/glossary]]
 
@@ -25,6 +25,7 @@ tags: [hub, preset, harness, chat, goal, list, loop, audit]
 
 - 허브 세션의 그룹 내 자율 관리 권한과 그 결과가 앱에 반영되는 방식.
 - Feature·Loop·Manual 프리셋의 생성 시점 동작, 첫 프롬프트 필수 여부, 프리셋별 플레이스홀더.
+- Merge 프리셋으로 병합 전용 그룹을 만들고 병합자·Root 반영·삭제 승인까지 진행하는 흐름과 Merge 그룹의 역할 제한.
 - Feature 프리셋의 명세 질문 → 워크트리·세션 생성 → 목업 선택 → API 중계 흐름.
 - Loop 프리셋의 레포지토리×검토 축 워크트리 생성 → 역할별 loop → 종료 시 허브 통합 → 재시작 흐름.
 - Manual 프리셋의 허브 자율 구조 결정.
@@ -54,7 +55,7 @@ tags: [hub, preset, harness, chat, goal, list, loop, audit]
 ### 1. 그룹 생성과 프리셋
 
 1. 그룹은 프로젝트의 봇이 `create-group` 명령으로 만든다. 사용자가 그룹을 직접 만드는 화면·경로는 없다. 입력·폴더·오류는 [[30-specs/SPEC-bots]]가 정한다.
-2. 봇은 프리셋(Feature·Loop·Manual) 하나와 첫 프롬프트를 명령에 담는다. Feature·Loop는 첫 프롬프트가 필수이고 Manual은 선택이다.
+2. 봇은 프리셋(Feature·Loop·Manual·Merge) 하나와 첫 프롬프트를 명령에 담는다. Feature·Loop는 첫 프롬프트가 필수이고 Manual·Merge는 선택이다. Merge는 `--target <대상 그룹 이름>` 으로 병합 대상을 정한다([[10-architecture/llm-wiki-v2-design]] §4.5.1).
 3. 생성하면 그룹과 허브 세션 1개가 만들어진다. 워크트리는 만들지 않는다. 허브 세션은 그룹 폴더에서 시작한다.
 4. 앱은 프리셋 지시와 첫 프롬프트를 허브 세션의 초기 컨텍스트로 보낸다. 프리셋 지시는 그룹 데이터에 저장하지 않는다. Feature·Loop의 프리셋 흐름은 그룹을 만들 때 정해진 승인 범위이므로 허브는 흐름이 정한 생성 단계(예: Loop의 Loop 6개·워크트리·세션 생성)를 할지 말지 에이전트 질문으로 되묻지 않고, 측정 기준·세부 범위처럼 흐름이 정하지 않은 것만 묻는다. Manual은 구조를 허브가 정하므로 해당하지 않는다(§4).
 5. 첫 프롬프트가 없는 Manual 그룹은 허브가 입력을 기다린다. 이후 허브는 모든 프리셋에서 Manual과 같이 자율 관리한다.
@@ -64,6 +65,7 @@ tags: [hub, preset, harness, chat, goal, list, loop, audit]
 | Feature | 필수 | `예: 로그인·회원가입 기능과 채팅 로직을 백엔드에서 구현하고, 프론트엔드 디자인은 여러 목업 시안을 만든 뒤 나에게 선택을 요청해. 선택한 목업을 프론트엔드에 적용해.` |
 | Loop | 필수 | `예: 이 프로젝트의 보안과 속도, 코드의 확장성과 유지보수성을 검토해.` |
 | Manual | 선택 | `예: 이 그룹에서 진행할 작업을 설명해.` |
+| Merge | 선택 | 문구 미정(목업에서 확정). 대상 그룹은 `--target` 으로 정하고 첫 프롬프트에는 사용자 요청 원문·验证 조건을 넣는다. |
 
 ### 2. Feature 프리셋
 
@@ -107,6 +109,16 @@ Loop의 최대 회차·시간·토큰 기본값, 정체(plateau) 판정, 사용�
 
 Manual에는 프리셋 지시가 없다. 허브의 판단이 곧 그룹 구조다.
 
+### 4-1. Merge 프리셋
+
+Merge는 대상 그룹의 워크트리 브랜치를 메인 브랜치로 병합하고 Root Wiki 에 반영한 뒤 정리 여부를 묻는 병합 전용 프리셋이다. 봇은 프리셋을 부르기만 하고 git 병합을 하지 않는다. 전체 단계·오류 문구는 [[10-architecture/llm-wiki-v2-design]] §4.5 와 [[30-specs/SPEC-bots]] §6 을 따르고, 이 문서에는 허브에 걸리는 규칙만 적는다.
+
+- Merge 허브는 대상 그룹·저장소·브랜치를 확인하고, 저장소마다 병합자(`create-session --role merger --repo <저장소>`)를 만들어 병합·충돌 해결·검증을 맡긴다. 병합자는 메인 브랜치에서 갈라진 병합 워크트리에서 일한다.
+- Merge 그룹에서 허브가 `create-session` 으로 만들 수 있는 역할은 병합자뿐이고 질의자는 `create-query` 로 만든다. 다른 역할은 `Merge 그룹에서는 병합자와 질의자만 만들 수 있습니다.` 로 거부된다.
+- Merge 허브는 `git -C <본 체크아웃> merge --ff-only <병합 브랜치>` 로만 메인 브랜치를 갱신한다. 실패하면 병합자에게 다시 병합·검증을 시키고, 다시 3번 해도 실패하거나 다른 원인이면멈추고 사용자에게 알린다.
+- Merge 허브는 `wiki lint --project P --file-requests` 를 실행하고 `command --group <Merge 그룹> --action reflect` 로 Root 반영을 요청한다. 반영 완료를 받으면 `ask` 로 대상·Merge 그룹 삭제를 묻고, 승인하면 봇에게만 알린다(삭제는 봇이 `remove-group` 으로 한다).
+- Merge 그룹에는 Group Wiki·지식 관리자가 없다. Merge 그룹은 `STATUS.md` 행을 만들지 않는다.
+
 ### 5. 허브의 자율 관리
 
 | 대상 | 허브 권한 | 사용자 확인 |
@@ -121,7 +133,7 @@ Manual에는 프리셋 지시가 없다. 허브의 판단이 곧 그룹 구조�
 | 그룹 | 생성·삭제·그룹 필드 편집 불가(그룹은 봇이 만든다, [[30-specs/SPEC-bots]]) | 해당 없음 |
 
 - 허브의 관리 조작은 사용자 확인을 받지 않는다. 앱에서 사용자가 직접 하는 삭제 확인과 다르다.
-- 이 표의 '삭제'는 워크트리·세션 삭제를 뜻한다. 허브는 미커밋 변경이 있는 워크트리도 스스로 판단해 삭제할 수 있고 사용자 확인은 없다([[30-specs/SPEC-bots]] 결정 23). 병합·push는 포함하지 않는다: 병합은 사용자가 요청할 때만 하고([[30-specs/SPEC-bots]] 결정 6) push는 하지 않는다.
+- 이 표의 '삭제'는 워크트리·세션 삭제를 뜻한다. 허브는 미커밋 변경이 있는 워크트리도 스스로 판단해 삭제할 수 있고 사용자 확인은 없다([[30-specs/SPEC-bots]] 결정 23). push는 하지 않는다. 병합은 봇이 사용자 요청으로 Merge 프리셋 그룹을 만들고 그 허브·병합자가 한다([[10-architecture/llm-wiki-v2-design]] §4.5). Feature·Loop·Manual 허브는 메인 브랜치로의 병합을 하지 않고 사용자가 원하면 봇에게 `say --to Bot` 으로 알린다.
 - 기존 ADE의 사용자 수동 워크트리·세션 생성·삭제 경로는 이번 명세에서 제거하지 않는다. 허브와 사용자가 같은 그룹을 동시에 관리할 때의 우선순위는 미정이다.
 - 프로젝트 안의 그룹에서 허브는 역할 세션을 `create-session` 명령으로 만든다. 앱이 저장소 검증·워크트리 생성·표시 이름의 번호 확정·세션 시작을 한다([[30-specs/SPEC-bots]], [[20-decisions/ADR-0013-project-scope-harness-channel]]).
 - 허브는 List 항목마다 **경로**를 판정하고 `route` 레코드로 남긴 뒤 그 경로의 역할만 세션으로 만든다([[20-decisions/ADR-0017-hub-router]]). 판정 전에 `wiki search` 로 기존 지식을 확인하고, 판정 사유를 한 줄로 적는다.
@@ -133,7 +145,7 @@ Manual에는 프리셋 지시가 없다. 허브의 판단이 곧 그룹 구조�
 | `complex` | 기획자, 설계자, 구현자, 리뷰어 | 감사자 |
 
 - 경로는 `simple`·`normal`·`complex` 3종이다. `auth`·`payment`·`concurrency`·`db-migration`·`architecture`·`core-feature` 위험이 하나라도 있으면 `complex` 여야 하고, 낮은 경로에 위험을 붙이면 CLI 가 종료 코드 2 로 거부한다.
-- 4번째 구현 시도는 구현자 대신 시니어 구현자를 쓴다. 지식 관리자는 모든 경로에서 허용한다. 역할의 쓰기 권한은 [[20-decisions/ADR-0017-hub-router]] D9 를 따른다.
+- 4번째 구현 시도는 구현자 대신 시니어 구현자를 쓴다. 지식 관리자는 모든 경로에서 허용한다. Merge 그룹에서는 병합자·질의자만 허용하고 경로 라우팅을 쓰지 않는다. 역할의 쓰기 권한은 [[20-decisions/ADR-0017-hub-router]] D9 를 따른다.
 - `create-session --item <List 항목 id>` 를 주면 그 항목의 최신 경로 roles 와 `knowledge` 밖의 역할을 거부한다. `--item` 이 없으면 기존 Loop·Manual 흐름처럼 검사하지 않는다.
 - 세션 산출물은 `<그룹 폴더>/.graph-pi/artifacts/<listItemId>/` 에 두고, 허브는 파일을 읽지 않는다. 허브는 산출물 폴더 경로만 `--prompt` 로 전달한다(그룹 폴더는 `<프로젝트 폴더>/group_<폴더 이름>`, [[20-decisions/ADR-0018-project-folder-layout-v2]]).
 - 허브가 만든·바꾼·지운 결과는 보드, 사이드바, 인스펙터에 반영된다.
@@ -392,9 +404,9 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 
 ### 그룹
 
-- 기존 그룹 데이터에 프리셋 필드를 추가하지 않는다.
+- 그룹 기록은 Merge 그룹 판별과 대상을 위해 `preset`(`'merge'` 또는 없음)과 `mergeTarget`을 가진다. Feature·Loop·Manual 프리셋은 기록에 남기지 않는다.
 - 허브 세션(`hubSessionId`)은 기존 규칙을 따른다. 부모 저장소(`parentRepo`)는 그룹 폴더(`<프로젝트 폴더>/<그룹 슬러그>`)이고 사용자가 바꾸지 않는다([[30-specs/SPEC-bots]] 결정 24).
-- 프리셋 지시는 그룹 생성 시 허브 세션의 초기 컨텍스트로만 전달한다.
+- Feature·Loop·Manual 프리셋 지시는 그룹 생성 시 허브 세션의 초기 컨텍스트로만 전달한다. Merge 그룹에는 Group Wiki·지식 관리자·`STATUS.md` 행이 없다.
 - 그룹의 프로젝트 소속(`projectId`)과 세션 역할은 [[30-specs/SPEC-bots]]·[[20-decisions/ADR-0011-project-and-bot-coordinator]]가 정한다. 모든 그룹은 프로젝트에 속하고 소속은 바뀌지 않는다([[20-decisions/ADR-0014-groups-require-project]]).
 
 ### TODO 항목
@@ -514,8 +526,12 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 | 항목 | 결정 |
 | --- | --- |
 | 문서 위치 | `docs/30-specs/SPEC-hub-orchestration.md` 새 문서. 기존 ADE 명세는 화면·세션 열람 명세로 유지하고 링크한다. |
-| 프리셋 저장 | 저장하지 않는다. 생성 시 허브 초기 컨텍스트로만 쓴다. |
-| 첫 프롬프트 | Feature·Loop 필수, Manual 선택. 봇이 `create-group`의 첫 프롬프트로 넘긴다(플레이스홀더는 그룹 생성 화면과 함께 없어졌다, [[30-specs/SPEC-bots]]). |
+| 프리셋 저장 | Feature·Loop·Manual 지시는 저장하지 않는다. 생성 시 허브 초기 컨텍스트로만 쓴다. Merge 그룹은 `preset: 'merge'`·`mergeTarget` 으로 판별한다. |
+| 첫 프롬프트 | Feature·Loop 필수, Manual·Merge 선택. 봇이 `create-group`의 첫 프롬프트로 넘긴다(플레이스홀더는 그룹 생성 화면과 함께 없어졌다, [[30-specs/SPEC-bots]]). |
+| Merge 프리셋 | Feature·Loop·Manual 과 나란한 네 번째 프리셋. 봇은 `create-group --preset merge --target <그룹>` 으로 병합 전용 그룹을 만들고 직접 git 병합을 하지 않는다. |
+| Merge 그룹 역할 | 병합자(`merger`)와 질의자만. 다른 프리셋 그룹에서는 병합자를 만들 수 없고, Merge 그룹에는 지식 관리자·Group Wiki·`STATUS.md` 행이 없다. |
+| 병합자 | 고정 역할·전용 모델 슬롯(`knowledge` 다음). 메인 브랜치에서 갈라진 병합 워크트리에서 `git merge --no-ff`·충돌 해결·검증을 하고 결과를 허브에 보고한다. 기능 추가·리팩터링은 하지 않는다. |
+| Merge 반영·정리 | 병합·검증 뒤 메인 브랜치를 `--ff-only` 로 갱신하고 `reflect` 로 프로젝트 전용 지식 관리자의 Root 반영을 요청한다. 반영 완료 뒤 대상·Merge 그룹 삭제를 사용자에게 묻고 승인 시 Merge 허브가 봇에게 알려 봇이 `remove-group` 으로 지운다. |
 | 허브 권한 | 그룹 안의 워크트리·세션 생성·관리, 프롬프트 전송, TODO 관리. 그룹 생성·삭제·필드 편집은 제외(그룹은 봇이 만든다). |
 | 허브 확인 | 허브의 관리 조작에는 사용자 확인을 받지 않는다. |
 | TODO 범위 | 그룹 TODO + 세션 TODO. 그룹 TODO는 모든 세션이 읽고, 세션 TODO는 그 세션과 허브만 읽는다. |
@@ -605,6 +621,8 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 | `질문 대기` 강조의 색·배지·애니메이션 | 시각적 구분의 강도가 달라진다. | 디자인 단계에서 정한다. |
 | 워크트리 생성 확인 팝업의 문구·배치 | 새 워크트리를 만들기 전 확인 화면의 사용성이 결정된다. | 디자인 단계에서 정한다. |
 | 프리셋 지시의 채팅 표시 | 사용자가 프리셋 지시를 채팅에서 보는지 결정된다. | 설계 단계에서 정한다. |
+| Merge 프리셋 `desc`·`placeholder`·첫 프롬프트 예시 | 봇·목업의 Merge 프리셋 문구가 결정된다. | 목업 단계에서 확정한다. |
+| Merge 그룹 삭제 질문·반영되지 않은 그룹 경고 문구 | 사용자에게 보이는 정확한 문구가 결정된다. | 목업 단계에서 확정한다(현재 제안: [[10-architecture/llm-wiki-v2-design]] §4.5.5). |
 | 하네스 데이터 저장 형식·앱 연동 | TODO·메시지·질문을 앱이 어떻게 읽는지 결정된다. | 설계 단계에서 정한다. |
 
 ## 완료 조건
@@ -661,11 +679,17 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 - [x] [보장] 허브 List 항목마다 `route` 레코드가 남고, List 탭이 최신 경로·시도·사유를 한 줄로 보여준다. 경로 밖 역할의 `create-session --item` 은 거부된다. — 근거: packages/harness/src/cli.ts:1359(`routeCommand`)·:1383(`route` 레코드), src/renderer/src/inspector/ListTab.tsx:183-184(경로 줄), src/main/harness/create-commands.ts:167-172(`--item` 최신 경로 역할 검사), 테스트 packages/harness/src/cli-route.test.ts:51·src/main/harness/create-commands.test.ts:838·e2e/inspector.spec.ts:146-152, [[2026-12-12]]
 - [x] [보장] `goal submit` 은 감사 레코드를 만들지 않고 Goal 을 `auditing` 으로 옮기며, 앱이 검증 명령을 먼저 실행해 실패하면 `rejected`·원인 `impl` 로 재라우팅한다. — 근거: packages/harness/src/cli.ts:1400-1417(`goalSubmit` 은 상태 전이만 append), src/main/harness/audit-run.ts:175(감사 전 `deps.verify`)·:120-147(`verifierAudit` rejected·cause impl), 테스트 packages/harness/src/cli-route.test.ts:97·src/main/harness/audit-run.test.ts(자동 검증이 실패하면 감사 세션 없이 거부·재라우팅·허브 보고를 남긴다), [[2026-12-12]]
 - [x] [보장] 감사는 대상 워크트리에서 경로별 슬롯 모델로 실행되고, 거부 시 원인에 따라 재시도·승격·차단 route 가 남는다. — 근거: src/main/harness/audit-run.ts:63-67(`auditCwdFor` 세션→워크트리)·:173-174(경로→슬롯), packages/harness/src/policy/route-policy.ts:42(`auditSlotFor`)·:158-235(`nextRoute` 재시도·승격·차단), packages/harness/src/policy/settle.ts:84-85(정산이 경로 생성), 테스트 src/main/harness/audit-run.test.ts(세션→워크트리 매핑이 있으면 감사 cwd·변경 검사가 과업 워크트리다 / complex 경로의 Goal 은 auditor 슬롯 모델로 감사한다)·packages/harness/src/policy/route-policy.test.ts:128-184, [[2026-12-12]]
+- [ ] [보장] Merge 그룹에서 `create-session` 은 병합자만 허용되고 질의자는 `create-query` 로 만들 수 있으며, 다른 역할·다른 그룹의 병합자 생성은 오류 문구로 거부된다.
+- [ ] [보장] Merge 허브가 `reflect` 를 요청하면 대상 그룹에 `merged` 사건이 남고, 병합·검증이 끝난 메인 브랜치 갱신은 `--ff-only` 로만 한다.
+- [ ] [보장] Merge 그룹에는 Group Wiki·지식 관리자·`STATUS.md` 행이 생기지 않는다.
 
 ## 관련 문서
 
 - [[30-specs/SPEC-graph-pi-ade]]
 - [[30-specs/SPEC-bots]]
+- [[30-specs/SPEC-llm-wiki]]
+- [[10-architecture/llm-wiki-v2-design]]
+- [[20-decisions/ADR-0019-llm-wiki-v2]]
 - [[orca-cli-and-pi-sessions]]
 - [[00-meta/glossary]]
 - [[30-specs/index]]
