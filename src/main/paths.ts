@@ -18,6 +18,10 @@ export function projectsFile(): string {
   return join(dataDir(), 'projects.json');
 }
 
+export function terminalLayoutFile(): string {
+  return join(dataDir(), 'terminal-layout.json');
+}
+
 /** 프로젝트 폴더 기본 경로. `<dataDir>/projects/<프로젝트 이름>`. */
 export function defaultProjectFolder(name: string): string {
   const trimmed = name.trim();

@@ -7,6 +7,8 @@ import type { OrcaSnapshot } from './orca.ts';
 import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
+import type { WorktreeSnapshot } from './worktrees.ts';
+import type { DockLayout } from './terminal-layout.ts';
 import type {
   BotsRoomRequest,
   BotsRoomResult,
@@ -162,6 +164,19 @@ export type IpcRequests = {
 
   'orca:snapshot': { req: void; res: OrcaSnapshot };
   'orca:refresh': { req: void; res: OrcaSnapshot };
+  'worktrees:snapshot': { req: void; res: WorktreeSnapshot };
+  'worktrees:refresh': { req: void; res: WorktreeSnapshot };
+
+  'terminal:attach': {
+    req: { sessionId: string; cols: number; rows: number };
+    res:
+      | { ok: true; terminalId: string; state: 'running' | 'exited'; snapshot: string; seq: number }
+      | { ok: false; reason: 'no-terminal' | 'unknown-session'; error: string };
+  };
+  'terminal:input': { req: { terminalId: string; data: string }; res: { ok: boolean; error?: string } };
+  'terminal:resize': { req: { terminalId: string; cols: number; rows: number }; res: { ok: boolean } };
+  'layout:get': { req: void; res: DockLayout };
+  'layout:set': { req: DockLayout; res: void };
 
   'pi:sessions': { req: { groupId: string }; res: { sessions: PiSession[]; warnings: PiWarning[] } };
   /** 프로젝트 폴더에서 도는 프로젝트 봇의 질의자(그룹 없음). */
