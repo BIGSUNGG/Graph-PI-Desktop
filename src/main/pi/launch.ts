@@ -1,5 +1,5 @@
 /**
- * 봇·허브·역할 세션의 pi 실행 인자와 PowerShell 한 줄 명령을 조립하고 `orca terminal create` 로 띄운다.
+ * 봇·허브·역할 세션의 pi 실행 인자와 PowerShell 한 줄 명령을 조립하고 내장 터미널로 띄운다.
  * 시작과 모든 재개가 이 한 곳을 지나야 `--exclude-tools`·역할 모델·`--session-id` 를 잃지 않는다(검토 H3).
  * 설계: `docs/10-architecture/projects-and-bots.md` §봇·허브 실행 인자 조립 위치, ADR-0012.
  * 인용 규칙 근거: 같은 문서의 실측 — 쉘 인용 재확인(powershell.exe 5.1 은 빈 인자와 `"` 를 떨어뜨린다, `'` 말고 `‘’‚‛` 도 작은따옴표다).
@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { access, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { THINKING_LEVELS, type RoleModels, type RoleSlot, type ThinkingLevel } from '../../shared/contract/bots.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import { AUDIT_TOOLS } from '../harness/audit-session.ts';
 import { rootDir } from '../paths.ts';
 
@@ -150,7 +150,7 @@ export type LaunchDeps = {
   roleModels: RoleModels;
   /** 위키 쓰기 가드 확장 경로. null 이면 넣지 않는다(테스트·가드 없는 실행). */
   guardExtension: string | null;
-  createTerminal(req: { cwd: string; title: string; command: string; shell: string }): Promise<OrcaRunResult<{ terminalId: string }>>;
+  createTerminal(req: { cwd: string; title: string; command: string; shell: string; sessionId: string }): Promise<RunResult<{ terminalId: string }>>;
 };
 
 export function launchDirOf(dir: string, sessionId: string): string {
@@ -215,7 +215,7 @@ export async function userResumeCommand(
 export async function launchRoleSession(
   deps: LaunchDeps,
   req: LaunchRequest,
-): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>> {
+): Promise<RunResult<{ sessionId: string; terminalId: string }>> {
   try {
     if (req.resume !== undefined && req.sessionId === null) return { ok: false, error: '재개에는 세션 id 가 필요합니다' };
     const sessionId = req.sessionId ?? randomUUID();
@@ -256,7 +256,7 @@ export async function launchRoleSession(
       guardExtension: deps.guardExtension,
     });
     const command = toShellCommand(args, { dataDir: deps.dataDir, projectDir: req.scope.projectDir, groupDir: req.scope.groupDir }, req.role);
-    const created = await deps.createTerminal({ cwd: req.cwd, title: req.title, command, shell: LAUNCH_SHELL });
+    const created = await deps.createTerminal({ cwd: req.cwd, title: req.title, command, shell: LAUNCH_SHELL, sessionId });
     if (!created.ok) return created;
     return { ok: true, result: { sessionId, terminalId: created.result.terminalId } };
   } catch (error) {

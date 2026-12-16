@@ -12,15 +12,3 @@ export function looseGroupIds(groups: readonly LooseGroupInput[], projectIds: re
   return groups.filter((group) => group.projectId === null || !known.has(group.projectId)).map((group) => group.id);
 }
 
-/** 이 그룹을 지우려면 Orca 가 필요한가: 워크트리·터미널(허브·세션·워크트리)·폴더 저장소 등록 중 하나라도 있으면 그렇다. */
-export function needsOrca(
-  group: Pick<GroupRecord, 'worktreeIds' | 'hubTerminalId' | 'worktreeTerminals' | 'sessionTerminals' | 'hubRepoId'>,
-): boolean {
-  return (
-    group.worktreeIds.length > 0 ||
-    group.hubTerminalId !== null ||
-    Object.keys(group.worktreeTerminals).length > 0 ||
-    Object.keys(group.sessionTerminals).length > 0 ||
-    group.hubRepoId !== null
-  );
-}

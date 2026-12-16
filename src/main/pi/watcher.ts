@@ -1,9 +1,9 @@
 /**
  * Pi 세션 디렉터리 폴링 감시자.
  *
- * 근거: `docs/90-reference/orca-cli-and-pi-sessions.md` §Pi 세션 파일
+ * 근거: `docs/90-reference` Pi 세션 파일 절
  * - 경로 규칙 `<root>/<project-slug>/<ISO시각>_<sessionId>.jsonl`
- * - Orca CLI 는 이벤트 푸시를 제공하지 않으므로 상태 변화는 폴링으로만 관찰된다.
+ * - 외부 이벤트 푸시가 없으므로 상태 변화는 폴링으로만 관찰된다.
  *
  * 30일 이전 파일도 목록에서 제외하지 않는다. 스캔은 `SessionFileInfo` 만 만든다.
  */

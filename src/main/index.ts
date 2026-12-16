@@ -11,15 +11,17 @@ import { createGroupEditor } from './projects/group-edit.ts';
 import { createLooseGroupCleanup } from './projects/loose-cleanup.ts';
 import { removeWorktreeForCleanup } from './projects/worktree-remove.ts';
 import { projectServiceDeps, removeFolderOnDisk } from './projects/wire.ts';
-import { createOrcaService } from './orca/index.ts';
+import { createWorktreeService } from './worktree-service.ts';
+import { createTerminalManager } from './terminal/manager.ts';
 import { createPiService } from './pi/index.ts';
 import { listPiModels } from './pi/models.ts';
 import { createGroupStore } from './state/groups.ts';
 import { createProjectStore } from './state/projects.ts';
 import { createSettingsStore } from './state/store.ts';
+import { createTerminalLayoutStore } from './state/terminal-layout.ts';
 import { appendGroupRecord, appendProjectRecord, readGroupSnapshot, readProjectSnapshot } from './harness/bridge.ts';
 import { createCommandDeps } from './harness/create-wire.ts';
-import { applyLayoutV2Once } from './layout-v2.ts';
+import { applyFirstRunResetOnce } from './first-run-reset.ts';
 import { appSettingsFile, dataDir } from './paths.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 import type { HarnessRecord } from '../shared/contract/harness.ts';
@@ -100,16 +102,20 @@ void app.whenReady().then(async () => {
     applyTitleBarOverlayZoom(event.sender, factor);
   });
 
-  await applyLayoutV2Once(dataDir()).catch((error: unknown) => { console.error('[layout-v2]', error); });
+  await applyFirstRunResetOnce(dataDir()).catch((error: unknown) => { console.error('[first-run-reset]', error); });
   const settings = createSettingsStore(appSettingsFile());
   const groups = createGroupStore();
   const projects = createProjectStore();
   // 읽을 수 없는 저장 파일은 덮어쓰지 않고 쓰기를 막는다(검토 04b H1). 사유를 로그에 남긴다.
   for (const reason of [groups.loadError(), projects.loadError()]) if (reason !== null) console.error(reason);
-  const orca = createOrcaService({ intervalMs: 3_000 });
+  const worktrees = createWorktreeService({
+    repoPaths: () => projects.list().flatMap((project) => project.repos.map((repo) => repo.path)),
+    intervalMs: 3_000,
+  });
+  const terminals = createTerminalManager();
   const pi = createPiService();
 
-  const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath() });
+  const serviceDeps = projectServiceDeps({ projects, groups, settings, worktrees, terminals, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath() });
   const projectService = createProjectService(serviceDeps);
   const projectHub = createProjectHub({ ...serviceDeps, projects, groups });
   const groupFolderOfId = (groupId: string): string | null => groups.get(groupId)?.hubCwd ?? null;
@@ -126,16 +132,14 @@ void app.whenReady().then(async () => {
       if (!result.ok) throw new Error(result.error ?? '그룹 상태를 기록하지 못했습니다');
     },
   };
-  const projectDelete = projectDeleteDeps({ projects, groups, orca, files: () => pi.files(), harness });
+  const projectDelete = projectDeleteDeps({ projects, groups, worktrees, terminals, files: () => pi.files(), harness });
   const groupEditor = createGroupEditor({
     groups,
     projects,
-    closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
-    hideRepo: (repoId) => orca.hideRepo(repoId),
+    closeTerminal: async (terminalId) => { terminals.close(terminalId); },
     removeFolder: removeFolderOnDisk,
   });
-  // 프로젝트에 속하지 않은 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 창을 열기 전에 Orca 가 필요 없는 그룹을 끝내야 첫 실행 판단이 '삭제 후' 기준이 된다.
-  // Orca 가 필요한 그룹은 미루고, ipc 의 동기화 루프가 Orca 가 처음 연결될 때 한 번 더 돌린다.
+  // 프로젝트에 속하지 않은 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 창을 열기 전에 끝내야 첫 실행 판단이 '삭제 후' 기준이 된다.
   const looseCleanup = createLooseGroupCleanup({
     groups,
     projects,
@@ -144,23 +148,24 @@ void app.whenReady().then(async () => {
       add: (ids) => { settings.set({ keptProjectIds: [...new Set([...settings.get().keptProjectIds, ...ids])] }); },
       remove: (ids) => { settings.set({ keptProjectIds: settings.get().keptProjectIds.filter((id) => !ids.includes(id)) }); },
     },
-    removeWorktree: (groupId, worktreeId) => removeWorktreeForCleanup({ groups, orca }, groupId, worktreeId),
+    removeWorktree: (groupId, worktreeId) => removeWorktreeForCleanup({ groups, worktrees }, groupId, worktreeId),
     removeGroup: (groupId) => groupEditor.remove(groupId),
     log: (message) => console.warn(message),
   });
-  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath, readSnapshot: readGroupSnapshot, guardExtension: wikiGuardPath() });
+  const createCommands = createCommandDeps({ projects, groups, settings, worktrees, terminals, cliPath: harnessCliPath, readSnapshot: readGroupSnapshot, guardExtension: wikiGuardPath() });
   // 창을 열고 펌프를 돌리기 전에 끝낸다. 실패는 앱 시작을 막지 않고 로그만 남긴다(남은 그룹은 숨고 다음 시작에 다시 시도한다).
-  await looseCleanup.run({ orcaReady: false }).catch((error: unknown) => { console.error('[looseCleanup]', error); });
+  await looseCleanup.run().catch((error: unknown) => { console.error('[looseCleanup]', error); });
   const resumer = createRoleResumer({
     projects,
     groups,
     launch: (req) =>
-      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
-    sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: async (terminal) => terminals.create(terminal) }, req),
+    sendPrompt: (terminalId, text) => terminals.sendPrompt(terminalId, text),
   });
-  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, harness });
+  const layout = createTerminalLayoutStore();
+  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, worktrees, terminals, layout, pi, harness });
 
-  orca.start();
+  worktrees.start();
   pi.start();
   createWindow();
   // 모델 목록(`pi --list-models`, 첫 실행 약 21초)을 미리 읽어 두면 대화상자를 열 때 `읽는 중` 을 거의 보지 않는다. 시작을 막지 않고, 성공만 캐시된다(UX-15).
@@ -171,7 +176,8 @@ void app.whenReady().then(async () => {
   });
   app.on('before-quit', () => {
     ipc.dispose();
-    orca.stop();
+    worktrees.stop();
+    terminals.dispose();
     pi.stop();
   });
 });

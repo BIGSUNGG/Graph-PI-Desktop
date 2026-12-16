@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BotsRoomView, RoomParticipant } from '../../shared/contract/bots.ts';
 import type { AgentMessageRecord, HarnessSnapshot } from '../../shared/contract/harness.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import {
   createBotsService,
   planSend,
@@ -34,7 +34,7 @@ const emptySnapshot = (messages: AgentMessageRecord[] = []): HarnessSnapshot => 
   warnings: [],
 }) as unknown as HarnessSnapshot;
 
-const ok = <T,>(result: T): OrcaRunResult<T> => ({ ok: true, result });
+const ok = <T,>(result: T): RunResult<T> => ({ ok: true, result });
 
 type Harness = {
   deps: BotsServiceDeps;
@@ -42,9 +42,8 @@ type Harness = {
   records: Map<string, AgentMessageRecord>;
   states: Map<string, TargetState>;
   project: { deleting: unknown };
-  reachable: { value: boolean };
-  sendResult: { value: OrcaRunResult<void> };
-  resumeResult: { value: OrcaRunResult<{ terminalId: string }> };
+  sendResult: { value: RunResult<void> };
+  resumeResult: { value: RunResult<{ terminalId: string }> };
 };
 
 function harness(initial: AgentMessageRecord[] = []): Harness {
@@ -56,13 +55,11 @@ function harness(initial: AgentMessageRecord[] = []): Harness {
     ['impl-1', { terminalId: null, session: { state: 'idle' }, cwd: 'C:/wt/login' }],
   ]);
   const project = { deleting: null as unknown };
-  const reachable = { value: true };
-  const sendResult = { value: ok<void>(undefined) as OrcaRunResult<void> };
-  const resumeResult = { value: ok({ terminalId: 't-new' }) as OrcaRunResult<{ terminalId: string }> };
+  const sendResult = { value: ok<void>(undefined) as RunResult<void> };
+  const resumeResult = { value: ok({ terminalId: 't-new' }) as RunResult<{ terminalId: string }> };
   let n = 0;
   const deps: BotsServiceDeps = {
     project: (id) => (id === 'p1' ? { id: 'p1', name: 'Nimbus', deleting: project.deleting } : null),
-    orcaReachable: () => reachable.value,
     loadRoom: async (id) => (id === 'p1' ? ROOM : null),
     snapshot: async () => emptySnapshot([...records.values()]),
     append: async (_id, record) => {
@@ -82,7 +79,7 @@ function harness(initial: AgentMessageRecord[] = []): Harness {
     now: () => '2026-12-06T10:00:00.000Z',
     newId: () => `m${++n}`,
   };
-  return { deps, log, records, states, project, reachable, sendResult, resumeResult };
+  return { deps, log, records, states, project, sendResult, resumeResult };
 }
 
 test('planSend: 실행 중이면 터미널로, 터미널을 모르면 실패', () => {
@@ -135,7 +132,7 @@ test('send: 앞 @이름은 떼고 그 이름의 참가자에게 본문만 보낸
   assert.equal(h.records.get('m1')?.toSessionId, 'hub-1');
 });
 
-test('send: 입력 검사 오류는 기록 없이 끝난다(알 수 없는 이름·@사용자·빈 본문·Orca 없음)', async () => {
+test('send: 입력 검사 오류는 기록 없이 끝난다(알 수 없는 이름·@사용자·빈 본문)', async () => {
   const h = harness();
   const service = createBotsService(h.deps);
   assert.deepEqual(await service.send({ projectId: 'p1', text: '@없는사람 안녕' }), {
@@ -144,8 +141,6 @@ test('send: 입력 검사 오류는 기록 없이 끝난다(알 수 없는 이�
   });
   assert.deepEqual(await service.send({ projectId: 'p1', text: '@사용자 안녕' }), { ok: false, error: '사용자에게는 보낼 수 없습니다.' });
   assert.deepEqual(await service.send({ projectId: 'p1', text: '@Bot    ' }), { ok: false, error: '보낼 내용이 없습니다.' });
-  h.reachable.value = false;
-  assert.deepEqual(await service.send({ projectId: 'p1', text: '안녕' }), { ok: false, error: 'Orca 연결이 없어 프롬프트를 보낼 수 없습니다' });
   assert.deepEqual(h.log, []);
 });
 
@@ -167,11 +162,11 @@ test('send: 꺼진 대상은 같은 세션으로 재개해 전달하고 재개�
 
 test('send: 재개에 실패하면 실패로 정리하고 사유를 `전달하지 못했습니다: …` 로 돌려준다', async () => {
   const h = harness();
-  h.resumeResult.value = { ok: false, error: 'orca 가 응답하지 않습니다' };
+  h.resumeResult.value = { ok: false, error: '터미널이 응답하지 않습니다' };
   const result = await createBotsService(h.deps).send({ projectId: 'p1', text: '@로그인/구현자 이어서 해' });
-  assert.deepEqual(result, { ok: false, error: '전달하지 못했습니다: orca 가 응답하지 않습니다' });
+  assert.deepEqual(result, { ok: false, error: '전달하지 못했습니다: 터미널이 응답하지 않습니다' });
   assert.equal(h.records.get('m1')?.status, 'failed');
-  assert.equal(h.records.get('m1')?.failureReason, 'orca 가 응답하지 않습니다');
+  assert.equal(h.records.get('m1')?.failureReason, '터미널이 응답하지 않습니다');
   assert.equal(h.records.get('m1')?.resumeAttempted, true);
 });
 
@@ -498,13 +493,10 @@ test('tell: 방에 있는 세션은 본문만 보내고 꺼져 있으면 재개�
   assert.equal(await service.tell('p1', 'user', 'x'), '받는 세션이 없습니다');
 });
 
-test('tell: 없는 프로젝트·삭제 중·Orca 없음·예외는 사유 문자열로 돌려준다', async () => {
+test('tell: 없는 프로젝트·삭제 중·예외는 사유 문자열로 돌려준다', async () => {
   const h = harness();
   const service = createBotsService(h.deps);
   assert.equal(await service.tell('zz', 'hub-1', 'x'), '프로젝트를 찾을 수 없습니다.');
-  h.reachable.value = false;
-  assert.equal(await service.tell('p1', 'hub-1', 'x'), 'Orca 연결이 없어 프롬프트를 보낼 수 없습니다');
-  h.reachable.value = true;
   h.deps.sendPrompt = async () => {
     throw new Error('pty 가 죽었습니다');
   };

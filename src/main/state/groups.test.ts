@@ -12,7 +12,7 @@ function tempFile(): { file: string; cleanup: () => void } {
 
 const BASE = { name: '로그인', note: '', hubCwd: 'C:/work/p/login' };
 
-test('새 그룹: projectId·sessionRoles·sessionTerminals·hubRepoId 기본값', async () => {
+test('새 그룹: projectId·sessionRoles·sessionTerminals 기본값', async () => {
   const { file, cleanup } = tempFile();
   try {
     const store = createGroupStore(file);
@@ -20,7 +20,6 @@ test('새 그룹: projectId·sessionRoles·sessionTerminals·hubRepoId 기본값
     assert.equal(group.projectId, null);
     assert.deepEqual(group.sessionRoles, {});
     assert.deepEqual(group.sessionTerminals, {});
-    assert.equal(group.hubRepoId, null);
     const inProject = await store.create({ ...BASE, name: '결제', projectId: 'p_1' });
     assert.equal(inProject.projectId, 'p_1');
   } finally {
@@ -37,7 +36,6 @@ test('구버전 레코드(새 필드 없음, 지워진 옛 필드 parentRepo 포
     assert.equal(group.projectId, null);
     assert.deepEqual(group.sessionRoles, {});
     assert.deepEqual(group.sessionTerminals, {});
-    assert.equal(group.hubRepoId, null);
     assert.deepEqual(group.sessionNames, {});
   } finally {
     cleanup();
@@ -56,7 +54,6 @@ test('손상된 새 필드는 기본값으로 걷어낸다(알 수 없는 역할
             id: 'g_x',
             name: 'x',
             projectId: 7,
-            hubRepoId: 3,
             sessionRoles: { a: 'planner', b: 'admin', c: 5 },
             sessionTerminals: { a: 't1', b: 9 },
           },
@@ -67,7 +64,6 @@ test('손상된 새 필드는 기본값으로 걷어낸다(알 수 없는 역할
     const group = createGroupStore(file).get('g_x');
     assert.ok(group);
     assert.equal(group.projectId, null);
-    assert.equal(group.hubRepoId, null);
     assert.deepEqual(group.sessionRoles, { a: 'planner' });
     assert.deepEqual(group.sessionTerminals, { a: 't1' });
   } finally {
@@ -92,7 +88,7 @@ test('setSessionName: 그 세션이 속한 그룹에만 쓴다(다른 그룹의 
   }
 });
 
-test('setSessionRole·setSessionTerminal·setSessionWorktree·setHubRepo 는 해당 그룹에만 쓰고 다시 읽힌다', async () => {
+test('setSessionRole·setSessionTerminal·setSessionWorktree 는 해당 그룹에만 쓰고 다시 읽힌다', async () => {
   const { file, cleanup } = tempFile();
   try {
     const store = createGroupStore(file);
@@ -101,13 +97,11 @@ test('setSessionRole·setSessionTerminal·setSessionWorktree·setHubRepo 는 해
     await store.setSessionRole(a.id, 'sess-1', 'implementer');
     await store.setSessionTerminal(a.id, 'sess-1', 'term-1');
     await store.setSessionWorktree(a.id, 'sess-1', 'wt-1');
-    await store.setHubRepo(a.id, 'repo-hub');
     const reopened = createGroupStore(file);
     const loaded = reopened.get(a.id);
     assert.deepEqual(loaded?.sessionRoles, { 'sess-1': 'implementer' });
     assert.deepEqual(loaded?.sessionTerminals, { 'sess-1': 'term-1' });
     assert.deepEqual(loaded?.sessionWorktrees, { 'sess-1': 'wt-1' });
-    assert.equal(loaded?.hubRepoId, 'repo-hub');
     assert.equal(loaded?.projectId, 'p_1');
     assert.deepEqual(reopened.get(b.id)?.sessionRoles, {});
     assert.equal(reopened.get(b.id)?.projectId, null);
@@ -166,13 +160,11 @@ test('동시에 부른 세터가 서로의 변경을 덮어쓰지 않는다(검�
       store.setSessionName(a.id, 'sess-1', '구현자'),
       store.setSessionRole(a.id, 'sess-1', 'implementer'),
       store.setSessionTerminal(a.id, 'sess-1', 'term-1'),
-      store.setHubRepo(a.id, 'repo-hub'),
     ]);
     const loaded = createGroupStore(file).get(a.id);
     assert.deepEqual(loaded?.sessionNames, { 'sess-1': '구현자' });
     assert.deepEqual(loaded?.sessionRoles, { 'sess-1': 'implementer' });
     assert.deepEqual(loaded?.sessionTerminals, { 'sess-1': 'term-1' });
-    assert.equal(loaded?.hubRepoId, 'repo-hub');
   } finally {
     cleanup();
   }

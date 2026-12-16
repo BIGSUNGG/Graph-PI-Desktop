@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
 import { createRoleResumer, type RoleResumerDeps } from './resume.ts';
 
@@ -19,7 +19,7 @@ const group = (patch: Partial<Group>): Group =>
     ...patch,
   }) as unknown as Group;
 
-function setup(launchResult: OrcaRunResult<{ sessionId: string; terminalId: string }> = { ok: true, result: { sessionId: 's', terminalId: 't-new' } }) {
+function setup(launchResult: RunResult<{ sessionId: string; terminalId: string }> = { ok: true, result: { sessionId: 's', terminalId: 't-new' } }) {
   const log: string[] = [];
   const requests: LaunchRequest[] = [];
   // 저장한 터미널을 읽는 쪽(recordedTerminal)이 쓰도록 setter 가 상태를 바꾼다.
@@ -131,9 +131,9 @@ test('기록에 없는 세션·다른 프로젝트의 세션·없는 프로젝�
 });
 
 test('실행 실패는 터미널을 저장하지 않고 사유를 그대로 돌려준다', async () => {
-  const { deps, log } = setup({ ok: false, error: 'orca 가 응답하지 않습니다' });
+  const { deps, log } = setup({ ok: false, error: '터미널이 응답하지 않습니다' });
   const result = await createRoleResumer(deps).resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: 'x' });
-  assert.deepEqual(result, { ok: false, error: 'orca 가 응답하지 않습니다' });
+  assert.deepEqual(result, { ok: false, error: '터미널이 응답하지 않습니다' });
   assert.deepEqual(log, []);
 });
 
@@ -168,7 +168,7 @@ test('같은 세션을 동시에 두 번 재개하면 한 번만 띄우고 두 �
 });
 
 test('앞선 재개가 실패하면 기다리던 호출이 다시 띄워 본다(검토 M-3)', async () => {
-  const { deps, requests } = setup({ ok: false, error: 'orca 가 응답하지 않습니다' });
+  const { deps, requests } = setup({ ok: false, error: '터미널이 응답하지 않습니다' });
   const resumer = createRoleResumer(deps);
   const first = resumer.resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: 'a' });
   const second = resumer.resume({ projectId: 'p1', sessionId: 'bot-1', cwd: null, prompt: 'b' });

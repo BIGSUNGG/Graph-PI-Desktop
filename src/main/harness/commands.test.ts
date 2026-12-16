@@ -163,8 +163,14 @@ test('삭제 시작 시 pending 명령만 실패 처리한다(이미 처리된 �
 
 test('허브의 remove-worktree 는 강제로 지우고 성공했을 때만 그룹에서 연결을 끊는다(결정 36)', async () => {
   const calls: string[] = []
-  const orca = {
-    async removeWorktree(id: string, options?: { force?: boolean }) {
+  const rows = [
+    { id: 'wt1', displayName: 'one', branch: 'b1', path: 'C:/ws/wt1', repoId: 'C:/repo', parentWorktreeId: null, isMainWorktree: false },
+    { id: 'bad', displayName: 'bad', branch: 'b2', path: 'C:/ws/bad', repoId: 'C:/repo', parentWorktreeId: null, isMainWorktree: false },
+  ]
+  const worktrees = {
+    get: () => ({ fetchedAt: '', worktrees: rows }),
+    async removeWorktree(row: { path: string; repoId: string }, options?: { force?: boolean }) {
+      const id = row.path.endsWith('/bad') ? 'bad' : 'wt1'
       calls.push(`rm ${id} force=${options?.force === true}`)
       return id === 'bad' ? { ok: false as const, error: 'busy' } : { ok: true as const, result: undefined }
     },
@@ -174,7 +180,7 @@ test('허브의 remove-worktree 는 강제로 지우고 성공했을 때만 그�
       calls.push(`unlink ${id}`)
     },
   }
-  const remove = hubWorktreeRemover(orca, groups)
+  const remove = hubWorktreeRemover(worktrees, groups)
   assert.deepEqual(await remove('wt1'), { ok: true, result: undefined })
   assert.deepEqual(await remove('bad'), { ok: false, error: 'busy' })
   assert.deepEqual(calls, ['rm wt1 force=true', 'unlink wt1', 'rm bad force=true'])
@@ -198,7 +204,7 @@ test('worktree:remove 소속 확인(결정 44): 프로젝트 그룹은 자기 �
   assert.equal(ask('nope', 'wt-a'), `${WORKTREE_NOT_OWNED}: wt-a`);
 });
 
-test('worktree:remove 소속 확인(결정 50): Orca 스냅샷에 행이 없으면 본 체크아웃인지 알 수 없어 거부한다', () => {
+test('worktree:remove 소속 확인(결정 50): 워크트리 스냅샷에 행이 없으면 본 체크아웃인지 알 수 없어 거부한다', () => {
   const groups = [
     { id: 'gp', projectId: 'p1', worktreeIds: ['wt-ghost'] },
   ];
@@ -232,11 +238,11 @@ test('worktree:changes(UX-12): 소속 규칙을 어기면 거부하고 git 조�
   assert.deepEqual(await ask('gp', 'wt-b'), { ok: false, error: `${WORKTREE_NOT_OWNED}: wt-b` }) // 다른 프로젝트 그룹의 워크트리
   assert.deepEqual(await ask('gp', 'wt-main'), { ok: false, error: `${WORKTREE_NOT_OWNED}: wt-main` }) // 본 체크아웃
   assert.deepEqual(await ask('nope', 'wt-a'), { ok: false, error: `${WORKTREE_NOT_OWNED}: wt-a` }) // 없는 그룹
-  assert.deepEqual(await ask('gp', 'wt-ghost'), { ok: false, error: WORKTREE_UNKNOWN }) // 소유하지만 Orca 목록에 행이 없음
+  assert.deepEqual(await ask('gp', 'wt-ghost'), { ok: false, error: WORKTREE_UNKNOWN }) // 소유하지만 워크트리 목록에 행이 없음
   assert.deepEqual(reads, [])
 })
 
-test('worktree:changes(UX-12): 조회 경로는 요청이 아니라 Orca 목록의 그 행에서 읽고 결과를 그대로 돌려준다', async () => {
+test('worktree:changes(UX-12): 조회 경로는 요청이 아니라 워크트리 목록의 그 행에서 읽고 결과를 그대로 돌려준다', async () => {
   const groups = [{ id: 'gp', projectId: 'p1', worktreeIds: ['wt-a', 'wt-b'] }]
   const worktrees = [
     { id: 'wt-a', displayName: 'a', path: 'C:/ws/a' },

@@ -18,21 +18,18 @@ async function setup() {
     name: 'Nimbus',
     slug: 'nimbus',
     folder: 'C:/ws/nimbus',
-    repos: [{ path: WEB, orcaRepoId: 'r-web' }],
+    repos: [{ path: WEB }],
   });
   const ops = await projects.create({
     name: 'Ops',
     slug: 'ops',
     folder: 'C:/ws/ops',
-    repos: [{ path: WEB, orcaRepoId: 'r-web' }, { path: API, orcaRepoId: 'r-api' }],
+    repos: [{ path: WEB }, { path: API }],
   });
   const calls: string[] = [];
   const cleanupDeps = {
     closeTerminal: async (terminalId: string) => {
       calls.push(`close ${terminalId}`);
-    },
-    hideRepo: async (repoId: string) => {
-      calls.push(`hide ${repoId}`);
     },
     removeFolder: async (path: string) => {
       calls.push(`rmdir ${path}`);
@@ -106,16 +103,15 @@ test('편집: 없는 그룹·삭제 중인 프로젝트의 그룹은 막는다',
   }
 });
 
-test('삭제: 허브·세션 터미널을 닫고 폴더 저장소를 숨기고 빈 그룹 폴더를 걷은 뒤 기록을 지운다', async () => {
+test('삭제: 허브·세션 터미널을 닫고 빈 그룹 폴더를 걷은 뒤 기록을 지운다', async () => {
   const { groups, nimbus, editor, calls, cleanup } = await setup();
   try {
     const group = await groups.create({ ...BASE, projectId: nimbus.id, hubCwd: 'C:/ws/nimbus/group_login' });
     await groups.setHubTerminal(group.id, 't-hub');
     await groups.setSessionTerminal(group.id, 's-1', 't-s1');
-    await groups.setHubRepo(group.id, 'r-hub');
     assert.deepEqual(await editor.remove(group.id), { ok: true, error: null });
     assert.equal(groups.get(group.id), null);
-    assert.deepEqual(calls.slice().sort(), ['close t-hub', 'close t-s1', 'hide r-hub', 'rmdir C:/ws/nimbus/group_login']);
+    assert.deepEqual(calls.slice().sort(), ['close t-hub', 'close t-s1', 'rmdir C:/ws/nimbus/group_login']);
   } finally {
     cleanup();
   }
@@ -126,13 +122,10 @@ test('삭제: 소속 프로젝트 폴더 밖의 그룹 폴더는 걷지 않는�
   try {
     // 옛 데이터: 다른 프로젝트 폴더 안에 남은 그룹 폴더.
     const inOtherProject = await groups.create({ ...BASE, name: 'a', projectId: ops.id, hubCwd: 'C:/ws/nimbus/group_login' });
-    await groups.setHubRepo(inOtherProject.id, 'r-moved');
-    // 옛 `프로젝트 없음` 그룹: 폴더 저장소 등록(hubRepoId)이 앱이 만든 폴더라는 표지다.
     const legacy = await groups.create({ ...BASE, name: 'b', hubCwd: 'C:/ws/ops/pay' });
-    await groups.setHubRepo(legacy.id, 'r-out');
     await editor.remove(inOtherProject.id);
     await editor.remove(legacy.id);
-    assert.deepEqual(calls, ['hide r-moved', 'hide r-out']);
+    assert.deepEqual(calls, []);
   } finally {
     cleanup();
   }
@@ -161,14 +154,12 @@ test('삭제: 없는 그룹과 삭제 중인 프로젝트의 그룹은 지우지
       groups,
       projects,
       closeTerminal: () => Promise.reject(new Error('닫지 못함')),
-      hideRepo: () => Promise.reject(new Error('숨기지 못함')),
       removeFolder: () => Promise.reject(new Error('지우지 못함')),
     });
     assert.deepEqual(await failing.remove('nope'), { ok: false, error: GROUP_MISSING_MESSAGE });
 
     const group = await groups.create({ ...BASE, projectId: nimbus.id, hubCwd: 'C:/ws/nimbus/group_login' });
     await groups.setHubTerminal(group.id, 't-hub');
-    await groups.setHubRepo(group.id, 'r-hub');
     await projects.setDeleting(nimbus.id, { startedAt: 's', lastError: null });
     assert.deepEqual(await createGroupEditor({ groups, projects, ...cleanupDeps }).remove(group.id), {
       ok: false,

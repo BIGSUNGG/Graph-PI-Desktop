@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { repoPathKey as repoKey } from '../state/projects.ts';
 import type { Project, ProjectDeletePreview } from '../../shared/contract/bots.ts';
-import type { OrcaWorktree } from '../../shared/contract/orca.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { WorktreeRow } from '../../shared/contract/worktrees.ts';
+import type { RunResult } from '../run-result.ts';
 import {
   DELETE_CHANGED_MESSAGE,
   DELETE_NAME_MISMATCH_MESSAGE,
-  ORCA_REQUIRED_DELETE_MESSAGE,
   deleteProject,
   executeProjectDelete,
   isStrictlyInside,
@@ -29,10 +28,9 @@ function project(overrides: Partial<Project> = {}): Project {
     name: 'Nimbus',
     slug: 'nimbus',
     folder: PROJECT_FOLDER,
-    folderRepoId: 'repo-folder',
     repos: [
-      { path: 'C:/repos/web', orcaRepoId: 'r-web' },
-      { path: 'C:/repos/api', orcaRepoId: 'r-api' },
+      { path: 'C:/repos/web' },
+      { path: 'C:/repos/api' },
     ],
     botSessionId: 'bot-1',
     botTerminalId: 'term-bot',
@@ -52,14 +50,13 @@ function group(overrides: Partial<DeleteGroup> = {}): DeleteGroup {
     hubSessionId: 'hub-1',
     hubTerminalId: 'term-hub',
     hubCwd: `${PROJECT_FOLDER}/group_feature`,
-    hubRepoId: 'repo-g1',
     sessionRoles: { 'impl-1': 'implementer' },
     sessionTerminals: { 'impl-1': 'term-impl' },
     ...overrides,
   };
 }
 
-function wt(id: string, repoId: string, branch: string, main = false): OrcaWorktree {
+function wt(id: string, repoId: string, branch: string, main = false): WorktreeRow {
   return { id, displayName: id, branch, path: `C:/wt/${id}`, repoId, parentWorktreeId: null, isMainWorktree: main };
 }
 
@@ -123,7 +120,7 @@ test('계획: 워크트리 브랜치가 본 체크아웃의 현재 브랜치와 
   assert.deepEqual(plan.branches, []);
 });
 
-test('계획: 이미 Orca 에 없는 워크트리와 다른 그룹과 겹치는 id 는 한 번만 센다', () => {
+test('계획: 이미 없는 워크트리와 다른 그룹과 겹치는 id 는 한 번만 센다', () => {
   const plan = planProjectDelete(
     facts({ groups: [group({ worktreeIds: ['wt-web', 'gone'] }), group({ id: 'g2', worktreeIds: ['wt-web'] })] }),
   );
@@ -212,7 +209,7 @@ test('비교(결정 21): 개수가 같아도 그룹·워크트리 id 가 바뀌�
 type Call = string;
 
 function execDeps(calls: Call[], overrides: Partial<DeleteProjectDeps> = {}): DeleteProjectDeps & { removedGroups: string[]; removedProjects: string[] } {
-  const ok = (): OrcaRunResult<void> => ({ ok: true, result: undefined });
+  const ok = (): RunResult<void> => ({ ok: true, result: undefined });
   const removedGroups: string[] = [];
   const removedProjects: string[] = [];
   let deleting: Project['deleting'] = null;
@@ -223,10 +220,8 @@ function execDeps(calls: Call[], overrides: Partial<DeleteProjectDeps> = {}): De
     deleteBranch: async (repo, branch, force) => (calls.push(force ? `branch ${repo} ${branch}` : `branch ${repo} ${branch} safe`), ok()),
     removePath: async (path) => (calls.push(`rm ${path.replaceAll('\\', '/')}`), ok()),
     listDir: async () => [],
-    hideRepo: async (id) => (calls.push(`hide ${id}`), ok()),
     removeGroup: async (id) => void (calls.push(`group ${id}`), removedGroups.push(id)),
     removeProject: async (id) => void (calls.push(`project ${id}`), removedProjects.push(id)),
-    orcaReachable: () => true,
     getProject: () => project({ deleting }),
     setDeleting: async (_id, value) => { calls.push(value === null ? 'deleting off' : `deleting on ${value.lastError ?? ''}`); deleting = value; },
     failPendingCommands: async (groupIds) => void calls.push(`fail-pending ${groupIds.join(',')}`),
@@ -252,8 +247,6 @@ test('삭제: 순서는 삭제 중 표시 → 명령 실패 처리 → 터미널
   assert.ok(index('rm-worktree wt-web') > index('close term-impl'));
   assert.ok(index('branch') > index('rm-worktree wt-api'));
   assert.ok(index('rm /home/.pi/agent/sessions/bot-1.jsonl') > index('branch'));
-  assert.ok(index('hide repo-g1') > index('rm /home/.pi/agent/sessions/impl-1.jsonl'));
-  assert.ok(index('hide repo-folder') > index('hide repo-g1'));
   assert.equal(norm.at(-3), 'rm /ws/nimbus');
   assert.equal(norm.at(-2), 'group g1');
   assert.equal(norm.at(-1), 'project p1');
@@ -273,7 +266,7 @@ test('삭제(검토 04d M-1): 브랜치 삭제가 실패하면 세션·상태를
       planProjectDelete(
         facts({
           project: current,
-          // 첫 시도가 워크트리를 지웠으므로 재시도 때 Orca 에는 본 체크아웃만 남아 있다.
+          // 첫 시도가 워크트리를 지웠으므로 재시도 때는 본 체크아웃만 남아 있다.
           ...(worktreesGone ? { worktrees: [wt('main-web', 'r-web', 'main', true), wt('main-api', 'r-api', 'develop', true)] } : {}),
         }),
       ),
@@ -310,7 +303,7 @@ test('삭제(검토 04e R-01): 기록한 브랜치가 있는 재시도에서 목
     branches: [{ repoPath: 'C:/repos/api', branch: 'feat/login-api', force: true }],
   };
   let stored: Project['deleting'] = recorded;
-  // 앞선 시도가 워크트리를 지웠으므로 Orca 에는 본 체크아웃만 남아 있다.
+  // 앞선 시도가 워크트리를 지웠으므로 본 체크아웃만 남아 있다.
   const mains = [wt('main-web', 'r-web', 'main', true), wt('main-api', 'r-api', 'develop', true)];
   const factsFor = (current: Project, unmerged: boolean): DeleteFacts =>
     facts({ project: current, worktrees: mains, unmerged: unmerged ? [{ repoPath: 'C:/repos/api', branch: 'feat/login-api' }] : [] });
@@ -361,13 +354,6 @@ test('삭제: 프로젝트 이름이 다르면 아무것도 하지 않는다', a
   const calls: Call[] = [];
   const result = await deleteProject(execDeps(calls), { ...request(planProjectDelete(facts()).preview), confirmName: 'nimbus' });
   assert.deepEqual(result, { ok: false, error: DELETE_NAME_MISMATCH_MESSAGE });
-  assert.deepEqual(calls, []);
-});
-
-test('삭제: Orca 연결이 없으면 아무것도 하지 않는다', async () => {
-  const calls: Call[] = [];
-  const result = await deleteProject(execDeps(calls, { orcaReachable: () => false }), request(planProjectDelete(facts()).preview));
-  assert.deepEqual(result, { ok: false, error: ORCA_REQUIRED_DELETE_MESSAGE });
   assert.deepEqual(calls, []);
 });
 
@@ -478,13 +464,12 @@ test('삭제: 프로젝트 폴더를 통째로 지우고 바깥 저장소 경로
 
 test('삭제: 다른 프로젝트 폴더 안의 워크트리처럼 프로젝트 폴더 밖 그룹 폴더는 지우지 않고 기록만 정리한다', async () => {
   const calls: Call[] = [];
-  const moved = group({ id: 'g2', name: 'billing', worktreeIds: [], worktreeNames: {}, hubCwd: 'C:/ws/ops/group_billing', hubRepoId: 'repo-g2', hubSessionId: null, hubTerminalId: null, sessionRoles: {}, sessionTerminals: {} });
+  const moved = group({ id: 'g2', name: 'billing', worktreeIds: [], worktreeNames: {}, hubCwd: 'C:/ws/ops/group_billing', hubSessionId: null, hubTerminalId: null, sessionRoles: {}, sessionTerminals: {} });
   const movedFacts = facts({ groups: [group(), moved] });
   const deps = execDeps(calls, { plan: async (current) => planProjectDelete(facts({ project: current, groups: [group(), moved] })) });
   assert.deepEqual(await deleteProject(deps, request(planProjectDelete(movedFacts).preview)), { ok: true, error: null, kept: [] });
   const norm = calls.map((call) => call.replaceAll('C:/', '/'));
   assert.ok(!norm.includes('rm /ws/ops/group_billing'), norm.join(' | '));
-  assert.ok(norm.includes('hide repo-g2'));
   assert.deepEqual(deps.removedGroups, ['g1', 'g2']);
 });
 
@@ -504,13 +489,6 @@ test('삭제: 프로젝트 폴더가 이미 없어도 폴더 삭제 호출은 �
   assert.equal(result.ok, true);
   assert.ok(calls.some((call) => call.endsWith('/ws/nimbus')));
   assert.deepEqual(deps.removedProjects, ['p1']);
-});
-
-test('삭제: 작업공간 숨기기가 repo_not_found 이면 이미 없는 것으로 보고 이어간다', async () => {
-  const calls: Call[] = [];
-  const deps = execDeps(calls, { hideRepo: async () => ({ ok: false, error: 'repo_not_found' }) });
-  const result = await deleteProject(deps, request(planProjectDelete(facts()).preview));
-  assert.equal(result.ok, true);
 });
 
 test('삭제: 계획 단계에서 예외가 나도 lastError 로 남기고 던지지 않는다', async () => {
@@ -557,9 +535,7 @@ test('집행: 계획에 없는 것은 어떤 의존성도 부르지 않는다(�
     rejectedSessionFiles: [],
     stateDirs: [],
     groupFolders: [],
-    groupRepos: [],
     rejectedFolders: [],
-    folderRepoId: null,
     projectFolder: null,
     preview: { groups: 0, worktrees: 0, queriers: 0, groupIds: [], worktreeIds: [], dirty: [], unmerged: [], excluded: [], unchecked: [], kept: [], runningSessions: 0 },
   };

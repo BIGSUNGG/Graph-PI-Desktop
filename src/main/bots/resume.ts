@@ -5,7 +5,7 @@
  */
 import { botSessionName, hubName, sessionName } from '../../shared/bots/names.ts';
 import { SESSION_ROLE_LABELS, type SessionRole } from '../../shared/contract/bots.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import { groupScope, projectScope } from '../pi/launch.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
 import { rootDir } from '../paths.ts';
@@ -22,18 +22,18 @@ export type ResumeInput = {
 };
 
 export type RoleResumer = {
-  resume(input: ResumeInput): Promise<OrcaRunResult<{ terminalId: string }>>;
+  resume(input: ResumeInput): Promise<RunResult<{ terminalId: string }>>;
 };
 
 export type RoleResumerDeps = {
   projects: Pick<ProjectStore, 'get' | 'setBot' | 'setQuerySession'>;
   groups: Pick<GroupStore, 'list' | 'setHubTerminal' | 'setSessionTerminal'>;
-  launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
+  launch(req: LaunchRequest): Promise<RunResult<{ sessionId: string; terminalId: string }>>;
   /** 이미 다른 경로가 재개해 둔 터미널에는 새로 띄우지 않고 프롬프트만 보낸다(검토 04d M-3). */
-  sendPrompt(terminalId: string, text: string): Promise<OrcaRunResult<void>>;
+  sendPrompt(terminalId: string, text: string): Promise<RunResult<void>>;
 };
 
-const fail = (error: string): OrcaRunResult<{ terminalId: string }> => ({ ok: false, error });
+const fail = (error: string): RunResult<{ terminalId: string }> => ({ ok: false, error });
 
 /** 세션 표시 이름: 저장한 이름 → 역할 이름 → 세션 id. */
 function displayOf(group: GroupRecord, sessionId: string, role: SessionRole): string {
@@ -73,14 +73,14 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
   const launched = async (
     req: LaunchRequest,
     remember: (terminalId: string) => Promise<void>,
-  ): Promise<OrcaRunResult<{ terminalId: string }>> => {
+  ): Promise<RunResult<{ terminalId: string }>> => {
     const result = await deps.launch(req);
     if (!result.ok) return result;
     await remember(result.result.terminalId);
     return { ok: true, result: { terminalId: result.result.terminalId } };
   };
 
-  const resumeNow = async (input: ResumeInput): Promise<OrcaRunResult<{ terminalId: string }>> => {
+  const resumeNow = async (input: ResumeInput): Promise<RunResult<{ terminalId: string }>> => {
     try {
       const project = deps.projects.get(input.projectId);
       if (project === null) return fail(NO_SESSION_MESSAGE);

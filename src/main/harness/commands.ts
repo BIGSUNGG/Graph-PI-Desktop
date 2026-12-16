@@ -1,12 +1,12 @@
 /**
  * 허브가 요청한 보드 조작 실행기(수용기준 18).
  *
- * 판정(planCommand)은 순수 함수로 두고 실행만 deps 로 주입한다. 그래야 Orca·Electron 없이
+ * 판정(planCommand)은 순수 함수로 두고 실행만 deps 로 주입한다. 그래야 Electron 없이
  * 규칙(무엇을 거부하는가)을 테스트할 수 있다. 확인 대화상자는 두지 않는다 — 요청 즉시 실행.
  */
 import type { AgentCommandRecord } from '../../shared/contract/harness.ts';
 import type { WorktreeChanges, WorktreeChangesResult } from '../../shared/contract/index.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import { runCreateCommand } from './create-commands.ts';
 import type { CreateCommandDeps } from './create-commands.ts';
 
@@ -17,18 +17,18 @@ export type CommandContext = {
   terminalForSession: (sessionId: string) => string | null;
 };
 
-/** `orca worktree list` 한 줄에서 소유 검사에 필요한 필드. */
+/** 워크트리 목록 한 줄에서 소유 검사에 필요한 필드. */
 export type BoardWorktreeRow = { id: string; displayName: string; isMainWorktree?: boolean };
 
 /** 허브가 지우거나 이름을 바꿀 수 없는 워크트리를 걸러 낸 사유(검토 04d H-1). */
 export const WORKTREE_NOT_OWNED = '이 그룹의 워크트리를 찾을 수 없습니다';
 
-/** Orca 스냅샷에 그 워크트리 행이 없어 본 체크아웃인지 알 수 없을 때 `worktree:remove` 가 거부하는 사유(결정 50). */
+/** 워크트리 목록에 그 워크트리 행이 없어 본 체크아웃인지 알 수 없을 때 `worktree:remove` 가 거부하는 사유(결정 50). */
 export const WORKTREE_UNKNOWN = '워크트리를 확인할 수 없어 삭제할 수 없습니다.';
 
 /**
  * 허브의 `remove-worktree`·`rename-worktree` 가 다룰 수 있는 워크트리 = 그 그룹이 소유한(`worktreeIds`) 것이다.
- * Orca 전체 목록을 그대로 쓰면 다른 그룹·프로젝트나 사용자가 직접 만든 워크트리, 본 체크아웃까지 강제 삭제 대상이 된다.
+ * 워크트리 전체 목록을 그대로 쓰면 다른 그룹·프로젝트나 사용자가 직접 만든 워크트리, 본 체크아웃까지 강제 삭제 대상이 된다.
  * 본 체크아웃(`isMainWorktree`)은 소유 목록에 있어도 거부한다.
  */
 export function ownedWorktreeName(
@@ -45,7 +45,7 @@ export function ownedWorktreeName(
 
 /**
  * 사용자 UI 의 `worktree:remove`(결정 44·50) 가 이 그룹의 워크트리를 지울 수 있는가. 지울 수 없으면 사유, 지울 수 있으면 null.
- * 요청의 그룹이 없거나, 그 그룹의 워크트리가 아니거나, 본 체크아웃이면 거부한다. Orca 스냅샷에 행이 없어 본 체크아웃인지
+ * 요청의 그룹이 없거나, 그 그룹의 워크트리가 아니거나, 본 체크아웃이면 거부한다. 워크트리 목록에 행이 없어 본 체크아웃인지
  * 알 수 없을 때도 거부한다(`WORKTREE_UNKNOWN`).
  * 그룹은 자기 `worktreeIds` 의 워크트리만 지울 수 있다.
  * 사용자가 대화상자에서 확인하는 경로라 이 규칙을 쓴다. 허브의 `remove-worktree` 명령(확인 없는 강제 삭제)은 `ownedWorktreeName` 으로 모든 그룹에서 더 엄격하다.
@@ -67,7 +67,7 @@ export function worktreeRemoveRefusal(input: {
 
 /**
  * `worktree:changes` 핸들러의 본문(UX-12). 삭제와 같은 소속 규칙(`worktreeRemoveRefusal`)을 먼저 거치고, 거부되면 `read` 를 부르지 않는다.
- * 조회할 경로는 요청이 아니라 Orca 목록의 그 워크트리 행(`path`)에서 읽는다 — 렌더러가 넘긴 임의 경로로 git 을 부르지 않는 신뢰 경계다.
+ * 조회할 경로는 요청이 아니라 워크트리 목록의 그 워크트리 행(`path`)에서 읽는다 — 렌더러가 넘긴 임의 경로로 git 을 부르지 않는 신뢰 경계다.
  */
 export async function worktreeChangesFor(input: {
   groupId: string;
@@ -147,23 +147,28 @@ export function failPendingCommands(
 
 /**
  * 허브의 `remove-worktree` 실행: 커밋하지 않은 변경이 있어도 강제로 지운다(결정 23·36 — 허브가 판단하고 사용자 확인을 따로 받지 않는다).
- * 강제 없이 호출하면 Orca 가 변경이 있는 워크트리를 거부해 허브 지시문과 어긋난다(검토 04c R-06).
+ * 강제 없이 호출하면 git 이 변경이 있는 워크트리를 거부해 허브 지시문과 어긋난다(검토 04c R-06).
  * 사용자가 화면에서 지우는 `worktree:remove` 는 이 함수를 쓰지 않는다(확인 대화상자가 따로 있다).
  */
 export function hubWorktreeRemover(
-  orca: { removeWorktree(worktreeId: string, options?: { force?: boolean }): Promise<OrcaRunResult<void>> },
+  worktrees: {
+    get(): { worktrees: readonly { id: string; path: string; repoId: string }[] };
+    removeWorktree(row: { path: string; repoId: string }, options?: { force?: boolean }): Promise<RunResult<void>>;
+  },
   groups: { unlinkWorktree(worktreeId: string): Promise<unknown> },
-): (worktreeId: string) => Promise<OrcaRunResult<void>> {
+): (worktreeId: string) => Promise<RunResult<void>> {
   return async (worktreeId) => {
-    const removed = await orca.removeWorktree(worktreeId, { force: true })
-    if (removed.ok) await groups.unlinkWorktree(worktreeId)
-    return removed
-  }
+    const row = worktrees.get().worktrees.find((worktree) => worktree.id === worktreeId);
+    if (row === undefined) return { ok: false, error: WORKTREE_UNKNOWN };
+    const removed = await worktrees.removeWorktree(row, { force: true });
+    if (removed.ok) await groups.unlinkWorktree(worktreeId);
+    return removed;
+  };
 }
 
 export type CommandDeps = {
-  removeWorktree: (worktreeId: string) => Promise<OrcaRunResult<void>>;
-  closeTerminal: (terminalId: string) => Promise<OrcaRunResult<void>>;
+  removeWorktree: (worktreeId: string) => Promise<RunResult<void>>;
+  closeTerminal: (terminalId: string) => Promise<RunResult<void>>;
   renameWorktree: (worktreeId: string, name: string) => Promise<void>;
   renameSession: (sessionId: string, name: string) => Promise<void>;
   /** 처리 결과를 같은 id 로 append 한다(상태 전이). */

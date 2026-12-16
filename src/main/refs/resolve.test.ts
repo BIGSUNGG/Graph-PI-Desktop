@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { RefCandidate } from '../../shared/contract/refs.ts';
-import { EMPTY_ORCA_SNAPSHOT } from '../../shared/contract/orca.ts';
-import type { OrcaProject, OrcaSnapshot, OrcaWorktree } from '../../shared/contract/orca.ts';
+import { EMPTY_WORKTREE_SNAPSHOT } from '../../shared/contract/worktrees.ts';
+import type { WorktreeSnapshot, WorktreeRow } from '../../shared/contract/worktrees.ts';
 import { tokenizeRefs } from '../../shared/refs/tokenize.ts';
 import { promptWithRefs, refContextBlock, refPromptFacts, resolveTokens } from './resolve.ts';
 
@@ -15,37 +15,25 @@ const candidates: RefCandidate[] = [
   { kind: 'project', handle: 'graph-pi', label: 'Graph-PI', detail: 'C:/Projects/x' },
 ];
 
-function worktree(partial: Partial<OrcaWorktree> & { id: string }): OrcaWorktree {
-  const base: OrcaWorktree = {
+function worktree(partial: Partial<WorktreeRow> & { id: string }): WorktreeRow {
+  return {
     id: partial.id,
     displayName: partial.displayName ?? partial.id,
     branch: partial.branch ?? 'main',
     path: partial.path ?? `C:/wt/${partial.id}`,
-    repoId: partial.repoId ?? 'repo-1',
+    repoId: partial.repoId ?? 'C:/Projects/x',
     parentWorktreeId: partial.parentWorktreeId ?? null,
-  };
-  if (partial.projectId !== undefined) base.projectId = partial.projectId;
-  if (partial.isMainWorktree !== undefined) base.isMainWorktree = partial.isMainWorktree;
-  return base;
-}
-
-function project(partial: Partial<OrcaProject> & { id: string }): OrcaProject {
-  return {
-    id: partial.id,
-    displayName: partial.displayName ?? partial.id,
-    path: partial.path ?? `C:/Projects/${partial.id}`,
+    isMainWorktree: partial.isMainWorktree ?? false,
   };
 }
 
-const snapshot: OrcaSnapshot = {
-  ...EMPTY_ORCA_SNAPSHOT,
-  reachable: true,
+const snapshot: WorktreeSnapshot = {
+  ...EMPTY_WORKTREE_SNAPSHOT,
   fetchedAt: '2026-11-24T00:00:00.000Z',
   worktrees: [
-    worktree({ id: 'wt_main', displayName: 'Graph-PI', branch: 'main', path: 'C:/Projects/x', projectId: 'proj-1' }),
-    worktree({ id: 'wt_123', displayName: 'worktree-1', branch: 'feature/x', path: WT, projectId: 'proj-1' }),
+    worktree({ id: 'wt_main', displayName: 'Graph-PI', branch: 'main', path: 'C:/Projects/x', isMainWorktree: true }),
+    worktree({ id: 'wt_123', displayName: 'worktree-1', branch: 'feature/x', path: WT }),
   ],
-  projects: [project({ id: 'proj-1', displayName: 'Graph-PI', path: 'C:/Projects/x' })],
 };
 
 test('해석된 참조가 없으면 promptWithRefs 는 원문을 그대로 돌려준다', () => {
@@ -127,7 +115,7 @@ test('스냅샷이 없으면 아는 값만 채우고 모르는 값은 - 로 둔�
 test('브랜치 참조는 워크트리를 못 찾아도 브랜치 이름을 남긴다', () => {
   const validation = resolveTokens(tokenizeRefs('@feature-x 봐줘'), candidates);
   assert.equal(validation.ok, true);
-  assert.deepEqual(refPromptFacts(validation.resolutions, EMPTY_ORCA_SNAPSHOT), [
+  assert.deepEqual(refPromptFacts(validation.resolutions, EMPTY_WORKTREE_SNAPSHOT), [
     { token: '@feature-x', repo: '-', branch: 'feature/x', worktree: '-', path: 'C:/Projects/x/wt-1' },
   ]);
 });

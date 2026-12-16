@@ -1,11 +1,11 @@
 /**
- * `BotsServiceDeps` 의 실제 구현: 저장소·하네스 상태·pi 세션 목록·Orca 를 서비스에 연결한다.
+ * `BotsServiceDeps` 의 실제 구현: 저장소·하네스 상태·pi 세션 목록·터미널을 서비스에 연결한다.
  * 판단은 `room.ts`(방 합성)·`service.ts`(전달 판정)에 있고 여기에는 없다 — 단위 테스트는 가짜 의존으로 그쪽을 시험한다.
  */
 import { randomUUID } from 'node:crypto';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import type { HarnessRecord, HarnessSnapshot } from '../../shared/contract/harness.ts';
-import type { OrcaService } from '../orca/index.ts';
+import type { TerminalManager } from '../terminal/manager.ts';
 import type { GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import { buildRoom } from './room.ts';
@@ -15,7 +15,7 @@ import type { BotsServiceDeps, TargetState } from './service.ts';
 export type BotsWireInput = {
   projects: Pick<ProjectStore, 'get'>;
   groups: Pick<GroupStore, 'list' | 'get'>;
-  orca: Pick<OrcaService, 'get' | 'sendPrompt'>;
+  terminals: Pick<TerminalManager, 'sendPrompt'>;
   resumer: RoleResumer;
   harness: {
     readSnapshot(groupId: string): Promise<HarnessSnapshot>;
@@ -36,7 +36,7 @@ export type BotsWireInput = {
 const NONE: TargetState = { terminalId: null, session: null, cwd: null };
 
 export function botsServiceDeps(input: BotsWireInput): BotsServiceDeps {
-  const { projects, groups, orca, resumer, harness } = input;
+  const { projects, groups, terminals, resumer, harness } = input;
 
   /** 방 합성에 쓸 세션: 봇 쪽 목록과 그룹별 목록의 합집합. 앱이 기록한 세션인지는 `buildRoom` 이 id 로 거른다. */
   const sessionsOf = async (projectId: string, groupIds: readonly string[]): Promise<PiSession[]> => {
@@ -48,7 +48,6 @@ export function botsServiceDeps(input: BotsWireInput): BotsServiceDeps {
 
   return {
     project: (projectId) => projects.get(projectId),
-    orcaReachable: () => orca.get().reachable,
     async loadRoom(projectId) {
       const project = projects.get(projectId);
       if (project === null) return null;
@@ -97,7 +96,7 @@ export function botsServiceDeps(input: BotsWireInput): BotsServiceDeps {
         cwd: session?.worktreeId ?? null,
       };
     },
-    sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
+    sendPrompt: (terminalId, text) => terminals.sendPrompt(terminalId, text),
     resume: (projectId, participant, cwd, prompt) =>
       resumer.resume({ projectId, sessionId: participant.id, cwd, prompt }),
     cliPath: input.cliPath,

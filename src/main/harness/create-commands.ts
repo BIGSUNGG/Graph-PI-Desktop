@@ -1,7 +1,7 @@
 /**
  * 프로젝트 하네스 명령 `create-group`(봇)·`create-session`(허브)의 판정과 실행(설계 `projects-and-bots.md` 모듈 `harness/commands.ts`).
  *
- * 판정 `planCreateGroup`·`planCreateSession` 은 순수 함수다. 실행 `executeCreateGroup`·`executeCreateSession` 은 Orca·파일·pi 를
+ * 판정 `planCreateGroup`·`planCreateSession` 은 순수 함수다. 실행 `executeCreateGroup`·`executeCreateSession` 은 파일·git·pi 를
  * 주입받아 순서와 실패 처리만 가진다(실제 연결은 `create-wire.ts`). 모든 실패는 throw 가 아니라 결과 객체다.
  */
 import { join } from 'node:path';
@@ -10,9 +10,9 @@ import { SESSION_ROLE_LABELS, type Project, type ProjectRepo, type SessionRole }
 import { PRESET_KINDS } from '../../shared/contract/app.ts';
 import type { PresetKind } from '../../shared/contract/app.ts';
 import type { AgentCommandRecord, RouteRecord } from '../../shared/contract/harness.ts';
-import type { OrcaWorktree } from '../../shared/contract/orca.ts';
+import type { WorktreeRow } from '../../shared/contract/worktrees.ts';
 import { slugify } from '../../shared/slug.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import { groupScope, projectScope, type LaunchRequest } from '../pi/launch.ts';
 import { rootDir } from '../paths.ts';
 import { hubFirstPrompt, hubSystemPrompt, querierSystemPrompt, roleFirstPrompt, roleSystemPrompt } from '../preset.ts';
@@ -41,7 +41,7 @@ const GROUP_FOLDER_PATTERN = /^[A-Za-z0-9_-]+$/;
 const SESSION_ROLE_LIST: readonly Exclude<SessionRole, 'querier'>[] = ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'];
 
 export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId' | 'querySessions'>;
-export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId' | 'hubCwd' | 'hubRepoId' | 'sessionRoles' | 'sessionTerminals'>;
+export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId' | 'hubCwd' | 'sessionRoles' | 'sessionTerminals'>;
 
 // ── create-group ────────────────────────────────────────────────
 
@@ -104,7 +104,7 @@ export type CreateSessionOk = {
   prompt: string;
   /** 있으면 새 워크트리를 만들지 않고 이 워크트리에서 시작한다. */
   target: { id: string; path: string } | null;
-  /** 새 워크트리 이름(`<그룹 슬러그>-<이름 슬러그>`). 브랜치는 Orca 기본 접두 브랜치를 쓴다. */
+  /** 새 워크트리 이름(`<그룹 슬러그>-<이름 슬러그>`). 브랜치는 워크트리 이름을 그대로 쓴다. */
   worktreeName: string;
   /** 어느 List 항목의 과업인가(`--item`). 없으면 그룹 공통 작업이다. */
   item?: string;
@@ -112,9 +112,9 @@ export type CreateSessionOk = {
 export type CreateSessionPlan = CreateSessionOk | { ok: false; error: string };
 
 export type SessionPlanContext = {
-  /** Orca 워크트리 목록(`--target` 확인용). */
-  worktrees: readonly OrcaWorktree[];
-  /** Orca repo id → 저장소 경로. 모르면 null. */
+  /** 워크트리 목록(`--target` 확인용). */
+  worktrees: readonly WorktreeRow[];
+  /** repoId → 저장소 경로. 모르면 null. */
   repoPathOf: (repoId: string) => string | null;
   /** 이 그룹의 경로 기록. `--item` 역할 검사에 쓴다. */
   routes: readonly RouteRecord[];
@@ -298,7 +298,7 @@ export function recordedSessionsOf(group: Pick<GroupView, 'sessionNames' | 'sess
 
 /**
  * 질의자 터미널을 닫고 기록을 지운다. 대상은 이 그룹의 질의자 세션 id 이거나 방 이름 `<그룹>/<이름>` 이다.
- * 터미널 닫기는 부수 작업이다(그룹 삭제와 같은 규칙): 터미널이 없거나(이미 끝남·Orca 재시작) 닫기에 실패해도
+ * 터미널 닫기는 부수 작업이다(그룹 삭제와 같은 규칙): 터미널이 없거나(이미 끝남·앱 재시작) 닫기에 실패해도
  * 기록은 지운다. 그러지 않으면 정리할 수 없는 질의자가 사이드바·참가자에 영영 남는다.
  */
 export async function executeRemoveQuery(deps: CreateExecDeps, group: GroupView, target: string): Promise<CreateOutcome> {
@@ -440,7 +440,6 @@ export type CreateExecDeps = {
     | 'remove'
     | 'setHubSession'
     | 'setHubTerminal'
-    | 'setHubRepo'
     | 'linkWorktree'
     | 'setSessionRole'
     | 'setSessionName'
@@ -452,16 +451,12 @@ export type CreateExecDeps = {
   ensureFolder(path: string): Promise<{ existed: boolean }>;
   /** 우리가 방금 만든 빈 폴더를 되돌린다. 비어 있지 않으면 건드리지 않는다. */
   removeFolderIfEmpty(path: string): Promise<void>;
-  registerFolder(path: string): Promise<OrcaRunResult<{ repoId: string }>>;
-  hideRepo(repoId: string): Promise<OrcaRunResult<void>>;
-  /** 프로젝트 저장소의 Orca repo id. Orca 에 아직 없으면 등록한다. */
-  resolveRepoId(repo: ProjectRepo): Promise<OrcaRunResult<string>>;
   /** 저장소 본 체크아웃의 현재 브랜치. 모르면 null. */
-  baseBranchOf(repoId: string): string | null;
-  createWorktree(req: { repo: string; repoFolderName: string; groupFolder: string; name: string; branch: string; base: string; groupRepoId: string }): Promise<OrcaRunResult<OrcaWorktree | null>>;
-  launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
+  baseBranchOf(repoPath: string): string | null;
+  createWorktree(req: { repoPath: string; repoFolderName: string; groupFolder: string; name: string; branch: string; base: string }): Promise<RunResult<WorktreeRow>>;
+  launch(req: LaunchRequest): Promise<RunResult<{ sessionId: string; terminalId: string }>>;
   /** 시작한 터미널을 닫는다. 롤백·삭제와의 경합 정리에 쓴다. */
-  closeTerminal(terminalId: string): Promise<OrcaRunResult<void>>;
+  closeTerminal(terminalId: string): Promise<RunResult<void>>;
   /** 프로젝트·그룹이 아직 있고 삭제 중이 아니면 true. 삭제와 겹친 실행을 걸러 낸다(검토 04c R-03). */
   isOpen(projectId: string, groupId: string | null): boolean;
   cliPath(): string;
@@ -486,18 +481,16 @@ export const DELETING_RACE_MESSAGE = '프로젝트를 삭제하는 중이라 중
 export const groupFolderExistsMessage = (folder: string): string => `같은 이름의 폴더가 이미 있습니다: ${folder}. 다른 이름을 쓰세요.`;
 
 /**
- * 그룹 만들기 실행: 폴더 → Orca 폴더 작업공간 등록 → 그룹 기록 → 허브 시작.
- * 허브를 못 띄우면 그룹 기록·등록·(우리가 만든) 폴더를 되돌린다. 다시 시도할 때 "이미 있는 그룹 이름" 이 되지 않게 하기 위해서다.
+ * 그룹 만들기 실행: 폴더 → 그룹 기록 → 허브 시작.
+ * 허브를 못 띄우면 그룹 기록·(우리가 만든) 폴더를 되돌린다. 다시 시도할 때 "이미 있는 그룹 이름" 이 되지 않게 하기 위해서다.
  */
 export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectView, plan: CreateGroupOk): Promise<CreateOutcome> {
   let created = false;
   let groupId: string | null = null;
-  let repoId: string | null = null;
   let terminalId: string | null = null;
   const rollback = async (): Promise<void> => {
     if (terminalId !== null) await deps.closeTerminal(terminalId).catch(() => undefined);
     if (groupId !== null) await deps.groups.remove(groupId).catch(() => undefined);
-    if (repoId !== null) await deps.hideRepo(repoId).catch(() => undefined);
     if (created) await deps.removeFolderIfEmpty(plan.folder).catch(() => undefined);
   };
   try {
@@ -506,12 +499,6 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
     // 결정 37: 이미 있는 폴더는 쓰지 않는다. 그래야 그룹 기록의 폴더는 늘 앱이 만든 것이고 삭제가 통째로 지울 수 있다.
     if (folder.existed) return { ok: false, error: groupFolderExistsMessage(plan.folder) };
     created = true;
-    const registered = await deps.registerFolder(plan.folder);
-    if (!registered.ok) {
-      await rollback();
-      return { ok: false, error: `그룹 폴더를 Orca에 등록하지 못했습니다: ${registered.error}` };
-    }
-    repoId = registered.result.repoId;
     const group = await deps.groups.create({
       name: plan.name,
       note: '',
@@ -521,7 +508,6 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
       projectId: project.id,
     });
     groupId = group.id;
-    await deps.groups.setHubRepo(group.id, repoId);
     // 시작 전에 허브 세션 id 를 저장한다. 시작이 실패해도 계보·재시도가 같은 id 를 본다.
     const hubSessionId = deps.newSessionId();
     await deps.groups.setHubSession(group.id, hubSessionId);
@@ -598,19 +584,15 @@ export async function executeCreateSession(
       worktreeId = plan.target.id;
       cwd = plan.target.path;
     } else {
-      const repo = await deps.resolveRepoId(plan.repo);
-      if (!repo.ok) return { ok: false, error: `저장소를 Orca에 등록하지 못했습니다: ${repo.error}` };
       const made = await deps.createWorktree({
-        repo: repo.result,
+        repoPath: plan.repo.path,
         repoFolderName: lastSegment(plan.repo.path),
         groupFolder: group.hubCwd,
         name: plan.worktreeName,
         branch: plan.worktreeName,
-        base: deps.baseBranchOf(repo.result) ?? DEFAULT_BASE_BRANCH,
-        groupRepoId: group.hubRepoId ?? '',
+        base: deps.baseBranchOf(plan.repo.path) ?? DEFAULT_BASE_BRANCH,
       });
       if (!made.ok) return { ok: false, error: `워크트리를 만들지 못했습니다: ${made.error}` };
-      if (made.result === null) return { ok: false, error: '워크트리 생성 결과를 해석하지 못했습니다' };
       worktreeId = made.result.id;
       cwd = made.result.path;
       if (!deps.isOpen(project.id, group.id)) return { ok: false, error: `${DELETING_RACE_MESSAGE}${createdNote()}` };
@@ -716,7 +698,7 @@ export type CreateCommandDeps = {
   groupsOf(projectId: string): readonly Pick<GroupRecord, 'name' | 'projectId'>[];
   /** 이 세션이 어느 프로젝트의 봇이면 그 프로젝트 id, 아니면 null. */
   botProjectOf(sessionId: string): string | null;
-  worktrees(): readonly OrcaWorktree[];
+  worktrees(): readonly WorktreeRow[];
   repoPathOf(repoId: string): string | null;
   /** 그룹의 경로 기록. `--item` 역할 검사에 쓴다. */
   routesOf(groupId: string): Promise<readonly RouteRecord[]>;

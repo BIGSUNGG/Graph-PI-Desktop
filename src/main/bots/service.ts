@@ -16,13 +16,12 @@ import type { AgentMessageRecord, HarnessSnapshot } from '../../shared/contract/
 import type { PiSession } from '../../shared/contract/pi.ts';
 import { nextSeq, projectMessageRecord, settled } from '../harness/message-records.ts';
 import { recordedSessionId } from './room.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import { oneLine } from '../harness/resume.ts';
 import { NO_CWD_MESSAGE, NO_SESSION_MESSAGE, NO_TERMINAL_MESSAGE } from './messages.ts';
 
 export const PROJECT_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
 export const PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니다.';
-export const ORCA_REQUIRED_SEND_MESSAGE = 'Orca 연결이 없어 프롬프트를 보낼 수 없습니다';
 export const EMPTY_BODY_MESSAGE = '보낼 내용이 없습니다.';
 export { NO_CWD_MESSAGE, NO_SESSION_MESSAGE, NO_TERMINAL_MESSAGE };
 export const unknownNameMessage = (name: string): string => `받는 이름을 찾을 수 없습니다: ${name}`;
@@ -104,16 +103,15 @@ export function senderNoticeText(input: {
 
 export type BotsServiceDeps = {
   project(projectId: string): { id: string; name: string; deleting: unknown } | null;
-  orcaReachable(): boolean;
   /** 방 합성 입력을 모아 `buildRoom` 을 부른 결과. 프로젝트가 없으면 null. */
   loadRoom(projectId: string): Promise<BotsRoomView | null>;
   /** 프로젝트 범위 상태. */
   snapshot(projectId: string): Promise<HarnessSnapshot>;
   append(projectId: string, record: AgentMessageRecord): Promise<void>;
   targetState(projectId: string, participant: RoomParticipant): Promise<TargetState>;
-  sendPrompt(terminalId: string, text: string): Promise<OrcaRunResult<void>>;
+  sendPrompt(terminalId: string, text: string): Promise<RunResult<void>>;
   /** 같은 `--session-id` 로 다시 띄우고 `prompt` 를 이어 보낸다. 새 터미널은 의존이 저장소에 기록한다. */
-  resume(projectId: string, participant: RoomParticipant, cwd: string, prompt: string): Promise<OrcaRunResult<{ terminalId: string }>>;
+  resume(projectId: string, participant: RoomParticipant, cwd: string, prompt: string): Promise<RunResult<{ terminalId: string }>>;
   cliPath(): string;
   now(): string;
   newId(): string;
@@ -316,7 +314,6 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
       if (!routed.ok) return fail(routed.error);
       const body = routed.body.trim();
       if (body === '') return fail(EMPTY_BODY_MESSAGE);
-      if (!deps.orcaReachable()) return fail(ORCA_REQUIRED_SEND_MESSAGE);
 
       const id = deps.newId();
       const recipientId = recordedSessionId(routed.target);
@@ -352,7 +349,6 @@ export function createBotsService(deps: BotsServiceDeps): BotsService {
       // 방 참가자는 "지금 세션 파일이 있는" 세션뿐이다. 질문한 세션이 방에 없으면 이어 보낼 곳이 없다.
       const target = room?.participants.find((participant) => participant.id === sessionId && participant.kind !== 'user') ?? null;
       if (target === null) return NO_SESSION_MESSAGE;
-      if (!deps.orcaReachable()) return ORCA_REQUIRED_SEND_MESSAGE;
       try {
         return (await transmit(projectId, target, text, new Map())).failure;
       } catch (error) {

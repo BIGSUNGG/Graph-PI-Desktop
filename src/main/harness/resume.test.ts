@@ -9,7 +9,7 @@ import {
   TRUNCATED_TAIL,
   resumePrompt,
   resumeSession,
-  type ResumeOrca,
+  type ResumeSend,
 } from './resume.ts'
 
 function item(overrides: Partial<QuestionItem>): QuestionItem {
@@ -340,14 +340,14 @@ test('손상 레코드(header 없음·questions 비배열·answer 값 문자열)
 
 test('resumeSession 은 받은 한 줄을 살아 있는 터미널로 보낸다', async () => {
   const sent: { terminalId: string; text: string }[] = []
-  const orca: ResumeOrca = {
+  const send: ResumeSend = {
     sendPrompt: async (terminalId, text) => {
       sent.push({ terminalId, text })
       return { ok: true }
     },
   }
   const prompt = resumePrompt(record({ answer: { 헤더: ['A'] } }))
-  const result = await resumeSession(orca, {
+  const result = await resumeSession(send, {
     session: { worktreeId: 'wt-1', model: 'm' },
     terminalId: 'term-1',
     prompt,
@@ -358,13 +358,13 @@ test('resumeSession 은 받은 한 줄을 살아 있는 터미널로 보낸다',
 
 test('터미널이 없으면 보내지 않고 기존 오류를 돌려준다', async () => {
   const sent: string[] = []
-  const orca: ResumeOrca = {
+  const send: ResumeSend = {
     sendPrompt: async (_terminalId, text) => {
       sent.push(text)
       return { ok: true }
     },
   }
-  const result = await resumeSession(orca, {
+  const result = await resumeSession(send, {
     session: { worktreeId: 'wt-1', model: null },
     terminalId: null,
     prompt: RESUME_PROMPT,
@@ -375,10 +375,10 @@ test('터미널이 없으면 보내지 않고 기존 오류를 돌려준다', as
 })
 
 test('전송이 실패하면 그 사유를 그대로 돌려준다', async () => {
-  const orca: ResumeOrca = {
+  const send: ResumeSend = {
     sendPrompt: async () => ({ ok: false, error: '단말이 닫혔습니다' }),
   }
-  const result = await resumeSession(orca, {
+  const result = await resumeSession(send, {
     session: { worktreeId: 'wt-1', model: null },
     terminalId: 'term-1',
     prompt: RESUME_PROMPT,

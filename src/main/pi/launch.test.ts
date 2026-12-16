@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { RoleModels } from '../../shared/contract/bots.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import { LAUNCH_SHELL, buildPiArgs, groupScope, launchDirOf, launchRoleSession, projectScope, toShellCommand, type LaunchDeps, type LaunchEnv, type PiLaunchInput } from './launch.ts';
 
 // 이 파일은 백슬래시·줄바꿈을 상수로 만들어 쓴다(경로·제어 문자 리터럴이 편집 도구에서 깨지지 않게).
@@ -167,7 +167,7 @@ type CreateReq = { cwd: string; title: string; command: string; shell: string };
 function setup(patch: Partial<LaunchDeps> = {}): { deps: LaunchDeps; calls: CreateReq[]; dataDir: string } {
   const dataDir = mkdtempSync(join(tmpdir(), 'gp-launch-data-'));
   const calls: CreateReq[] = [];
-  const createTerminal = async (req: CreateReq): Promise<OrcaRunResult<{ terminalId: string }>> => {
+  const createTerminal = async (req: CreateReq): Promise<RunResult<{ terminalId: string }>> => {
     calls.push(req);
     return { ok: true, result: { terminalId: 'term_1' } };
   };
@@ -270,7 +270,7 @@ test('쉘 인용이 거부한 값은 터미널을 만들지 않고 오류로 돌
 });
 
 test('terminal create 실패는 그대로 돌려준다', async () => {
-  const { deps } = setup({ createTerminal: async () => ({ ok: false, error: 'orca: selector_not_found' }) });
+  const { deps } = setup({ createTerminal: async () => ({ ok: false, error: 'terminal: selector_not_found' }) });
   const res = await launchRoleSession(deps, { role: 'bot', cwd: 'C:/p', title: 'b', sessionId: 'b-1', scope: botScope(deps) });
-  assert.deepEqual(res, { ok: false, error: 'orca: selector_not_found' });
+  assert.deepEqual(res, { ok: false, error: 'terminal: selector_not_found' });
 });

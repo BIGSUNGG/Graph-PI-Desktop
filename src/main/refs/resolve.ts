@@ -1,5 +1,5 @@
 import type { RefCandidate, RefResolution, RefToken, RefValidation } from '../../shared/contract/refs.ts';
-import type { OrcaProject, OrcaSnapshot, OrcaWorktree } from '../../shared/contract/orca.ts';
+import type { WorktreeRow, WorktreeSnapshot } from '../../shared/contract/worktrees.ts';
 
 /** 블록에서 값을 모를 때 쓰는 표기. */
 const UNKNOWN = '-';
@@ -59,10 +59,10 @@ export type RefPromptFacts = {
 
 /**
  * 해석된 참조를 사람이 읽는 프롬프트 정보로 바꾼다. 미해석 참조는 버린다.
- * 후보(`RefCandidate`)에는 레포·브랜치·워크트리 id 가 없으므로 Orca 스냅샷에서 경로로 찾아 채운다.
+ * 후보(`RefCandidate`)에는 레포·브랜치·워크트리 id 가 없으므로 워크트리 스냅샷에서 경로로 찾아 채운다.
  * 스냅샷을 주지 않으면 아는 값만 채우고 나머지는 `-` 로 둔다(해석 자체는 스냅샷 없이도 동작한다).
  */
-export function refPromptFacts(resolutions: RefResolution[], snapshot?: OrcaSnapshot): RefPromptFacts[] {
+export function refPromptFacts(resolutions: RefResolution[], snapshot?: WorktreeSnapshot): RefPromptFacts[] {
   const facts: RefPromptFacts[] = [];
   for (const resolution of resolutions) {
     if (!resolution.ok) continue;
@@ -90,7 +90,7 @@ export function refPromptFacts(resolutions: RefResolution[], snapshot?: OrcaSnap
  * 프롬프트 뒤에 붙는 `[참조]` 블록. 해석된 참조가 없으면 빈 문자열이다.
  * 형식: `@handle → worktree=<id> repo=<이름> branch=<브랜치> path=<절대 경로>`
  */
-export function refContextBlock(resolutions: RefResolution[], snapshot?: OrcaSnapshot): string {
+export function refContextBlock(resolutions: RefResolution[], snapshot?: WorktreeSnapshot): string {
   const facts = refPromptFacts(resolutions, snapshot);
   if (facts.length === 0) return '';
   const lines = facts.map(
@@ -103,31 +103,25 @@ export function refContextBlock(resolutions: RefResolution[], snapshot?: OrcaSna
  * 사용자가 쓴 본문 뒤에 참조 블록을 붙인다. 토큰 텍스트는 지우지 않는다(사용자가 무엇을 가리켰는지 읽을 수 있어야 한다).
  * 해석된 참조가 0개면 본문을 그대로 돌려준다.
  */
-export function promptWithRefs(text: string, resolutions: RefResolution[], snapshot?: OrcaSnapshot): string {
+export function promptWithRefs(text: string, resolutions: RefResolution[], snapshot?: WorktreeSnapshot): string {
   const block = refContextBlock(resolutions, snapshot);
   return block === '' ? text : `${text}\n\n${block}`;
 }
 
 function locate(
-  snapshot: OrcaSnapshot | undefined,
+  snapshot: WorktreeSnapshot | undefined,
   path: string,
-): { worktree: OrcaWorktree | null; project: OrcaProject | null } {
+): { worktree: WorktreeRow | null; project: WorktreeRow | null } {
   if (snapshot === undefined) return { worktree: null, project: null };
-  let worktree: OrcaWorktree | null = null;
+  let worktree: WorktreeRow | null = null;
   for (const item of snapshot.worktrees) {
     if (!encloses(item.path, path)) continue;
     if (worktree === null || normalizePath(item.path).length > normalizePath(worktree.path).length) worktree = item;
   }
-  let project: OrcaProject | null = null;
-  for (const item of snapshot.projects) {
-    if (!encloses(item.path, path)) continue;
+  let project: WorktreeRow | null = null;
+  for (const item of snapshot.worktrees) {
+    if (!item.isMainWorktree || !encloses(item.path, path)) continue;
     if (project === null || normalizePath(item.path).length > normalizePath(project.path).length) project = item;
-  }
-  if (project === null) {
-    const projectId = worktree?.projectId;
-    if (projectId !== undefined) {
-      project = snapshot.projects.find((item) => item.id === projectId) ?? null;
-    }
   }
   return { worktree, project };
 }

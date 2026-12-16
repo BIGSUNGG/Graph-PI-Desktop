@@ -246,7 +246,7 @@ test('같은 시도의 감사 기록이 있으면 다시 띄우지 않는다', a
 });
 
 test('감사 세션 시작이 실패하면 Goal 을 paused(audit_error) 로 남긴다', async () => {
-  const harness = makeDeps({ launch: async () => ({ ok: false, error: 'orca 응답 없음' }) });
+  const harness = makeDeps({ launch: async () => ({ ok: false, error: '터미널 응답 없음' }) });
   const started = await runPendingAudits('g', snapshotWith([auditingGoal()]), contextOf(), harness.deps);
 
   assert.deepEqual(started, []);

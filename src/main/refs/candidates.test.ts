@@ -11,28 +11,36 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { EMPTY_ORCA_SNAPSHOT } from '../../shared/contract/orca.ts';
-import type { OrcaSnapshot, OrcaWorktree } from '../../shared/contract/orca.ts';
+import { EMPTY_WORKTREE_SNAPSHOT } from '../../shared/contract/worktrees.ts';
+import type { WorktreeSnapshot, WorktreeRow } from '../../shared/contract/worktrees.ts';
 import { buildCandidates } from './candidates.ts';
 
 const PROJECT = 'C:/Projects/graph-pi';
 
 /** 그룹 워크트리 하나와 프로젝트 하나를 가진 스냅샷. 워크트리 경로만 실제 디스크를 읽는다. */
-function snapshot(worktreePath: string): OrcaSnapshot {
-  const worktree: OrcaWorktree = {
+function snapshot(worktreePath: string): WorktreeSnapshot {
+  const main: WorktreeRow = {
+    id: PROJECT,
+    displayName: 'Graph-PI',
+    branch: 'main',
+    path: PROJECT,
+    repoId: PROJECT,
+    parentWorktreeId: null,
+    isMainWorktree: true,
+  };
+  const worktree: WorktreeRow = {
     id: 'wt_1',
     displayName: 'wt-1',
     branch: 'feature/src',
     path: worktreePath,
-    repoId: 'repo-1',
+    repoId: PROJECT,
     parentWorktreeId: null,
+    isMainWorktree: false,
   };
   return {
-    ...EMPTY_ORCA_SNAPSHOT,
-    reachable: true,
+    ...EMPTY_WORKTREE_SNAPSHOT,
     fetchedAt: '2026-11-25T00:00:00.000Z',
-    projects: [{ id: 'proj-1', displayName: 'Graph-PI', path: PROJECT }],
-    worktrees: [worktree],
+    worktrees: [main, worktree],
   };
 }
 

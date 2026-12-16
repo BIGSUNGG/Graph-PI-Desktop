@@ -1,8 +1,8 @@
 /**
  * 프로젝트 수명: 만들기·편집·봇 시작과 재시작(결정 9·10·11, 설계 `projects-and-bots.md` §모듈별 변경 `projects/service.ts`).
  *
- * Orca·파일·git·pi 는 모두 `ProjectServiceDeps` 로 받는다. `ipc.ts` 는 이미 채널이 많아 긴 순서를 더 얹지 않고,
- * 순서(폴더 등록 → 레코드 → 봇 시작)와 실패 처리를 주입한 가짜로 테스트하기 위해서다(검토 H8).
+ * 파일·git·pi 는 모두 `ProjectServiceDeps` 로 받는다. `ipc.ts` 는 이미 채널이 많아 긴 순서를 더 얹지 않고,
+ * 순서(폴더 준비 → 레코드 → 봇 시작)와 실패 처리를 주입한 가짜로 테스트하기 위해서다(검토 H8).
  * 모든 실패는 throw 가 아니라 결과 객체다(IPC 계약).
  */
 import { randomUUID } from 'node:crypto';
@@ -26,7 +26,7 @@ import type {
 import type { MutationResult } from '../../shared/contract/index.ts';
 import { type RepoRunItem, type RepoRunOptions, type RepoRunResult, runRepoItems } from './repos.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import { planHub } from '../pi/hub.ts';
 import { projectScope } from '../pi/launch.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
@@ -43,10 +43,7 @@ import {
   type ProjectStore,
 } from '../state/projects.ts';
 
-export const ORCA_REQUIRED_CREATE_MESSAGE = 'Orca 연결이 없어 만들 수 없습니다';
 export const NOT_GIT_MESSAGE = 'git 저장소가 아닙니다.';
-export const ORCA_REQUIRED_REPO_REMOVE_MESSAGE = 'Orca 연결이 없어 저장소를 제거할 수 없습니다';
-export const ORCA_REQUIRED_REPO_USAGE_MESSAGE = 'Orca 연결이 없어 사용 중인 저장소를 확인할 수 없습니다';
 export const PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니다.';
 export const PROJECT_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
 export const BOT_RESUME_PROMPT = '봇을 다시 시작했다. 이어서 사용자의 요청을 기다려라.';
@@ -79,14 +76,9 @@ function foldersOverlap(a: string, b: string): boolean {
 
 export const botStartError = (reason: string): string => `봇을 시작하지 못했습니다: ${reason}`;
 
-/** Orca 에 등록된 저장소 하나. `repoId` 는 워크트리 생성의 `--repo` 선택자로 쓰는 값이다. */
-export type OrcaRepoRef = { path: string; repoId: string | null };
-
 export type ProjectServiceDeps = {
   projects: ProjectStore;
-  orcaReachable(): boolean;
-  orcaRepos(): OrcaRepoRef[];
-  /** 프로젝트 이름 충돌 검사에 쓰는 기존 폴더 이름(데이터 폴더 아래 default 프로젝트 폴더 + Orca 저장소 폴더). */
+  /** 프로젝트 이름 충돌 검사에 쓰는 기존 폴더 이름(데이터 폴더 아래 default 프로젝트 폴더). */
   listFolderNames(): Promise<string[]>;
   /** 폴더가 비어 있는지(없거나 빈 디렉터리면 true). */
   isFolderEmpty(path: string): Promise<boolean>;
@@ -100,12 +92,9 @@ export type ProjectServiceDeps = {
   ensureFolder(path: string): Promise<{ existed: boolean }>;
   /** 우리가 방금 만든 빈 폴더를 되돌린다. 비어 있지 않으면 건드리지 않는다. */
   removeFolderIfEmpty(path: string): Promise<void>;
-  registerFolder(path: string): Promise<OrcaRunResult<{ repoId: string }>>;
-  /** 등록했던 폴더 작업공간을 숨긴다. 프로젝트 기록을 못 만든 뒤 되돌릴 때만 쓴다(검토 04c R-15). */
-  hideRepo(repoId: string): Promise<OrcaRunResult<void>>;
   /** 이 프로젝트의 워크트리가 쓰는 저장소 경로(워크트리 하나에 항목 하나). 사용 중 저장소 제거를 막는 데 쓴다. */
   usedRepoPaths(project: Project): string[];
-  launch(req: LaunchRequest): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>>;
+  launch(req: LaunchRequest): Promise<RunResult<{ sessionId: string; terminalId: string }>>;
   closeTerminal(terminalId: string): Promise<unknown>;
   sessionFileExists(sessionId: string): boolean;
   cliPath(): string;
@@ -168,15 +157,10 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
   /** 프로젝트별 마지막 봇 시작 시도(ISO). `planHub` 의 재시도 간격에 쓴다. */
   const attempts = new Map<string, string>();
 
-  const orcaRepoIdOf = (path: string): string | null => {
-    const key = repoPathKey(path);
-    return deps.orcaRepos().find((repo) => repoPathKey(repo.path) === key)?.repoId ?? null;
-  };
-
-  /** 이미 있는 작업 폴더 이름: Orca 저장소 폴더 + 작업 폴더 루트에 있는 항목. `own` 은 이름 변경 때 자기 폴더를 뺀다. */
+  /** 이미 있는 작업 폴더 이름: 프로젝트 저장소 폴더 + 작업 폴더 루트에 있는 항목. `own` 은 이름 변경 때 자기 폴더를 뺀다. */
   const folderNamesFor = async (own?: Project): Promise<string[]> => {
-    const fromOrca = deps.orcaRepos().map((repo) => basename(normalizeRepoPath(repo.path)));
-    const names = [...fromOrca, ...(await deps.listFolderNames())];
+    const fromRepos = projects.list().flatMap((project) => project.repos.map((repo) => basename(normalizeRepoPath(repo.path))));
+    const names = [...fromRepos, ...(await deps.listFolderNames())];
     if (own === undefined) return names;
     const ownSlug = own.slug.toLowerCase();
     return names.filter((name) => name.toLowerCase() !== ownSlug);
@@ -191,12 +175,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     return null;
   };
 
-  const toRepo = (path: string, previous: readonly ProjectRepo[]): ProjectRepo => {
-    const key = repoPathKey(path);
-    const kept = previous.find((repo) => repoPathKey(repo.path) === key);
-    const normalized = normalizeRepoPath(path);
-    return { path: normalized, orcaRepoId: kept?.orcaRepoId ?? orcaRepoIdOf(path) };
-  };
+  const toRepo = (path: string): ProjectRepo => ({ path: normalizeRepoPath(path) });
 
   const isGone = (projectId: string): boolean => {
     const current = projects.get(projectId);
@@ -207,7 +186,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
    * 봇을 띄운다. 세션 id 는 시작 전에 저장한다 — 시작이 실패해도 계보에서 봇 세션을 제외하는 기준이 남고(검토 L5),
    * 다시 시도할 때 같은 id 를 쓴다. `resume` 이면 같은 `--session-id` 로 이어 시작한다.
    */
-  const startBot = async (project: Project, resume: boolean): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>> => {
+  const startBot = async (project: Project, resume: boolean): Promise<RunResult<{ sessionId: string; terminalId: string }>> => {
     attempts.set(project.id, new Date(deps.now()).toISOString());
     // 삭제가 시작됐으면 봇을 띄우지 않는다(검토 04c R-03). 삭제는 `deleting` 을 먼저 저장하고 시작하므로 여기서 읽는다.
     if (isGone(project.id)) return { ok: false, error: PROJECT_DELETING_MESSAGE };
@@ -310,7 +289,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       try {
         const name = request.name.trim();
         const all = projects.list();
-        const nameError = validateProjectName(name, all, takenFolderNames(all, await folderNamesFor()));
+        const nameError = validateProjectName(name, all, [...takenFolderNames(all), ...(await folderNamesFor())]);
         if (nameError !== null) return failed(nameError);
         const paths = request.repos.map(repoInputPath);
         const listError = validateRepoList(paths, [], 'create');
@@ -319,8 +298,6 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         const existing = request.repos.filter((item): item is Extract<ProjectRepoInput, { kind: 'existing' }> => item.kind === 'existing').map((item) => item.path);
         const inputError = await validateRepoInputs(request.repos, all, existing, request.repos.filter((item) => item.kind !== 'existing'));
         if (inputError !== null) return failed(inputError);
-        if (!deps.orcaReachable()) return failed(ORCA_REQUIRED_CREATE_MESSAGE);
-
         const slug = slugify(name);
         const requested = request.folder?.trim() ?? '';
         if (requested !== '' && !isAbsoluteProjectFolder(requested)) return failed(PROJECT_FOLDER_RELATIVE_MESSAGE);
@@ -341,24 +318,16 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
           await rollbackDirs();
           return failed(runError);
         }
-        const registered = await deps.registerFolder(root);
-        if (!registered.ok) {
-          await removePlannedDests(planned);
-          await rollbackDirs();
-          return failed(`프로젝트 폴더를 Orca에 등록하지 못했습니다: ${registered.error}`);
-        }
         let project: Project;
         try {
           project = await projects.create({
             name,
             slug,
             folder,
-            folderRepoId: registered.result.repoId,
-            repos: request.repos.map((item) => toRepo(repoInputPath(item), [])),
+            repos: request.repos.map((item) => toRepo(repoInputPath(item))),
           });
         } catch (error) {
-          // 프로젝트 기록을 못 만들면 방금 한 등록과 (우리가 만든) 폴더·저장소를 되돌린다. 다시 시도할 때 "같은 이름의 폴더" 로 막히지 않게 한다.
-          await deps.hideRepo(registered.result.repoId).catch(() => undefined);
+          // 프로젝트 기록을 못 만들면 (우리가 만든) 폴더·저장소를 되돌린다. 다시 시도할 때 "같은 이름의 폴더" 로 막히지 않게 한다.
           await removePlannedDests(planned);
           await rollbackDirs();
           throw error;
@@ -404,13 +373,9 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         const name = request.name.trim();
         const all = projects.list();
         // 이름을 바꿔도 슬러그·폴더·봇 세션은 그대로다. 자기 폴더 이름은 겹침 검사에서 뺀다.
-        const nameError = validateProjectName(name, all, takenFolderNames(all, await folderNamesFor(project), project.id), project.id);
+        const nameError = validateProjectName(name, all, [...takenFolderNames(all, project.id), ...(await folderNamesFor(project))], project.id);
         if (nameError !== null) return fail(nameError);
         const paths = request.repos.map(repoInputPath);
-        // 저장소를 빼려면 워크트리가 그 저장소를 쓰는지 알아야 하고, 그 정보는 Orca 에서 온다(결정 42).
-        const kept = new Set(paths.map((path) => repoPathKey(path)));
-        const removing = project.repos.some((repo) => !kept.has(repoPathKey(repo.path)));
-        if (removing && !deps.orcaReachable()) return fail(ORCA_REQUIRED_REPO_REMOVE_MESSAGE);
         const listError = validateRepoList(paths, deps.usedRepoPaths(project), 'edit');
         if (listError !== null) return fail(listError);
         const keptKeys = new Set(project.repos.map((repo) => repoPathKey(repo.path)));
@@ -423,7 +388,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         const runError = await runPlanned(planned, jobId, controller.signal, onProgress);
         if (runError !== null) return fail(runError);
         try {
-          await projects.update(project.id, { name, repos: request.repos.map((item) => toRepo(repoInputPath(item), project.repos)) });
+          await projects.update(project.id, { name, repos: request.repos.map((item) => toRepo(repoInputPath(item))) });
         } catch (error) {
           await removePlannedDests(planned);
           throw error;
@@ -466,7 +431,6 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       try {
         const project = projects.get(projectId);
         if (project === null) return { ok: false, error: PROJECT_MISSING_MESSAGE };
-        if (!deps.orcaReachable()) return { ok: false, error: ORCA_REQUIRED_REPO_USAGE_MESSAGE };
         const counts = new Map<string, number>();
         for (const path of deps.usedRepoPaths(project)) {
           const key = repoPathKey(path);
@@ -498,7 +462,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
 
     async ensureBot(projectId, active) {
       const project = projects.get(projectId);
-      if (project === null || project.deleting !== null || !deps.orcaReachable()) return;
+      if (project === null || project.deleting !== null) return;
       const plan = planHub({
         hubCwd: rootDir(project.folder),
         hubSessionId: project.botSessionId,

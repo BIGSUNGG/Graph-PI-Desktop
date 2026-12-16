@@ -3,7 +3,6 @@
  * 규칙: 렌더러는 이 디렉터리만 import 한다.
  */
 import type { AppStatus, BannerKind, Settings, PresetKind } from './app.ts';
-import type { OrcaSnapshot } from './orca.ts';
 import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
@@ -88,7 +87,6 @@ export type CreateWorktreeRequest = {
   name: string;
   branch: string;
   base: string;
-  parentWorktreeId: string | null;
   model: string | null;
   /** 첫 프롬프트. 값이 있으면 워크트리를 만든 뒤 그 워크트리에서 pi 를 시작한다. null 이면 만들기만 한다. */
   prompt: string | null;
@@ -121,7 +119,7 @@ export type WorktreeChanges =
   | { kind: 'absent' }
   | { kind: 'unchecked'; reason: string };
 
-/** 삭제 확인 대화상자가 열릴 때 보낸다. 경로는 받지 않고 main 이 Orca 스냅샷의 워크트리 행에서 찾는다. */
+/** 삭제 확인 대화상자가 열릴 때 보낸다. 경로는 받지 않고 main 이 워크트리 스냅샷의 행에서 찾는다. */
 export type WorktreeChangesRequest = {
   groupId: string;
   worktreeId: string;
@@ -162,8 +160,6 @@ export type IpcRequests = {
   'app:settings:set': { req: Partial<Settings>; res: Settings };
   'app:banner:dismiss': { req: { kind: BannerKind }; res: AppStatus };
 
-  'orca:snapshot': { req: void; res: OrcaSnapshot };
-  'orca:refresh': { req: void; res: OrcaSnapshot };
   'worktrees:snapshot': { req: void; res: WorktreeSnapshot };
   'worktrees:refresh': { req: void; res: WorktreeSnapshot };
 
@@ -240,7 +236,9 @@ export const EVT_CHANNEL = 'evt:push';
 
 export type PushEvent =
   | { type: 'status'; status: AppStatus }
-  | { type: 'orca'; snapshot: OrcaSnapshot }
+  | { type: 'worktrees'; snapshot: WorktreeSnapshot }
+  | { type: 'terminal-data'; terminalId: string; data: string; seq: number }
+  | { type: 'terminal-exit'; terminalId: string; exitCode: number }
   | { type: 'sessions'; groupId: string; sessions: PiSession[]; warnings: PiWarning[] }
   /**
    * 프로젝트 봇이 만든 질의자 목록. 그룹 `sessions` 와 달리 프로젝트 하나만 담는다 — 3초 동기화가 프로젝트마다 한 번씩만 돈다.
@@ -296,8 +294,9 @@ export const PRESETS: readonly PresetMeta[] = [
 
 // 값까지 함께 내보낸다: PRESETS·PRESET_KINDS·DEFAULT_SETTINGS·EMPTY_* 는 런타임 값이다.
 export * from './app.ts';
-export * from './orca.ts';
 export * from './pi.ts';
 export * from './harness.ts';
 export * from './refs.ts';
 export * from './bots.ts';
+export * from './worktrees.ts';
+export * from './terminal-layout.ts';

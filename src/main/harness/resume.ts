@@ -20,7 +20,7 @@ export const MAX_HEADER_CHARS = 80;
 
 /**
  * 이 문장 전체의 상한(UTF-16 길이). Windows 명령줄 한도 32767자보다 훨씬 아래로 둔다 —
- * 결과는 Orca CLI 인자(`--text`·`--prompt`)가 되고, AI-02 부터는 사용자가 직접 입력한 답이 들어온다.
+ * 결과는 터미널 입력 문장이 되고, AI-02 부터는 사용자가 직접 입력한 답이 들어온다.
  */
 export const MAX_PROMPT_CHARS = 2000;
 
@@ -80,7 +80,7 @@ function isControlCode(code: number): boolean {
 }
 
 /**
- * 한 줄로 접는다. 이 문장은 Orca 터미널 입력으로 들어가므로 `\x03`(Ctrl+C)·ESC 시퀀스·CSI 같은
+ * 한 줄로 접는다. 이 문장은 터미널 입력으로 들어가므로 `\x03`(Ctrl+C)·ESC 시퀀스·CSI 같은
  * 제어 문자가 그대로 닿으면 중간 제출·화면 조작이 된다. 그래서 먼저 제어 문자를 공백으로 바꾸고,
  * 이어서 줄바꿈·연속 공백을 공백 하나로 접는다. ESC 뒤에 남는 `[31m` 같은 글자는 보이는 글자이므로
  * 그대로 둔다 — 지워야 하는 것은 제어 바이트뿐이다. 답·header·질문 모두 여기를 거친다.
@@ -143,7 +143,7 @@ export function resumePrompt(question: QuestionRecord, remaining = 0): string {
   return `${PROMPT_HEAD}${body}${tail}${TRUNCATED_TAIL}`;
 }
 
-export type ResumeOrca = {
+export type ResumeSend = {
   sendPrompt(terminalId: string, text: string): Promise<{ ok: boolean; error?: string }>;
 };
 
@@ -156,12 +156,12 @@ export type ResumeInput = {
 };
 
 export async function resumeSession(
-  orca: ResumeOrca,
+  send: ResumeSend,
   input: ResumeInput,
 ): Promise<{ ok: boolean; error?: string }> {
   if (input.terminalId === null) {
     return { ok: false, error: '재개할 터미널이 없습니다.' };
   }
-  const sent = await orca.sendPrompt(input.terminalId, input.prompt);
+  const sent = await send.sendPrompt(input.terminalId, input.prompt);
   return sent.ok ? { ok: true } : { ok: false, error: sent.error ?? '재개 프롬프트 전송 실패' };
 }

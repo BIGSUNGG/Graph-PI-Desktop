@@ -3,13 +3,13 @@
  *
  * 앱(`ipc.ts` `deliverMessages`)과 시나리오(`scripts/scenario-roles.mjs`)가 같은 순서를 쓰도록 모은 실행부다.
  * 판정(`planDelivery`)·문장(`deliveryText`)·상태 전이(`settled`)는 각자의 모듈에 있고, 여기서는 그것을 한 배치에 이어 붙이기만 한다.
- * 터미널·재개·기록은 호출부가 넘긴 함수로 한다 — Electron·Orca 없이 테스트할 수 있다.
+ * 터미널·재개·기록은 호출부가 넘긴 함수로 한다 — Electron 없이 테스트할 수 있다.
  */
 import { ROOM_USER } from '../../shared/bots/names.ts';
 import type { AgentMessageRecord, HarnessSnapshot } from '../../shared/contract/harness.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import { nextSeq, settled } from '../harness/message-records.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import { deliveryInputFor, deliveryText, planDelivery } from './messages.ts';
 
 export type DeliverBatchInput = {
@@ -26,9 +26,9 @@ export type DeliverBatchInput = {
   sessions: readonly PiSession[];
   /** 세션에 붙은 터미널. 모르면 null. */
   terminalIdFor(session: PiSession): string | null;
-  sendPrompt(terminalId: string, text: string): Promise<OrcaRunResult<void>>;
+  sendPrompt(terminalId: string, text: string): Promise<RunResult<void>>;
   /** 비활성 세션을 같은 cwd 로 다시 띄우고 `prompt` 를 첫 프롬프트로 준다. */
-  resume(input: { sessionId: string; cwd: string | null; prompt: string }): Promise<OrcaRunResult<unknown>>;
+  resume(input: { sessionId: string; cwd: string | null; prompt: string }): Promise<RunResult<unknown>>;
   /** 상태 전이 레코드를 하나 기록한다. */
   append(record: AgentMessageRecord): Promise<void>;
 };

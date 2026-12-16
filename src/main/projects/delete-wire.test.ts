@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { HarnessSnapshot } from '../../shared/contract/harness.ts';
 import type { AgentCommandRecord } from '../../shared/contract/harness.ts';
-import { EMPTY_ORCA_SNAPSHOT } from '../../shared/contract/orca.ts';
-import type { OrcaSnapshot } from '../../shared/contract/orca.ts';
+import { EMPTY_WORKTREE_SNAPSHOT } from '../../shared/contract/worktrees.ts';
+import type { WorktreeSnapshot } from '../../shared/contract/worktrees.ts';
 import { createGroupStore } from '../state/groups.ts';
 import { createProjectStore } from '../state/projects.ts';
 import { directoryState, NOT_A_GIT_WORKTREE } from '../git/worktree-changes.ts';
@@ -57,32 +57,28 @@ test('실제 git: 미커밋 변경 워크트리·병합되지 않은 브랜치�
       name: 'P',
       slug: 'p',
       folder: join(env.root, 'ws', 'p'),
-      repos: [{ path: env.repo, orcaRepoId: 'r1' }],
+      repos: [{ path: env.repo }],
     });
     const group = await groups.create({ name: '기능', note: '', hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
     await groups.linkWorktree(group.id, 'wt-a', env.wtA);
     await groups.linkWorktree(group.id, 'wt-b', env.wtB);
-    const snapshot: OrcaSnapshot = {
-      ...EMPTY_ORCA_SNAPSHOT,
-      reachable: true,
-      projects: [{ id: 'proj', displayName: 'repo', path: env.repo, repoIds: ['r1'] }],
+    const snapshot: WorktreeSnapshot = {
+      ...EMPTY_WORKTREE_SNAPSHOT,
       worktrees: [
-        { id: 'main', displayName: 'repo', branch: env.mainBranch, path: env.repo, repoId: 'r1', parentWorktreeId: null, isMainWorktree: true },
-        { id: 'wt-a', displayName: 'wt-a', branch: 'feat/a', path: env.wtA, repoId: 'r1', parentWorktreeId: null },
-        { id: 'wt-b', displayName: 'wt-b', branch: 'feat/b', path: env.wtB, repoId: 'r1', parentWorktreeId: null },
+        { id: 'main', displayName: 'repo', branch: env.mainBranch, path: env.repo, repoId: env.repo, parentWorktreeId: null, isMainWorktree: true },
+        { id: 'wt-a', displayName: 'wt-a', branch: 'feat/a', path: env.wtA, repoId: env.repo, parentWorktreeId: null, isMainWorktree: false },
+        { id: 'wt-b', displayName: 'wt-b', branch: 'feat/b', path: env.wtB, repoId: env.repo, parentWorktreeId: null, isMainWorktree: false },
       ],
     };
     const input: DeleteWireInput = {
       projects,
       groups,
-      orca: {
+      worktrees: {
         get: () => snapshot,
         refresh: async () => snapshot,
-        closeTerminal: async () => ({ ok: true, result: undefined }),
         removeWorktree: async () => ({ ok: true, result: undefined }),
-        listWorktrees: async () => ({ ok: true, result: snapshot.worktrees }),
-        hideRepo: async () => ({ ok: true, result: undefined }),
       },
+      terminals: { close: () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
     };
@@ -129,7 +125,7 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
   try {
     const groups = createGroupStore(join(env.root, 'groups.json'));
     const projects = createProjectStore(join(env.root, 'projects.json'));
-    const project = await projects.create({ name: 'P', slug: 'p', folder: join(env.root, 'ws', 'p'), repos: [{ path: env.repo, orcaRepoId: 'r1' }] });
+    const project = await projects.create({ name: 'P', slug: 'p', folder: join(env.root, 'ws', 'p'), repos: [{ path: env.repo }] });
     const group = await groups.create({ name: '기능', note: '', hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
     // .git 이 있지만 git 이 읽지 못하는 워크트리(깨진 gitdir 포인터): git status 가 128 로 실패한다.
     const broken = join(env.root, 'not-a-worktree');
@@ -137,27 +133,23 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
     writeFileSync(join(broken, 'precious.txt'), 'x');
     writeFileSync(join(broken, '.git'), `gitdir: ${join(env.root, 'nowhere')}\n`);
     await groups.linkWorktree(group.id, 'wt-broken', broken);
-    const snapshot: OrcaSnapshot = {
-      ...EMPTY_ORCA_SNAPSHOT,
-      reachable: true,
-      projects: [{ id: 'proj', displayName: 'repo', path: env.repo, repoIds: ['r1'] }],
+    const snapshot: WorktreeSnapshot = {
+      ...EMPTY_WORKTREE_SNAPSHOT,
       worktrees: [
-        { id: 'main', displayName: 'repo', branch: env.mainBranch, path: env.repo, repoId: 'r1', parentWorktreeId: null, isMainWorktree: true },
-        { id: 'wt-broken', displayName: 'broken', branch: 'feat/broken', path: broken, repoId: 'r1', parentWorktreeId: null },
+        { id: 'main', displayName: 'repo', branch: env.mainBranch, path: env.repo, repoId: env.repo, parentWorktreeId: null, isMainWorktree: true },
+        { id: 'wt-broken', displayName: 'broken', branch: 'feat/broken', path: broken, repoId: env.repo, parentWorktreeId: null, isMainWorktree: false },
       ],
     };
     const removed: Array<{ id: string; force: boolean | undefined }> = [];
     const deps = projectDeleteDeps({
       projects,
       groups,
-      orca: {
+      worktrees: {
         get: () => snapshot,
         refresh: async () => snapshot,
-        closeTerminal: async () => ({ ok: true, result: undefined }),
-        removeWorktree: async (id, opts) => (removed.push({ id, force: opts?.force }), { ok: true, result: undefined }),
-        listWorktrees: async () => ({ ok: true, result: snapshot.worktrees }),
-        hideRepo: async () => ({ ok: true, result: undefined }),
+        removeWorktree: async (row, opts) => (removed.push({ id: row.path.endsWith('no-dotgit') ? 'wt-nogit' : row.path.endsWith('empty-dotgit') ? 'wt-emptygit' : 'wt-broken', force: opts?.force }), { ok: true, result: undefined }),
       },
+      terminals: { close: () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
     });
@@ -168,7 +160,7 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
     assert.equal(plan.preview.unchecked[0]?.path, broken);
     assert.match(plan.preview.unchecked[0]?.reason ?? '', /^git: /);
     assert.deepEqual(plan.worktrees.map((item) => item.force), [false]);
-    // 집행: --force 없이 지우도록 Orca 에 넘긴다.
+    // 집행: --force 없이 지우도록 워크트리 서비스에 넘긴다.
     await deps.removeWorktree('wt-broken', false);
     assert.deepEqual(removed, [{ id: 'wt-broken', force: false }]);
     await deps.removeWorktree('wt-broken', true);
@@ -190,7 +182,7 @@ test('실제 git(UX-12 N5·N6): .git 이 없거나 비어 있는 워크트리는
   try {
     const groups = createGroupStore(join(env.root, 'groups.json'));
     const projects = createProjectStore(join(env.root, 'projects.json'));
-    const project = await projects.create({ name: 'P', slug: 'p', folder: join(env.root, 'ws', 'p'), repos: [{ path: env.repo, orcaRepoId: 'r1' }] });
+    const project = await projects.create({ name: 'P', slug: 'p', folder: join(env.root, 'ws', 'p'), repos: [{ path: env.repo }] });
     const group = await groups.create({ name: '기능', note: '', hubCwd: join(env.root, 'ws', 'p', 'feature'), projectId: project.id });
     // 저장소 안의 무시된 폴더. 위쪽 저장소만 보면 "변경 없음" 이라 깨끗하다고 잘못 읽는다.
     const noGit = join(env.repo, 'no-dotgit');
@@ -204,28 +196,24 @@ test('실제 git(UX-12 N5·N6): .git 이 없거나 비어 있는 워크트리는
     assert.equal(git(noGit, 'status', '--porcelain'), '', '재현 조건: 위쪽 저장소가 읽는 상태는 깨끗하다');
     await groups.linkWorktree(group.id, 'wt-nogit', noGit);
     await groups.linkWorktree(group.id, 'wt-emptygit', emptyGit);
-    const snapshot: OrcaSnapshot = {
-      ...EMPTY_ORCA_SNAPSHOT,
-      reachable: true,
-      projects: [{ id: 'proj', displayName: 'repo', path: env.repo, repoIds: ['r1'] }],
+    const snapshot: WorktreeSnapshot = {
+      ...EMPTY_WORKTREE_SNAPSHOT,
       worktrees: [
-        { id: 'main', displayName: 'repo', branch: env.mainBranch, path: env.repo, repoId: 'r1', parentWorktreeId: null, isMainWorktree: true },
-        { id: 'wt-nogit', displayName: 'nogit', branch: 'feat/nogit', path: noGit, repoId: 'r1', parentWorktreeId: null },
-        { id: 'wt-emptygit', displayName: 'emptygit', branch: 'feat/emptygit', path: emptyGit, repoId: 'r1', parentWorktreeId: null },
+        { id: 'main', displayName: 'repo', branch: env.mainBranch, path: env.repo, repoId: env.repo, parentWorktreeId: null, isMainWorktree: true },
+        { id: 'wt-nogit', displayName: 'nogit', branch: 'feat/nogit', path: noGit, repoId: env.repo, parentWorktreeId: null, isMainWorktree: false },
+        { id: 'wt-emptygit', displayName: 'emptygit', branch: 'feat/emptygit', path: emptyGit, repoId: env.repo, parentWorktreeId: null, isMainWorktree: false },
       ],
     };
     const removed: Array<{ id: string; force: boolean | undefined }> = [];
     const deps = projectDeleteDeps({
       projects,
       groups,
-      orca: {
+      worktrees: {
         get: () => snapshot,
         refresh: async () => snapshot,
-        closeTerminal: async () => ({ ok: true, result: undefined }),
-        removeWorktree: async (id, opts) => (removed.push({ id, force: opts?.force }), { ok: true, result: undefined }),
-        listWorktrees: async () => ({ ok: true, result: snapshot.worktrees }),
-        hideRepo: async () => ({ ok: true, result: undefined }),
+        removeWorktree: async (row, opts) => (removed.push({ id: row.path.endsWith('no-dotgit') ? 'wt-nogit' : row.path.endsWith('empty-dotgit') ? 'wt-emptygit' : 'wt-broken', force: opts?.force }), { ok: true, result: undefined }),
       },
+      terminals: { close: () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
     });
@@ -236,7 +224,7 @@ test('실제 git(UX-12 N5·N6): .git 이 없거나 비어 있는 워크트리는
     assert.equal(reasonOf(noGit), NOT_A_GIT_WORKTREE);
     assert.match(reasonOf(emptyGit), /not a git repository/);
     assert.deepEqual(plan.worktrees.map((item) => item.force), [false, false]);
-    // 집행은 계획의 force 를 그대로 Orca 에 넘긴다.
+    // 집행은 계획의 force 를 그대로 워크트리 서비스에 넘긴다.
     for (const item of plan.worktrees) await deps.removeWorktree(item.id, item.force);
     assert.deepEqual(removed, [
       { id: 'wt-nogit', force: false },
@@ -259,14 +247,12 @@ test('실제 git(검토 04c R-10): 안전 삭제(-d)는 병합되지 않은 브�
     const deps = projectDeleteDeps({
       projects: createProjectStore(join(env.root, 'projects.json')),
       groups: createGroupStore(join(env.root, 'groups.json')),
-      orca: {
-        get: () => EMPTY_ORCA_SNAPSHOT,
-        refresh: async () => EMPTY_ORCA_SNAPSHOT,
-        closeTerminal: async () => ({ ok: true, result: undefined }),
+      worktrees: {
+        get: () => EMPTY_WORKTREE_SNAPSHOT,
+        refresh: async () => EMPTY_WORKTREE_SNAPSHOT,
         removeWorktree: async () => ({ ok: true, result: undefined }),
-        listWorktrees: async () => ({ ok: true, result: [] }),
-        hideRepo: async () => ({ ok: true, result: undefined }),
       },
+      terminals: { close: () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
     });
@@ -311,14 +297,12 @@ test('삭제 시작: 그룹의 대기 중 명령만 실패 처리해 같은 상�
     const deps = projectDeleteDeps({
       projects,
       groups,
-      orca: {
-        get: () => EMPTY_ORCA_SNAPSHOT,
-        refresh: async () => EMPTY_ORCA_SNAPSHOT,
-        closeTerminal: async () => ({ ok: true, result: undefined }),
+      worktrees: {
+        get: () => EMPTY_WORKTREE_SNAPSHOT,
+        refresh: async () => EMPTY_WORKTREE_SNAPSHOT,
         removeWorktree: async () => ({ ok: true, result: undefined }),
-        listWorktrees: async () => ({ ok: true, result: [] }),
-        hideRepo: async () => ({ ok: true, result: undefined }),
       },
+      terminals: { close: () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: {
         readSnapshot: async () => emptyHarness([{ ...base, id: 'c1', status: 'pending' }, { ...base, id: 'c2', status: 'done' }]),

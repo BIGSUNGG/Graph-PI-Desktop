@@ -3,7 +3,7 @@
  *
  * 펌프가 `planHub` 로 "허브가 없다"고 판정했을 때만 부른다. 봇(`ensureBot`)과 같은 규칙이다:
  * 기록된 허브 세션 id 로만 판정하고(결정 35), 세션 파일이 있으면 같은 세션을 이어 시작하고(처음 프롬프트를 다시 넣지 않는다),
- * 없으면 같은 id 로 새로 시작한다. 삭제 중인 프로젝트·Orca 연결 없음은 건너뛴다.
+ * 없으면 같은 id 로 새로 시작한다. 삭제 중인 프로젝트는 건너뛴다.
  */
 import { hubName } from '../../shared/bots/names.ts';
 import type { PresetKind } from '../../shared/contract/app.ts';
@@ -20,7 +20,7 @@ const FALLBACK_PRESET: PresetKind = 'manual';
 
 export type ProjectHubDeps = Pick<
   ProjectServiceDeps,
-  'orcaReachable' | 'launch' | 'closeTerminal' | 'sessionFileExists' | 'cliPath' | 'newSessionId'
+  'launch' | 'closeTerminal' | 'sessionFileExists' | 'cliPath' | 'newSessionId'
 > & {
   projects: Pick<ProjectStore, 'get'>;
   groups: Pick<GroupStore, 'get' | 'setHubSession' | 'setHubTerminal'>;
@@ -41,7 +41,7 @@ export function createProjectHub(deps: ProjectHubDeps): ProjectHub {
   return {
     async relaunch(groupId) {
       const group = deps.groups.get(groupId);
-      if (group === null || isGone(group) || !deps.orcaReachable()) return;
+      if (group === null || isGone(group)) return;
       const project = deps.projects.get(group.projectId ?? '');
       if (project === null) return;
 

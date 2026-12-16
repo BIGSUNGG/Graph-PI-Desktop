@@ -1,6 +1,6 @@
 /**
  * 허브 초기 프롬프트(preset.ts) 검증. `node --test` 로 그대로 실행된다.
- * Electron·orca 를 쓰지 않으므로 순수 문자열 규칙만 확인한다.
+ * Electron 을 쓰지 않으므로 순수 문자열 규칙만 확인한다.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -122,7 +122,7 @@ test('ask·say·command 사용법과 answered 응답 확인 방법이 들어간�
   assert.ok(text.includes(SHOW_LINE) && text.includes(SHOW_FILTER_NOTE), '명령 목록의 show 에 필터(--type·--status·--id) 안내가 있어야 한다');
   assert.ok(text.includes(QUESTION_ID_NOTE), '질문 하나만 보려면 ask 출력의 질문 id 를 --id 로 더하라고 안내해야 한다');
   assert.ok(text.includes('answer'), 'answer 필드 안내 누락');
-  assert.ok(!text.includes('orca worktree create'), 'orca worktree create 안내가 들어 있다(세션·워크트리는 create-session 으로만 만든다)');
+  assert.ok(!text.includes('worktree create'), 'worktree create 안내가 들어 있다(세션·워크트리는 create-session 으로만 만든다)');
   assert.ok(text.includes('중복 생성하지 않는다'), '중복 질문 금지 안내 누락');
 });
 
@@ -165,10 +165,10 @@ function makeRole(overrides: Partial<RoleContext> = {}): RoleContext {
   };
 }
 
-test('허브 지시문에는 orca worktree create 가 없고 create-session 안내가 있다', () => {
+test('허브 지시문에는 worktree create 가 없고 create-session 안내가 있다', () => {
   for (const kind of PRESET_KINDS) {
     const prompt = hubInput(makeContext({ preset: kind }));
-    assert.ok(!prompt.includes('orca worktree create'), `${kind}: orca worktree create 가 들어 있다`);
+    assert.ok(!prompt.includes('worktree create'), `${kind}: worktree create 가 들어 있다`);
     assert.ok(prompt.includes('--action create-session'), `${kind}: create-session 안내 누락`);
   }
   const text = hubSystemPrompt(makeContext());
@@ -288,14 +288,14 @@ test('허브의 프리셋 지시는 create-session 으로 세션을 만든다', 
   for (const kind of ['feature', 'loop'] as const) {
     const lines = presetInstruction(kind).join('\n');
     assert.ok(lines.includes('create-session'), `${kind}: create-session 안내 누락`);
-    assert.ok(!lines.includes('orca worktree create'), `${kind}: orca worktree create 가 들어 있다`);
+    assert.ok(!lines.includes('worktree create'), `${kind}: worktree create 가 들어 있다`);
     assert.ok(!lines.includes('`show` 의 command 레코드'), `${kind}: 전체 JSON 에서 command 레코드를 찾게 하는 옛 안내가 남았다`);
   }
   assert.ok(
     presetInstruction('feature').join('\n').includes('`show --group <groupId> --type command` 가 내는 command 레코드의 result'),
     'feature 단계 2 는 세션·워크트리 확인을 show --type command 필터로 안내해야 한다',
   );
-  assert.ok(!presetInstruction('manual').join('\n').includes('orca worktree create'));
+  assert.ok(!presetInstruction('manual').join('\n').includes('worktree create'));
 });
 
 // AX-10: `loop` 는 생성할 때 `--goal` 이 필수다. 하위 Goal 을 먼저 만들게 하지 않으면 허브가 붙일 Goal id 가 없다. 문구 전체가 아니라 순서·소유 계약만 고정한다.
@@ -371,7 +371,7 @@ test('봇 지시문: 도구 제한, create-group 사용법, say --to 사용자 �
   assert.ok(text.includes('show --project p_nimbus --type command'), '명령 결과 확인은 show 필터(--type command) 로 안내해야 한다');
   assert.ok(text.includes('show --project p_nimbus 로 본다'), '현재 상태는 필터 없는 show --project 로 본다');
   assert.ok(text.includes(ctx.projectFolder), '프로젝트 폴더 누락');
-  assert.ok(!text.includes('orca worktree create'), '봇 지시문에 orca worktree create 가 있다');
+  assert.ok(!text.includes('worktree create'), '봇 지시문에 worktree create 가 있다');
   assert.ok(botFirstPrompt(ctx).includes('기다려라'), '봇 첫 입력은 요청을 기다린다');
 });
 

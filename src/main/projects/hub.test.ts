@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { RunResult } from '../run-result.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
 import type { GroupRecord } from '../state/groups.ts';
 import type { Project } from '../../shared/contract/bots.ts';
@@ -13,7 +13,7 @@ type Fixture = {
   closed: string[];
   hubSessions: (string | null)[];
   hubTerminals: (string | null)[];
-  state: { reachable: boolean; fileExists: boolean; launchOk: boolean; groupGone: boolean };
+  state: { fileExists: boolean; launchOk: boolean; groupGone: boolean };
   hub: ReturnType<typeof createProjectHub>;
 };
 
@@ -24,7 +24,7 @@ function fixture(patch: { group?: Partial<GroupRecord>; project?: Partial<Projec
     slug: 'nimbus',
     folder: 'C:/ws/nimbus',
     folderRepoId: 'rf',
-    repos: [{ path: 'C:/code/web', orcaRepoId: 'r1' }],
+    repos: [{ path: 'C:/code/web' }],
     botSessionId: 'bot-1',
     botTerminalId: null,
     deleting: null,
@@ -49,7 +49,7 @@ function fixture(patch: { group?: Partial<GroupRecord>; project?: Partial<Projec
     closed: [],
     hubSessions: [],
     hubTerminals: [],
-    state: { reachable: true, fileExists: true, launchOk: true, groupGone: false },
+    state: { fileExists: true, launchOk: true, groupGone: false },
     hub: undefined as never,
   };
   f.hub = createProjectHub({
@@ -66,8 +66,7 @@ function fixture(patch: { group?: Partial<GroupRecord>; project?: Partial<Projec
         return Promise.resolve();
       },
     },
-    orcaReachable: () => f.state.reachable,
-    launch: (req): Promise<OrcaRunResult<{ sessionId: string; terminalId: string }>> => {
+    launch: (req): Promise<RunResult<{ sessionId: string; terminalId: string }>> => {
       f.launches.push(req);
       return Promise.resolve(f.state.launchOk ? { ok: true, result: { sessionId: req.sessionId ?? 'x', terminalId: 'new-term' } } : { ok: false, error: '실패' });
     },
@@ -119,15 +118,10 @@ test('결정 43: 허브 세션 id 가 기록돼 있지 않으면 새 id 를 정�
   assert.deepEqual(f.closed, []);
 });
 
-test('결정 43: 삭제 중인 프로젝트·Orca 연결 없음·프로젝트 기록이 없는 그룹은 건너뛴다', async () => {
+test('결정 43: 삭제 중인 프로젝트·프로젝트 기록이 없는 그룹은 건너뛴다', async () => {
   const deleting = fixture({ project: { deleting: { startedAt: 'x' } as never } });
   await deleting.hub.relaunch('g1');
   assert.equal(deleting.launches.length, 0);
-
-  const offline = fixture();
-  offline.state.reachable = false;
-  await offline.hub.relaunch('g1');
-  assert.equal(offline.launches.length, 0);
 
   const plain = fixture({ group: { projectId: null } });
   await plain.hub.relaunch('g1');

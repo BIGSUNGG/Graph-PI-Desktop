@@ -4,10 +4,10 @@
  */
 import type { MutationResult } from '../../shared/contract/index.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
-import { looseGroupIds, needsOrca } from '../state/loose-groups.ts';
+import { looseGroupIds } from '../state/loose-groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 
-/** 워크트리 하나를 지운 결과. `gone` 은 Orca 에 이미 없어 지울 것이 없었다는 뜻이다. */
+/** 워크트리 하나를 지운 결과. `gone` 은 목록에 이미 없어 지울 것이 없었다는 뜻이다. */
 export type WorktreeOutcome = { status: 'removed' } | { status: 'gone' } | { status: 'kept'; reason: string };
 
 export type KeptWorktree = { groupId: string; worktreeId: string; path: string; reason: string };
@@ -15,10 +15,8 @@ export type KeptWorktree = { groupId: string; worktreeId: string; path: string; 
 export type LooseCleanupResult = {
   /** 이번 실행에서 지운 그룹 id. */
   removed: string[];
-  /** Orca 가 지우지 못해 Orca 에 남은 워크트리(그 그룹은 지웠다). */
+  /** 지우지 못해 남은 워크트리(그 그룹은 지웠다). */
   kept: KeptWorktree[];
-  /** Orca 연결을 기다리며 미룬 그룹 id. */
-  deferred: string[];
 };
 
 export type LooseCleanupDeps = {
@@ -33,20 +31,17 @@ export type LooseCleanupDeps = {
 };
 
 export type LooseGroupCleanup = {
-  run(options: { orcaReady: boolean }): Promise<LooseCleanupResult>;
-  /** 마지막 실행이 Orca 를 기다리며 미룬 그룹이 남아 있는가. */
-  hasDeferred(): boolean;
+  run(): Promise<LooseCleanupResult>;
   /**
    * 지금 자동 삭제 대상으로 남아 있는 그룹 id(미룬 그룹, 지우다 실패한 그룹). 화면·펌프는 이 그룹을 보지 않는다.
    * 저장 파일을 읽지 못하거나 `projects.json` 이 없어 자동 삭제를 건너뛰는 동안은 비운다 — 그때는 모든 그룹이 고아로 보여 전부 숨겨질 수 있다.
    */
   pendingIds(): string[];
-  /** 지금까지 지운 그룹 수와 Orca 에 남긴 워크트리 수(배너 문구의 재료). */
+  /** 지금까지 지운 그룹 수와 남긴 워크트리 수(배너 문구의 재료). */
   summary(): { groups: number; kept: number };
 };
 
 export function createLooseGroupCleanup(deps: LooseCleanupDeps): LooseGroupCleanup {
-  let deferredCount = 0;
   const total = { groups: 0, kept: 0 };
   /** 저장이 실패해도 이 프로세스 동안은 지키는 id(저장에 성공한 id 도 함께 둔다). 설정 쓰기 실패가 보호를 없애지 않게 한다. */
   const held = new Set<string>();
@@ -105,8 +100,8 @@ export function createLooseGroupCleanup(deps: LooseCleanupDeps): LooseGroupClean
           const path = group.worktreePaths[worktreeId] ?? '';
           kept.push({ groupId: group.id, worktreeId, path, reason: outcome.reason });
         } else if (outcome.status === 'gone') {
-          // Orca 스냅샷에 행이 없어도 이렇게 보인다. 알림에는 세지 않으므로 남은 워크트리를 찾을 단서를 로그에 둔다.
-          deps.log(`자동 삭제: 그룹 ${group.id} 의 워크트리 ${worktreeId} 는 Orca 의 워크트리 목록에 없어 지우지 않았습니다.`);
+          // 워크트리 목록에 행이 없어도 이렇게 보인다. 알림에는 세지 않으므로 남은 워크트리를 찾을 단서를 로그에 둔다.
+          deps.log(`자동 삭제: 그룹 ${group.id} 의 워크트리 ${worktreeId} 는 워크트리 목록에 없어 지우지 않았습니다.`);
         }
       } catch (error) {
         deps.log(`자동 삭제: 그룹 ${group.id} 의 워크트리 ${worktreeId} 를 지우다 실패했습니다. 다음 시작에 다시 시도합니다: ${String(error)}`);
@@ -127,12 +122,11 @@ export function createLooseGroupCleanup(deps: LooseCleanupDeps): LooseGroupClean
   };
 
   return {
-    async run({ orcaReady }) {
-      const result: LooseCleanupResult = { removed: [], kept: [], deferred: [] };
+    async run() {
+      const result: LooseCleanupResult = { removed: [], kept: [] };
       const skip = skipMessage();
       if (skip !== null) {
         deps.log(`${skip}${rememberOrphanProjects()}`);
-        deferredCount = 0;
         return result;
       }
       pruneKeptIds();
@@ -148,22 +142,16 @@ export function createLooseGroupCleanup(deps: LooseCleanupDeps): LooseGroupClean
       }
       for (const group of groups) {
         if (!ids.has(group.id)) continue;
-        if (!orcaReady && needsOrca(group)) {
-          result.deferred.push(group.id);
-          continue;
-        }
         const kept = await cleanGroup(group);
         if (kept === null) continue;
         result.removed.push(group.id);
         result.kept.push(...kept);
-        for (const item of kept) deps.log(`자동 삭제: 워크트리를 Orca 에 남겼습니다(${item.path || item.worktreeId}): ${item.reason}`);
+        for (const item of kept) deps.log(`자동 삭제: 워크트리를 남겼습니다(${item.path || item.worktreeId}): ${item.reason}`);
       }
-      deferredCount = result.deferred.length;
       total.groups += result.removed.length;
       total.kept += result.kept.length;
       return result;
     },
-    hasDeferred: () => deferredCount > 0,
     pendingIds() {
       if (skipMessage() !== null) return [];
       return looseGroupIds(deps.groups.list(), knownProjectIds());

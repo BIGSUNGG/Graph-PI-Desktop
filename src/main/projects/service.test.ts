@@ -5,7 +5,6 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { slugify } from '../../shared/slug.ts';
 import { EMPTY_USAGE, type PiSession, type SessionFileInfo } from '../../shared/contract/pi.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
 import type { ProjectRepoInput } from '../../shared/contract/bots.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
 import { createProjectStore, repoPathKey, validateRepoList, type ProjectStore } from '../state/projects.ts';
@@ -14,9 +13,6 @@ import { groupSessions } from '../pi/lineage.ts';
 import {
   BOT_RESUME_PROMPT,
   NOT_GIT_MESSAGE,
-  ORCA_REQUIRED_CREATE_MESSAGE,
-  ORCA_REQUIRED_REPO_REMOVE_MESSAGE,
-  ORCA_REQUIRED_REPO_USAGE_MESSAGE,
   PROJECT_DELETING_MESSAGE,
   PROJECT_FOLDER_NOT_EMPTY_MESSAGE,
   PROJECT_MISSING_MESSAGE,
@@ -38,10 +34,8 @@ type Harness = {
   closed: string[];
   cleanup: () => void;
   state: {
-    reachable: boolean;
     folderNames: string[];
     notGit: Set<string>;
-    registerError: string | null;
     launchError: string | null;
     sessionFiles: Set<string>;
     used: string[];
@@ -62,10 +56,8 @@ function harness(): Harness {
   const launches: LaunchRequest[] = [];
   const closed: string[] = [];
   const state: Harness['state'] = {
-    reachable: true,
     folderNames: [],
     notGit: new Set(),
-    registerError: null,
     launchError: null,
     sessionFiles: new Set(),
     used: [],
@@ -79,8 +71,6 @@ function harness(): Harness {
   let terminals = 0;
   const deps: ProjectServiceDeps = {
     projects,
-    orcaReachable: () => state.reachable,
-    orcaRepos: () => [{ path: REPO_A, repoId: 'repo-a' }],
     listFolderNames: async () => state.folderNames,
     isFolderEmpty: async (path) => !state.notEmpty.has(path),
     gitTopLevel: async (path) => (state.notGit.has(path) ? null : path),
@@ -93,14 +83,6 @@ function harness(): Harness {
     },
     removeFolder: async (path) => {
       calls.push(`removeFolder ${path}`);
-    },
-    registerFolder: async (path): Promise<OrcaRunResult<{ repoId: string }>> => {
-      calls.push(`registerFolder ${path}`);
-      return state.registerError === null ? { ok: true, result: { repoId: 'folder-repo' } } : { ok: false, error: state.registerError };
-    },
-    hideRepo: async (repoId) => {
-      calls.push(`hideRepo ${repoId}`);
-      return { ok: true, result: undefined };
     },
     usedRepoPaths: () => state.used,
     launch: async (req) => {
@@ -160,15 +142,13 @@ test('만들기: 폴더 등록 → 레코드 → 봇 시작 순서로 하고 프
     assert.deepEqual(h.calls.map((call) => call.replace(/\//g, '\\')), [
       `ensureFolder ${folder}`,
       `ensureFolder ${join(folder, 'root')}`,
-      `registerFolder ${join(folder, 'root')}`,
       'launch bot',
     ]);
     const project = h.projects.get(result.projectId ?? '');
     assert.ok(project !== null);
     assert.equal(project.name, 'Nimbus 웹');
     assert.equal(project.slug, slugify('Nimbus 웹'));
-    assert.equal(project.folderRepoId, 'folder-repo');
-    assert.deepEqual(project.repos.map((repo) => repo.orcaRepoId), ['repo-a', null]);
+    assert.deepEqual(project.repos.map((repo) => repo.path), [REPO_A, REPO_B].map((p) => p.replace(/\//g, '\\')));
     assert.equal(project.botSessionId, 'bot-session-1');
     assert.equal(project.botTerminalId, 'term-1');
   } finally {
@@ -185,10 +165,9 @@ test('만들기: 지정 폴더가 있으면 그 폴더와 root 하위 폴더를 
     assert.equal(result.ok, true);
     const folder = resolve(requested);
     const root = join(folder, 'root');
-    assert.deepEqual(h.calls.filter((call) => call.startsWith('ensureFolder') || call.startsWith('registerFolder')), [
+    assert.deepEqual(h.calls.filter((call) => call.startsWith('ensureFolder')), [
       `ensureFolder ${folder}`,
       `ensureFolder ${root}`,
-      `registerFolder ${root}`,
     ]);
     const stored = h.projects.get(result.projectId ?? '');
     assert.ok(stored !== null && stored.folder === folder);
@@ -207,7 +186,7 @@ test('만들기: 지정 폴더에 파일이 있으면 만들지 않는다', asyn
     const result = await service.create({ jobId: 'job-test',  name: 'Nimbus', repos: existingList(REPO_A), folder });
     assert.equal(result.ok, false);
     assert.equal(result.error, PROJECT_FOLDER_NOT_EMPTY_MESSAGE);
-    assert.ok(!h.calls.some((call) => call.startsWith('ensureFolder') || call.startsWith('registerFolder') || call.startsWith('launch')));
+    assert.ok(!h.calls.some((call) => call.startsWith('ensureFolder') || call.startsWith('launch')));
     assert.deepEqual(h.projects.list(), []);
   } finally {
     h.cleanup();
@@ -255,11 +234,11 @@ test('만들기: 봇은 role bot, 프로젝트 폴더 cwd, 같은 세션 id 로 
 test('만들기: 봇 시작이 실패해도 프로젝트는 남고 botError 를 돌려주며 세션 id 는 저장된다', async () => {
   const h = harness();
   try {
-    h.state.launchError = 'orca: terminal create 실패';
+    h.state.launchError = 'terminal create 실패';
     const service = createProjectService(h.deps);
     const result = await service.create({ jobId: 'job-test',  name: 'Nimbus 웹', repos: existingList(REPO_A) });
     assert.equal(result.ok, true);
-    assert.equal(result.botError, botStartError('orca: terminal create 실패'));
+    assert.equal(result.botError, botStartError('terminal create 실패'));
     const project = h.projects.get(result.projectId ?? '');
     assert.ok(project !== null);
     assert.equal(project.botSessionId, 'bot-session-1');
@@ -269,7 +248,7 @@ test('만들기: 봇 시작이 실패해도 프로젝트는 남고 botError 를 
   }
 });
 
-test('만들기: 검증 오류는 아무것도 만들지 않는다(이름·저장소·git·Orca)', async () => {
+test('만들기: 검증 오류는 아무것도 만들지 않는다(이름·저장소·git)', async () => {
   const h = harness();
   try {
     const service = createProjectService(h.deps);
@@ -278,8 +257,6 @@ test('만들기: 검증 오류는 아무것도 만들지 않는다(이름·저�
     assert.equal((await service.create({ jobId: 'job-test',  name: 'A', repos: existingList(REPO_A, REPO_A) })).error, '이미 추가한 저장소입니다.');
     h.state.notGit.add(REPO_B);
     assert.equal((await service.create({ jobId: 'job-test',  name: 'A', repos: existingList(REPO_B) })).error, NOT_GIT_MESSAGE);
-    h.state.reachable = false;
-    assert.equal((await service.create({ jobId: 'job-test',  name: 'A', repos: existingList(REPO_A) })).error, ORCA_REQUIRED_CREATE_MESSAGE);
     assert.deepEqual(h.calls, []);
     assert.deepEqual(h.projects.list(), []);
   } finally {
@@ -287,7 +264,7 @@ test('만들기: 검증 오류는 아무것도 만들지 않는다(이름·저�
   }
 });
 
-test('만들기: 같은 이름·같은 작업 폴더(디스크·Orca 저장소 폴더)는 거부한다', async () => {
+test('만들기: 같은 이름·같은 작업 폴더(디스크·프로젝트 저장소 폴더)는 거부한다', async () => {
   const h = harness();
   try {
     const service = createProjectService(h.deps);
@@ -295,34 +272,14 @@ test('만들기: 같은 이름·같은 작업 폴더(디스크·Orca 저장소 �
     assert.equal((await service.create({ jobId: 'job-test',  name: 'Nimbus', repos: existingList(REPO_A) })).error, '이미 있는 프로젝트 이름입니다.');
     h.state.folderNames = ['Billing'];
     assert.equal((await service.create({ jobId: 'job-test',  name: 'billing', repos: existingList(REPO_A) })).error, '같은 이름의 작업 폴더가 이미 있습니다.');
-    // Orca 에 등록된 저장소 폴더 이름(web)과 슬러그가 같으면 거부한다.
+    // 프로젝트 저장소 폴더 이름(web)과 슬러그가 같으면 거부한다.
     assert.equal((await service.create({ jobId: 'job-test',  name: 'web', repos: existingList(REPO_B) })).error, '같은 이름의 작업 폴더가 이미 있습니다.');
   } finally {
     h.cleanup();
   }
 });
 
-test('만들기: 폴더를 Orca 에 등록하지 못하면 우리가 만든 빈 폴더를 되돌리고 레코드는 만들지 않는다', async () => {
-  const h = harness();
-  try {
-    h.state.registerError = 'selector_not_found';
-    const service = createProjectService(h.deps);
-    const result = await service.create({ jobId: 'job-test',  name: 'Nimbus', repos: existingList(REPO_A) });
-    assert.equal(result.ok, false);
-    assert.equal(result.error, '프로젝트 폴더를 Orca에 등록하지 못했습니다: selector_not_found');
-    assert.ok(h.calls.some((call) => call.startsWith('removeFolder ')));
-    assert.deepEqual(h.projects.list(), []);
-    // 이미 있던 폴더는 지우지 않는다.
-    h.calls.length = 0;
-    h.state.existing = true;
-    await service.create({ jobId: 'job-test',  name: 'Nimbus', repos: existingList(REPO_A) });
-    assert.ok(!h.calls.some((call) => call.startsWith('removeFolder ')));
-  } finally {
-    h.cleanup();
-  }
-});
-
-test('만들기: 프로젝트 기록을 못 만들면 등록을 숨기고 우리가 만든 폴더를 되돌린다(검토 04c R-15)', async () => {
+test('만들기: 프로젝트 기록을 못 만들면 우리가 만든 폴더를 되돌린다(검토 04c R-15)', async () => {
   const h = harness();
   try {
     const failing = { ...h.projects, async create(): Promise<never> { throw new Error('projects.json 을 읽을 수 없어 저장하지 않습니다'); } };
@@ -330,7 +287,6 @@ test('만들기: 프로젝트 기록을 못 만들면 등록을 숨기고 우리
     const result = await service.create({ jobId: 'job-test',  name: 'Nimbus', repos: existingList(REPO_A) });
     assert.equal(result.ok, false);
     assert.ok(result.error?.includes('저장하지 않습니다'));
-    assert.ok(h.calls.includes('hideRepo folder-repo'));
     assert.ok(h.calls.some((call) => call.startsWith('removeFolder ')));
     assert.ok(!h.calls.includes('launch bot'));
   } finally {
@@ -388,21 +344,6 @@ test('편집: 워크트리가 쓰는 저장소는 빼지 못하고, 이름·저�
   }
 });
 
-test('편집(결정 42): Orca 에 연결되지 않으면 저장소를 빼지 못하지만 이름 변경·저장소 추가는 된다', async () => {
-  const h = harness();
-  try {
-    const { service, projectId } = await created(h);
-    assert.equal((await service.update({ jobId: 'job-test',  projectId, name: 'Nimbus 웹', repos: existingList(REPO_A, REPO_B, 'C:/code/ui') })).ok, true);
-    h.state.reachable = false;
-    assert.equal((await service.update({ jobId: 'job-test',  projectId, name: 'Nimbus 웹', repos: existingList(REPO_A, REPO_B) })).error, ORCA_REQUIRED_REPO_REMOVE_MESSAGE);
-    assert.equal(h.projects.get(projectId)?.repos.length, 3, '거부하면 저장소 목록은 그대로다');
-    assert.equal((await service.update({ jobId: 'job-test',  projectId, name: 'Nimbus Web', repos: existingList(REPO_A, REPO_B, 'C:/code/ui', 'C:/code/docs') })).ok, true, '이름 변경·추가는 Orca 가 없어도 된다');
-    assert.equal(h.projects.get(projectId)?.name, 'Nimbus Web');
-  } finally {
-    h.cleanup();
-  }
-});
-
 test('저장소 검사: 대화상자가 추가 즉시 보이는 오류와 정규화된 경로를 돌려준다', async () => {
   const h = harness();
   try {
@@ -430,8 +371,6 @@ test('저장소 사용 수: 워크트리가 쓰는 프로젝트 저장소만 개
     assert.equal(usage.ok, true);
     assert.deepEqual(usage.ok ? usage.used.map((entry) => entry.count) : [], [2]);
     assert.deepEqual(await service.repoUsage('nope'), { ok: false, error: PROJECT_MISSING_MESSAGE });
-    h.state.reachable = false;
-    assert.deepEqual(await service.repoUsage(projectId), { ok: false, error: ORCA_REQUIRED_REPO_USAGE_MESSAGE }, '결정 42: Orca 에 연결되지 않으면 사용 수를 모른다');
   } finally {
     h.cleanup();
   }
@@ -578,14 +517,11 @@ test('ensureBot(검토 04e R-02): 봇 세션 파일이 있으면 같은 세션 i
   }
 });
 
-test('ensureBot: 삭제 중인 프로젝트·Orca 연결 없음·없는 프로젝트는 건너뛴다', async () => {
+test('ensureBot: 삭제 중인 프로젝트·없는 프로젝트는 건너뛴다', async () => {
   const h = harness();
   try {
     const { service, projectId } = await created(h);
     h.state.now += 61_000;
-    h.state.reachable = false;
-    await service.ensureBot(projectId, []);
-    h.state.reachable = true;
     await service.ensureBot('nope', []);
     await h.projects.setDeleting(projectId, { startedAt: '2026-12-06T10:00:00Z', lastError: null });
     await service.ensureBot(projectId, []);
@@ -623,13 +559,13 @@ test('usedRepoPathsOf: 이 프로젝트 그룹의 워크트리만 저장소 경�
     { projectId: null, worktreeIds: ['w5'] },
   ];
   const paths: Record<string, string | null> = { w1: REPO_A, w2: REPO_A, w3: 'C:/code/ui', w4: REPO_B, w5: REPO_B };
-  const project = { id: 'p1', repos: [{ path: REPO_A, orcaRepoId: null }, { path: REPO_B, orcaRepoId: null }] };
+  const project = { id: 'p1', repos: [{ path: REPO_A }, { path: REPO_B }] };
   assert.deepEqual(usedRepoPathsOf(project, groups, (id) => paths[id] ?? null), [REPO_A, REPO_A, 'C:/code/ui']);
 });
 
 test('usedRepoPathsOf(결정 42): 저장소를 알 수 없는 워크트리는 프로젝트의 모든 저장소를 쓰는 것으로 센다', () => {
   const groups = [{ projectId: 'p1', worktreeIds: ['w1', 'w2'] }];
-  const project = { id: 'p1', repos: [{ path: REPO_A, orcaRepoId: null }, { path: REPO_B, orcaRepoId: null }] };
+  const project = { id: 'p1', repos: [{ path: REPO_A }, { path: REPO_B }] };
   const used = usedRepoPathsOf(project, groups, (id) => (id === 'w1' ? REPO_A : null));
   assert.deepEqual(used, [REPO_A, REPO_A, REPO_B]);
   assert.equal(validateRepoList([REPO_A], used, 'edit'), '워크트리 1개가 사용 중이라 제거할 수 없습니다', 'REPO_B 는 미해석 워크트리 때문에 사용 중이다');
@@ -713,7 +649,6 @@ test('만들기: 실행기가 실패하면 오류를 돌려주고 프로젝트�
     assert.deepEqual(h.projects.list(), []);
     assert.ok(h.calls.includes(`removeFolder ${resolve('C:/custom/Nimbus')}`));
     assert.ok(h.calls.includes(`removeFolder ${join(resolve('C:/custom/Nimbus'), 'root')}`));
-    assert.ok(!h.calls.some((call) => call.startsWith('registerFolder')));
   } finally {
     h.cleanup();
   }

@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { OrcaSnapshot } from '../../shared/contract/orca.ts';
+import type { WorktreeSnapshot } from '../../shared/contract/worktrees.ts';
 import type { RefCandidate } from '../../shared/contract/refs.ts';
 
 /** 한 head 에서 보여줄 경로 후보 상한 — 폴더가 커도 자동완성 목록이 넘치지 않게 한다(SPEC 588). */
@@ -17,7 +17,7 @@ export function toHandle(label: string): string {
 }
 
 /**
- * 후보는 Orca 스냅샷(프로젝트·워크트리·브랜치)과 그룹 워크트리의 1단계 파일에서 만든다.
+ * 후보는 워크트리 스냅샷(저장소·워크트리·브랜치)과 그룹 워크트리의 1단계 파일에서 만든다.
  * 스냅샷을 다시 조회하지 않으므로 폴러가 죽어도 후보 목록은 유지된다.
  *
  * `rest`(토큰의 첫 `/` 뒤 나머지)가 있으면 그 값을 경로 접두어로 써서 `head` 가 가리키는
@@ -25,19 +25,20 @@ export function toHandle(label: string): string {
  * 경로 후보의 handle 은 `워크트리handle/상대경로` 라 토큰 원문과 그대로 맞출 수 있다.
  */
 export async function buildCandidates(input: {
-  snapshot: OrcaSnapshot;
+  snapshot: WorktreeSnapshot;
   groupRoots: string[];
   head: string;
   /** 토큰의 첫 `/` 뒤 나머지. 없으면 기존처럼 1단계 후보만 만든다. */
   rest?: string;
 }): Promise<RefCandidate[]> {
   const base: RefCandidate[] = [];
-  for (const project of input.snapshot.projects) {
+  for (const worktree of input.snapshot.worktrees) {
+    if (!worktree.isMainWorktree) continue;
     base.push({
       kind: 'project',
-      handle: toHandle(basename(project.path)),
-      label: project.displayName,
-      detail: project.path,
+      handle: toHandle(basename(worktree.path)),
+      label: worktree.displayName,
+      detail: worktree.path,
     });
   }
   for (const worktree of input.snapshot.worktrees) {
@@ -48,7 +49,7 @@ export async function buildCandidates(input: {
       label: worktree.displayName,
       detail: worktree.path,
     });
-    if (worktree.branch !== null) {
+    if (worktree.branch !== '') {
       base.push({
         kind: 'branch',
         handle: toHandle(worktree.branch),

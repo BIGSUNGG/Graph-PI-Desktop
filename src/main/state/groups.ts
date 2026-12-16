@@ -8,7 +8,7 @@ import { brokenShape, brokenWriteMessage, createCommitter, createSerialWriter, l
 /** 그룹 정의는 앱 로컬 JSON 에만 저장한다(SQLite 는 검색 인덱스 전용, A12). */
 export type GroupRecord = Group & {
   createdAt: string;
-  /** 이 그룹에 연결된 Orca 워크트리 id(생성 순서). */
+  /** 이 그룹에 연결된 워크트리 id(생성 순서). */
   worktreeIds: string[];
   /** 워크트리 id → 워크트리 절대 경로. 세션 cwd 매칭에 쓴다. */
   worktreePaths: Record<string, string>;
@@ -18,7 +18,7 @@ export type GroupRecord = Group & {
   worktreeTerminals: Record<string, string>;
   /** 허브 세션 cwd(그룹 폴더). */
   hubCwd: string;
-  /** 허브가 요청한 워크트리 표시 이름(id → 이름). 보드가 Orca 이름 위에 덮어 그린다. */
+  /** 허브가 요청한 워크트리 표시 이름(id → 이름). 보드가 원래 이름 위에 덮어 그린다. */
   worktreeNames: Record<string, string>;
   /** 허브가 요청한 세션 표시 이름(sessionId → 이름). 번호는 만들 때 정해 저장하고 다시 계산하지 않는다(결정 18). */
   sessionNames: Record<string, string>;
@@ -26,12 +26,10 @@ export type GroupRecord = Group & {
   projectId: string | null;
   /** 허브의 `create-session` 으로 만든 세션의 역할(sessionId → 역할). 앱이 기록한 세션 목록의 한 축이다(결정 22). */
   sessionRoles: Record<string, SessionRole>;
-  /** sessionId → 그 세션을 띄운 Orca 터미널 핸들. 방에서 보낼 때 쓴다. */
+  /** sessionId → 그 세션을 띄운 터미널 핸들. 방에서 보낼 때 쓴다. */
   sessionTerminals: Record<string, string>;
   /** sessionId → 그 세션이 작업한 워크트리 id. 감사 cwd·산출물 경로가 이 매핑을 쓴다. */
   sessionWorktrees: Record<string, string>;
-  /** 그룹 폴더(`hubCwd`)를 Orca 폴더 작업공간으로 등록한 결과. 삭제 때 `repo hide` 에 쓴다. */
-  hubRepoId: string | null;
 };
 
 type StoreFile = { version: 1; groups: GroupRecord[] };
@@ -76,7 +74,6 @@ export type GroupStore = {
   setSessionName(groupId: string, sessionId: string, name: string): Promise<void>;
   /** 역할 세션 기록(역할·이름·터미널·워크트리)을 지운다. 세션 파일은 남는다(`remove-query`). */
   forgetSession(groupId: string, sessionId: string): Promise<void>;
-  setHubRepo(groupId: string, repoId: string | null): Promise<void>;
   /** 그룹 편집(결정 24). 이름·메모만 바꾼다. 그룹 폴더(`hubCwd`)·허브 세션은 그대로다. */
   update(groupId: string, patch: { name: string; note: string }): Promise<void>;
 };
@@ -135,7 +132,6 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         sessionRoles: {},
         sessionTerminals: {},
         sessionWorktrees: {},
-        hubRepoId: null,
       };
       await persist({ version: 1, groups: [...file.groups, record] });
       return record;
@@ -231,9 +227,6 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         return { ...g, sessionRoles, sessionNames, sessionTerminals, sessionWorktrees };
       });
     },
-    async setHubRepo(groupId, repoId) {
-      await mapGroup(groupId, (g) => ({ ...g, hubRepoId: repoId }));
-    },
     async update(groupId, patch) {
       await mapGroup(groupId, (g) => ({ ...g, name: patch.name, note: patch.note }));
     },
@@ -311,7 +304,6 @@ function withDefaults(group: GroupRecord): GroupRecord {
     sessionRoles: roleMap(group.sessionRoles),
     sessionTerminals: stringMap(group.sessionTerminals),
     sessionWorktrees: stringMap(group.sessionWorktrees),
-    hubRepoId: typeof group.hubRepoId === 'string' ? group.hubRepoId : null,
   };
 }
 

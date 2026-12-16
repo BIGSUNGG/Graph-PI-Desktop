@@ -19,12 +19,10 @@ export type ProjectCreateInput = {
   /** `<작업 폴더 루트>\<slug>`. */
   folder: string;
   repos: ProjectRepo[];
-  /** 폴더를 Orca 에 등록한 결과. 등록 뒤에 레코드를 만들기 때문에 만들 때 함께 저장한다(삭제 때 `repo hide` 에 쓴다). */
-  folderRepoId?: string | null;
 };
 
-/** 이름·저장소·폴더 작업공간 id 만 바꿀 수 있다. `slug`·`folder`·`botSessionId` 는 만든 뒤 고정이다. */
-export type ProjectPatch = Partial<Pick<ProjectRecord, 'name' | 'repos' | 'folderRepoId'>>;
+/** 이름·저장소만 바꿀 수 있다. `slug`·`folder`·`botSessionId` 는 만든 뒤 고정이다. */
+export type ProjectPatch = Partial<Pick<ProjectRecord, 'name' | 'repos'>>;
 
 export type ProjectStore = {
   /** 파일을 읽을 수 없어 쓰기를 막은 상태면 그 사유, 아니면 null. 손상 파일은 덮어쓰지 않는다(검토 04b H1). */
@@ -82,7 +80,6 @@ export function createProjectStore(filePath: string = projectsFile()): ProjectSt
         name: input.name,
         slug: input.slug,
         folder: input.folder,
-        folderRepoId: input.folderRepoId ?? null,
         repos: input.repos.map((repo) => ({ ...repo })),
         botSessionId: null,
         botTerminalId: null,
@@ -147,8 +144,7 @@ function withDefaults(project: ProjectRecord): ProjectRecord {
     name: project.name,
     slug: project.slug,
     folder: project.folder,
-    folderRepoId: typeof project.folderRepoId === 'string' ? project.folderRepoId : null,
-    repos: Array.isArray(repos) ? repos.filter(isRepo).map((r) => ({ path: r.path, orcaRepoId: typeof r.orcaRepoId === 'string' ? r.orcaRepoId : null })) : [],
+    repos: Array.isArray(repos) ? repos.filter(isRepo).map((r) => ({ path: r.path })) : [],
     botSessionId: typeof project.botSessionId === 'string' ? project.botSessionId : null,
     botTerminalId: typeof project.botTerminalId === 'string' ? project.botTerminalId : null,
     querySessions: querySessionsOf(project.querySessions),
@@ -224,9 +220,9 @@ export const REPO_PATH_EMPTY_MESSAGE = '저장소 경로를 입력하세요.';
 export const REPO_PATH_RELATIVE_MESSAGE = '저장소 경로는 절대 경로로 입력하세요.';
 export const REPO_DUPLICATE_MESSAGE = '이미 추가한 저장소입니다.';
 
-/** 다른 프로젝트가 쓰는 작업 폴더 이름(슬러그) + Orca 에 이미 등록된 저장소의 폴더 이름. `selfId` 프로젝트의 슬러그는 뺀다(이름 변경 때 자기 자신과 겹치지 않게). */
-export function takenFolderNames(projects: readonly ProjectRecord[], orcaRepoFolderNames: readonly string[], selfId?: string): string[] {
-  return [...projects.filter((p) => p.id !== selfId).map((p) => p.slug), ...orcaRepoFolderNames];
+/** 다른 프로젝트가 쓰는 작업 폴더 이름(슬러그). `selfId` 프로젝트의 슬러그는 뺀다(이름 변경 때 자기 자신과 겹치지 않게). */
+export function takenFolderNames(projects: readonly ProjectRecord[], selfId?: string): string[] {
+  return projects.filter((p) => p.id !== selfId).map((p) => p.slug);
 }
 
 /**

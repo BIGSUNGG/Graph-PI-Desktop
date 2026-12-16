@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
 import type {
   AnswerQuestionRequest,
   AppStatus,
@@ -31,19 +32,16 @@ import type {
 import { EVT_CHANNEL, type IpcChannel, type IpcRequest, type IpcResult } from '../shared/contract/index.ts';
 import type { HarnessRecord, QuestionRecord } from '../shared/contract/harness.ts';
 import type { PiSession } from '../shared/contract/pi.ts';
-import type { OrcaLaunchReceipt, OrcaSnapshot } from '../shared/contract/orca.ts';
-import { appFolderRepoIds, visibleOrcaWorktrees } from '../shared/folder-repos.ts';
+import type { WorktreeSnapshot } from '../shared/contract/worktrees.ts';
+import type { DockLayout } from '../shared/contract/terminal-layout.ts';
+import { ownedWorktrees } from '../shared/owned-worktrees.ts';
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
-import { orcaJson } from './orca/cli.ts';
-import { readTerminal, isNotWritableError, isStaleHandleError } from './orca/terminals.ts';
-import { isPiScreen } from './pi/screen.ts';
 import { runPendingAudits } from './harness/audit-run.ts';
 import { runVerify } from './harness/verify.ts';
-import { launchRoleSession, userResumeCommand, LAUNCH_SHELL, groupScope } from './pi/launch.ts';
+import { buildPiArgs, groupScope, launchDirOf, launchRoleSession, toShellCommand, userResumeCommand, LAUNCH_SHELL } from './pi/launch.ts';
 
 /** 감사 세션을 띄울 때 쓰는 모델. */
 import { stateFile, rootDir, dataDir, defaultProjectFolder } from './paths.ts';
-import { orcaBin } from './orca/cli.ts';
 import { planHub } from './pi/hub.ts';
 import { claimLaunchedSessions, isLaunchExpired, type UserLaunch } from './pi/claim.ts';
 import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor } from './harness/commands.ts';
@@ -84,8 +82,10 @@ import {
   shouldEnsureHub,
 } from './state/pump-targets.ts';
 import type { PiService } from './pi/index.ts';
-import type { OrcaService } from './orca/index.ts';
-import { createOrcaHealth } from './orca/health.ts';
+import type { WorktreeService } from './worktree-service.ts';
+import type { TerminalManager, TerminalInfo } from './terminal/manager.ts';
+import { isNotWritableError, isStaleHandleError } from './terminal/manager.ts';
+import type { TerminalLayoutStore } from './state/terminal-layout.ts';
 import type { SettingsStore } from './state/store.ts';
 
 /**
@@ -111,12 +111,14 @@ export type IpcDeps = {
   projectDelete: DeleteProjectDeps;
   /** 그룹 이동·편집(단위 14). */
   groupEditor: GroupEditor;
-  /** 시작 시 자동 삭제(프로젝트에 속하지 않은 그룹). 창을 열기 전에 즉시 삭제를 끝낸 것을 받고, 미룬 삭제는 Orca 가 처음 연결되면 여기서 돌린다. */
+  /** 시작 시 자동 삭제(프로젝트에 속하지 않은 그룹). */
   looseCleanup: LooseGroupCleanup;
   /** 앱이 기록한 봇·허브·역할 세션을 같은 세션 id 로 다시 띄운다(단위 16, Q-A6). */
   resumer: RoleResumer;
   settings: SettingsStore;
-  orca: OrcaService;
+  worktrees: WorktreeService;
+  terminals: TerminalManager;
+  layout: TerminalLayoutStore;
   pi: PiService;
   /** 프로젝트 범위 create-group·create-session 실행과 프로젝트 소속 검사(단위 15). */
   createCommands: CreateCommandDeps;
@@ -133,7 +135,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, orca, pi, harness } = deps;
+  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, worktrees, terminals, layout, pi, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   /** 앱이 띄운 사용자 세션 실행 중 아직 세션과 짝짓지 못한 것. 앱을 다시 켜면 비워진다. */
   let userLaunches: UserLaunch[] = [];
@@ -150,8 +152,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       });
     });
   const unsubscribers: Array<() => void> = [];
-  /** 마지막으로 화면에 알린 Orca 연결 상태. 같은 상태가 폴링마다 다시 밀리지 않게 한다. */
-  let pushedOrcaState: AppStatus['orca'] | null = null;
 
   const push = (event: PushEvent): void => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -166,8 +166,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (groupId === null) return null;
     const group = groups.get(groupId);
     if (group === null) return null;
-    const hidden = appFolderRepoIds(projects.list(), groups.list());
-    const rows = visibleOrcaWorktrees(orca.get().worktrees, group, hidden);
+    const rows = ownedWorktrees(worktrees.get().worktrees, group);
     return { groupId, worktrees: new Map(rows.map((row) => [row.id, row.path])) };
   };
 
@@ -251,7 +250,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     botsServiceDeps({
       projects,
       groups,
-      orca,
+      terminals,
       resumer,
       harness,
       groupSessions: async (groupId, fresh) =>
@@ -298,7 +297,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         pending,
         sessions: live.sessions,
         terminalIdFor: (session) => terminalIdFor(groupId, session),
-        sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text),
+        sendPrompt: (terminalId, text) => terminals.sendPrompt(terminalId, text),
         resume: (resumeInput) => resumer.resume({ projectId, ...resumeInput }),
         append: async (record) => {
           await harness.append(groupId, record);
@@ -319,9 +318,6 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return snapshot.availability;
   };
 
-  // Orca 연결 판정(후속-배너깜박임 D1~D5). 발행된 스냅샷의 도달 여부를 세고, 배너·pill·실행 버튼이 이 판정 하나를 따른다.
-  const orcaHealth = createOrcaHealth();
-
   /**
    * 수용기준 18: 허브가 남긴 command 레코드를 실행한다.
    * 확인 대화상자가 없으므로 판정(planCommand)이 거부 사유를 남기고, 실행 실패도 기록으로 남긴다.
@@ -338,7 +334,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     }
   };
 
-  /** 프로젝트 범위 요청(봇의 create-group)을 실행한다. 삭제 중인 프로젝트·Orca 연결 없음은 건너뛰지 않고 실패 기록으로 남긴다(H6). */
+  /** 프로젝트 범위 요청(봇의 create-group)을 실행한다. 삭제 중인 프로젝트는 건너뛰지 않고 실패 기록으로 남긴다(H6). */
   const runningProjectCommands = new Set<string>();
   const deliverProjectCommands = async (projectId: string): Promise<void> => {
     if (runningProjectCommands.has(projectId)) return;
@@ -372,7 +368,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (pending.length === 0) return;
     const group = groups.get(groupId);
     if (group === null) return;
-    const worktrees = orca.get().worktrees;
+    const rows = worktrees.get().worktrees;
     const terminalForSession = (sessionId: string): string | null => {
       const session = sessions.get(sessionId) ?? null;
       if (session === null) return null;
@@ -382,12 +378,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const executed = await runCommands(
       pending,
       {
-        worktreeName: ownedWorktreeName(group.worktreeIds, worktrees),
+        worktreeName: ownedWorktreeName(group.worktreeIds, rows),
         terminalForSession,
       },
       {
-        removeWorktree: hubWorktreeRemover(orca, groups),
-        closeTerminal: (terminalId) => orcaJson(['terminal', 'close', '--terminal', terminalId]),
+        removeWorktree: hubWorktreeRemover(worktrees, groups),
+        closeTerminal: async (terminalId) => terminals.close(terminalId),
         renameWorktree: (worktreeId, name) => groups.setAlias('worktree', worktreeId, name),
         renameSession: (sessionId, name) => groups.setAlias('session', sessionId, name),
         append: async (record) => {
@@ -407,10 +403,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const selectedGroupId = settings.get().lastGroupId;
     const harnessState = await availability(selectedGroupId);
     harnessWatch.record(selectedGroupId, harnessState);
-    // Orca 판정은 마지막으로 관찰한 연결 판정을 쓴다(후속-배너깜박임 D1~D5). 데이터는 폴러가 마지막 성공 값을 유지한다.
-    const orcaStatus = orcaHealth.current();
     return {
-      orca: orcaStatus,
       groups: liveGroups().map((group) => ({
         id: group.id,
         name: group.name,
@@ -420,14 +413,11 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         sessionNames: group.sessionNames,
         worktreeIds: group.worktreeIds,
         hubCwd: group.hubCwd,
-        hubRepoId: group.hubRepoId,
       })),
       projects: projects.list(),
       harness: harnessState,
       pendingQuestions: questionCounts.snapshot(liveGroups(), projects.list()),
-      orcaBin: orcaBin(),
       banner: banners.pick({
-        orcaReachable: orcaStatus !== 'offline',
         selectedGroupId,
         groupIds: liveGroups().map((group) => group.id),
         harness: harnessState,
@@ -466,7 +456,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   };
 
   const candidates = async (groupId: string): Promise<RefCandidate[]> =>
-    buildCandidates({ snapshot: orca.get(), groupRoots: rootsOf(groupId), head: '' });
+    buildCandidates({ snapshot: worktrees.get(), groupRoots: rootsOf(groupId), head: '' });
 
   /** 그룹별 허브 재생성 시도 시각. planHub 의 재시도 간격에 쓴다. */
   const hubAttempts = new Map<string, string>();
@@ -533,11 +523,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   const recordLaunch = async (
     groupId: string,
     request: StartSessionRequest,
-    receipt: OrcaLaunchReceipt,
+    receipt: { terminalId: string; launchedAt: string; agent: string },
     path: string,
     requestedAt: string,
   ): Promise<void> => {
-    if (receipt.terminalId === null) return;
     if (request.worktreeId === null) await groups.setHubTerminal(groupId, receipt.terminalId);
     else await groups.setWorktreeTerminal(groupId, request.worktreeId, receipt.terminalId);
     // 사용자 세션(워크트리)만 짝짓기 대상이다. 허브 폴더 실행은 `hubTerminalId` 가 이미 대표한다.
@@ -559,10 +548,39 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   const launchAndRecord = async (request: StartSessionRequest, path: string): Promise<string | null> => {
     // 세션 파일의 시작 시각과 비교할 기준. 실행을 요청하기 직전에 잡는다.
     const requestedAt = new Date().toISOString();
-    const launch = await orca.launchPi({ cwd: path, prompt: request.prompt ?? request.title, model: request.model });
-    if (!launch.ok) return launch.error;
-    await recordLaunch(request.groupId, request, launch.result, path, requestedAt);
-    return null;
+    const group = groups.get(request.groupId);
+    if (group === null) return '그룹을 찾을 수 없습니다';
+    const project = group.projectId === null ? null : projects.get(group.projectId);
+    const sessionId = randomUUID();
+    const dir = launchDirOf(group.hubCwd, sessionId);
+    try {
+      await mkdir(dir, { recursive: true });
+      const firstPromptFile = join(dir, 'first.md');
+      await writeFile(firstPromptFile, request.prompt ?? request.title, 'utf8');
+      const args = buildPiArgs({
+        role: 'implementer',
+        sessionId,
+        model: request.model ?? null,
+        thinking: null,
+        systemPromptFile: null,
+        firstPromptFile,
+        guardExtension: null,
+      });
+      const scope = groupScope(project?.folder ?? group.hubCwd, group.hubCwd);
+      const command = toShellCommand(args, { dataDir: dataDir(), projectDir: scope.projectDir, groupDir: scope.groupDir }, undefined);
+      const created = terminals.create({ cwd: path, title: request.title, command, shell: LAUNCH_SHELL, sessionId });
+      if (!created.ok) return created.error;
+      await recordLaunch(
+        request.groupId,
+        request,
+        { terminalId: created.result.terminalId, launchedAt: requestedAt, agent: request.model ?? '' },
+        path,
+        requestedAt,
+      );
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
   };
 
   // ── 앱 ────────────────────────────────────────────────────────
@@ -610,7 +628,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
           const sessionId = randomUUID();
           const project = group.projectId === null ? null : projects.get(group.projectId);
           const result = await launchRoleSession(
-            { dataDir: dataDir(), roleModels, guardExtension: wikiGuardPath(), createTerminal: orca.createTerminal },
+            { dataDir: dataDir(), roleModels, guardExtension: wikiGuardPath(), createTerminal: async (terminal) => terminals.create(terminal) },
             {
               role: 'auditor',
               modelSlot: slot,
@@ -699,19 +717,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   };
   // 그룹이 여럿이면 한 주기가 3초를 넘을 수 있어 겹치지 않게 한다. 그룹 하나의 실패가 나머지를 막지 않는다.
   let syncing = false;
-  let looseDeferredRan = false;
   const sync = setInterval((): void => {
     if (syncing) return;
     syncing = true;
     void (async (): Promise<void> => {
-      // Orca 가 처음 연결되면 미룬 자동 삭제를 한 번 돌린다. 지운 그룹은 아래 목록에서 빠진다.
-      if (!looseDeferredRan && orca.get().reachable) {
-        looseDeferredRan = true;
-        if (looseCleanup.hasDeferred()) {
-          await looseCleanup.run({ orcaReady: true }).catch((error: unknown) => { console.error('[looseCleanup]', error); });
-          push({ type: 'status', status: await statusOf() });
-        }
-      }
       const live = liveGroups();
       const targets = new Set(pumpGroupIds(live, projects.list()));
       // 세션 폴더 스캔은 한 주기에 한 번만 한다 — 첫 그룹이 스캔하고 나머지는 그 결과를 쓴다(검토 04b M1).
@@ -739,6 +748,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   }, 3_000);
   sync.unref();
 
+  const pendingTerminalData = new Map<string, { data: string; seq: number; timer: ReturnType<typeof setTimeout> }>();
+  const flushTerminalData = (terminalId: string): void => {
+    const pending = pendingTerminalData.get(terminalId);
+    if (pending === undefined) return;
+    pendingTerminalData.delete(terminalId);
+    push({ type: 'terminal-data', terminalId, data: pending.data, seq: pending.seq });
+  };
+
   handle('app:status', () => statusOf());
   handle('app:settings:get', () => settings.get());
   handle('app:settings:set', async (patch: Partial<Settings>) => {
@@ -754,9 +771,54 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     return statusOf();
   });
 
-  // ── Orca ──────────────────────────────────────────────────────
-  handle('orca:snapshot', () => orca.get());
-  handle('orca:refresh', async () => orca.refresh());
+  // ── 워크트리·터미널·배치 ─────────────────────────────────────
+  handle('worktrees:snapshot', () => worktrees.get());
+  handle('worktrees:refresh', async () => worktrees.refresh());
+  const recordedTerminal = (sessionId: string): { known: boolean; terminalId: string | null } => {
+    const active = terminals.bySession(sessionId);
+    if (active !== null) return { known: true, terminalId: active.id };
+    for (const group of groups.list()) {
+      if (group.hubSessionId === sessionId) return { known: true, terminalId: group.hubTerminalId };
+      if (group.sessionRoles[sessionId] !== undefined || group.sessionNames[sessionId] !== undefined) {
+        return { known: true, terminalId: group.sessionTerminals[sessionId] ?? null };
+      }
+      const worktreeId = group.sessionWorktrees[sessionId];
+      if (worktreeId !== undefined) return { known: true, terminalId: group.worktreeTerminals[worktreeId] ?? group.sessionTerminals[sessionId] ?? null };
+      if (group.sessionTerminals[sessionId] !== undefined) return { known: true, terminalId: group.sessionTerminals[sessionId] ?? null };
+    }
+    for (const project of projects.list()) {
+      const query = project.querySessions[sessionId];
+      if (query !== undefined) return { known: true, terminalId: query.terminalId };
+      if (project.botSessionId === sessionId) return { known: true, terminalId: project.botTerminalId };
+    }
+    return { known: false, terminalId: null };
+  };
+  handle('terminal:attach', async ({ sessionId, cols, rows }) => {
+    const found = recordedTerminal(sessionId);
+    if (found.terminalId === null) {
+      return found.known
+        ? { ok: false, reason: 'no-terminal' as const, error: '세션 터미널이 없습니다' }
+        : { ok: false, reason: 'unknown-session' as const, error: '세션을 찾을 수 없습니다' };
+    }
+    const info: TerminalInfo | null = terminals.get(found.terminalId);
+    if (info === null) return { ok: false, reason: 'no-terminal' as const, error: '세션 터미널이 없습니다' };
+    if (info.state === 'running') terminals.resize(info.id, cols, rows);
+    const attached = await terminals.attach(info.id);
+    if (!attached.ok) return { ok: false, reason: 'no-terminal' as const, error: attached.error };
+    return { ok: true, terminalId: info.id, state: attached.result.state, snapshot: attached.result.snapshot, seq: attached.result.seq };
+  });
+  handle('terminal:input', ({ terminalId, data }) => {
+    const written = terminals.write(terminalId, data);
+    return written.ok ? { ok: true } : { ok: false, error: written.error };
+  });
+  handle('terminal:resize', ({ terminalId, cols, rows }) => {
+    const resized = terminals.resize(terminalId, cols, rows);
+    return { ok: resized.ok };
+  });
+  handle('layout:get', (): DockLayout => layout.get());
+  handle('layout:set', async (request: DockLayout) => {
+    await layout.set(request);
+  });
 
   // ── Pi 세션 ───────────────────────────────────────────────────
   handle('pi:sessions', async ({ groupId }) => {
@@ -811,14 +873,12 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    * `projects.setQuerySession(terminalId: null)` 이다 — 그래서 지우는 함수를 받는다(질의자세션 2단계).
    */
   const screenAt = async (forget: (terminalId: string) => Promise<void>, terminalId: string): Promise<'pi' | 'other' | 'gone'> => {
-    const read = await readTerminal(terminalId);
-    const closed = read.ok ? read.result.state === 'exited' : isStaleHandleError(read.error);
-    if (closed) {
+    const info = terminals.get(terminalId);
+    if (info === null || info.state === 'exited') {
       await forget(terminalId);
       return 'gone';
     }
-    if (!read.ok) return 'other';
-    return isPiScreen(read.result.output.split(/\r?\n/)) ? 'pi' : 'other';
+    return 'pi';
   };
 
   /**
@@ -858,7 +918,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
     /** 그 터미널로 보낸다. 닫힌 터미널이면 기록을 지우고 `null`(보내지 못함)을 돌려준다. */
     const deliver = async (terminalId: string): Promise<SendResult | null> => {
-      const sent = await orca.sendPrompt(terminalId, prompt);
+      const sent = await terminals.sendPrompt(terminalId, prompt);
       if (sent.ok) return { ok: true, error: null };
       if (!(await sendGone(forget, terminalId, sent.error))) return fail(sent.error);
       recorded = null;
@@ -919,7 +979,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       filePath,
       prompt,
     );
-    const created = await orca.createTerminal({ cwd, title: info?.title ?? sessionId, command, shell: LAUNCH_SHELL });
+    const created = terminals.create({ cwd, title: info?.title ?? sessionId, command, shell: LAUNCH_SHELL, sessionId });
     if (!created.ok) return fail(created.error);
     try {
       await groups.setSessionTerminal(groupId, sessionId, created.result.terminalId);
@@ -955,7 +1015,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
     /** 그 터미널로 보낸다. 닫힌 터미널이면 기록을 지우고 `null`(보내지 못함)을 돌려준다. */
     const deliver = async (terminalId: string): Promise<SendResult | null> => {
-      const sent = await orca.sendPrompt(terminalId, prompt);
+      const sent = await terminals.sendPrompt(terminalId, prompt);
       if (sent.ok) return { ok: true, error: null };
       if (!(await sendGone(forget, terminalId, sent.error))) return fail(sent.error);
       return null;
@@ -1001,16 +1061,16 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       const owner = projectQueryOf(sessionId);
       if (owner === null) return fail('세션을 찾을 수 없습니다');
       // 그룹 밖 질의자는 @ 참조 후보가 그룹 루트에 묶여 있지 않다. 프로젝트 저장소·워크트리만 후보로 준다.
-      const validation = resolveTokens(tokenizeRefs(text), await buildCandidates({ snapshot: orca.get(), groupRoots: [], head: '' }));
+      const validation = resolveTokens(tokenizeRefs(text), await buildCandidates({ snapshot: worktrees.get(), groupRoots: [], head: '' }));
       if (!validation.ok) return fail('미해석 참조가 있어 보낼 수 없습니다');
-      const granted = promptWithRefs(text, validation.resolutions, orca.get());
+      const granted = promptWithRefs(text, validation.resolutions, worktrees.get());
       const beforeSend = owner.terminalId;
       return serialSend(sessionId, () => sendToProjectQuery(owner.project.id, sessionId, granted, mode ?? 'send', beforeSend));
     }
     const validation = resolveTokens(tokenizeRefs(text), await candidates(ref.groupId));
     if (!validation.ok) return fail('미해석 참조가 있어 보낼 수 없습니다');
     // 참조가 해석됐으면 본문 뒤에 레포·브랜치·워크트리·경로 블록을 붙인다(acceptance 30행).
-    const prompt = promptWithRefs(text, validation.resolutions, orca.get());
+    const prompt = promptWithRefs(text, validation.resolutions, worktrees.get());
     // 터미널 기록은 같은 세션의 앞 전송이 끝난 뒤에 다시 읽는다(세션별 직렬).
     // 줄을 서기 전의 기록은 지금 잡아 둔다 — 기다리는 사이 앞 호출이 재개하면 이 호출은 재개하지 않는다.
     const beforeSend = terminalIdFor(ref.groupId, { id: sessionId, worktreeId: ref.worktreeId });
@@ -1126,19 +1186,19 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   // ── 참조 ──────────────────────────────────────────────────────
   handle('refs:candidates', async ({ groupId, head }) =>
-    buildCandidates({ snapshot: orca.get(), groupRoots: rootsOf(groupId), head }),
+    buildCandidates({ snapshot: worktrees.get(), groupRoots: rootsOf(groupId), head }),
   );
   handle('refs:resolve', async ({ groupId, tokens }) => resolveTokens(tokens, await candidates(groupId)));
   handle('refs:create', async ({ groupId, kind, handle: refHandle }) => {
     const group = groups.get(groupId);
-    const target = refTarget(orca.get(), group?.worktreeIds ?? []);
-    const created = await createRef(orca, { kind, handle: refHandle, repo: target.repo, base: target.base });
+    const target = refTarget(worktrees.get(), group?.worktreeIds ?? []);
+    const created = await createRef(worktrees, { kind, handle: refHandle, repo: target.repo, base: target.base, groupFolder: group?.hubCwd ?? '' });
     // 만든 워크트리를 그룹에 붙여야 후보·해석에 잡혀 실제로 전송할 수 있다(SPEC 587).
     if (created.candidate !== null && created.worktreeId !== null && group !== null) {
       await groups.linkWorktree(groupId, created.worktreeId, created.candidate.detail);
       // 방금 만든 워크트리가 스냅샷에 들어와야 후보·해석에 잡힌다.
-      await orca.refresh();
-      push({ type: 'orca', snapshot: orca.get() });
+      const snapshot = await worktrees.refresh();
+      push({ type: 'worktrees', snapshot });
       push({ type: 'status', status: await statusOf() });
     }
     return created;
@@ -1166,26 +1226,20 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
 
   handle('worktree:create', async (request: CreateWorktreeRequest): Promise<CreateWorktreeResult> => {
     const group = groups.get(request.groupId);
-    const repoPath = orca.get().worktrees.find((row) => row.repoId === request.repo && row.isMainWorktree === true)?.path ?? request.repo;
-    const created = await orca.createWorktree({
-      repo: request.repo,
+    const created = await worktrees.createWorktree({
+      repoPath: request.repo,
       name: request.name,
       branch: request.branch,
       base: request.base,
-      parentWorktreeId: request.parentWorktreeId,
       groupFolder: group?.hubCwd ?? '',
-      groupRepoId: group?.hubRepoId ?? '',
-      repoFolderName: basename(repoPath.replace(/[\\/]+$/, '')),
+      repoFolderName: basename(request.repo.replace(/[\\/]+$/, '')),
     });
     if (!created.ok) return { ok: false, error: created.error, worktreeId: null, piError: null };
-    if (created.result === null) {
-      return { ok: false, error: '워크트리 생성 결과를 해석하지 못했습니다', worktreeId: null, piError: null };
-    }
     await groups.linkWorktree(request.groupId, created.result.id, created.result.path);
-    // 새 워크트리 행은 렌더러의 Orca 스냅샷(행 데이터)과 상태의 그룹 요약(`status.groups[].worktreeIds`, 어느 그룹 것인지)에
+    // 새 워크트리 행은 렌더러의 워크트리 스냅샷(행 데이터)과 상태의 그룹 요약(`status.groups[].worktreeIds`, 어느 그룹 것인지)에
     // 둘 다 있어야 보인다. 3초 폴링을 기다리지 않도록 지금 다시 읽어 둘 다 민다(그래서 만든 직후 선택 표시도 보인다).
-    const snapshot = await orca.refresh();
-    push({ type: 'orca', snapshot });
+    const snapshot = await worktrees.refresh();
+    push({ type: 'worktrees', snapshot });
     push({ type: 'status', status: await statusOf() });
     // 첫 프롬프트가 없으면 만들기만 한다(모델 칸도 쓰이지 않는다).
     const prompt = (request.prompt ?? '').trim();
@@ -1201,18 +1255,18 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
 
   handle('worktree:remove', async (request: RemoveWorktreeRequest): Promise<MutationResult> => {
-    const result = await removeGroupWorktree({ groups, orca }, request);
-    if (result.ok) push({ type: 'orca', snapshot: orca.get() });
+    const result = await removeGroupWorktree({ groups, worktrees }, request);
+    if (result.ok) push({ type: 'worktrees', snapshot: worktrees.get() });
     return result;
   });
 
   handle('worktree:changes', (request: WorktreeChangesRequest): Promise<WorktreeChangesResult> =>
-    // 소속 규칙·경로 출처(요청이 아니라 Orca 행)는 worktreeChangesFor 가 지키고 단위 테스트가 고정한다.
+    // 소속 규칙·경로 출처(요청이 아니라 워크트리 행)는 worktreeChangesFor 가 지키고 단위 테스트가 고정한다.
     worktreeChangesFor({
       groupId: request.groupId,
       worktreeId: request.worktreeId,
       groups: groups.list(),
-      worktrees: orca.get().worktrees,
+      worktrees: worktrees.get().worktrees,
       read: worktreeChanges,
     }),
   );
@@ -1227,15 +1281,21 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     () => clearInterval(dirtyTimer),
     () => dirtyAbort.abort(),
     () => clearInterval(sync),
-    orca.onChange((snapshot: OrcaSnapshot) => {
-      push({ type: 'orca', snapshot });
-      // 배너와 Orca 알약은 상태(`status`)에서 그린다. 연결 판정이 바뀔 때만 상태를 다시 밀어 실행 중에도 따라가게 한다.
-      const next = orcaHealth.observe(snapshot.reachable);
-      if (next === pushedOrcaState) return;
-      pushedOrcaState = next;
-      void pushStatusIf(true).catch((error: unknown) => {
-        console.error('[orca status push]', error);
-      });
+    worktrees.onChange((snapshot: WorktreeSnapshot) => {
+      push({ type: 'worktrees', snapshot });
+    }),
+    terminals.onData((terminalId, data, seq) => {
+      const pending = pendingTerminalData.get(terminalId);
+      if (pending === undefined) {
+        const entry = { data, seq, timer: setTimeout(() => flushTerminalData(terminalId), 16) };
+        pendingTerminalData.set(terminalId, entry);
+      } else {
+        pending.data += data;
+        pending.seq = seq;
+      }
+    }),
+    terminals.onExit((terminalId, exitCode) => {
+      push({ type: 'terminal-exit', terminalId, exitCode });
     }),
   );
 
@@ -1334,8 +1394,13 @@ const ipcChannels = [
   'app:settings:get',
   'app:settings:set',
   'app:banner:dismiss',
-  'orca:snapshot',
-  'orca:refresh',
+  'worktrees:snapshot',
+  'worktrees:refresh',
+  'terminal:attach',
+  'terminal:input',
+  'terminal:resize',
+  'layout:get',
+  'layout:set',
   'pi:sessions',
   'pi:project-sessions',
   'pi:messages',

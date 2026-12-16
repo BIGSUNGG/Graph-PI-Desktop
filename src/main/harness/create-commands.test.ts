@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { DISPLAY_NAME_EMPTY_MESSAGE, hubName, sessionName } from '../../shared/bots/names.ts';
 import type { AgentCommandArgs, AgentCommandRecord, RouteRecord } from '../../shared/contract/harness.ts';
-import type { OrcaWorktree } from '../../shared/contract/orca.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
+import type { WorktreeRow } from '../../shared/contract/worktrees.ts';
+import type { RunResult } from '../run-result.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
 import { createGroupStore } from '../state/groups.ts';
 import type { GroupStore } from '../state/groups.ts';
@@ -59,8 +59,8 @@ const PROJECT: ProjectView = {
   name: 'Nimbus',
   folder: join('C:', 'ws', 'nimbus'),
   repos: [
-    { path: REPO_WEB, orcaRepoId: 'r-web' },
-    { path: REPO_API, orcaRepoId: null },
+    { path: REPO_WEB },
+    { path: REPO_API },
   ],
   deleting: null,
   botSessionId: 'bot-1',
@@ -75,12 +75,11 @@ const GROUP: GroupView = {
   sessionNames: {},
   hubSessionId: 'hub-1',
   hubCwd: join('C:', 'ws', 'nimbus', 'group_login'),
-  hubRepoId: 'r-folder',
   sessionRoles: {},
   sessionTerminals: {},
 };
 
-function worktree(overrides: Partial<OrcaWorktree>): OrcaWorktree {
+function worktree(overrides: Partial<WorktreeRow>): WorktreeRow {
   return {
     id: 'wt',
     displayName: 'wt',
@@ -210,8 +209,8 @@ test('planCreateSession: 번호는 만들 때 정해지고 지워진 세션의 �
 });
 
 test('planCreateSession: 같은 저장소에 같은 워크트리 이름이 있으면 -2, -3 을 붙인다(결정 31)', () => {
-  const taken = (overrides: Partial<OrcaWorktree>): OrcaWorktree => worktree({ repoId: 'r-web', ...overrides });
-  const plan = (worktrees: OrcaWorktree[]): string =>
+  const taken = (overrides: Partial<WorktreeRow>): WorktreeRow => worktree({ repoId: 'r-web', ...overrides });
+  const plan = (worktrees: WorktreeRow[]): string =>
     expectOk(planCreateSession(SESSION_INPUT, GROUP, PROJECT, [], { ...CONTEXT, worktrees })).worktreeName;
   assert.equal(plan([]), 'login-guhyeonja');
   // 표시 이름·브랜치 마지막 조각·폴더 이름 어느 쪽이 같아도 겹친 것으로 본다(대소문자 무시).
@@ -277,7 +276,7 @@ type Harness = {
   deps: CreateExecDeps;
   log: string[];
   launches: LaunchRequest[];
-  worktreeRequests: Array<{ repo: string; name: string; branch: string; base: string; groupFolder?: string; groupRepoId?: string; repoFolderName?: string }>;
+  worktreeRequests: Array<{ repoPath: string; name: string; branch: string; base: string; groupFolder?: string; repoFolderName?: string }>;
   store: GroupStore;
   cleanup: () => void;
 };
@@ -289,7 +288,7 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
   const launches: LaunchRequest[] = [];
   const worktreeRequests: Harness['worktreeRequests'] = [];
   let counter = 0;
-  const ok = <T>(result: T): OrcaRunResult<T> => ({ ok: true, result });
+  const ok = <T>(result: T): RunResult<T> => ({ ok: true, result });
   const deps: CreateExecDeps = {
     groups: store,
     projects: {
@@ -303,23 +302,11 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
     async removeFolderIfEmpty() {
       log.push('removeFolderIfEmpty');
     },
-    async registerFolder() {
-      log.push('registerFolder');
-      return ok({ repoId: 'folder-repo-1' });
-    },
-    async hideRepo() {
-      log.push('hideRepo');
-      return ok(undefined);
-    },
-    async resolveRepoId(repo) {
-      log.push('resolveRepoId');
-      return ok(repo.orcaRepoId ?? 'r-resolved');
-    },
-    baseBranchOf: (repoId) => (repoId === 'r-web' ? 'develop' : null),
+    baseBranchOf: (repoPath) => (repoPath === REPO_WEB ? 'develop' : null),
     async createWorktree(req) {
       log.push('createWorktree');
       worktreeRequests.push(req);
-      return ok(worktree({ id: `${req.repo}::wt-${req.name}`, repoId: req.repo, path: join('C:', 'wt', req.name) }));
+      return ok(worktree({ id: `r-web::wt-${req.name}`, repoId: 'r-web', path: join('C:', 'wt', req.name) }));
     },
     async launch(req) {
       log.push('launch');
@@ -354,14 +341,13 @@ test('executeCreateGroup: 폴더 → 등록 → 그룹 기록 → 허브 시작 
   const h = harness();
   try {
     const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
-    assert.deepEqual(h.log, ['ensureFolder', 'registerFolder', 'launch']);
+    assert.deepEqual(h.log, ['ensureFolder', 'launch']);
     assert.equal(outcome.ok, true);
     const group = h.store.list()[0];
     assert.ok(group);
     assert.equal(group.name, 'Login');
     assert.equal(group.projectId, 'p1');
     assert.equal(group.hubCwd, GROUP_PLAN.folder);
-    assert.equal(group.hubRepoId, 'folder-repo-1');
     assert.equal(group.hubSessionId, 'sess-1');
     assert.equal(group.hubTerminalId, 'term-1');
     assert.equal(group.preset, 'feature');
@@ -372,7 +358,7 @@ test('executeCreateGroup: 폴더 → 등록 → 그룹 기록 → 허브 시작 
   }
 });
 
-test('executeCreateGroup: 허브는 hub 역할·그룹 폴더·`<그룹>/허브` 제목으로 뜨고 지시문에 orca worktree create 가 없다', async () => {
+test('executeCreateGroup: 허브는 hub 역할·그룹 폴더·`<그룹>/허브` 제목으로 뜬다', async () => {
   const h = harness();
   try {
     await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
@@ -386,14 +372,13 @@ test('executeCreateGroup: 허브는 hub 역할·그룹 폴더·`<그룹>/허브`
     const system = typeof launch.systemPrompt === 'function' ? launch.systemPrompt('sess-1') : '';
     const first = typeof launch.firstPrompt === 'function' ? launch.firstPrompt('sess-1') : '';
     assert.ok(system.includes(PROJECT.id));
-    assert.ok(!system.includes('orca worktree create'));
     assert.ok(first.includes('로그인을 만든다'));
   } finally {
     h.cleanup();
   }
 });
 
-test('executeCreateGroup: 허브를 못 띄우면 그룹 기록·폴더 등록·만든 폴더를 되돌려 같은 이름으로 다시 만들 수 있다', async () => {
+test('executeCreateGroup: 허브를 못 띄우면 그룹 기록·만든 폴더를 되돌려 같은 이름으로 다시 만들 수 있다', async () => {
   const h = harness({
     async launch() {
       return { ok: false, error: 'boom' };
@@ -403,25 +388,7 @@ test('executeCreateGroup: 허브를 못 띄우면 그룹 기록·폴더 등록·
     const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
     assert.deepEqual(outcome, { ok: false, error: '허브를 시작하지 못했습니다: boom' });
     assert.deepEqual(h.store.list(), []);
-    assert.ok(h.log.includes('hideRepo'));
     assert.ok(h.log.includes('removeFolderIfEmpty'));
-  } finally {
-    h.cleanup();
-  }
-});
-
-test('executeCreateGroup: 폴더 등록이 실패하면 그룹을 만들지 않고 우리가 만든 폴더만 되돌린다', async () => {
-  const h = harness({
-    async registerFolder() {
-      return { ok: false, error: 'selector_not_found' };
-    },
-  });
-  try {
-    const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
-    assert.deepEqual(outcome, { ok: false, error: '그룹 폴더를 Orca에 등록하지 못했습니다: selector_not_found' });
-    assert.deepEqual(h.store.list(), []);
-    assert.ok(h.log.includes('removeFolderIfEmpty'));
-    assert.ok(!h.log.includes('launch'));
   } finally {
     h.cleanup();
   }
@@ -437,7 +404,6 @@ test('executeCreateGroup: 이미 있는 폴더는 쓰지 않고 실패하며 그
     const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
     assert.deepEqual(outcome, { ok: false, error: `같은 이름의 폴더가 이미 있습니다: ${GROUP_PLAN.folder}. 다른 이름을 쓰세요.` });
     assert.deepEqual(h.store.list(), []);
-    assert.ok(!h.log.includes('registerFolder'));
     assert.ok(!h.log.includes('removeFolderIfEmpty'));
     assert.ok(!h.log.includes('launch'));
   } finally {
@@ -491,7 +457,7 @@ test('executeCreateGroup: 허브를 띄운 뒤 기록이 실패하면 띄운 허
 
 test('executeCreateGroup: 예외도 던지지 않고 결과로 돌려주며 되돌린다', async () => {
   const h = harness({
-    async registerFolder() {
+    async ensureFolder() {
       throw new Error('disk gone');
     },
   });
@@ -507,7 +473,6 @@ test('executeCreateGroup: 예외도 던지지 않고 결과로 돌려주며 되�
 async function groupWithHub(h: Harness): Promise<GroupView> {
   const group = await h.store.create({ name: 'Login', note: '', hubCwd: GROUP_PLAN.folder, projectId: 'p1' });
   await h.store.setHubSession(group.id, 'hub-1');
-  await h.store.setHubRepo(group.id, 'r-folder');
   const found = h.store.get(group.id);
   assert.ok(found);
   return found;
@@ -519,7 +484,7 @@ function sessionPlan(overrides: Partial<CreateSessionOk> = {}): CreateSessionOk 
     role: 'implementer',
     displayName: '구현자2',
     sessionName: sessionName('Login', '구현자2'),
-    repo: { path: REPO_WEB, orcaRepoId: 'r-web' },
+    repo: { path: REPO_WEB },
     prompt: '로그인 폼을 만들어라',
     target: null,
     worktreeName: 'login-gucheonja2',
@@ -532,8 +497,8 @@ test('executeCreateSession: 새 워크트리를 만들어 그룹에 연결하고
   try {
     const group = await groupWithHub(h);
     const outcome = await executeCreateSession(h.deps, group, PROJECT, sessionPlan());
-    assert.deepEqual(h.log, ['resolveRepoId', 'createWorktree', 'launch']);
-    assert.deepEqual(h.worktreeRequests, [{ repo: 'r-web', name: 'login-gucheonja2', branch: 'login-gucheonja2', base: 'develop', groupFolder: GROUP_PLAN.folder, groupRepoId: 'r-folder', repoFolderName: 'web' }]);
+    assert.deepEqual(h.log, ['createWorktree', 'launch']);
+    assert.deepEqual(h.worktreeRequests, [{ repoPath: REPO_WEB, name: 'login-gucheonja2', branch: 'login-gucheonja2', base: 'develop', groupFolder: GROUP_PLAN.folder, repoFolderName: 'web' }]);
     const worktreeId = 'r-web::wt-login-gucheonja2';
     assert.deepEqual(outcome, { ok: true, result: `session=sess-1 name=구현자2 worktree=${worktreeId}` });
     const stored = h.store.get(group.id);
@@ -563,7 +528,7 @@ test('executeCreateSession: 지식 관리자는 띄우기 전에 그 세션 id �
     const group = await groupWithHub(h);
     const outcome = await executeCreateSession(h.deps, group, PROJECT, sessionPlan({ role: 'knowledge', displayName: '지식 관리자' }));
     assert.equal(outcome.ok, true);
-    assert.deepEqual(h.log, ['resolveRepoId', 'createWorktree', `addWikiWriter ${PROJECT.folder} sess-1`, 'launch']);
+    assert.deepEqual(h.log, ['createWorktree', `addWikiWriter ${PROJECT.folder} sess-1`, 'launch']);
     assert.equal(h.launches[0]?.role, 'knowledge');
     assert.deepEqual(h.store.get(group.id)?.sessionRoles, { 'sess-1': 'knowledge' });
   } finally {
@@ -571,12 +536,12 @@ test('executeCreateSession: 지식 관리자는 띄우기 전에 그 세션 id �
   }
 });
 
-test('executeCreateSession: Orca 에 아직 없는 저장소의 기준 브랜치를 모르면 main 으로 만든다', async () => {
+test('executeCreateSession: 기준 브랜치를 모르면 main 으로 만든다', async () => {
   const h = harness();
   try {
     const group = await groupWithHub(h);
-    await executeCreateSession(h.deps, group, PROJECT, sessionPlan({ repo: { path: REPO_API, orcaRepoId: null } }));
-    assert.equal(h.worktreeRequests[0]?.repo, 'r-resolved');
+    await executeCreateSession(h.deps, group, PROJECT, sessionPlan({ repo: { path: REPO_API } }));
+    assert.equal(h.worktreeRequests[0]?.repoPath, REPO_API);
     assert.equal(h.worktreeRequests[0]?.base, 'main');
   } finally {
     h.cleanup();
@@ -666,7 +631,7 @@ test('executeCreateSession: 삭제 중이면 아무것도 만들지 않고, 만�
   }
 });
 
-test('executeCreateSession: 워크트리 생성·저장소 등록 실패는 세션을 띄우지 않는다', async () => {
+test('executeCreateSession: 워크트리 생성 실패는 세션을 띄우지 않는다', async () => {
   const failedWorktree = harness({
     async createWorktree() {
       return { ok: false, error: 'branch exists' };
@@ -679,19 +644,6 @@ test('executeCreateSession: 워크트리 생성·저장소 등록 실패는 세�
     assert.ok(!failedWorktree.log.includes('launch'));
   } finally {
     failedWorktree.cleanup();
-  }
-  const failedRepo = harness({
-    async resolveRepoId() {
-      return { ok: false, error: 'nope' };
-    },
-  });
-  try {
-    const group = await groupWithHub(failedRepo);
-    const outcome = await executeCreateSession(failedRepo.deps, group, PROJECT, sessionPlan());
-    assert.deepEqual(outcome, { ok: false, error: '저장소를 Orca에 등록하지 못했습니다: nope' });
-    assert.ok(!failedRepo.log.includes('createWorktree'));
-  } finally {
-    failedRepo.cleanup();
   }
 });
 
@@ -1029,7 +981,7 @@ test('executeCreateQuery: 워크트리 없이 허브 폴더에서 querier 역할
 test('executeCreateQuery: 시작 실패·삭제 경합이면 결과로 알리고 띄운 터미널을 닫는다', async () => {
   const failing = harness({
     async launch() {
-      return { ok: false, error: 'orca offline' };
+      return { ok: false, error: 'terminal offline' };
     },
   });
   try {

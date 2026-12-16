@@ -1,7 +1,7 @@
 /**
  * Pi 세션 JSONL(포맷 v3) 파서.
  *
- * 형식 근거: `docs/90-reference/orca-cli-and-pi-sessions.md` §Pi 세션 파일
+ * 형식 근거: `docs/90-reference` Pi 세션 파일 절
  * - 경로: `<sessionsRoot>/<project-slug>/<ISO시각>_<sessionId>.jsonl`
  * - 첫 줄은 세션 헤더이며 이후 레코드가 이어진다.
  *   `{"type":"session","version":3,"id":"…","timestamp":"…","cwd":"C:\\Projects\\…"}`,

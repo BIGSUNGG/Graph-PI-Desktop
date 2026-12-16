@@ -131,7 +131,7 @@ export function deliveryInputFor(input: DeliveryContext): DeliveryTextInput {
  * 형태다. 세션 title 이 없으면 `보낸 세션: <id>` 만 쓰고, 허브는 `허브 (<id>)` 로 부른다. 답장
  * 명령의 id·경로는 공백이 섞여도 CLI 인자 하나로 남도록 큰따옴표로 감싼다.
  *
- * 제어 문자 불변식: 이 문장은 `orca terminal send --text … --enter` 로 PTY 에 그대로 들어가므로
+ * 제어 문자 불변식: 이 문장은 터미널 입력으로 PTY 에 그대로 들어가므로
  * 줄바꿈·제어 문자가 남으면 중간에 제출된다. 동적 값(body·title·id·경로·그룹)은 전부 `oneLine` 을
  * 거친다(재개 프롬프트 AX-08 과 같은 규칙).
  *

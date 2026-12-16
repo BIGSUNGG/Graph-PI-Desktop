@@ -1,20 +1,19 @@
 /**
  * 프로젝트 삭제(결정 16·21·22, 설계 `삭제·이동`). 되돌릴 수 없는 작업이라 세 겹으로 나눈다.
- * - `planProjectDelete`: 입력(프로젝트·그룹·Orca 워크트리·세션·git 조회 결과)만으로 지울 목록을 계산하는 순수 함수.
- * - `executeProjectDelete`: 계획을 순서대로 집행한다. Orca·파일·git 은 `DeleteExecDeps` 로 받는다.
+ * - `planProjectDelete`: 입력(프로젝트·그룹·워크트리·세션·git 조회 결과)만으로 지울 목록을 계산하는 순수 함수.
+ * - `executeProjectDelete`: 계획을 순서대로 집행한다. git·파일·터미널은 `DeleteExecDeps` 로 받는다.
  * - `deleteProject`: 삭제 중 표시 → 터미널 정지 → 목록 다시 계산·비교(결정 21) → 집행 → 기록 제거.
  * 지우는 대상은 앱이 만들거나 기록한 것뿐이다. 모든 경로는 고정된 루트 안인지 확인한 뒤에만 지운다.
  */
 import { basename, dirname, isAbsolute, parse, relative, resolve } from 'node:path';
-import type { OrcaWorktree } from '../../shared/contract/orca.ts';
+import type { RunResult } from '../run-result.ts';
+import type { WorktreeRow } from '../../shared/contract/worktrees.ts';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import type { Project, ProjectDeletePreview, ProjectDeleteRequest, ProjectDeleteResult } from '../../shared/contract/bots.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
 import type { GroupRecord } from '../state/groups.ts';
 import { repoPathKey } from '../state/projects.ts';
 import { recordedSessions } from './recorded.ts';
 
-export const ORCA_REQUIRED_DELETE_MESSAGE = 'Orca 연결이 없어 삭제할 수 없습니다';
 export const DELETE_NAME_MISMATCH_MESSAGE = '프로젝트 이름이 일치하지 않습니다.';
 export const DELETE_CHANGED_MESSAGE = '삭제 대상이 바뀌었습니다. 새 목록을 확인하고 이름을 다시 입력하세요.';
 export const DELETE_MISSING_MESSAGE = '프로젝트를 찾을 수 없습니다.';
@@ -23,7 +22,7 @@ export const DELETE_FAILED_PREFIX = '삭제하지 못했습니다: ';
 /** 계획에 필요한 그룹 필드만. */
 export type DeleteGroup = Pick<
   GroupRecord,
-  'id' | 'name' | 'worktreeIds' | 'worktreeNames' | 'hubSessionId' | 'hubTerminalId' | 'hubCwd' | 'hubRepoId' | 'sessionRoles' | 'sessionTerminals'
+  'id' | 'name' | 'worktreeIds' | 'worktreeNames' | 'hubSessionId' | 'hubTerminalId' | 'hubCwd' | 'sessionRoles' | 'sessionTerminals'
 >;
 
 /** 계획을 세우는 데 필요한 조회 결과(이미 읽어 둔 값). */
@@ -33,9 +32,9 @@ export type DeleteFacts = {
   groups: readonly DeleteGroup[];
   /** 이 프로젝트에 속하지 않은 그룹(다른 프로젝트). 그 그룹의 폴더가 이 프로젝트 폴더 안에 있으면(옛 그룹 이동이 남긴 기록) 지우지 않는다(결정 41). */
   otherGroups: readonly { name: string; hubCwd: string }[];
-  /** `orca worktree list` 전체. */
-  worktrees: readonly OrcaWorktree[];
-  /** Orca repo id → 저장소 경로. 모르면 null. */
+  /** 워크트리 스냅샷 전체. */
+  worktrees: readonly WorktreeRow[];
+  /** repoId → 저장소 경로. 모르면 null. */
   repoPathOf: (repoId: string) => string | null;
   /** 세션 파일 목록(`SessionFileInfo` 를 `{ id, filePath }` 로 옮긴 것). */
   sessionFiles: readonly { id: string; filePath: string | null }[];
@@ -51,7 +50,7 @@ export type DeleteFacts = {
   dataDir: string;
 };
 
-/** `force: false` 는 미커밋 여부를 확인하지 못한 워크트리라 `--force` 없이 지운다(Orca 가 변경이 있으면 거부한다). */
+/** `force: false` 는 미커밋 여부를 확인하지 못한 워크트리라 `--force` 없이 지운다(변경이 있으면 거부된다). */
 export type PlannedWorktree = { id: string; name: string; branch: string; path: string; repoPath: string | null; force: boolean };
 
 export type ProjectDeletePlan = {
@@ -69,13 +68,10 @@ export type ProjectDeletePlan = {
   rejectedSessionFiles: string[];
   /** 지울 상태 폴더(하네스 상태·시작 파일). 데이터 폴더 안인 것만. */
   stateDirs: string[];
-  /** 앱이 만든 그룹 폴더와 그 작업공간 id. */
-  groupFolders: { groupId: string; folder: string; repoId: string | null }[];
-  /** 기록된 그룹 폴더 작업공간 id(폴더가 프로젝트 밖이어도 등록은 숨긴다). */
-  groupRepos: { groupId: string; folder: string; repoId: string }[];
+  /** 앱이 만든 그룹 폴더. */
+  groupFolders: { groupId: string; folder: string }[];
   /** 그룹 폴더가 프로젝트 폴더 밖이라 지우지 않은 경로. */
   rejectedFolders: string[];
-  folderRepoId: string | null;
   /** 프로젝트 작업 폴더. 부모가 작업 폴더 루트가 아니면 null(지우지 않는다). */
   projectFolder: string | null;
   preview: ProjectDeletePreview;
@@ -128,7 +124,7 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
     if (branch !== undefined && branch !== '') excluded.push({ kind: 'main-branch', name: `${name} · ${branch}` });
   }
 
-  // 지울 워크트리: 그룹이 가리키는 것 중 Orca 에 아직 있고 메인 워크트리가 아닌 것(이미 없는 것은 성공으로 센다).
+  // 지울 워크트리: 그룹이 가리키는 것 중 스냅샷에 아직 있고 메인 워크트리가 아닌 것(이미 없는 것은 성공으로 센다).
   const worktrees: PlannedWorktree[] = [];
   const seen = new Set<string>();
   for (const group of groups) {
@@ -156,7 +152,7 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
     branches.push({ repoPath: worktree.repoPath, branch: worktree.branch, force: !facts.uncheckedRepos.has(repoPathKey(worktree.repoPath)) });
   }
 
-  // 앞선 시도가 워크트리를 지우고 브랜치에서 멈췄으면 그 워크트리 행은 Orca 에 이미 없다. 기록해 둔 브랜치를 다시 계획한다(검토 04d M-1).
+  // 앞선 시도가 워크트리를 지우고 브랜치에서 멈췄으면 그 워크트리 행은 목록에 이미 없다. 기록해 둔 브랜치를 다시 계획한다(검토 04d M-1).
   // 기록은 파일이라 손으로 고쳐졌을 수 있으니 이 프로젝트의 저장소에 속한 것만 쓴다.
   const projectRepoKeys = new Set(project.repos.map((repo) => repoPathKey(repo.path)));
   for (const carried of project.deleting?.branches ?? []) {
@@ -213,12 +209,10 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
   }
 
   const groupFolders: ProjectDeletePlan['groupFolders'] = [];
-  const groupRepos: ProjectDeletePlan['groupRepos'] = [];
   const rejectedFolders: string[] = [];
   for (const group of groups) {
     if (group.hubCwd === '') continue;
-    if (group.hubRepoId !== null) groupRepos.push({ groupId: group.id, folder: group.hubCwd, repoId: group.hubRepoId });
-    if (isStrictlyInside(project.folder, group.hubCwd)) groupFolders.push({ groupId: group.id, folder: group.hubCwd, repoId: group.hubRepoId });
+    if (isStrictlyInside(project.folder, group.hubCwd)) groupFolders.push({ groupId: group.id, folder: group.hubCwd });
     else rejectedFolders.push(group.hubCwd);
   }
 
@@ -243,9 +237,7 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
     rejectedSessionFiles,
     stateDirs,
     groupFolders,
-    groupRepos,
     rejectedFolders,
-    folderRepoId: project.folderRepoId,
     projectFolder: folderOk ? resolvedFolder : null,
     preview: {
       groups: groups.length,
@@ -279,18 +271,17 @@ export function samePreview(a: ProjectDeletePreview, b: ProjectDeletePreview): b
 
 /** 집행에 쓰는 바깥 세계. 없는 것을 지우는 호출은 성공으로 돌려주도록 구현한다(멱등). */
 export type DeleteExecDeps = {
-  closeTerminal(terminalId: string): Promise<OrcaRunResult<void>>;
-  /** `orca worktree rm`. `force` 가 true 면 `--force`(미리보기에서 사용자가 확인한 미커밋 변경 포함). */
-  removeWorktree(worktreeId: string, force: boolean): Promise<OrcaRunResult<void>>;
-  /** 지금 Orca 에 남은 워크트리 id. 지우기가 실패했을 때 이미 없는지 확인한다. */
-  listWorktreeIds(): Promise<OrcaRunResult<string[]>>;
+  closeTerminal(terminalId: string): Promise<RunResult<void>>;
+  /** 워크트리 하나를 지운다. `force` 가 true 면 강제 삭제. */
+  removeWorktree(worktreeId: string, force: boolean): Promise<RunResult<void>>;
+  /** 지금 남은 워크트리 id. 지우기가 실패했을 때 이미 없는지 확인한다. */
+  listWorktreeIds(): Promise<RunResult<string[]>>;
   /** 브랜치가 없으면 성공. `force` 가 false 면 `git branch -d`(병합되지 않은 브랜치는 거부). */
-  deleteBranch(repoPath: string, branch: string, force: boolean): Promise<OrcaRunResult<void>>;
+  deleteBranch(repoPath: string, branch: string, force: boolean): Promise<RunResult<void>>;
   /** 파일·폴더를 지운다. 없으면 성공. */
-  removePath(path: string): Promise<OrcaRunResult<void>>;
+  removePath(path: string): Promise<RunResult<void>>;
   /** 폴더 안 항목 이름. 폴더가 없으면 null. */
   listDir(path: string): Promise<string[] | null>;
-  hideRepo(repoId: string): Promise<OrcaRunResult<void>>;
   removeGroup(groupId: string): Promise<void>;
   removeProject(projectId: string): Promise<void>;
 };
@@ -302,7 +293,7 @@ export type ExecuteResult = { ok: boolean; errors: string[]; kept: string[] };
 export async function executeProjectDelete(deps: DeleteExecDeps, plan: ProjectDeletePlan): Promise<ExecuteResult> {
   const errors: string[] = [];
   const kept: string[] = [];
-  const note = (label: string, result: OrcaRunResult<void>): void => {
+  const note = (label: string, result: RunResult<void>): void => {
     if (!result.ok) errors.push(`${label}: ${result.error}`);
   };
 
@@ -327,12 +318,6 @@ export async function executeProjectDelete(deps: DeleteExecDeps, plan: ProjectDe
 
   // 8. 프로젝트 폴더(그룹 폴더·워크트리·상태 포함)를 통째로 지운다. 바깥 저장소는 건드리지 않는다.
   // 폴더를 먼저 지워야 실패했을 때 다시 시도할 정보(기록)가 남는다.
-  for (const repo of plan.groupRepos) {
-    note(`작업공간 ${basename(repo.folder)}`, await hideMissingOk(deps, repo.repoId));
-  }
-  if (errors.length > 0) return { ok: false, errors, kept };
-  if (plan.folderRepoId !== null) note('프로젝트 작업공간', await hideMissingOk(deps, plan.folderRepoId));
-  if (errors.length > 0) return { ok: false, errors, kept };
   if (plan.projectFolder !== null) {
     note('프로젝트 폴더', await deps.removePath(plan.projectFolder));
     if (errors.length > 0) return { ok: false, errors, kept };
@@ -344,15 +329,7 @@ export async function executeProjectDelete(deps: DeleteExecDeps, plan: ProjectDe
   return { ok: true, errors: [], kept: [...new Set(kept)].sort() };
 }
 
-/** `orca repo hide` 는 이미 숨겼거나 없는 저장소에도 부를 수 있다. `repo_not_found` 는 성공으로 본다. */
-async function hideMissingOk(deps: DeleteExecDeps, repoId: string): Promise<OrcaRunResult<void>> {
-  const hidden = await deps.hideRepo(repoId);
-  if (!hidden.ok && hidden.error.includes('repo_not_found')) return { ok: true, result: undefined };
-  return hidden;
-}
-
 export type DeleteProjectDeps = DeleteExecDeps & {
-  orcaReachable(): boolean;
   getProject(projectId: string): Project | null;
   setDeleting(projectId: string, deleting: Project['deleting']): Promise<void>;
   /** 이 그룹들의 대기 중인 명령을 `프로젝트를 삭제하는 중입니다.` 로 실패 처리한다(검토 H6). */
@@ -382,7 +359,6 @@ export async function deleteProject(deps: DeleteProjectDeps, request: ProjectDel
   const project = deps.getProject(request.projectId);
   if (project === null) return { ok: false, error: DELETE_MISSING_MESSAGE };
   if (request.confirmName !== project.name) return { ok: false, error: DELETE_NAME_MISMATCH_MESSAGE };
-  if (!deps.orcaReachable()) return { ok: false, error: ORCA_REQUIRED_DELETE_MESSAGE };
 
   const startedAt = deps.now();
   // 앞선 시도가 남긴 브랜치 목록은 이어 간다(검토 04d M-1). 새 목록을 확인한 뒤에는 그 목록으로 덮어 쓴다.

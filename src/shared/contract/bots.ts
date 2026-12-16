@@ -91,7 +91,7 @@ export type RoomParticipant = {
 };
 
 /** 프로젝트가 가진 저장소 하나. `path` 는 `normalizeRepoPath` 결과로 저장한다. */
-export type ProjectRepo = { path: string; orcaRepoId: string | null };
+export type ProjectRepo = { path: string };
 
 /**
  * 프로젝트 봇이 만든 질의자 하나. 세션 파일은 지우지 않고 이름과 터미널만 기록한다(그룹 `sessionNames`·`sessionTerminals` 와 같은 규칙).
@@ -101,7 +101,7 @@ export type ProjectQuerySession = { name: string; terminalId: string | null };
 
 /**
  * 프로젝트 레코드(`<dataDir>/projects.json`)이자 `AppStatus.projects` 의 항목이다.
- * 렌더러가 쓰지 않는 필드(`folderRepoId`·`botTerminalId`)도 그대로 싣는다 — 따로 투영하면 같은 모양을 두 번 관리하게 된다.
+ * 렌더러가 쓰지 않는 필드(`botTerminalId`)도 그대로 싣는다 — 따로 투영하면 같은 모양을 두 번 관리하게 된다.
  */
 export type Project = {
   /** `p_` + base36. */
@@ -111,8 +111,6 @@ export type Project = {
   slug: string;
   /** `<작업 폴더 루트>\<slug>`. 봇 cwd 이자 그룹 폴더의 부모. */
   folder: string;
-  /** 앱이 이 폴더를 Orca 폴더 작업공간으로 등록한 결과(`registerFolder`). 삭제 때 `repo hide` 에 쓴다. */
-  folderRepoId: string | null;
   repos: ProjectRepo[];
   botSessionId: string | null;
   botTerminalId: string | null;
@@ -128,7 +126,7 @@ export type Project = {
 
 /**
  * 삭제가 워크트리를 지운 뒤 브랜치에서 멈춰도 다시 시도할 때 그 브랜치를 지울 수 있게 기록한 목록(검토 04d M-1).
- * 브랜치는 연결된 워크트리 행에서만 계획되는데, 워크트리를 지우면 그 행이 Orca 에서 사라지기 때문이다.
+ * 브랜치는 연결된 워크트리 행에서만 계획되는데, 워크트리를 지우면 그 행이 목록에서 사라지기 때문이다.
  */
 export type DeletingBranch = { repoPath: string; branch: string; force: boolean };
 

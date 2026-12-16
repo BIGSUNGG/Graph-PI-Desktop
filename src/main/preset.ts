@@ -4,7 +4,7 @@
  *
  * 허브는 사람이 쓰는 앱 화면이 아니라 별도 pi 세션이므로, 상태 파일 위치·허용 명령·
  * 질문 응답 확인 방법을 프롬프트 안에서 전부 알려줘야 한다. 여기서 만드는 문자열은
- * `orca.launchPi({ prompt })` 또는 `launchRoleSession` 의 프롬프트 파일로만 전달되고, 하네스 명령은 실행하지 않는다.
+ * `launchRoleSession` 의 프롬프트 파일로만 전달되고, 하네스 명령은 실행하지 않는다.
  *
  * 허브·봇·역할 세션 지시문은 SPEC-bots 지시문 요건을 따른다. 모든 그룹이 프로젝트에 속하므로(ADR-0014) 허브 지시문은 하나뿐이다.
  */
@@ -97,7 +97,7 @@ const LOOP_STEP = [
 /**
  * 프리셋별 실행 지시. flow 문구만으로는 무엇을 언제 만드는지 알 수 없어서, 허브가 그대로 따를 수 있는 단계로 적는다.
  * 실패한 시나리오(58~59)에서 프리셋 지시를 보강한 결과다(SPEC 판정 규칙 2).
- * 워크트리·세션은 create-session 으로만 만든다(검토 H2 — 허브가 Orca 명령으로 직접 워크트리를 만들면 앱이 세션·워크트리 기록과 번호 이름을 모르게 된다).
+ * 워크트리·세션은 create-session 으로만 만든다(검토 H2 — 허브가 워크트리 명령으로 직접 워크트리를 만들면 앱이 세션·워크트리 기록과 번호 이름을 모르게 된다).
  */
 const PRESET_STEPS: Record<PresetKind, string[]> = {
   feature: [
@@ -153,7 +153,7 @@ export function presetInstruction(kind: PresetKind, withScopeLine = true): strin
 const TOOL_LIMIT_LINES = [
   '## 도구 제한',
   '`read`·`edit`·`write` 도구는 앱이 막아 두었다. 파일을 직접 읽거나 쓰지 않는다.',
-  'bash 는 하네스 CLI·Orca 명령·git 상태 확인과 병합에만 쓴다. bash 로 파일을 읽고 쓰는 방법으로 이 제한을 우회하지 않는다.',
+  'bash 는 하네스 CLI·git 상태 확인과 병합에만 쓴다. bash 로 파일을 읽고 쓰는 방법으로 이 제한을 우회하지 않는다.',
 ];
 
 /** 이름 규칙(결정 3·15): 사용자가 보는 이름과 --to 에 쓰는 이름. */
@@ -188,7 +188,7 @@ function helpLine(cli: string): string {
   return `명령 사용법이 헷갈리거나 막히면 ${cli} help 로 전체 명령을, ${cli} help <명령> 으로 명령별 플래그·예시를 확인한다.`;
 }
 
-/** 허브 세션의 시스템 지시(결정 5·6·14·23, SPEC-bots 지시문 요건). 그룹 폴더·CLI 경로·허용 명령을 모두 여기서 알려준다. Orca 워크트리 직접 생성 안내는 없다. */
+/** 허브 세션의 시스템 지시(결정 5·6·14·23, SPEC-bots 지시문 요건). 그룹 폴더·CLI 경로·허용 명령을 모두 여기서 알려준다. 워크트리 직접 생성 안내는 없다. */
 export function hubSystemPrompt(ctx: HubContext): string {
   const { project } = ctx;
   const hub = hubName(ctx.groupName);
@@ -197,7 +197,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
   const repos = project.repos.length === 0 ? '(등록된 저장소 없음)' : project.repos.map((repo) => `"${repo}"`).join(', ');
   return [
     `너는 프로젝트 "${project.projectName}"(id: ${project.projectId})의 그룹 "${ctx.groupName}"(id: ${ctx.groupId})의 관리 허브다. 방 이름은 ${hub} 이다. 그룹 폴더 ${ctx.groupCwd} 에서 동작한다.`,
-    '세션과 워크트리는 create-session 명령으로 만든다. 워크트리를 Orca 명령으로 직접 만들지 않는다. 하네스 상태는 아래 CLI 로만 읽고 쓴다.',
+    '세션과 워크트리는 create-session 명령으로 만든다. 워크트리를 직접 만들지 않는다. 하네스 상태는 아래 CLI 로만 읽고 쓴다.',
     '',
     ...TOOL_LIMIT_LINES,
     '',

@@ -89,7 +89,7 @@ export function groupSessions(files: SessionFileInfo[], opts: GroupSessionsOptio
       id: file.sessionId,
       groupId: opts.groupId ?? matchedRoot ?? '',
       title: titleForFile(file),
-      // Orca 워크트리 id 매핑은 orca 계층 담당이다. 여기서는 원문 cwd 를 그대로 넘긴다.
+      // 워크트리 매핑은 호출부 담당이다. 여기서는 원문 cwd 를 그대로 넘긴다.
       worktreeId: file.cwd,
       model: null,
       // 파일이 있으면 최소 1턴이 시작된 것이다. assistant 응답 유무는 메시지를 읽어야 알 수 있다.

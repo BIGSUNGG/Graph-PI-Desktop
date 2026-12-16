@@ -35,7 +35,6 @@ function record(overrides: Partial<ProjectRecord> = {}): ProjectRecord {
     name: 'Nimbus 웹',
     slug: 'nimbus-web',
     folder: 'C:/work/nimbus-web',
-    folderRepoId: null,
     repos: [],
     botSessionId: null,
     botTerminalId: null,
@@ -51,11 +50,11 @@ test('저장소: 만들기·수정·봇 기록·삭제 표시·제거가 파일�
   try {
     const store = createProjectStore(file);
     assert.deepEqual(store.list(), []);
-    const created = await store.create({ name: 'Nimbus 웹', slug: 'nimbus-web', folder: 'C:/work/nimbus-web', repos: [{ path: 'C:/repos/web', orcaRepoId: null }] });
+    const created = await store.create({ name: 'Nimbus 웹', slug: 'nimbus-web', folder: 'C:/work/nimbus-web', repos: [{ path: 'C:/repos/web' }] });
     assert.match(created.id, /^p_[0-9a-z]+$/);
     assert.equal(created.botSessionId, null);
     assert.equal(created.deleting, null);
-    await store.update(created.id, { name: 'Nimbus 웹 2', folderRepoId: 'repo-1', repos: [{ path: 'C:/repos/web', orcaRepoId: 'r1' }] });
+    await store.update(created.id, { name: 'Nimbus 웹 2', repos: [{ path: 'C:/repos/web' }] });
     await store.setBot(created.id, { sessionId: 'sess-bot', terminalId: 'term-bot' });
     await store.setDeleting(created.id, { startedAt: '2026-12-06T01:00:00.000Z', lastError: null });
 
@@ -65,10 +64,9 @@ test('저장소: 만들기·수정·봇 기록·삭제 표시·제거가 파일�
     assert.equal(loaded.name, 'Nimbus 웹 2');
     assert.equal(loaded.slug, 'nimbus-web', '이름을 바꿔도 슬러그는 그대로다');
     assert.equal(loaded.folder, 'C:/work/nimbus-web');
-    assert.equal(loaded.folderRepoId, 'repo-1');
     assert.equal(loaded.botSessionId, 'sess-bot');
     assert.equal(loaded.botTerminalId, 'term-bot');
-    assert.deepEqual(loaded.repos, [{ path: 'C:/repos/web', orcaRepoId: 'r1' }]);
+    assert.deepEqual(loaded.repos, [{ path: 'C:/repos/web' }]);
     assert.deepEqual(loaded.deleting, { startedAt: '2026-12-06T01:00:00.000Z', lastError: null });
 
     // 앞선 시도가 남긴 브랜치 목록은 다시 읽어도 남는다(검토 04d M-1).
@@ -210,8 +208,7 @@ test('저장소: 필드가 빠진 레코드는 기본값을 채우고 식별 필
       name: 'A',
       slug: 'a',
       folder: 'C:/w/a',
-      folderRepoId: null,
-      repos: [{ path: 'C:/r/x', orcaRepoId: null }],
+        repos: [{ path: 'C:/r/x' }],
       botSessionId: null,
       botTerminalId: null,
       querySessions: {},
@@ -245,7 +242,7 @@ test('normalizeRepoPath·repoPathKey: 끝 구분자와 대소문자·구분자 �
 
 test('validateProjectName: 빈 값·금지 문자·빈 슬러그·중복·작업 폴더 겹침 순서와 문구', () => {
   const projects = [record({ id: 'p_1', name: 'Nimbus 웹', slug: 'nimbus-web' })];
-  const taken = takenFolderNames(projects, ['gogaek']);
+  const taken = [...takenFolderNames(projects), 'gogaek'];
   assert.equal(validateProjectName('  ', projects, taken), PROJECT_NAME_EMPTY_MESSAGE);
   assert.equal(validateProjectName('a"b', projects, taken), PROJECT_NAME_FORBIDDEN_MESSAGE);
   assert.equal(validateProjectName('a' + String.fromCharCode(10) + 'b', projects, taken), PROJECT_NAME_FORBIDDEN_MESSAGE);
@@ -256,14 +253,14 @@ test('validateProjectName: 빈 값·금지 문자·빈 슬러그·중복·작업
   assert.equal(validateProjectName('console', projects, taken), null);
   assert.equal(validateProjectName('Nimbus 웹', projects, taken), PROJECT_NAME_DUPLICATE_MESSAGE);
   assert.equal(validateProjectName('NIMBUS WEB', projects, taken), PROJECT_FOLDER_TAKEN_MESSAGE, '슬러그가 같으면 폴더 겹침(대소문자 무시)');
-  assert.equal(validateProjectName('Gogaek', projects, taken), PROJECT_FOLDER_TAKEN_MESSAGE, 'Orca 저장소 폴더 이름과 겹침');
+  assert.equal(validateProjectName('Gogaek', projects, taken), PROJECT_FOLDER_TAKEN_MESSAGE, '작업 폴더 이름과 겹침');
   assert.equal(validateProjectName('새 프로젝트', projects, taken), null);
 });
 
 test('validateProjectName: 이름 변경은 자기 자신과 겹치지 않는다', () => {
   const projects = [record({ id: 'p_1', name: 'Nimbus 웹', slug: 'nimbus-web' }), record({ id: 'p_2', name: 'Ops', slug: 'ops' })];
-  assert.equal(validateProjectName('Nimbus 웹', projects, takenFolderNames(projects, [], 'p_1'), 'p_1'), null);
-  assert.equal(validateProjectName('Ops', projects, takenFolderNames(projects, [], 'p_1'), 'p_1'), PROJECT_NAME_DUPLICATE_MESSAGE);
+  assert.equal(validateProjectName('Nimbus 웹', projects, takenFolderNames(projects, 'p_1'), 'p_1'), null);
+  assert.equal(validateProjectName('Ops', projects, takenFolderNames(projects, 'p_1'), 'p_1'), PROJECT_NAME_DUPLICATE_MESSAGE);
 });
 
 test('validateProjectName: 프로젝트 이름에는 / 를 쓸 수 있다(폴더는 슬러그가 정한다)', () => {

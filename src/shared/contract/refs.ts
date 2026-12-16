@@ -1,6 +1,6 @@
 /**
  * 채팅 `@참조` 해석 계약. 토크나이저는 순수 함수(`src/shared/refs/tokenize.ts`)이고,
- * 후보·해석은 main 프로세스가 Orca/파일시스템에서 만든다.
+ * 후보·해석은 main 프로세스가 파일시스템에서 만든다.
  */
 
 export type RefKind = 'project' | 'branch' | 'worktree' | 'path';

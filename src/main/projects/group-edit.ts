@@ -20,8 +20,6 @@ export type GroupEditDeps = {
   projects: ProjectStore;
   /** 그룹 삭제가 허브·세션 터미널을 닫는다(이미 없으면 무시). */
   closeTerminal(terminalId: string): Promise<unknown>;
-  /** 앱이 Orca 에 등록한 그룹 폴더 저장소를 숨긴다(이미 없으면 무시). */
-  hideRepo(repoId: string): Promise<unknown>;
   /** 그룹 폴더를 통째로 지운다. */
   removeFolder(path: string): Promise<void>;
 };
@@ -29,8 +27,8 @@ export type GroupEditDeps = {
 export type GroupEditor = {
   update(request: GroupUpdateRequest): Promise<MutationResult>;
   /**
-   * 그룹 기록을 지운다. 워크트리는 호출한 쪽이 먼저 `worktree:remove` 로 지운다(Orca 가 지우지 못하면 여기까지 오지 않는다).
-   * 허브·세션 터미널을 닫고, 앱이 만든 그룹 폴더(작업 폴더 루트 아래의 빈 폴더, 결정 47)와 폴더 저장소 등록을 걷는다.
+   * 그룹 기록을 지운다. 워크트리는 호출한 쪽이 먼저 `worktree:remove` 로 지운다(지우지 못하면 여기까지 오지 않는다).
+   * 허브·세션 터미널을 닫고, 앱이 만든 그룹 폴더(작업 폴더 루트 아래의 빈 폴더, 결정 47)를 걷는다.
    * 세션 기록(JSONL)과 하네스 상태는 로컬에 남긴다.
    */
   remove(groupId: string): Promise<MutationResult>;
@@ -73,9 +71,8 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
         if (terminalId !== null) await deps.closeTerminal(terminalId).catch(() => undefined);
       }
       await groups.remove(groupId);
-      if (group.hubRepoId !== null) await deps.hideRepo(group.hubRepoId).catch(() => undefined);
       // 앱이 만든 그룹 폴더만 걷는다: 소속 프로젝트 폴더 안(`group_*`)인지 확인한 뒤 통째로 지운다.
-      const appCreated = group.projectId !== null || group.hubRepoId !== null;
+      const appCreated = group.projectId !== null;
       if (appCreated && group.hubCwd !== '' && project !== null && isStrictlyInside(project.folder, group.hubCwd)) {
         await deps.removeFolder(group.hubCwd).catch(() => undefined);
       }

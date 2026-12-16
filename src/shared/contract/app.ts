@@ -30,8 +30,8 @@ export type WorktreeView = {
   branch: string;
   parentWorktreeId: string | null;
   dirty: boolean;
-  /** Orca 에서 사라졌지만 이전에 있던 워크트리. */
-  orcaMissing: boolean;
+  /** 목록에서 사라졌지만 이전에 있던 워크트리. */
+  missing: boolean;
   path: string | null;
 };
 
@@ -45,7 +45,7 @@ export type InspectorTab = 'goal' | 'list' | 'loop' | 'audit';
 
 export type ListFilter = 'all' | 'queued' | 'active' | 'blocked' | 'done';
 
-export type BannerKind = 'orca-off' | 'loose-groups-removed' | 'harness-missing' | 'harness-version' | 'error';
+export type BannerKind = 'loose-groups-removed' | 'harness-missing' | 'harness-version' | 'error';
 
 export type Banner = {
   kind: BannerKind;
@@ -62,7 +62,7 @@ export type GroupSummary = {
   note: string;
   /** 이 그룹이 속한 프로젝트. null 은 자동 삭제를 기다리는 옛 기록이다(상태 요약에는 싣지 않는다). */
   projectId: string | null;
-  /** 허브가 바꾼 워크트리 표시 이름(수용기준 18). 비어 있으면 Orca 이름을 그대로 쓴다. */
+  /** 허브가 바꾼 워크트리 표시 이름(수용기준 18). 비어 있으면 원래 이름을 그대로 쓴다. */
   worktreeNames: Record<string, string>;
   /** 허브가 바꾼 세션 표시 이름. */
   sessionNames: Record<string, string>;
@@ -70,8 +70,6 @@ export type GroupSummary = {
   worktreeIds: string[];
   /** 그룹 폴더(허브 세션의 cwd). 그룹 편집이 안내 문구로 보여 준다. */
   hubCwd: string;
-  /** 앱이 Orca 에 등록한 그룹 폴더 저장소. 사이드바·워크트리 목록에서 숨긴다. */
-  hubRepoId: string | null;
 };
 
 /**
@@ -84,8 +82,6 @@ export type PendingQuestionCounts = {
 };
 
 export type AppStatus = {
-  /** Orca CLI 응답 여부. 마지막 폴링 결과. */
-  orca: 'ok' | 'offline' | 'unknown';
   /** 저장된 그룹 목록. 새 데이터 디렉터리에서도 첫 그룹을 고를 수 있어야 한다. */
   groups: GroupSummary[];
   /** 저장된 프로젝트 목록(`projects.json`). 삭제 중인 프로젝트도 포함한다(`deleting`). */
@@ -93,8 +89,6 @@ export type AppStatus = {
   harness: HarnessAvailability;
   /** 선택과 무관하게 모든 그룹·프로젝트의 질문 대기 수. 사이드바 머리와 Bots 탭이 읽는다. */
   pendingQuestions: PendingQuestionCounts;
-  /** Orca CLI 실행 파일 경로(설정·환경변수 반영). */
-  orcaBin: string;
   banner: Banner | null;
 };
 
@@ -122,7 +116,7 @@ export type Settings = {
 export const DEFAULT_SETTINGS: Settings = {
   lastGroupId: null,
   lastProjectId: null,
-  view: 'board',
+  view: 'chat',
   listFilter: 'all',
   inspectorTab: 'goal',
   inspectorHeight: 260,

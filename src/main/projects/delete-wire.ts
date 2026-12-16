@@ -1,15 +1,16 @@
 /**
- * `DeleteProjectDeps` 의 실제 구현: Orca·git·파일·상태 저장소에 연결한다.
+ * `DeleteProjectDeps` 의 실제 구현: git·파일·상태 저장소에 연결한다.
  * 무엇을 지울지의 판단은 `delete.ts` 에 있고 여기에는 조회와 호출만 있다(단위 테스트는 delete.test.ts 가 가짜로 한다).
  */
 import { readdir, rm } from 'node:fs/promises';
 import type { HarnessRecord } from '../../shared/contract/harness.ts';
 import type { HarnessSnapshot } from '../../shared/contract/harness.ts';
-import type { OrcaWorktree } from '../../shared/contract/orca.ts';
+import type { WorktreeRow } from '../../shared/contract/worktrees.ts';
 import type { SessionFileInfo } from '../../shared/contract/pi.ts';
 import { failPendingCommands, PROJECT_DELETING_FAILURE } from '../harness/commands.ts';
-import type { OrcaRunResult } from '../orca/cli.ts';
-import type { OrcaService } from '../orca/index.ts';
+import type { RunResult } from '../run-result.ts';
+import type { TerminalManager } from '../terminal/manager.ts';
+import type { WorktreeService } from '../worktree-service.ts';
 import { git, gitFailure, worktreeChanges } from '../git/worktree-changes.ts';
 import { dataDir } from '../paths.ts';
 import { sessionsRoot } from '../pi/session-file.ts';
@@ -18,12 +19,12 @@ import type { ProjectStore } from '../state/projects.ts';
 import { repoPathKey } from '../state/projects.ts';
 import { planProjectDelete } from './delete.ts';
 import type { DeleteFacts, DeleteGroup, DeleteProjectDeps } from './delete.ts';
-import { repoPathOfRepoId } from './wire.ts';
 
 export type DeleteWireInput = {
   projects: ProjectStore;
   groups: GroupStore;
-  orca: Pick<OrcaService, 'get' | 'refresh' | 'closeTerminal' | 'removeWorktree' | 'listWorktrees' | 'hideRepo'>;
+  worktrees: Pick<WorktreeService, 'get' | 'refresh' | 'removeWorktree'>;
+  terminals: Pick<TerminalManager, 'close'>;
   files(): SessionFileInfo[];
   harness: {
     readSnapshot(groupId: string): Promise<HarnessSnapshot>;
@@ -40,7 +41,6 @@ function deleteGroupOf(group: ReturnType<GroupStore['list']>[number]): DeleteGro
     hubSessionId: group.hubSessionId,
     hubTerminalId: group.hubTerminalId,
     hubCwd: group.hubCwd,
-    hubRepoId: group.hubRepoId,
     sessionRoles: group.sessionRoles,
     sessionTerminals: group.sessionTerminals,
   };
@@ -57,27 +57,28 @@ async function listDirOrNull(path: string): Promise<string[] | null> {
   }
 }
 
-const ok = (): OrcaRunResult<void> => ({ ok: true, result: undefined });
-const failed = (error: string): OrcaRunResult<void> => ({ ok: false, error });
+const ok = (): RunResult<void> => ({ ok: true, result: undefined });
+const failed = (error: string): RunResult<void> => ({ ok: false, error });
 
 export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
-  const { projects, groups, orca } = input;
+  const { projects, groups, worktrees, terminals } = input;
 
-  /** 지금 상태의 조회 결과. Orca 는 매번 새로 읽는다(미리보기와 집행 사이에 바뀔 수 있다, 결정 21). */
+  /** 지금 상태의 조회 결과. 워크트리 목록은 매번 새로 읽는다(미리보기와 집행 사이에 바뀔 수 있다, 결정 21). */
   async function gather(projectId: string): Promise<DeleteFacts | null> {
     const project = projects.get(projectId);
     if (project === null) return null;
-    const snapshot = await orca.refresh();
+    const snapshot = await worktrees.refresh();
     const mine = groups.list().filter((group) => group.projectId === project.id);
     const byId = new Map(snapshot.worktrees.map((worktree) => [worktree.id, worktree] as const));
-    const linked: OrcaWorktree[] = [];
+    const linked: WorktreeRow[] = [];
     for (const group of mine) {
       for (const id of group.worktreeIds) {
         const row = byId.get(id);
         if (row !== undefined && row.isMainWorktree !== true && !linked.includes(row)) linked.push(row);
       }
     }
-    const repoPathOf = (repoId: string): string | null => repoPathOfRepoId(snapshot, repoId);
+    const mainByRepo = new Map(snapshot.worktrees.filter((row) => row.isMainWorktree).map((row) => [row.repoId, row.path] as const));
+    const repoPathOf = (repoId: string): string | null => mainByRepo.get(repoId) ?? repoId;
 
     const dirtyPaths = new Set<string>();
     // git 이 실패하면 "깨끗하다"로 읽지 않고 확인 불가로 남긴다(검토 04c R-01). 확인 불가는 강제로 지우지 않는다.
@@ -130,7 +131,6 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
   }
 
   return {
-    orcaReachable: () => orca.get().reachable,
     getProject: (projectId) => projects.get(projectId),
     setDeleting: (projectId, deleting) => projects.setDeleting(projectId, deleting),
     async failPendingCommands(groupIds) {
@@ -147,14 +147,20 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
     },
     now: () => new Date().toISOString(),
 
-    closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
-    removeWorktree: (worktreeId, force) => orca.removeWorktree(worktreeId, { force }),
+    closeTerminal: (terminalId) => {
+      const closed = terminals.close(terminalId);
+      return Promise.resolve(closed.ok ? closed : { ok: true, result: undefined });
+    },
+    removeWorktree: async (worktreeId, force) => {
+      const row = worktrees.get().worktrees.find((worktree) => worktree.id === worktreeId);
+      if (row === undefined) return ok();
+      return worktrees.removeWorktree(row, { force });
+    },
     async listWorktreeIds() {
-      const listed = await orca.listWorktrees();
-      return listed.ok ? { ok: true, result: listed.result.map((worktree) => worktree.id) } : listed;
+      return { ok: true, result: worktrees.get().worktrees.map((worktree) => worktree.id) };
     },
     async deleteBranch(repoPath, branch, force) {
-      // `-` 로 시작하는 이름은 git 옵션으로 읽힐 수 있다(검토 04c R-10). 브랜치 이름은 Orca 가 알려 준 값이지만 한 번 더 막는다.
+      // `-` 로 시작하는 이름은 git 옵션으로 읽힐 수 있다(검토 04c R-10). 브랜치 이름은 git 이 알려 준 값이지만 한 번 더 막는다.
       if (branch.startsWith('-')) return failed(`브랜치 이름이 올바르지 않습니다: ${branch}`);
       const ref = `refs/heads/${branch}`;
       const exists = await git(['-C', repoPath, 'rev-parse', '--verify', '--quiet', ref]);
@@ -172,7 +178,6 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
       }
     },
     listDir: listDirOrNull,
-    hideRepo: (repoId) => orca.hideRepo(repoId),
     removeGroup: (groupId) => groups.remove(groupId),
     removeProject: (projectId) => projects.remove(projectId),
   };
