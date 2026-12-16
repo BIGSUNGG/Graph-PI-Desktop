@@ -1,7 +1,7 @@
 ---
 type: meta
 status: active
-updated: 2026-12-15
+updated: 2026-12-17
 tags: []
 ---
 
@@ -39,7 +39,7 @@ tags: []
 | 전체 방 (옛 Bots 방) | 대화 화면 세션 목록 맨 위 `전체` 로 여는, 프로젝트마다 하나인 대화 화면. 사용자↔봇, 봇↔허브, 허브↔세션의 `say` 메시지를 `<보낸 이름> : @<받는 이름> 본문`으로 시간순 표시한다. 도구 호출·사고 로그는 보이지 않는다. | [[SPEC-bots]] |
 | 대조군 세션 | 앱이 기록하지 않은 pi 세션. 시나리오가 그룹 워크트리의 상위 폴더와 폴더 안에 일부러 만들어 두고, 방 참가자에 나오지 않고 프로젝트 삭제가 지우지 않는지(결정 22) 확인하는 데 쓴다. | [[10-architecture/projects-and-bots]] |
 | 남겨 둘 항목 | 옛 데이터에서 프로젝트 삭제 미리보기에 다른 그룹이 쓰는 폴더가 보이는 경우. 그 폴더와 그것을 담은 프로젝트 폴더만 남긴다(결정 41). 폴더 배치 v2 에서 프로젝트 폴더는 통째로 지우므로 앱이 만들지 않은 항목을 남기는 규칙(결정 33)은 없앴다. | [[SPEC-bots]] |
-| 기획자·설계자·구현자·시니어 구현자·리뷰어·지식 관리자 | 허브가 만드는 작업 세션의 고정 역할 6종. 역할은 모델을 연결할 때 쓴다. 시니어 구현자는 같은 경로의 4번째 구현 시도를 맡는다. 표시 이름은 허브가 지으며 같은 그룹에서 겹치면 번호가 붙는다(`구현자2`). 지식 관리자는 프로젝트 위키의 유일한 작성자이고, 위키 쓰기 권한은 그룹이 아니라 프로젝트 단위다. | [[SPEC-bots]], [[SPEC-llm-wiki]], [[20-decisions/ADR-0017-hub-router]] |
+| 세션 역할 | 허브가 만드는 작업 세션의 고정 역할 8종: 기획자(`planner`)·설계자(`architect`)·구현자(`implementer`)·시니어 구현자(`senior`)·리뷰어(`reviewer`)·지식 관리자(`knowledge`)·병합자(`merger`)·질의자(`querier`). 역할은 모델을 연결할 때 쓴다. 시니어 구현자는 같은 경로의 4번째 구현 시도를 맡는다. 표시 이름은 허브가 지으며 같은 그룹에서 겹치면 번호가 붙는다(`구현자2`). 지식 관리자는 그룹 위키의 유일한 작성자이고, Root 위키는 프로젝트 전용 지식 관리자가 쓴다. | [[SPEC-bots]], [[SPEC-llm-wiki]], [[20-decisions/ADR-0019-llm-wiki-v2]] |
 | 경로 | 허브가 List 항목마다 판정하는 작업 규모. `simple`(구현자)·`normal`(설계자·구현자·리뷰어)·`complex`(기획자·설계자·구현자·리뷰어) 3종이고, 보안·결제·동시성·DB 마이그레이션·아키텍처·핵심 기능 위험이 있으면 `complex` 여야 한다. `route` 레코드에 남는다. | [[SPEC-hub-orchestration]], [[20-decisions/ADR-0017-hub-router]] |
 | 재라우팅 | 감사가 거부됐을 때 원인(`impl`·`design`·`requirement`·`wiki`·`env`)에 따라 같은 경로 재시도, 경로 승격, 차단 중 하나를 새 `route` 로 기록하는 것. 승인·불가능·오류에는 하지 않는다. | [[SPEC-hub-orchestration]], [[20-decisions/ADR-0017-hub-router]] |
 | 자동 검증 | Goal 이 가진 `verifyCmd` 를 감사 세션 전에 앱이 대상 워크트리에서 실행하는 것(제한 600초). 실패하면 모델 없이 `rejected`·원인 `impl` 로 정산하고, 통과해도 감사 증거로 쓴다. | [[SPEC-hub-orchestration]], [[10-architecture/hub-router]] |
@@ -79,18 +79,18 @@ tags: []
 | 위키 | 프로젝트마다 하나인 마크다운 지식 저장소. v2에서는 Root Wiki(`<프로젝트 폴더>/root/wiki/`)와 Group Wiki(`<그룹 폴더>/wiki/`) 두 겹이다. Root Wiki는 메인 브랜치 기준 구조·기획·용어와 작업 현황을 담고 프로젝트 전용 지식 관리자만 쓴다. Group Wiki는 그룹의 작업·변경·결정을 담고 그 그룹의 지식 관리자만 쓴다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2-design]] |
 | Root Wiki | 프로젝트 하나에 하나인 위키(`<프로젝트 폴더>/root/wiki/`). 메인 브랜치 기준의 구조·기능·기획·용어와 진행 중·완료 작업 현황을 담는다. 작성자는 프로젝트 전용 지식 관리자뿐이고 나머지는 `wiki request`(KR)로 요청한다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2-design]] |
 | Group Wiki | 그룹 하나에 하나인 위키(`<그룹 폴더>/wiki/`). 그룹에서 한 작업과 그로 바뀐 구조·기획·용어, 결정을 담는다. 작성자는 그 그룹의 지식 관리자뿐이고, 병합이 Root에 반영되면 그룹 삭제 때 함께 지워진다. Merge 그룹에는 없다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2-design]] |
-| kind | 위키 페이지의 종류. `business`·`architecture`·`implementation`·`decisions`·`known-issues`·`failed-attempts` 등 페이지 폴더와 템플릿을 가리키며, v2에서는 `howto` 를 더한 9종이다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2-design]] |
+| kind | 위키 페이지의 종류 9종: `structure`·`feature`·`plan`·`term`·`work`·`decision`·`issue`·`attempt`·`howto`. 종류마다 필수·선택 절 템플릿과 lint 규칙을 가진다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2]] |
 | 반영(reflect) | Group Wiki 의 변경을 Root Wiki 에 합치는 일. 병합 뒤 Merge 허브가 `command --action reflect` 로 요청하고, 앱이 Root 에 `merged` 사건을 남겨 프로젝트 전용 지식 관리자에게 알리면 그 세션이 Root 페이지를 쓰고 `wiki reflected` 로 마친다. | [[SPEC-llm-wiki]], [[SPEC-bots]], [[10-architecture/llm-wiki-v2-design]] |
 | Merge 프리셋 | Feature·Loop·Manual 과 나란한 네 번째 프리셋. 봇이 `create-group --preset merge --target <대상 그룹>` 으로 병합 전용 Merge 그룹을 만들고, 그 허브가 병합자로 병합·검증·Root 반영 요청·삭제 질문을 진행한다. | [[SPEC-bots]], [[SPEC-hub-orchestration]], [[10-architecture/llm-wiki-v2-design]] |
-| 위키 페이지 | 위키의 한 문서. `<폴더>/<slug>.md` 이고 앞머리(제목·module·level·status·repo·verified_commit·source_files…)와 본문으로 이뤄진다. 저장 상태는 `verified`·`draft` 두 가지이고, `stale` 은 읽을 때 계산한다. 지식 관리자만 쓴다. | [[SPEC-llm-wiki]] |
-| 지식 관리자 | 허브가 `create-session --role knowledge` 로 만드는 그룹 역할(`SessionRole` 의 `knowledge`). 그룹 위키의 유일한 작성자라 소스를 조사해 `wiki write`·`wiki resolve` 를 쓰고 소스 코드는 고치지 않는다. 앱이 세션을 띄우기 전에 그 세션 id 를 그룹 위키 작성자 목록(`.meta/writers.json`)에 넣는다. Root 위키는 프로젝트 전용 지식 관리자만 쓴다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki]] |
-| 프로젝트 전용 지식 관리자 | 프로젝트를 만들 때 앱이 `root/` 에서 만드는 지식 관리자 역할 세션(프로젝트마다 하나, 끝날 때까지 재사용). Root `writers.json` 에 등록되어 Root Wiki 쓰기·KR 해결·`wiki reflected` 를 한다. 띄우지 못해도 프로젝트 생성은 성공이고 다음 보장 시점에 다시 시도한다. 표시 이름·첫 안내 문구는 목업에서 확정한다. | [[SPEC-bots]], [[10-architecture/llm-wiki-v2-design]] |
+| 위키 페이지 | 위키의 한 문서. `pages/<slug>.md` 이고 앞머리(`title`·`kind`·`summary`·`status`·`revision`·`anchors`·`supersedes`·`amends`·`updated`·`updated_by`)와 본문으로 이뤄진다. 저장 상태는 `draft`·`verified`·`archived`이고, `freshness`(`fresh`·`stale`·`unknown`)는 읽을 때 계산한다. 지식 관리자만 CLI로 쓴다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2]] |
+| 지식 관리자 | 허브가 `create-session --role knowledge` 로 만드는 그룹 역할(`SessionRole` 의 `knowledge`). Group Wiki의 유일한 작성자라 소스를 조사해 `wiki write`·`resolve`·`archive` 를 쓰고 소스 코드는 고치지 않는다. 앱이 세션을 띄우기 전에 그 세션 id 를 그룹 위키 작성자 목록(`.wiki/writers.json`)에 넣는다. Root 위키는 프로젝트 전용 지식 관리자만 쓴다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2]] |
+| 프로젝트 전용 지식 관리자 | 프로젝트를 만들 때 앱이 `root/` 에서 만드는 지식 관리자 역할 세션(프로젝트마다 하나, 끝날 때까지 재사용). Root `writers.json` 에 등록되어 Root Wiki 쓰기·KR 해결·`wiki reflected` 를 한다. 띄우지 못해도 프로젝트 생성은 성공이고 다음 보장 시점에 다시 시도한다. 표시 이름은 `Bot/지식-관리자`이고, 시작 안내는 `wiki status --pending` 과 `wiki requests --status open` 을 확인하라는 문구다. | [[SPEC-bots]], [[10-architecture/llm-wiki-v2-design]] |
 | Merge 그룹 | `create-group --preset merge --target <그룹>` 으로 만드는 병합 전용 그룹(`preset: 'merge'`, `mergeTarget`). 허브가 병합자·질의자만 만들고, Group Wiki·지식 관리자·`STATUS.md` 행이 없다. 메인 브랜치를 `--ff-only` 로 갱신하고 Root 반영을 요청한 뒤 삭제 질문을 띄운다. | [[SPEC-bots]], [[SPEC-hub-orchestration]], [[10-architecture/llm-wiki-v2-design]] |
 | 병합자 | Merge 그룹에서만 만들어지는 역할(`merger`). 메인 브랜치에서 갈라진 병합 워크트리에서 `git merge --no-ff`·충돌 해결·검증을 하고 결과를 허브에 보고한다. 기능 추가·리팩터링은 하지 않고, 기계적으로 풀 수 없는 충돌은 허브에 묻는다. | [[SPEC-bots]], [[10-architecture/llm-wiki-v2-design]] |
 | 질의자 | 워크트리 없이 읽기 전용으로 도는 역할 세션(`SessionRole` 의 `querier`). 만드는 쪽에 따라 둘이다: 허브가 그룹 폴더에서 만드는 질의자(`create-query`, 이름 `<그룹>/<이름>`)와 프로젝트 봇이 프로젝트 폴더에서 만드는 질의자(`command --project … create-query`, 이름 `Bot/<이름>`). 둘 다 `remove-query` 로 정리하고, pi `--exclude-tools edit,write --no-mcp` 와 지시문으로 읽기 전용을 지키며 위키 쓰기는 가드가 막는다(bash 변경은 막지 못한다). | [[SPEC-bots]] |
-| 지식 요청(KR) | 위키에 없는 지식을 요청하는 기록. 모든 역할이 `wiki request` 로 남기고 `.meta/requests.jsonl` 에 append-only 로 쌓이며 `KR-001` 형식 번호를 쓴다. 지식 관리자가 조사한 뒤 `wiki resolve` 로 페이지를 연결해 닫는다. | [[SPEC-llm-wiki]] |
-| stale | `verified` 페이지의 `source_files` 가 `verified_commit` 이후 바뀐 상태. 파일에 저장하지 않고 읽을 때 `git diff --name-only <verified_commit> HEAD -- <source_files>` 로 계산하며, `wiki read` 는 `status: stale` 과 바뀐 파일을, `wiki sync` 는 stale 페이지 목록을 보여 준다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki]] |
-| verified_commit | `verified` 페이지가 근거로 삼은 저장소 커밋(40자 16진수). `wiki write --status verified` 는 `--repo`·`--source` 와 함께 이를 요구하고, `--commit` 을 빼면 그 저장소의 현재 HEAD 를 쓴다. stale 판정의 기준점이다. | [[SPEC-llm-wiki]] |
+| 지식 요청(KR) | 위키에 없거나 오래된 지식을 요청하는 기록. 모든 역할이 `wiki request` 로 남기고 `.wiki/events.jsonl` 의 사건을 접어 만들며 `KR-001` 형식 번호를 쓴다. 지식 관리자가 조사한 뒤 `wiki resolve` 로 페이지를 연결하거나 모른다고 닫는다. `wiki lint --file-requests` 는 stale 페이지마다 KR을 자동으로 만든다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2]] |
+| stale | `verified` 페이지의 앵커가 메인 브랜치의 현재 git blob id와 다른 상태. 파일에 저장하지 않고 읽을 때 `freshness` 로 계산하며, `wiki read` 는 `freshness: stale` 과 바뀐 앵커를 보여 준다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2]] |
+| 앵커 | 페이지의 근거를 `<repoKey>@<branch>:<path>#<blob>` 로 가리키는 값. `branch` 를 생략하면 `main` 이고, blob id는 40자 또는 64자 16진수다. `verified` 페이지는 앵커가 있어야 하며, 읽을 때 저장소 메인 브랜치의 blob id와 대조한다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2]] |
 
 확인된 정의만 쓰고 추측으로 채우지 않는다.
 

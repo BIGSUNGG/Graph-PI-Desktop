@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-14
+updated: 2026-12-17
 tags: [hub, router, harness, audit, route, session]
 ---
 
@@ -9,7 +9,7 @@ tags: [hub, router, harness, audit, route, session]
 
 한 줄 요약: 허브 List 항목의 경로 판정(`route`)부터 역할 세션 생성·자동 검증·경로별 감사·재라우팅까지의 데이터 흐름과 모듈 책임. 결정 배경은 [[20-decisions/ADR-0017-hub-router]].
 
-관련 문서: [[20-decisions/ADR-0017-hub-router]], [[30-specs/SPEC-hub-orchestration]], [[10-architecture/mvp-app-and-harness]], [[10-architecture/llm-wiki]]
+관련 문서: [[20-decisions/ADR-0017-hub-router]], [[30-specs/SPEC-hub-orchestration]], [[10-architecture/mvp-app-and-harness]], [[10-architecture/llm-wiki-v2]]
 
 ## 책임
 
@@ -56,7 +56,7 @@ R2 기준으로 하네스가 제공하는 표면이다. 앱 쪽 실행기는 R3 
 ## 관련 파일 경로
 
 - `src/shared/contract/harness.ts` — `RouteRecord`·`RoutePath`·`RouteRisk`·`FailureCause`, `HarnessSnapshot.routes`, `GoalRecord.verifyCmd`, `AuditRecord.cause`
-- `src/shared/contract/bots.ts` — `SessionRole` 6종, `RoleSlot` 9칸(감사자 포함)
+- `src/shared/contract/bots.ts` — `SessionRole` 8종(planner·architect·implementer·senior·reviewer·knowledge·merger·querier), `RoleSlot` 11칸(bot·hub·세션 역할 8종·auditor)
 - `packages/harness/src/policy/route-policy.ts` — 경로·역할·재시도 상수와 `nextRoute`
 - `packages/harness/src/policy/settle.ts` — 감사 정산(승인은 `completeApprovedGoal` 로 완료까지)
 - `packages/harness/src/policy/complete.ts` — 승인 정산의 Goal 완료·List 진행·Loop 종료 레코드
@@ -67,7 +67,7 @@ R2 기준으로 하네스가 제공하는 표면이다. 앱 쪽 실행기는 R3 
 
 ## 변경 시 영향 범위
 
-- `SessionRole`/`RoleSlot` 을 바꾸면 설정 화면·역할 목록 6곳·e2e `role-models` 조합 수·프리셋 지시가 함께 바뀐다.
+- `SessionRole`/`RoleSlot` 을 바꾸면 설정 화면·역할 목록·e2e `role-models` 조합 수·프리셋 지시가 함께 바뀐다.
 - `HarnessSnapshot` 에 필수 필드를 더하면 스냅샷 픽스처(`commands: []` 류)와 앱 재생·픽스처 테스트가 깨진다.
 - 재시도 상한·승격 규칙은 `route-policy.ts` 한 곳만 고친다. CLI·앱·테스트가 같은 함수를 쓴다.
 - 감사 모델·작업 폴더를 바꾸면 `audit-run.ts` 와 감사 레코드 `model`·`worktreeState` 표시가 함께 바뀐다.

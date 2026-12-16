@@ -1,11 +1,13 @@
 ---
 type: architecture
-status: active
-updated: 2026-12-15
+status: superseded
+updated: 2026-12-17
 tags: [architecture, wiki, knowledge, harness, permission, stale]
 ---
 
-# llm-wiki — 프로젝트 LLM 위키의 구조
+# llm-wiki — 프로젝트 LLM 위키의 구조 (v1 기록)
+
+> **superseded — [[10-architecture/llm-wiki-v2]]가 대체한다.** 이 문서는 v1 위키 구조의 기록이며 현재 구현 기준이 아니다.
 
 한 줄 요약: 프로젝트마다 `<프로젝트 폴더>/root/wiki/` 마크다운 위키를 두고, 하네스 CLI `wiki` 7개 명령이 페이지·지식 요청(KR)·stale 계산을 맡으며, 앱은 지식 관리자 역할 세션의 id 를 실행 전에 작성자 목록에 넣고 다른 역할에는 pi 가드 확장을 붙인다.
 

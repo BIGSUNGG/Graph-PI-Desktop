@@ -5,7 +5,7 @@
  *
  * UX-02: 그룹이 없으면 하네스 배너가 없고, 배너를 닫아도 다른 문제(Orca 끊김)는 보인다. 끊김·재연결은 픽스처 파일을 바꿔 만든다.
  */
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -22,7 +22,7 @@ function writeSession(dir: string, stamp: string, id: string, cwd: string, title
   writeFileSync(join(dir, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
 }
 
-function seedGroup(data: string, cwd: string, hubId: string): void {
+function seedGroup(data: string, sessions: string, cwd: string, hubId: string): void {
   writeProjectGroups(data, [
     {
       id: 'bn',
@@ -40,6 +40,15 @@ function seedGroup(data: string, cwd: string, hubId: string): void {
       hubSessionId: hubId,
     },
   ])
+  // 지식 관리자 세션 파일이 있으면 시작 때 ensureBot 이 프로젝트 지식 세션을 다시 띄우지 않는다(모델 안내 배너·방 참가자 변화 방지).
+  writeSession(sessions, new Date(Date.now() - 50_000).toISOString(), 'knowledge', join(data, 'projects', 'e2e', 'root'), 'Banner 지식 관리자')
+  const projectsFile = join(data, 'projects.json')
+  const projects = JSON.parse(readFileSync(projectsFile, 'utf8')) as { projects: Array<Record<string, unknown>> }
+  if (projects.projects[0] !== undefined) {
+    projects.projects[0].knowledgeSessionId = 'knowledge'
+    projects.projects[0].knowledgeTerminalId = null
+  }
+  writeFileSync(projectsFile, JSON.stringify(projects))
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'bn', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),
@@ -54,7 +63,7 @@ test('Orca 가 오프라인이면 배너가 뜨고 실행 버튼이 비활성이
   mkdirSync(repo, { recursive: true })
   mkdirSync(data, { recursive: true })
   writeSession(sessions, new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Banner 관리')
-  seedGroup(data, repo, 'hub')
+  seedGroup(data, sessions, repo, 'hub')
   writeFileSync(
     join(data, 'orca.json'),
     JSON.stringify({ reachable: false, projects: [], worktrees: [] }),
@@ -87,7 +96,7 @@ test('하네스 상태가 없으면 4탭이 안내 문구로 대체된다', asyn
   mkdirSync(repo, { recursive: true })
   mkdirSync(data, { recursive: true })
   writeSession(sessions, new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Harness 관리')
-  seedGroup(data, repo, 'hub')
+  seedGroup(data, sessions, repo, 'hub')
   writeFileSync(
     join(data, 'orca.json'),
     JSON.stringify({
@@ -181,7 +190,7 @@ test('하네스 배너를 닫아도 Orca 가 끊기면 Orca 배너가 뜬다', a
   mkdirSync(join(base, 'data'), { recursive: true })
   mkdirSync(repo, { recursive: true })
   writeSession(join(base, 'sessions'), new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Dismiss 관리')
-  seedGroup(join(base, 'data'), repo, 'hub')
+  seedGroup(join(base, 'data'), join(base, 'sessions'), repo, 'hub')
   setFixture(join(base, 'data', 'orca.json'), true, repo)
 
   const { app, window, fixture } = await launchWithFixture(base)
@@ -218,7 +227,7 @@ function groupFixture(prefix: string): { base: string; repo: string; stateFile: 
   mkdirSync(join(base, 'data'), { recursive: true })
   mkdirSync(repo, { recursive: true })
   writeSession(join(base, 'sessions'), new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Live 관리')
-  seedGroup(join(base, 'data'), repo, 'hub')
+  seedGroup(join(base, 'data'), join(base, 'sessions'), repo, 'hub')
   setFixture(join(base, 'data', 'orca.json'), true, repo)
   return { base, repo, stateFile: join(base, 'data', 'projects', 'e2e', 'group_bn', '.graph-pi', 'state.jsonl') }
 }
