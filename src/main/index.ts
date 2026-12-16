@@ -154,6 +154,8 @@ void app.whenReady().then(async () => {
   });
   const createCommands = createCommandDeps({ projects, groups, settings, worktrees, terminals, cliPath: harnessCliPath, readSnapshot: readGroupSnapshot, guardExtension: wikiGuardPath() });
   // 창을 열고 펌프를 돌리기 전에 끝낸다. 실패는 앱 시작을 막지 않고 로그만 남긴다(남은 그룹은 숨고 다음 시작에 다시 시도한다).
+  // 정리는 워크트리 스냅샷으로 삭제 대상을 찾는다. 비어 있으면 워크트리를 없는 것으로 보고 남겨 두므로 먼저 읽는다.
+  await worktrees.refresh().catch((error: unknown) => { console.error('[looseCleanup] worktree refresh', error); });
   await looseCleanup.run().catch((error: unknown) => { console.error('[looseCleanup]', error); });
   const resumer = createRoleResumer({
     projects,
