@@ -8,7 +8,6 @@ import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../shared/contract/index.ts';
 import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
-import { orcaConnected } from '../state/orca-connected.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { usePiModels } from './use-pi-models.ts';
 import { atoms } from '../styles/atoms.stylex.ts';
@@ -38,7 +37,7 @@ async function invoke<K extends IpcChannel>(
 }
 
 export function SessionDialog(props: { onClose: () => void }): ReactElement {
-  const { selection, orca, status } = useApp();
+  const { selection } = useApp();
   const group = useSelectedGroup();
   const worktrees = useVisibleWorktrees();
   const selectedWorktreeId = selection.kind === 'worktree' ? selection.worktreeId : null;
@@ -54,15 +53,9 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const offline = !orcaConnected(status, orca);
-
   const submit = async (): Promise<void> => {
     if (group === null) {
       setError('그룹을 먼저 선택하세요.');
-      return;
-    }
-    if (offline) {
-      setError('Orca 연결이 없어 세션을 시작할 수 없습니다.');
       return;
     }
 
@@ -85,7 +78,7 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
       return;
     }
     if (!result.ok) {
-      setError(result.error === null ? '세션을 시작하지 못했습니다.' : result.error);
+      setError(result.error === null ? '세션을 시작하지 못했습니다.' : `세션을 시작하지 못했습니다: ${result.error}`);
       return;
     }
     props.onClose();
@@ -162,7 +155,6 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
             </div>
           )}
         </div>
-        {offline ? <p className={cx('muted', atoms.muted, dlg.text)}>Orca 연결 없음 · 세션을 시작할 수 없습니다.</p> : null}
       </div>
 
       <div className={cx('dlg-actions', dlg.actions)}>
@@ -171,7 +163,7 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
           variant="primary"
           size="sm"
           label={busy ? '시작 중…' : '시작'}
-          isDisabled={busy || offline}
+          isDisabled={busy}
           onClick={() => {
             void submit();
           }}

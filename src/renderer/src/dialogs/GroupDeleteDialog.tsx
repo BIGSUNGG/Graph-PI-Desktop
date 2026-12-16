@@ -32,8 +32,6 @@ import { cx } from '../styles/cx.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import * as stylex from '@stylexjs/stylex';
 
-export const GROUP_DELETE_OFFLINE_MESSAGE = 'Orca 연결이 없어 삭제할 수 없습니다';
-
 const MARK_CLASS: Record<Exclude<RowMark['kind'], 'checking'>, string> = {
   missing: 'missing',
   removed: 'done',
@@ -54,11 +52,11 @@ function Mark(props: { mark: RowMark }): ReactElement {
 }
 
 export function GroupDeleteDialog(props: { groupId: string; onClose: () => void }): ReactElement {
-  const { status, orca } = useApp();
-  // 열릴 때 한 번 정한다. 워크트리를 하나 지우면 main 이 그룹에서 연결을 끊고 Orca 스냅샷을 다시 밀어, 매 렌더 계산하면 지운 행이 사라진다.
+  const { status, worktrees } = useApp();
+  // 열릴 때 한 번 정한다. 워크트리를 하나 지우면 main 이 그룹에서 연결을 끊고 목록을 다시 밀어, 매 렌더 계산하면 지운 행이 사라진다.
   const [snapshot] = useState(() => {
     const group = status?.groups.find((entry) => entry.id === props.groupId) ?? null;
-    return group === null ? null : { name: group.name, rows: deleteRowsOf(group, orca.worktrees) };
+    return group === null ? null : { name: group.name, rows: deleteRowsOf(group, worktrees.worktrees) };
   });
   const [changes, setChanges] = useState<Readonly<Record<string, ChangesState>>>({});
   const [sessions, setSessions] = useState<SessionsState>('checking');
@@ -108,10 +106,6 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
   const sessionsText = runningSessionsWarning(sessions);
 
   const confirmDelete = async (): Promise<void> => {
-    if (status !== null && status.orca !== 'ok') {
-      setError(GROUP_DELETE_OFFLINE_MESSAGE);
-      return;
-    }
     setBusy(true);
     setError(null);
     // 이전 시도의 실패 표시는 지운다. 이미 지운 행은 건너뛴다.
@@ -138,7 +132,7 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
         <p {...stylex.props(dlg.text)}>
           <b>{snapshot.name}</b> 그룹을 삭제할까요?
         </p>
-        <p {...stylex.props(dlg.text)}>이 그룹의 워크트리 {present.length}개가 Orca에서 함께 삭제됩니다. 세션과 질의자 세션 기록은 로컬에 남습니다.</p>
+        <p {...stylex.props(dlg.text)}>이 그룹의 워크트리 {present.length}개가 함께 삭제됩니다. 세션과 질의자 세션 기록은 로컬에 남습니다.</p>
         {queriers === 0 ? null : (
           <p>
             <span className={pillClassName()} data-querier-count="true">

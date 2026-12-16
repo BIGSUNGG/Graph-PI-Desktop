@@ -3,7 +3,7 @@
  * 메시지·전송·질문 응답은 chat/* 컴포넌트가 맡고, 여기서는 선택과 재조회 트리거만 관리한다.
  * `전체` 는 예전 Bots 화면이다(결정 1·5). 세션을 고르면 세션 대화, `전체` 를 고르면 프로젝트 방을 보여 준다.
  */
-import { Badge, Text } from '@astryxdesign/core';
+import { Badge, Button, Text } from '@astryxdesign/core';
 import { useEffect, useState, type ReactElement } from 'react';
 import { clockOf, shortModel } from '../board/layout.ts';
 import { Composer } from '../chat/Composer.tsx';
@@ -12,10 +12,13 @@ import { ProjectRoom } from '../chat/ProjectRoom.tsx';
 import { QuestionCards } from '../chat/QuestionCards.tsx';
 import { RoomListItem, SessionList } from '../chat/SessionList.tsx';
 import { keepShownSession } from '../chat/live.ts';
-import { useApp, useDispatch, useSelectedGroup, useSessions } from '../state/hooks.ts';
+import { useApp, useDispatch, useSelectedGroup, useSessions, useVisibleWorktrees } from '../state/hooks.ts';
+import { isExternalSession } from '../state/selectors.ts';
 import { selectedProjectId } from '../state/projects.ts';
 import { SESSION_STATE_LABEL } from '../state/session-labels.ts';
 import { chatStyles } from '../chat/chat.stylex.ts';
+import { TerminalDock } from '../terminal/TerminalDock.tsx';
+import { terminalStyles } from '../terminal/terminal.stylex.ts';
 import { cx } from '../styles/cx.ts';
 import { atoms } from '../styles/atoms.stylex.ts';
 
@@ -23,6 +26,7 @@ export function ChatView(): ReactElement {
   const { selection, sessionsByGroup, settings, status, chatRoom, projectSessions } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
+  const worktrees = useVisibleWorktrees();
   const sessions = useSessions(group?.id ?? null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -90,65 +94,81 @@ export function ChatView(): ReactElement {
   const projectId = selectedProjectId(projects, settings.lastProjectId);
   const projectName = projects.find((project) => project.id === projectId)?.name ?? null;
   const pending = projectId === null ? 0 : (status?.pendingQuestions.byProject[projectId] ?? 0);
+  const external = current !== null && isExternalSession(current, worktrees);
 
   return (
-    <div className={cx('chat', chatStyles.chat)}>
-      {/* 목업 구조: .chat-side(목록 패널) + .chat-main(mock/index.html:643-656). */}
-      <div className={cx('chat-side', chatStyles.side)}>
-        <div className={cx('side-head', chatStyles.sideHead)}>
-          <Text type="label" color="secondary">
-            세션
-          </Text>
-        </div>
-        <div className="chat-list" role="group" aria-label="세션 목록">
-          <RoomListItem active={showRoom} projectName={projectName} pending={pending} onSelect={actions.openRoom} />
-          {sessions.length === 0 ? (
-            <div className={cx('hint', atoms.hint)}>세션이 없습니다. 사이드바에서 새 세션을 시작하세요.</div>
-          ) : (
-            <SessionList sessions={sessions} selectedId={selectedId} />
-          )}
-        </div>
-      </div>
-      {showRoom ? (
-        <ProjectRoom />
-      ) : (
-        <div className={cx('chat-main', chatStyles.main)}>
-          <div className={cx('chat-head', chatStyles.head)}>
-            <span className={cx('who', chatStyles.who)}>
-              <Text type="body" weight="semibold">
-                {current === null ? '세션 없음' : current.title}
-              </Text>
-            </span>
-            {current === null ? null : (
-              <Badge
-                className={`pill ${current.state}`}
-                variant={stateVariant(current.state)}
-                label={SESSION_STATE_LABEL[current.state]}
-                icon={<span className="d" />}
-              />
-            )}
-            <span className={cx('meta', chatStyles.meta)}>
-              <Text type="supporting">
-                {current === null
-                  ? ''
-                  : `${shortModel(current.model)} · ${clockOf(current.startedAt)}–${clockOf(current.lastActivityAt)} · ${String(current.usage.input + current.usage.output)} tok`}
-              </Text>
-            </span>
+    <div className={cx('chat-ws', terminalStyles.chatWs)}>
+      <div className={cx('chat', chatStyles.chat, terminalStyles.chatInWs)}>
+        {/* 목업 구조: .chat-side(목록 패널) + .chat-main(mock/index.html:643-656). */}
+        <div className={cx('chat-side', chatStyles.side)}>
+          <div className={cx('side-head', chatStyles.sideHead)}>
+            <Text type="label" color="secondary">
+              세션
+            </Text>
           </div>
-          <MessageStream
-            sessionId={inlineSessionId}
-            reloadKey={reloadKey}
-            footer={<QuestionCards sessionId={inlineSessionId} />}
-          />
-          <Composer
-            sessionId={selectedId}
-            groupId={current?.projectId != null ? null : groupId}
-            onSent={() => {
-              setReloadKey((key) => key + 1);
-            }}
-          />
+          <div className="chat-list" role="group" aria-label="세션 목록">
+            <RoomListItem active={showRoom} projectName={projectName} pending={pending} onSelect={actions.openRoom} />
+            {sessions.length === 0 ? (
+              <div className={cx('hint', atoms.hint)}>세션이 없습니다. 사이드바에서 새 세션을 시작하세요.</div>
+            ) : (
+              <SessionList sessions={sessions} selectedId={selectedId} />
+            )}
+          </div>
         </div>
-      )}
+        {showRoom ? (
+          <ProjectRoom />
+        ) : (
+          <div className={cx('chat-main', chatStyles.main)}>
+            <div className={cx('chat-head', chatStyles.head)}>
+              <span className={cx('who', chatStyles.who)}>
+                <Text type="body" weight="semibold">
+                  {current === null ? '세션 없음' : current.title}
+                </Text>
+              </span>
+              {current === null ? null : (
+                <Badge
+                  className={`pill ${current.state}`}
+                  variant={stateVariant(current.state)}
+                  label={SESSION_STATE_LABEL[current.state]}
+                  icon={<span className="d" />}
+                />
+              )}
+              <span className={cx('meta', chatStyles.meta)}>
+                <Text type="supporting">
+                  {current === null
+                    ? ''
+                    : `${shortModel(current.model)} · ${clockOf(current.startedAt)}–${clockOf(current.lastActivityAt)} · ${String(current.usage.input + current.usage.output)} tok`}
+                </Text>
+              </span>
+              {current === null ? null : (
+                <span data-act="open-terminal">
+                  <Button
+                    label="터미널로 보기"
+                    size="sm"
+                    isDisabled={external}
+                    onClick={() => {
+                      actions.viewTerminal(current.id);
+                    }}
+                  />
+                </span>
+              )}
+            </div>
+            <MessageStream
+              sessionId={inlineSessionId}
+              reloadKey={reloadKey}
+              footer={<QuestionCards sessionId={inlineSessionId} />}
+            />
+            <Composer
+              sessionId={selectedId}
+              groupId={current?.projectId != null ? null : groupId}
+              onSent={() => {
+                setReloadKey((key) => key + 1);
+              }}
+            />
+          </div>
+        )}
+      </div>
+      <TerminalDock />
     </div>
   );
 }

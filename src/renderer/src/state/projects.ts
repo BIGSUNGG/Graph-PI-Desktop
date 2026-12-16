@@ -46,9 +46,8 @@ export function botBanner(project: Pick<Project, 'botTerminalId' | 'deleting'>, 
 }
 
 /** 입력창 안내 문구(placeholder). 못 보내는 이유가 있으면 그것이 우선한다. */
-export function composerPlaceholder(input: { hasProject: boolean; deleting: boolean; orcaOk: boolean }): string {
+export function composerPlaceholder(input: { hasProject: boolean; deleting: boolean }): string {
   if (!input.hasProject) return '프로젝트가 없습니다';
   if (input.deleting) return '프로젝트를 삭제하는 중입니다.';
-  if (!input.orcaOk) return 'Orca 연결이 없어 프롬프트를 보낼 수 없습니다';
   return '@로 받는 이름을 고르세요. 생략하면 @Bot 으로 보냅니다 (Enter 전송 · Shift+Enter 줄바꿈)';
 }

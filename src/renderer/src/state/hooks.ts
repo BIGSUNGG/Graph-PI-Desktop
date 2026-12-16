@@ -11,15 +11,18 @@ import type {
   ListItemRecord,
   LoopRecord,
   PiSession,
+  Project,
+  WorktreeRow,
   WorktreeView,
 } from '../../../shared/contract/index.ts';
 import type { GroupView, SlotKind } from '../board/layout.ts';
 import { AppActionsContext, AppStateContext, type AppActions, type AppState } from './app-store.tsx';
 import { groupIdsToShow } from './group-ids.ts';
 import { dirtyIds } from './dirty-worktrees.ts';
-import { appFolderRepoIds, visibleOrcaWorktrees } from './project-tree.ts';
+import { visibleWorktrees } from './project-tree.ts';
 
 const NO_SESSIONS: PiSession[] = [];
+const NO_PROJECTS: Project[] = [];
 const NO_STATUS_GROUPS: never[] = [];
 const NO_WORKTREES: WorktreeView[] = [];
 
@@ -91,33 +94,61 @@ export function useSessions(groupId: string | null): PiSession[] {
 export function useVisibleWorktrees(): WorktreeView[] {
   const state = useApp();
   const group = useSelectedGroup();
-  const projects = state.orca.projects;
-  const worktrees = state.orca.worktrees;
+  const worktrees = state.worktrees.worktrees;
+  const projects = state.status?.projects ?? NO_PROJECTS;
   const aliases = useGroupAliases();
-  const statusProjects = state.status?.projects;
   const statusGroups = state.status?.groups;
 
   return useMemo(() => {
     if (group === null) return NO_WORKTREES;
-    const projectName = new Map(projects.map((project) => [project.id, project.displayName]));
-    // 앱이 만든 폴더 저장소의 워크트리는 뺀다. 프로젝트 그룹은 자기가 쓰는 워크트리만 본다(단위 18).
     const summaries = statusGroups ?? NO_STATUS_GROUPS;
-    const hidden = appFolderRepoIds(statusProjects ?? [], summaries);
     const summary = summaries.find((entry) => entry.id === group.id) ?? null;
     const dirty = dirtyIds(state.worktreeChanges, group.id);
-    return visibleOrcaWorktrees(worktrees, summary, hidden).map((worktree) => ({
+    const repoName = repoNameOf(worktrees, projects);
+    return visibleWorktrees(worktrees, summary).map((worktree) => ({
       id: worktree.id,
       groupId: group.id,
-      repo: projectName.get(worktree.repoId) ?? worktree.displayName,
+      repo: repoName(worktree.repoId),
       name: aliases.worktreeNames[worktree.id] ?? worktree.displayName,
       branch: worktree.branch,
       parentWorktreeId: worktree.parentWorktreeId,
-      // Orca 스냅샷에는 미커밋 여부가 없다. main 이 주기적으로 읽어 보낸 그룹 맵에서 온다(후속-미커밋표시).
       dirty: dirty.has(worktree.id),
-      orcaMissing: false,
+      missing: false,
       path: worktree.path,
     }));
-  }, [group, projects, worktrees, aliases, statusProjects, statusGroups, state.worktreeChanges]);
+  }, [group, worktrees, projects, aliases, statusGroups, state.worktreeChanges]);
+}
+
+function pathKey(path: string): string {
+  return path.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function baseName(path: string): string {
+  const clean = path.trim().replace(/[\\/]+$/, '');
+  const parts = clean.split(/[\\/]/);
+  return parts[parts.length - 1] ?? path;
+}
+
+/** 워크트리가 속한 저장소 표시 이름. 프로젝트 저장소 면 프로젝트 이름, 아니면 경로 끝 이름. */
+function repoNameOf(
+  worktrees: readonly WorktreeRow[],
+  projects: readonly Project[],
+): (repoId: string) => string {
+  const byPath = new Map<string, string>();
+  for (const project of projects) {
+    for (const repo of project.repos) byPath.set(pathKey(repo.path), project.name);
+  }
+  const cache = new Map<string, string>();
+  for (const worktree of worktrees) {
+    if (!cache.has(worktree.repoId)) {
+      cache.set(worktree.repoId, byPath.get(pathKey(worktree.repoId)) ?? baseName(worktree.repoId));
+    }
+  }
+  return (repoId) => {
+    const cached = cache.get(repoId);
+    if (cached !== undefined) return cached;
+    return byPath.get(pathKey(repoId)) ?? baseName(repoId);
+  };
 }
 
 /** 허브 세션 제목은 `"<그룹명> 관리"` 다(mock/mock-data.js 의 허브 세션 규칙). */

@@ -118,7 +118,7 @@ export default function App(): ReactElement {
 }
 
 function Shell(): ReactElement {
-  const { settings, status, startupLoaded } = useApp();
+  const { settings, startupLoaded } = useApp();
   const meta = VIEW_META[settings.view];
   const appSx = stylex.props(styles.app);
   const workspaceSx = stylex.props(styles.workspace);
@@ -127,9 +127,6 @@ function Shell(): ReactElement {
   const actionsSx = stylex.props(styles.actions);
   const viewsSx = stylex.props(styles.views);
   const viewSx = stylex.props(styles.view);
-  // Orca 연결이 없으면 세션·워크트리 생성은 막는다(수용기준 2). 로딩 중(status null)에는 막지 않는다.
-  const canLaunch = status === null || status.orca === 'ok';
-  const launchHint = canLaunch ? undefined : 'Orca CLI 응답이 없어 실행할 수 없습니다';
   // 다이얼로그는 DialogHost 하나만 열고 닫는다. 레일·상단 액션은 이벤트만 던진다.
 
   return (
@@ -159,8 +156,6 @@ function Shell(): ReactElement {
                       <Button
                         label="워크트리"
                         size="sm"
-                        isDisabled={!canLaunch}
-                        tooltip={launchHint}
                         onClick={() => {
                           openDialog('worktree');
                         }}
@@ -169,8 +164,6 @@ function Shell(): ReactElement {
                         label="새 세션"
                         variant="primary"
                         size="sm"
-                        isDisabled={!canLaunch}
-                        tooltip={launchHint}
                         onClick={() => {
                           openDialog('session');
                         }}
@@ -181,7 +174,7 @@ function Shell(): ReactElement {
               </>
             ) : null}
           </header>
-          {/* 적재 전에는 본문 섹션도 그리지 않는다 — 기본 화면(보드)이 잠깐 보였다 바뀌지 않게 한다. 탭 선택만 바꾸면 이 상자는 빈 채로 남는다. */}
+          {/* 적재 전에는 본문 섹션도 그리지 않는다 — 대화 기본 화면이 잠깐 보였다 바뀌지 않게 한다. 탭 선택만 바꾸면 이 상자는 빈 채로 남는다. */}
           <div {...viewsSx} className={`views ${viewsSx.className ?? ''}`}>
             {startupLoaded ? (
               <>

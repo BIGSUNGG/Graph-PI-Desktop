@@ -82,7 +82,7 @@ function worktree(id: string, path: string | null): WorktreeView {
     branch: 'main',
     parentWorktreeId: null,
     dirty: false,
-    orcaMissing: false,
+    missing: false,
     path,
   }
 }

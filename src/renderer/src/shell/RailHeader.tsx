@@ -8,7 +8,7 @@
  * 왼쪽 로고 블록이 좌측 레일 위에 놓여 레일 헤더처럼 보이게 한다.
  * 화면 전환 탭은 목업처럼 레일 내비(Sidebar 안 `nav.nav`)로 옮겼다 — 여기에는 두지 않는다.
  */
-import { Badge, Button, Icon, IconButton } from '@astryxdesign/core';
+import { Badge, Icon, IconButton } from '@astryxdesign/core';
 import {
   borderVars,
   colorVars,
@@ -19,7 +19,6 @@ import {
 } from '@astryxdesign/core/theme/tokens.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { CSSProperties, ReactElement } from 'react';
-import type { AppStatus } from '../../../shared/contract/index.ts';
 import { openDialog } from '../dialogs/DialogHost.tsx';
 import { BackgroundIcon } from '../icons.tsx';
 import { useApp, useDispatch, useSelectedGroup } from '../state/hooks.ts';
@@ -45,7 +44,6 @@ const styles = stylex.create({
     borderBottomColor: 'rgb(212 163 0 / 0.3)',
     color: 'color-mix(in srgb, var(--color-warning) 45%, var(--color-text-primary))',
   },
-  bannerActions: { marginInlineStart: 'auto' },
   bannerDot: {
     width: 6,
     height: 6,
@@ -99,10 +97,9 @@ const styles = stylex.create({
 });
 
 export function RailHeader(): ReactElement {
-  const { status, settings } = useApp();
+  const { settings } = useApp();
   const actions = useDispatch();
   const group = useSelectedGroup();
-  const orca = status === null ? 'unknown' : status.orca;
   const headerSx = stylex.props(styles.header);
   const leftSx = stylex.props(styles.left);
   const markSx = stylex.props(styles.mark);
@@ -140,12 +137,6 @@ export function RailHeader(): ReactElement {
             openDialog('settings');
           }}
         />
-        <Badge
-          className={pillClass(orca)}
-          variant={badgeVariant(orca)}
-          label={orcaLabel(orca)}
-          icon={<span className="d" />}
-        />
       </div>
     </header>
   );
@@ -166,19 +157,6 @@ export function AppBanner(): ReactElement {
         <div className={cx('banner', styles.banner)}>
           <span className={cx('dot', styles.bannerDot)} />
           <span>{banner.message}</span>
-          {banner.actionLabel === null ? null : (
-            <span className={cx('', styles.bannerActions)}>
-              <Button
-                className="btn ghost"
-                variant="ghost"
-                size="sm"
-                label={banner.actionLabel}
-                onClick={() => {
-                  actions.refreshOrca();
-                }}
-              />
-            </span>
-          )}
           <IconButton
             className="btn ghost"
             variant="ghost"
@@ -193,23 +171,4 @@ export function AppBanner(): ReactElement {
       )}
     </div>
   );
-}
-
-/** 목업은 오프라인에 `.err` 를 붙이지만 그 클래스는 CSS 에 없다 — 실제 규칙이 있는 `.failed` 를 쓴다. */
-function pillClass(orca: AppStatus['orca']): string {
-  if (orca === 'ok') return 'pill';
-  if (orca === 'offline') return 'pill failed';
-  return 'pill idle';
-}
-
-function badgeVariant(orca: AppStatus['orca']): 'success' | 'error' | 'neutral' {
-  if (orca === 'ok') return 'success';
-  if (orca === 'offline') return 'error';
-  return 'neutral';
-}
-
-function orcaLabel(orca: AppStatus['orca']): string {
-  if (orca === 'ok') return 'Orca 연결됨';
-  if (orca === 'offline') return 'Orca 연결 없음';
-  return 'Orca 확인 중';
 }

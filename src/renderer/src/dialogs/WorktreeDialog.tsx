@@ -1,6 +1,6 @@
 /**
  * 워크트리 추가 다이얼로그. 목업 `worktreeDialog` 의 "새 워크트리" 탭(mock/index.html:2537-2639)을 옮겼다.
- * 저장소·이름·브랜치·베이스·부모 워크트리·모델·첫 프롬프트 → `worktree:create`.
+ * 저장소·이름·브랜치·베이스·모델·첫 프롬프트 → `worktree:create`.
  * 첫 프롬프트를 적으면 main 이 워크트리를 만든 뒤 그 워크트리에서 pi 를 시작하고, 성공하면 그 워크트리를 선택한 채 닫는다.
  * 워크트리는 만들었는데 pi 를 시작하지 못하면 대화상자를 열어 두고 `닫기` 만 남긴다(재제출을 막는다).
  * 목업의 "기존 불러오기" 탭은 계약에 해당 IPC 가 없어 넣지 않는다.
@@ -12,7 +12,6 @@ import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult, SelectOption } from '../../../shared/contract/index.ts';
 import { useApp, useDispatch, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
-import { appFolderRepoIds, visibleOrcaProjects } from '../state/project-tree.ts';
 import { ComboSelect } from './ComboSelect.tsx';
 // 순환 import 처럼 보이지만, 이 함수는 클릭 시점에만 쓰인다(모듈 평가 중에는 접근하지 않는다).
 import { openWorktreeDeleteDialog } from './DialogHost.tsx';
@@ -46,17 +45,17 @@ async function invoke<K extends IpcChannel>(
 }
 
 export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
-  const { orca, selection, status } = useApp();
+  const { selection, status } = useApp();
   const dispatch = useDispatch();
   const group = useSelectedGroup();
   const worktrees = useVisibleWorktrees();
-  // 앱이 만든 프로젝트·그룹 폴더 저장소는 사용자의 저장소가 아니라서 고르는 목록에서 뺀다.
-  const repos = visibleOrcaProjects(orca.projects, appFolderRepoIds(status?.projects ?? [], status?.groups ?? []));
-  const [repo, setRepo] = useState<string>(repos[0]?.id ?? '');
+  const repos = (status?.projects ?? []).flatMap((project) =>
+    project.repos.map((repo) => ({ value: repo.path, label: `${project.name} · ${repo.path}` })),
+  );
+  const [repo, setRepo] = useState<string>(repos[0]?.value ?? '');
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('');
   const [base, setBase] = useState('main');
-  const [parentWorktreeId, setParentWorktreeId] = useState('');
   const [model, setModel] = useState<string>('');
   // 모델 목록은 앱 설정·새 세션 다이얼로그와 같은 출처(`pi --list-models`)를 쓴다. 빈 값 = pi 기본값이라 목록을 읽는 중이거나 못 읽어도 만들기를 막지 않는다.
   const models = usePiModels();
@@ -93,7 +92,6 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
       // 비우면 목업과 같이 `feature/<이름>` 을 쓴다(mock/index.html:2618).
       branch: branch.trim() === '' ? `feature/${trimmedName}` : branch.trim(),
       base: trimmedBase === '' ? 'main' : trimmedBase,
-      parentWorktreeId: parentWorktreeId === '' ? null : parentWorktreeId,
       model: model === '' ? null : model,
       prompt: trimmedPrompt === '' ? null : trimmedPrompt,
     });
@@ -141,11 +139,8 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
               <ComboSelect
                 label="레포지토리"
                 value={repo}
-                options={repos.map((project) => ({
-                  value: project.id,
-                  label: `${project.displayName} · ${project.path}`,
-                }))}
-                placeholder={repos.length === 0 ? '프로젝트 없음' : '저장소 선택'}
+                options={repos}
+                placeholder={repos.length === 0 ? '저장소 없음' : '저장소 선택'}
                 onChange={(next) => {
                   setRepo(next);
                   setError(null);
@@ -217,22 +212,6 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
                   모델 목록을 불러오지 못했습니다: {models.error}
                 </p>
               ) : null}
-            </div>
-            <div className={cx('field', atoms.field)}>
-              <span className="lbl">부모 워크트리</span>
-              <ComboSelect
-                label="부모 워크트리"
-                value={parentWorktreeId}
-                options={worktrees.map((worktree) => ({
-                  value: worktree.id,
-                  label: `${worktree.name} · ${worktree.branch}`,
-                }))}
-                placeholder="없음 (루트로 추가)"
-                emptyLabel="없음 (루트로 추가)"
-                onChange={(next) => {
-                  setParentWorktreeId(next);
-                }}
-              />
             </div>
           </div>
 

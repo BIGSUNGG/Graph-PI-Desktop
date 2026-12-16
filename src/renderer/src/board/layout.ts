@@ -553,7 +553,7 @@ function placeColumns(
  * 세션이 이 워크트리에 속하는가.
  *
  * 계약(`src/shared/contract/pi.ts`)에서 `PiSession.worktreeId` 는 세션 JSONL 헤더의 cwd 경로다.
- * Orca 워크트리 id 와 비교하면 어떤 세션도 붙지 않으므로 경로로 비교한다(하위 디렉터리 포함).
+ * 워크트리 id 와 비교하면 어떤 세션도 붙지 않으므로 경로로 비교한다(하위 디렉터리 포함).
  */
 export function belongsToWorktree(cwd: string | null, worktreePath: string | null): boolean {
   if (cwd === null || worktreePath === null) return false;

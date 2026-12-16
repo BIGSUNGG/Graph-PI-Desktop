@@ -60,7 +60,7 @@ export function SessionList(props: { sessions: PiSession[]; selectedId: string |
   // 계보를 평면 목록에 깊이로 드러낸다(수용기준 7).
   const depth = lineageDepth(props.sessions);
   const worktrees = useVisibleWorktrees();
-  /** 수용기준 11: Orca 가 관리하지 않는 경로의 세션은 목록에서도 `외부` 라벨을 단다. */
+  /** 수용기준 11: 그룹이 관리하지 않는 경로의 세션은 목록에서도 `외부` 라벨을 단다. */
   return (
     <>
       {props.sessions.map((session) => {

@@ -2,7 +2,7 @@
  * 그룹 삭제 확인 대화상자의 규칙(UX-10). 화면(`GroupDeleteDialog.tsx`)은 이 모듈의 결과를 그리기만 한다.
  * - 행 목록: 열릴 때 한 번 정한다(워크트리를 하나 지우면 main 이 그룹에서 연결을 끊어 다시 계산하면 지운 행이 사라진다).
  * - 확인 요약: 행마다 미커밋 변경(`worktree:changes`)과 그룹의 실행 중 세션(렌더러가 받아 둔 세션 목록)을 경고 문구로 바꾼다.
- * - 삭제 순서: Orca 에 있는 행을 차례로 지우고 첫 실패에서 멈춘다. 다 지우면 그룹을 지운다. 다시 누르면 이미 지운 행은 건너뛴다.
+ * - 삭제 순서: 목록에 있는 행을 차례로 지우고 첫 실패에서 멈춘다. 다 지우면 그룹을 지운다. 다시 누르면 이미 지운 행은 건너뛴다.
  */
 import type { GroupDeletePreviewResult, MutationResult } from '../../../shared/contract/index.ts';
 import { REQUEST_FAILED_MESSAGE } from './invoke.ts';
@@ -15,8 +15,8 @@ export type RowOutcome = 'removed' | 'failed';
 export type RowOutcomes = Readonly<Record<string, RowOutcome>>;
 
 /**
- * 그룹이 기록한 워크트리 id 마다 Orca 행을 찾아 목록을 만든다(선택된 그룹이 아니어도 지울 수 있어야 하므로 보이는 목록을 쓰지 않는다).
- * 이름은 그룹이 기록한 이름 → Orca 표시 이름 → id 순이고, Orca 에 없으면 `missing` 이다.
+ * 그룹이 기록한 워크트리 id 마다 목록 행을 찾아 만든다(선택된 그룹이 아니어도 지울 수 있어야 하므로 보이는 목록을 쓰지 않는다).
+ * 이름은 그룹이 기록한 이름 → 목록 표시 이름 → id 순이고, 목록에 없으면 `missing` 이다.
  */
 export function deleteRowsOf(
   group: { worktreeIds: readonly string[]; worktreeNames: Readonly<Record<string, string>> },
@@ -39,7 +39,7 @@ export type ChangesSummary = {
   unchecked: { name: string; reason: string }[];
 };
 
-/** Orca 에 있는 행만 센다. 이미 지운 행은 경고에서 뺀다. 답이 아직 없는 행은 확인 중이다. */
+/** 목록에 있는 행만 센다. 이미 지운 행은 경고에서 뺀다. 답이 아직 없는 행은 확인 중이다. */
 export function summarizeChanges(
   rows: readonly DeleteRow[],
   changes: Readonly<Record<string, ChangesState | undefined>>,
@@ -154,7 +154,7 @@ export type GroupDeleteDeps = {
 export type GroupDeleteResult = { kind: 'deleted' } | { kind: 'stopped'; message: string };
 
 /**
- * Orca 에 있는 행을 목록 순서로 하나씩 지우고, 다 지우면 그룹을 지운다. 첫 실패에서 멈추고 다른 행을 계속 지우지 않는다.
+ * 목록에 있는 행을 목록 순서로 하나씩 지우고, 다 지우면 그룹을 지운다. 첫 실패에서 멈추고 다른 행을 계속 지우지 않는다.
  * `alreadyRemoved` 의 행은 건너뛴다(이어서 삭제). 그 행을 빼고 다 지웠다면 그룹만 지운다.
  */
 export async function runGroupDelete(

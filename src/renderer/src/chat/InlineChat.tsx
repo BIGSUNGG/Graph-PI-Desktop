@@ -10,6 +10,7 @@ import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { PiSession, WorktreeView } from '../../../shared/contract/index.ts';
 import { isExternalSession } from '../state/selectors.ts';
+import { useDispatch } from '../state/hooks.ts';
 import { cx } from '../styles/cx.ts';
 import { readApi } from './MessageStream.tsx';
 import { openSendEndedDialog } from '../dialogs/DialogHost.tsx';
@@ -59,6 +60,7 @@ export type InlineChatProps = {
 };
 
 export function InlineChat(props: InlineChatProps): ReactElement {
+  const actions = useDispatch();
   const board = props.variant === 'board';
   const [text, setText] = useDraft(chatDrafts, props.session.id);
   const [busy, setBusy] = useState(false);
@@ -124,6 +126,14 @@ export function InlineChat(props: InlineChatProps): ReactElement {
         label={busy ? '보내는 중…' : '보내기'}
         isDisabled={external || busy || text.trim() === ''}
         onClick={() => void send()}
+      />
+      <Button
+        label="터미널로 보기"
+        size="sm"
+        isDisabled={external}
+        onClick={() => {
+          actions.viewTerminal(props.session.id);
+        }}
       />
       {error === null ? null : (
         <div className={cx('warn', styles.warn)} role="alert">

@@ -6,23 +6,15 @@ import { settingsAfterLoad, viewAtStartup } from './start-view.ts'
 
 const VIEWS: ViewId[] = ['board', 'chat']
 
-test('프로젝트도 그룹도 없으면 저장된 화면이 무엇이든 대화로 옮긴다', () => {
-  for (const saved of VIEWS.filter((view) => view !== 'chat')) assert.equal(viewAtStartup(0, 0, saved, null), 'chat', saved)
-})
-
-test('이미 대화면 그대로 둔다', () => {
-  assert.equal(viewAtStartup(0, 0, 'chat', null), undefined)
-})
-
-test('프로젝트만 있거나 그룹만 있으면 저장된 화면을 그대로 쓴다', () => {
+test('저장된 화면·프로젝트·그룹 수와 관계없이 시작 화면은 대화다', () => {
   for (const saved of VIEWS) {
-    assert.equal(viewAtStartup(1, 0, saved, null), undefined, `프로젝트만 ${saved}`)
-    assert.equal(viewAtStartup(0, 1, saved, null), undefined, `그룹만 ${saved}`)
-    assert.equal(viewAtStartup(2, 3, saved, null), undefined, `둘 다 ${saved}`)
+    for (const [projects, groups] of [[0, 0], [1, 0], [0, 1], [2, 3]] as const) {
+      assert.equal(viewAtStartup(projects, groups, saved, null), 'chat', `${projects}/${groups}/${saved}`)
+    }
   }
 })
 
-test('적재 중 사용자가 화면을 골랐으면 아무것도 없어도 시작 규칙을 적용하지 않는다', () => {
+test('적재 중 사용자가 화면을 골랐으면 시작 규칙을 적용하지 않는다', () => {
   for (const picked of VIEWS) {
     for (const saved of VIEWS) assert.equal(viewAtStartup(0, 0, saved, picked), undefined, `${saved} 위에 ${picked}`)
   }

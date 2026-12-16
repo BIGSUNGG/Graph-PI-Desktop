@@ -60,7 +60,7 @@ function worktree(
     branch: 'main',
     parentWorktreeId: null,
     dirty: false,
-    orcaMissing: false,
+    missing: false,
     path,
     ...overrides,
   }

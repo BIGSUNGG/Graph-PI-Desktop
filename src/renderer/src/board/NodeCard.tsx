@@ -372,7 +372,7 @@ function SessionCard(props: { node: BoardSessionNode }): ReactElement {
   const session = node.session;
   const { harness, selection } = useApp();
   const worktrees = useVisibleWorktrees();
-  /** 수용기준 11: Orca 가 관리하지 않는 경로의 세션은 `외부` 라벨을 달고 그대로 보여준다. */
+  /** 수용기준 11: 그룹이 관리하지 않는 경로의 세션은 `외부` 라벨을 달고 그대로 보여준다. */
   const external = isExternalSession(session, worktrees);
   const selected = selection.kind === 'session' && selection.sessionId === session.id;
   const stroke = STATE_STROKE[session.state];

@@ -33,7 +33,6 @@ import { SlotBadges } from '../state/slot-badges.tsx';
 import { DIALOG_EVENT, openDialog, openGroupDialog, openProjectDialog } from '../dialogs/DialogHost.tsx';
 import { buildProjectTree, projectFlag, type ProjectTreeNode } from '../state/project-tree.ts';
 import { selectedProjectId } from '../state/projects.ts';
-import { orcaConnected } from '../state/orca-connected.ts';
 import { cx } from '../styles/cx.ts';
 import { sidebarStyles as s } from './sidebar.stylex.ts';
 import { ViewSwitch } from './ViewSwitch.tsx';
@@ -60,9 +59,7 @@ export function QuestionBadge({ count }: { count: number }): ReactElement | null
 type SidebarGroup = { id: string; name: string; note: string };
 
 export function Sidebar(): ReactElement {
-  const { harness, orca, selection } = useApp();
-  // 연결 표시는 main 판정을 따른다(한 번 실패로 흔들리지 않음). 데이터는 마지막 성공 값이다.
-  const orcaOk = orcaConnected(useApp().status, orca);
+  const { harness, selection } = useApp();
   const actions = useDispatch();
   const groups = useGroups();
   const activeGroup = useSelectedGroup();
@@ -278,9 +275,8 @@ export function Sidebar(): ReactElement {
             <SlotBadges slots={[]} />
           )}
           <QuestionBadge count={pendingQuestions.byGroup[group.id] ?? 0} />
-          {/* UX-08: 선택하지 않은 그룹은 워크트리 목록을 읽지 않고, Orca 미연결(reachable=false)
-              이면(main 판정 기준) 활성 그룹도 읽지 못한다. 모르는 수(0)는 그리지 않는다. */}
-          {isActive && orcaOk ? <b className={cx('', s.groupCount)}>{groupWorktrees.length}</b> : null}
+          {/* UX-08: 선택하지 않은 그룹은 워크트리 목록을 읽지 않는다. 모르는 수(0)는 그리지 않는다. */}
+          {isActive ? <b className={cx('', s.groupCount)}>{groupWorktrees.length}</b> : null}
         </button>
         {/* 머리 버튼 안에 버튼을 넣을 수 없어 형제로 둔다(위치는 CSS 가 머리 오른쪽 끝에 얹는다). */}
         <IconButton
@@ -472,19 +468,7 @@ export function Sidebar(): ReactElement {
             }
           />
         </div>
-        <button
-          className="btn ghost"
-          type="button"
-          onClick={() => {
-            actions.refreshOrca();
-          }}
-        >
-          Orca 새로고침
-        </button>
         <p className={cx('hint', atoms.hint)}>
-          {orcaOk ? 'Orca 연결됨' : 'Orca 연결 없음'}
-          {orca.stale ? ' · 지난 값' : ''}
-          <br />
           세션은 로컬 Pi 세션 파일을 읽어 표시합니다.
         </p>
       </div>

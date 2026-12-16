@@ -32,17 +32,17 @@ const rows: DeleteRow[] = [
 
 /* ── 행 목록 ───────────────────────────────────────────────────── */
 
-test('행 이름은 그룹이 기록한 이름 → Orca 표시 이름 → id 순이고, Orca 에 없으면 없음이다', () => {
+test('행 이름은 그룹이 기록한 이름 → 목록 표시 이름 → id 순이고, 목록에 없으면 없음이다', () => {
   const result = deleteRowsOf(
     { worktreeIds: ['a', 'b', 'c'], worktreeNames: { a: '그룹 이름' } },
     [
-      { id: 'a', displayName: 'orca-a', branch: 'feat/a' },
-      { id: 'b', displayName: 'orca-b', branch: 'feat/b' },
+      { id: 'a', displayName: 'wt-a', branch: 'feat/a' },
+      { id: 'b', displayName: 'wt-b', branch: 'feat/b' },
     ],
   )
   assert.deepEqual(result, [
     { id: 'a', name: '그룹 이름', branch: 'feat/a', missing: false },
-    { id: 'b', name: 'orca-b', branch: 'feat/b', missing: false },
+    { id: 'b', name: 'wt-b', branch: 'feat/b', missing: false },
     { id: 'c', name: 'c', branch: '', missing: true },
   ])
 })
@@ -207,7 +207,7 @@ test('워크트리를 모두 지웠다면 그룹만 지운다. 그룹이 실패�
   assert.equal(messageOf(result), '워크트리 3개는 모두 지웠지만 그룹을 지우지 못했습니다: 그룹 거부. 다시 삭제를 누르면 그룹만 지웁니다.')
 })
 
-test('Orca 에 없는 행은 부르지 않는다. 워크트리가 없는 그룹은 그룹만 지운다', async () => {
+test('목록에 없는 행은 부르지 않는다. 워크트리가 없는 그룹은 그룹만 지운다', async () => {
   const { calls, deps } = recorder()
   const ghost: DeleteRow = { id: 'wt9', name: 'ghost', branch: '', missing: true }
   await runGroupDelete([ghost, ...rows.slice(0, 1)], new Set(), deps)

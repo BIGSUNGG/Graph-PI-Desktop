@@ -663,7 +663,7 @@ export function ProjectDialog(props: Props): ReactElement {
     props.onClose();
   };
 
-  const closeOrCancel = (): void => {
+  const closeDialog = (): void => {
     if (jobRef.current !== null) {
       requestCancel();
       return;
@@ -828,7 +828,7 @@ export function ProjectDialog(props: Props): ReactElement {
           variant="ghost"
           size="sm"
           label="취소"
-          onClick={closeOrCancel}
+          onClick={closeDialog}
         />
         <Button
           id="dlg-ok"

@@ -55,7 +55,6 @@ export function DeleteWorktreeDialog(props: {
     const result = await invokeApi('worktree:remove', {
       groupId,
       worktreeId: worktree.id,
-      // 계약 필드지만 Orca 어댑터가 아직 쓰지 않는다 → 기본값 false(세션 기록은 남긴다).
       deleteRunningSessions: false,
     });
     setBusy(false);
@@ -101,9 +100,7 @@ export function DeleteWorktreeDialog(props: {
                 </div>
               ) : null}
             </div>
-            <div className={cx('warn', dlg.warn)}>
-              Orca 목록에서도 삭제됩니다. 세션 기록은 로컬에 남습니다.
-            </div>
+            <p className={cx('muted', atoms.muted, dlg.text)}>세션 기록은 로컬에 남습니다.</p>
           </>
         )}
         {error === null ? null : (

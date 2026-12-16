@@ -1,11 +1,7 @@
 /**
- * 좌측 레일 내비게이션. 목업 `nav.nav` + `button.nav-item` + 개수 배지(mock/index.html:608-613).
- * 화면은 2개다 — 예전 Bots 화면은 대화 화면 첫 줄 `전체` 로 옮겨졌고, 대기 질문 배지도 그 항목이 단다(결정 1·10).
+ * 좌측 레일 내비게이션. 보드 버튼 하나만 두고, 보드 화면에서 다시 누르면 대화 화면으로 돌아간다(M1).
  *
- * - 탭 라벨은 e2e 계약대로 `보드`/`대화` 를 유지한다(e2e/app.spec.ts:24-26, e2e/flows.spec.ts:11-16).
- *   목업 문구(`상태 보드`/`채팅`) 대신 고정 라벨을 쓴다.
- * - 배지는 실제 데이터 개수다(가짜 값 금지). 0 이면 `0` 을 그대로 표시한다.
- *   보드 = 그룹 세션 수 · 대화 = 진행 중(running) 세션 수.
+ * - 탭 라벨은 `보드`, 개수는 그룹 세션 수다.
  */
 import {
   colorVars,
@@ -40,16 +36,6 @@ const NAV_ITEMS: readonly NavItem[] = [
         <rect x={14} y={3} width={7} height={7} rx={1.5} />
         <rect x={3} y={14} width={7} height={7} rx={1.5} />
         <rect x={14} y={14} width={7} height={7} rx={1.5} />
-      </svg>
-    ),
-  },
-  {
-    id: 'chat',
-    label: '대화',
-    countLabel: '진행 중 세션',
-    icon: (
-      <svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round">
-        <path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.6-5A8 8 0 1 1 21 12z" />
       </svg>
     ),
   },
@@ -113,10 +99,7 @@ export function ViewSwitch(): ReactElement {
   const sessions = useSessions(group === null ? null : group.id);
 
   // 실데이터에서만 계산한다. 그룹이 없으면 0 이다(목업처럼 0 을 표시).
-  const counts = {
-    board: sessions.length,
-    chat: sessions.filter((session) => session.state === 'running').length,
-  } satisfies Record<ViewId, number>;
+  const counts: Partial<Record<ViewId, number>> = { board: sessions.length };
 
   return (
     // `.nav` 는 세로 배치라 vertical 이동(↑↓)을 쓴다. 목록 자체는 상호작용이 없어 div 에 tablist role 을 준다.
@@ -135,7 +118,7 @@ export function ViewSwitch(): ReactElement {
     >
       {NAV_ITEMS.map((item) => {
         const active = settings.view === item.id;
-        const count = counts[item.id];
+        const count = counts[item.id] ?? 0;
         const itemSx = stylex.props(styles.item, active && styles.itemActive);
         return (
           <button
@@ -153,7 +136,7 @@ export function ViewSwitch(): ReactElement {
             data-view={item.id}
             title={`${item.label} · ${item.countLabel} ${String(count)}`}
             onClick={() => {
-              actions.setView(item.id);
+              actions.setView(active ? 'chat' : item.id);
             }}
           >
             <span {...stylex.props(styles.icon, active && styles.iconActive)}>{item.icon}</span>

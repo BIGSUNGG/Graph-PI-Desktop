@@ -31,12 +31,11 @@ test('botBanner: 삭제 사유 > 삭제 중 > 봇 미시작 > 없음', () => {
   assert.equal(botBanner({ botTerminalId: 't', deleting: { startedAt: 'x', lastError: '삭제하지 못했습니다: 잠김' } }, null), '삭제하지 못했습니다: 잠김');
   assert.equal(botBanner({ botTerminalId: 't', deleting: { startedAt: 'x', lastError: null } }, null), '프로젝트를 삭제하는 중입니다.');
   assert.equal(botBanner({ botTerminalId: null, deleting: null }, null), '봇을 시작하지 못했습니다: 실행 중인 봇 터미널이 없습니다');
-  assert.equal(botBanner({ botTerminalId: null, deleting: null }, 'Orca 연결이 없습니다'), '봇을 시작하지 못했습니다: Orca 연결이 없습니다');
+  assert.equal(botBanner({ botTerminalId: null, deleting: null }, '시작 오류가 있습니다'), '봇을 시작하지 못했습니다: 시작 오류가 있습니다');
 });
 
 test('composerPlaceholder: 못 보내는 이유가 안내보다 먼저다', () => {
-  assert.equal(composerPlaceholder({ hasProject: false, deleting: false, orcaOk: true }), '프로젝트가 없습니다');
-  assert.equal(composerPlaceholder({ hasProject: true, deleting: true, orcaOk: false }), '프로젝트를 삭제하는 중입니다.');
-  assert.equal(composerPlaceholder({ hasProject: true, deleting: false, orcaOk: false }), 'Orca 연결이 없어 프롬프트를 보낼 수 없습니다');
-  assert.match(composerPlaceholder({ hasProject: true, deleting: false, orcaOk: true }), /^@로 받는 이름을 고르세요\. 생략하면 @Bot 으로 보냅니다/);
+  assert.equal(composerPlaceholder({ hasProject: false, deleting: false }), '프로젝트가 없습니다');
+  assert.equal(composerPlaceholder({ hasProject: true, deleting: true }), '프로젝트를 삭제하는 중입니다.');
+  assert.match(composerPlaceholder({ hasProject: true, deleting: false }), /^@로 받는 이름을 고르세요\. 생략하면 @Bot 으로 보냅니다/);
 });

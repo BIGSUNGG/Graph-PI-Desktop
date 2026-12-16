@@ -147,7 +147,6 @@ export function ProjectRoom(): ReactElement {
   const project = projects.find((candidate) => candidate.id === projectId) ?? null;
   const room = projectId === null ? null : (rooms[projectId] ?? null);
   const groupCount = status === null || projectId === null ? 0 : status.groups.filter((group) => group.projectId === projectId).length;
-  const orcaOk = status === null || status.orca === 'ok';
   const deleting = project !== null && project.deleting !== null;
 
   const [text, setText] = useDraft(roomDrafts, projectId);
@@ -203,7 +202,7 @@ export function ProjectRoom(): ReactElement {
   const candidates = menuOpen && token !== null ? mentionCandidates(participants, token.query) : [];
   const active = candidates.length === 0 ? -1 : Math.min(activeIndex, candidates.length - 1);
   const optionId = (index: number): string => `room-opt-${String(index)}`;
-  const readOnly = project === null || deleting || !orcaOk;
+  const readOnly = project === null || deleting;
 
   const pick = (name: string): void => {
     if (token === null) return;
@@ -281,7 +280,7 @@ export function ProjectRoom(): ReactElement {
   const pill = project === null ? null : botPill(project);
   const banner = project === null ? null : botBanner(project, restartError);
   const sessionCount = roleSessionCount(participants);
-  const placeholder = composerPlaceholder({ hasProject: project !== null, deleting, orcaOk });
+  const placeholder = composerPlaceholder({ hasProject: project !== null, deleting });
 
   return (
     <div className={cx('chat-main', chatStyles.main)}>

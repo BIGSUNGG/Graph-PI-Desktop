@@ -596,7 +596,7 @@ export function loopRows(
 
 /**
  * 그룹이 관리하는 워크트리 경로. 그룹 JSON 의 `GroupRecord.worktreePaths` 와 같은 모양
- * (`워크트리 id → 절대 경로`)이다. 호출부는 `groupWorktreePaths` 로 그룹 뷰 값과 Orca 스냅샷 값을
+ * (`워크트리 id → 절대 경로`)이다. 호출부는 `groupWorktreePaths` 로 그룹 뷰 값과 워크트리 스냅샷 값을
  * 합쳐 넘긴다.
  */
 export type WorktreePathScope = {
@@ -613,7 +613,7 @@ function pathKey(path: string): string {
   return trimmed.toLowerCase();
 }
 
-/** 렌더러 Orca 스냅샷의 워크트리 목록 → `worktreePaths` 모양(경로가 없는 워크트리는 뺀다). */
+/** 렌더러 워크트리 스냅샷의 워크트리 목록 → `worktreePaths` 모양(경로가 없는 워크트리는 뺀다). */
 export function worktreePathMap(worktrees: readonly WorktreeView[]): Record<string, string> {
   const map: Record<string, string> = {};
   for (const worktree of worktrees) {
@@ -623,10 +623,10 @@ export function worktreePathMap(worktrees: readonly WorktreeView[]): Record<stri
 }
 
 /**
- * Orca 가 관리하지 않는 경로의 세션인지(수용기준 11).
+ * 그룹이 관리하지 않는 경로의 세션인지(수용기준 11).
  *
  * `PiSession.worktreeId` 는 세션 JSONL 헤더의 cwd 다. 그룹 워크트리 경로 목록에 없는 cwd 에서
- * 만들어진 세션은 Orca 밖에서 시작된 외부 세션이다.
+ * 만들어진 세션은 그룹 밖에서 시작된 외부 세션이다.
  * - 그룹 허브 세션(`isHub`)은 그룹 폴더에서 돌기 때문에 항상 내부다(false).
  * - cwd 를 모르면(`null`/빈 문자열) 판정하지 않는다(false).
  * - 경로 목록을 하나도 모르면 판정하지 않는다(false). 모르는 세션을 외부로 단정해 제어를 잠그지 않는다.

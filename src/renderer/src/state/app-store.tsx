@@ -15,6 +15,8 @@ import type {
   AppStatus,
   Banner,
   BannerKind,
+  DockLayout,
+  DropEdge,
   GraphPiApi,
   HarnessSnapshot,
   InspectorTab,
@@ -22,13 +24,13 @@ import type {
   IpcRequest,
   IpcResult,
   ListFilter,
-  OrcaSnapshot,
   PiSession,
   PushEvent,
   Selection,
   Settings,
   ViewId,
   WorktreeChangesMap,
+  WorktreeSnapshot,
 } from '../../../shared/contract/index.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/contract/app.ts';
 import { acceptsHarnessPush } from './harness-push.ts';
@@ -38,7 +40,17 @@ import { selectedProjectId } from './projects.ts';
 import { groupAfterStatus, groupAtStartup, withAutoSelectedGroup, withoutSelectedGroup } from './selected-group.ts';
 import { settingsAfterLoad, viewAtStartup } from './start-view.ts';
 import type { BotsRoomView, RoleModels } from '../../../shared/contract/bots.ts';
-import { EMPTY_ORCA_SNAPSHOT } from '../../../shared/contract/orca.ts';
+import { EMPTY_DOCK_LAYOUT, EMPTY_WORKTREE_SNAPSHOT } from '../../../shared/contract/index.ts';
+import {
+  activateTab,
+  closeOtherTabs,
+  closeTab,
+  moveTab,
+  openSession,
+  pruneSessions,
+  setRatio,
+  splitTab,
+} from '../terminal/layout-tree.ts';
 
 /** 인스펙터 높이 허용 범위. 목업 인스펙터 채팅 리사이즈와 같은 값(mock/index.html:1881). */
 export const INSPECTOR_MIN_HEIGHT = 120;
@@ -54,7 +66,11 @@ export type AppState = {
    * 그 전에는 화면 본문과 상단 제목·버튼을 그리지 않는다 — 기본 화면(보드)이 잠깐 보였다가 바뀌는 깜박임을 막는다.
    */
   startupLoaded: boolean;
-  orca: OrcaSnapshot;
+  worktrees: WorktreeSnapshot;
+  /** 오른쪽 터미널 도크 분할 트리. 탭이 없으면 root 가 null 이다. */
+  dock: DockLayout;
+  /** layout:get 결과를 한 번 받았는지. 그 전에는 저장하지 않는다. */
+  dockLoaded: boolean;
   /** 선택된 그룹 워크트리의 미커밋 표시(푸시 `worktree-changes`, 후속-미커밋표시). 그룹별 전체 맵이다. */
   worktreeChanges: Record<string, WorktreeChangesMap>;
   sessionsByGroup: Record<string, PiSession[]>;
@@ -88,7 +104,17 @@ export type AppActions = {
   setRoleModels(models: RoleModels): Promise<string | null>;
   /** 지금 보이는 배너(`kind`)만 닫는다. main 이 닫은 배너를 기억하고 다른 문제의 배너는 그대로 보인다. */
   dismissBanner(kind: BannerKind): void;
-  refreshOrca(): void;
+  /** 대화 화면으로 옮기고 세션 터미널 탭을 연다(같은 세션이 이미 있으면 그 탭을 활성화한다). */
+  viewTerminal(sessionId: string): void;
+  /** 지금 대화 화면의 포커스 leaf 에 터미널 탭을 연다. */
+  openTerminalTab(sessionId: string): void;
+  closeTerminalTab(leafId: string, sessionId: string): void;
+  closeOtherTerminalTabs(leafId: string, sessionId: string): void;
+  activateTerminalTab(leafId: string, sessionId: string): void;
+  splitTerminalTab(leafId: string, sessionId: string, dir: 'row' | 'col'): void;
+  moveTerminalTab(fromLeafId: string, sessionId: string, toLeafId: string, edge: DropEdge): void;
+  focusTerminalLeaf(leafId: string): void;
+  setTerminalRatio(splitId: string, ratio: number): void;
   loadSessions(groupId: string): void;
   /** 프로젝트 봇 질의자 목록을 읽는다. 그룹 없이 프로젝트 폴더에만 묶여 있다. */
   loadProjectSessions(projectId: string): void;
@@ -106,7 +132,17 @@ type Action =
   | { type: 'patchSettings'; patch: Partial<Settings> }
   | { type: 'groupGone' }
   | { type: 'groupFollowed'; groupId: string }
-  | { type: 'orca'; snapshot: OrcaSnapshot }
+  | { type: 'worktrees'; snapshot: WorktreeSnapshot }
+  | { type: 'dockLoaded'; layout: DockLayout }
+  | { type: 'dockOpen'; sessionId: string }
+  | { type: 'dockClose'; leafId: string; sessionId: string }
+  | { type: 'dockCloseOthers'; leafId: string; sessionId: string }
+  | { type: 'dockActivate'; leafId: string; sessionId: string }
+  | { type: 'dockSplit'; leafId: string; sessionId: string; dir: 'row' | 'col' }
+  | { type: 'dockMove'; fromLeafId: string; sessionId: string; toLeafId: string; edge: DropEdge }
+  | { type: 'dockFocus'; leafId: string }
+  | { type: 'dockRatio'; splitId: string; ratio: number }
+  | { type: 'dockPrune'; sessionIds: string[] }
   | { type: 'worktreeChanges'; groupId: string; changes: WorktreeChangesMap }
   | { type: 'sessions'; groupId: string; sessions: PiSession[] }
   | { type: 'projectSessions'; projectId: string; sessions: PiSession[] }
@@ -122,7 +158,9 @@ const INITIAL_STATE: AppState = {
   settings: DEFAULT_SETTINGS,
   settingsLoaded: false,
   startupLoaded: false,
-  orca: EMPTY_ORCA_SNAPSHOT,
+  worktrees: EMPTY_WORKTREE_SNAPSHOT,
+  dock: EMPTY_DOCK_LAYOUT,
+  dockLoaded: false,
   worktreeChanges: {},
   sessionsByGroup: {},
   projectSessions: {},
@@ -152,8 +190,30 @@ function reducer(state: AppState, action: Action): AppState {
       return withoutSelectedGroup(state);
     case 'groupFollowed':
       return withAutoSelectedGroup(state, action.groupId);
-    case 'orca':
-      return { ...state, orca: action.snapshot };
+    case 'worktrees':
+      return { ...state, worktrees: action.snapshot };
+    case 'dockLoaded':
+      return { ...state, dock: action.layout, dockLoaded: true };
+    case 'dockOpen':
+      return { ...state, dock: openSession(state.dock, action.sessionId) };
+    case 'dockClose':
+      return { ...state, dock: closeTab(state.dock, action.leafId, action.sessionId) };
+    case 'dockCloseOthers':
+      return { ...state, dock: closeOtherTabs(state.dock, action.leafId, action.sessionId) };
+    case 'dockActivate':
+      return { ...state, dock: activateTab(state.dock, action.leafId, action.sessionId) };
+    case 'dockSplit':
+      return { ...state, dock: splitTab(state.dock, action.leafId, action.sessionId, action.dir) };
+    case 'dockMove':
+      return { ...state, dock: moveTab(state.dock, action.fromLeafId, action.sessionId, action.toLeafId, action.edge) };
+    case 'dockFocus':
+      return { ...state, dock: { ...state.dock, focusedLeaf: action.leafId } };
+    case 'dockRatio':
+      return { ...state, dock: setRatio(state.dock, action.splitId, action.ratio) };
+    case 'dockPrune': {
+      const gone = new Set(action.sessionIds);
+      return { ...state, dock: pruneSessions(state.dock, (sessionId) => !gone.has(sessionId)) };
+    }
     case 'worktreeChanges':
       // main 이 그룹의 전체 맵을 보내므로 그 그룹만 통째로 바꾼다(결정 D5).
       return { ...state, worktreeChanges: withDirtyMap(state.worktreeChanges, action.groupId, action.changes) };
@@ -225,13 +285,13 @@ function persistSettings(patch: Partial<Settings>): void {
 }
 
 function pushToAction(event: PushEvent): Action | null {
-  // 프로젝트 만들기·저장 진행 이벤트는 대화상자가 직접 구독해 화면에 반영한다(전역 상태와 무관).
-  if (event.type === 'project-progress') return null;
+  // 프로젝트 진행·터미널 입출력은 화면 컴포넌트가 직접 다룬다(전역 상태와 무관).
+  if (event.type === 'project-progress' || event.type === 'terminal-data' || event.type === 'terminal-exit') return null;
   switch (event.type) {
     case 'status':
       return { type: 'status', status: event.status };
-    case 'orca':
-      return { type: 'orca', snapshot: event.snapshot };
+    case 'worktrees':
+      return { type: 'worktrees', snapshot: event.snapshot };
     case 'sessions':
       return { type: 'sessions', groupId: event.groupId, sessions: event.sessions };
     case 'project-sessions':
@@ -256,6 +316,11 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
   // 적재가 끝나기 전에 사용자가 고른 화면. 적재 결과(읽어 온 설정·시작 규칙)가 방금 고른 화면을 덮지 않게 한다.
   const pickedView = useRef<ViewId | null>(null);
 
+  // 지연 저장이 같은 값(방금 복원한 레이아웃)을 다시 보내지 않게 마지막 저장 값을 기억한다.
+  const savedDock = useRef<string | null>(null);
+  // 목록에서 사라진 세션만 골라 탭을 정리한다. 아직 읽지 않은 그룹의 탭은 건드리지 않는다.
+  const knownSessionIds = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     const client = readApi();
     // 브리지가 없으면 읽을 것도 없다. 적재 끝으로 두어 본문이 영영 숨는 일이 없게 한다(기본 설정으로 그린다).
@@ -266,12 +331,13 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
     let alive = true;
     const load = async (): Promise<void> => {
       try {
-        const [status, settings, snapshot, dirty] = await Promise.all([
+        const [status, settings, dirty, snapshot, restoredDock] = await Promise.all([
           tryInvoke(client, 'app:status', undefined),
           tryInvoke(client, 'app:settings:get', undefined),
-          tryInvoke(client, 'orca:snapshot', undefined),
           // 앱을 다시 켜면 main 이 들고 있는 마지막 맵으로 첫 화면을 바로 그린다(결정 D5).
           tryInvoke(client, 'worktree:changes-state', undefined),
+          tryInvoke(client, 'worktrees:snapshot', undefined),
+          tryInvoke(client, 'layout:get', undefined),
         ]);
         if (!alive) return;
         if (status !== null) dispatch({ type: 'status', status });
@@ -291,7 +357,10 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
             persistSettings({ view });
           }
         }
-        if (snapshot !== null) dispatch({ type: 'orca', snapshot });
+        if (snapshot !== null) dispatch({ type: 'worktrees', snapshot });
+        const layout = restoredDock ?? EMPTY_DOCK_LAYOUT;
+        savedDock.current = JSON.stringify(layout);
+        dispatch({ type: 'dockLoaded', layout });
         if (dirty !== null && dirty.groupId !== null) dispatch({ type: 'worktreeChanges', groupId: dirty.groupId, changes: dirty.changes });
       } finally {
         // 읽기에 실패해도 본문을 그린다(빈 화면으로 두지 않는다). 위 dispatch 와 같은 동기 블록이라 React 가 한 번에 그린다.
@@ -308,6 +377,34 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
       unsubscribe();
     };
   }, []);
+
+  // 도크 트리는 바뀐 뒤 300ms 조용히 저장한다. 복원 전에는 쓰지 않는다.
+  useEffect(() => {
+    if (!state.dockLoaded) return;
+    const serialized = JSON.stringify(state.dock);
+    if (savedDock.current === serialized) return;
+    const client = readApi();
+    if (client === null) return;
+    const timer = setTimeout(() => {
+      savedDock.current = serialized;
+      void tryInvoke(client, 'layout:set', state.dock);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [state.dock, state.dockLoaded]);
+
+  // 그룹·프로젝트 목록이 갱신되면 이번에 사라진 세션의 탭만 지운다(삭제된 세션 정리).
+  useEffect(() => {
+    const current = new Set<string>();
+    for (const list of Object.values(state.sessionsByGroup)) {
+      for (const session of list) current.add(session.id);
+    }
+    for (const list of Object.values(state.projectSessions)) {
+      for (const session of list) current.add(session.id);
+    }
+    const gone = [...knownSessionIds.current].filter((sessionId) => !current.has(sessionId));
+    knownSessionIds.current = current;
+    if (gone.length > 0) dispatch({ type: 'dockPrune', sessionIds: gone });
+  }, [state.projectSessions, state.sessionsByGroup]);
 
   // 그룹이 바뀌면 그룹 스코프 데이터를 다시 읽는다.
   useEffect(() => {
@@ -403,17 +500,35 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
           if (status !== null) dispatch({ type: 'status', status });
         })();
       },
-      refreshOrca: () => {
-        const client = readApi();
-        if (client === null) return;
-        void (async () => {
-          const [snapshot, status] = await Promise.all([
-            tryInvoke(client, 'orca:refresh', undefined),
-            tryInvoke(client, 'app:status', undefined),
-          ]);
-          if (snapshot !== null) dispatch({ type: 'orca', snapshot });
-          if (status !== null) dispatch({ type: 'status', status });
-        })();
+      viewTerminal: (sessionId) => {
+        pickedView.current = 'chat';
+        dispatch({ type: 'patchSettings', patch: { view: 'chat' } });
+        persistSettings({ view: 'chat' });
+        dispatch({ type: 'dockOpen', sessionId });
+      },
+      openTerminalTab: (sessionId) => {
+        dispatch({ type: 'dockOpen', sessionId });
+      },
+      closeTerminalTab: (leafId, sessionId) => {
+        dispatch({ type: 'dockClose', leafId, sessionId });
+      },
+      closeOtherTerminalTabs: (leafId, sessionId) => {
+        dispatch({ type: 'dockCloseOthers', leafId, sessionId });
+      },
+      activateTerminalTab: (leafId, sessionId) => {
+        dispatch({ type: 'dockActivate', leafId, sessionId });
+      },
+      splitTerminalTab: (leafId, sessionId, dir) => {
+        dispatch({ type: 'dockSplit', leafId, sessionId, dir });
+      },
+      moveTerminalTab: (fromLeafId, sessionId, toLeafId, edge) => {
+        dispatch({ type: 'dockMove', fromLeafId, sessionId, toLeafId, edge });
+      },
+      focusTerminalLeaf: (leafId) => {
+        dispatch({ type: 'dockFocus', leafId });
+      },
+      setTerminalRatio: (splitId, ratio) => {
+        dispatch({ type: 'dockRatio', splitId, ratio });
       },
       loadSessions: (target) => {
         const client = readApi();
