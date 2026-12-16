@@ -1,15 +1,14 @@
 // 시나리오 기계 검증. 실제 모델 없이 두 가지를 확인한다.
-//   1) 판정(`scripts/scenario-judge.mjs`)이 가짜 레코드로 PASS/FAIL 을 제대로 가르는지(Orca·모델 불필요).
-//   2) `--live`: 가짜 pi(`scripts/fake-pi.mjs`)로 시나리오 3개를 끝까지 돌려, 프로젝트·그룹 생성·허브 인자·미니 펌프·이어 실행·Orca 워크트리 생성과 정리가
-//      이어지는지 본다(실제 Orca 필요). 가짜 pi 는 프리셋별 최소 기록만 남기므로 row 판정이 모두 PASS 여야 한다.
+//   1) 판정(`scripts/scenario-judge.mjs`)이 가짜 레코드로 PASS/FAIL 을 제대로 가르는지(터미널·모델 불필요).
+//   2) `--live`: 가짜 pi(`scripts/fake-pi.mjs`)로 시나리오 3개를 끝까지 돌려, 프로젝트·그룹 생성·허브 인자·미니 펌프·이어 실행·워크트리 생성과 정리가
+//      이어지는지 본다. 가짜 pi 는 프리셋별 최소 기록만 남기므로 row 판정이 모두 PASS 여야 한다.
 // 실행: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-scenario-project.mjs [--live]
 import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { asksMockup, featureDone, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, newOrcaWorktrees, summarizeLoop } from './scenario-judge.mjs'
+import { asksMockup, featureDone, judgeFeature, judgeLoop, judgeManual, judgeManualRow, judgeManualWait, newWorktrees, summarizeLoop } from './scenario-judge.mjs'
 import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
 import { STUCK, createDeadline, createSuspendDetector, hubTimeoutMs, missingRoleTags, runHubLoop, singleFlight } from './scenario-project.mjs'
-import { worktreeRows } from './scenario-orca.mjs'
 import { closeTerminals, pendingForDelivery } from './scenario-roles.mjs'
 
 let checked = 0
@@ -179,7 +178,7 @@ const waitResult = (patch = {}) => ({
   turns: [{ exit: 0, timedOut: false }],
   commands: [{ action: 'say', status: 'done' }],
   group: { worktreeIds: [] },
-  orcaWorktrees: [],
+  newWorktrees: [],
   ...patch,
 })
 const rowB = (patch) => judgeManualWait(waitResult(patch)).row62b
@@ -188,24 +187,24 @@ expect('manual(b) 실행 상한으로 끝난 것은 실패가 아니다', rowB({
 expect('manual(b) 대기 문구 없음', rowB({ hub: { firstPromptText: '프리셋 Manual: …' } }), false)
 expect('manual(b) create-session 1건', rowB({ commands: [createdSession(1)] }), false)
 expect('manual(b) 워크트리 1개', rowB({ group: { worktreeIds: ['w1'] } }), false)
-expect('manual(b) Orca 에만 워크트리가 생김(그룹 스토어는 0개)', rowB({ orcaWorktrees: ['w-orca'] }), false)
-expect('manual(b) Orca 워크트리 목록을 못 읽음', rowB({ orcaWorktrees: null }), false)
-expect('manual(b) Orca 워크트리 목록 없음', rowB({ orcaWorktrees: undefined }), false)
+expect('manual(b) git 에만 워크트리가 생김(그룹 스토어는 0개)', rowB({ newWorktrees: ['w-git'] }), false)
+expect('manual(b) 워크트리 목록을 못 읽음', rowB({ newWorktrees: null }), false)
+expect('manual(b) 워크트리 목록 없음', rowB({ newWorktrees: undefined }), false)
 expect('manual(b) 허브 실행 없음', rowB({ turns: [] }), false)
 expect('manual(b) 허브가 비정상 종료', rowB({ turns: [{ exit: 1, timedOut: false }] }), false)
 expect('manual(b) 실패 사유가 있으면 FAIL', rowB({ failure: '펌프가 끝나지 않았습니다' }), false)
 expect('manual(b) 터미널 정리 실패', rowB({ cleanup: { closed: 0, failed: 2 } }), false)
 expect('manual 행 62 = (a) 와 (b) 모두', [judgeManualRow({ row62a: true }, { row62b: true }), judgeManualRow({ row62a: true }, { row62b: false }), judgeManualRow({ row62a: false }, { row62b: true })], [true, false, false])
 
-// ── 행 62(b): 시작 전·끝 `orca worktree list` 차이(허브가 앱을 거치지 않고 만든 워크트리)
+// ── 행 62(b): 시작 전·끝 `git worktree list` 차이(허브가 앱을 거치지 않고 만든 워크트리)
 const wt = (id, repoId = 'r1', isMainWorktree = false) => ({ id, repoId, isMainWorktree })
 const wtBefore = [wt('main', 'r1', true), wt('other', 'r9')]
-expect('orca 워크트리 차이: 없음', newOrcaWorktrees(wtBefore, [...wtBefore], ['r1']), [])
-expect('orca 워크트리 차이: 그룹 저장소에 새로 생김', newOrcaWorktrees(wtBefore, [...wtBefore, wt('new')], ['r1']), ['new'])
-expect('orca 워크트리 차이: 다른 저장소의 것은 세지 않음', newOrcaWorktrees(wtBefore, [...wtBefore, wt('new', 'r9')], ['r1']), [])
-expect('orca 워크트리 차이: 메인 워크트리는 세지 않음', newOrcaWorktrees(wtBefore, [...wtBefore, wt('main2', 'r1', true)], ['r1']), [])
-expect('orca 워크트리 차이: 시작 전 목록을 못 읽음', newOrcaWorktrees(null, wtBefore, ['r1']), null)
-expect('orca 워크트리 차이: 끝 목록을 못 읽음', newOrcaWorktrees(wtBefore, null, ['r1']), null)
+expect('워크트리 차이: 없음', newWorktrees(wtBefore, [...wtBefore], ['r1']), [])
+expect('워크트리 차이: 그룹 저장소에 새로 생김', newWorktrees(wtBefore, [...wtBefore, wt('new')], ['r1']), ['new'])
+expect('워크트리 차이: 다른 저장소의 것은 세지 않음', newWorktrees(wtBefore, [...wtBefore, wt('new', 'r9')], ['r1']), [])
+expect('워크트리 차이: 메인 워크트리는 세지 않음', newWorktrees(wtBefore, [...wtBefore, wt('main2', 'r1', true)], ['r1']), [])
+expect('워크트리 차이: 시작 전 목록을 못 읽음', newWorktrees(null, wtBefore, ['r1']), null)
+expect('워크트리 차이: 끝 목록을 못 읽음', newWorktrees(wtBefore, null, ['r1']), null)
 
 // ── 전체 마감: 허브 한 번 실행의 제한은 남은 시간을 넘지 않고, 남은 시간이 모자라면 실행하지 않는다
 expect('허브 제한: 실행 상한이 더 작음', hubTimeoutMs(25 * 60_000, 40 * 60_000), 25 * 60_000)
@@ -301,8 +300,8 @@ expect('허브 루프: 허브 자체 시간초과는 failure 가 아니다(판�
 expect('허브 루프: 비정상 종료는 failure 가 아니다(판정이 본다)', await loopWith({ remainingMs: [FULL], runs: [{ status: 1 }] }), { turns: ['first'], timedOut: false, failure: null })
 expect('허브 루프: 이어 실행 한도에 닿으면 failure 없음', await loopWith({ remainingMs: [FULL], runs: [ASKED], maxContinuations: 1 }).then(({ turns, failure }) => ({ turns, failure })), { turns: ['first', 'after-answer'], failure: null })
 
-// ── 역할 세션 터미널 정리: 이미 없는 터미널(terminal_handle_stale)은 정리 실패가 아니다
-const GONE = { ok: false, error: 'terminal_handle_stale: terminal_handle_stale' }
+// ── 역할 세션 터미널 정리: 이미 없는 터미널(terminal_not_found)은 정리 실패가 아니다
+const GONE = { ok: false, error: 'terminal_not_found' }
 const closeWith = async (outcomes) => {
   const lines = []
   const counts = await closeTerminals(Object.keys(outcomes), (id) => (outcomes[id] instanceof Error ? Promise.reject(outcomes[id]) : outcomes[id]), (line) => lines.push(line))
@@ -330,7 +329,7 @@ expect('행 60 입력: 프론트엔드 세션만 있음', missingRoleTags([{ rep
 expect('행 60 입력: 두 세션 다 있음', missingRoleTags([{ repo: 'backend' }, { repo: 'frontend' }], ['backend', 'frontend']), [])
 expect('행 60 입력: 세션 없음', missingRoleTags([], ['backend', 'frontend']), ['backend', 'frontend'])
 expect('행 60 입력: 저장소 태그가 없는 시나리오는 기다리지 않음', missingRoleTags([], ['']), [])
-// ── 2) 가짜 pi 로 시나리오 끝까지(실제 Orca)
+// ── 2) 가짜 pi 로 시나리오 끝까지
 const LIVE = [
   // 허브는 역할 세션(가짜 pi 자식 프로세스)과 세션 사이 메시지·실행 중 답변까지 본다. 허브가 도는 동안 답했다는 것은 답변 출처가 in-run 이라는 뜻이다.
   { script: 'scenario-hub.mjs', preset: 'feature', expect: ['row58=PASS row59=PASS row60=PASS', 'scenario roles mode=fake', '(in-run)', ' failed=0'], reject: ['(after-exit)'] },
@@ -338,7 +337,6 @@ const LIVE = [
   { script: 'scenario-manual.mjs', preset: 'manual', expect: ['row62a=PASS', 'row62b=PASS', 'row62=PASS', 'scenario answers 없음', ' failed=0'], reject: ['scenario failure='] },
 ]
 if (process.argv.includes('--live')) {
-  const idsBefore = new Set(worktreeRows().map((row) => String(row.id ?? '')))
   for (const item of LIVE) {
     const env = { ...process.env, SCENARIO_PI_CLI: join(process.cwd(), 'scripts/fake-pi.mjs'), FAKE_PI_PRESET: item.preset, SCENARIO_ROLES: 'fake' }
     const failuresBefore = failures.length
@@ -357,8 +355,6 @@ if (process.argv.includes('--live')) {
       else console.log(`check live ${item.script} 실패: 임시 폴더를 남겼습니다 ${root}`)
     }
   }
-  const leftover = worktreeRows().filter((row) => !idsBefore.has(String(row.id ?? '')) && row.isMainWorktree !== true)
-  expect('시나리오가 만든 워크트리 정리', leftover.map((row) => row.path), [])
 }
 
 if (failures.length > 0) {

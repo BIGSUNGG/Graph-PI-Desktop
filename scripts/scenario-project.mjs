@@ -1,18 +1,17 @@
 // scenario-hub·loop·manual 이 함께 쓰는 "프로젝트 → 그룹 → 허브" 시나리오 도우미. 실행 파일이 아니다(`scenario-*.mjs` 가 부른다).
-// 실제 앱과 같은 길로 프로젝트·그룹을 만들고, 허브는 실제 모델로 돌린다(`pi -p`, 또는 `hubSessions: 'real'` 이면 역할 세션처럼 터미널에서). 허브가 남긴 명령은 앱 실행기(`runCommands`)가 처리한다.
+// 실제 앱과 같은 길로 프로젝트·그룹을 만들고, 허브는 실제 모델로 돌린다(`pi -p`, 또는 `hubSessions: 'real'` 이면 역할 세션처럼 내장 터미널에서). 허브가 남긴 명령은 앱 실행기(`runCommands`)가 처리한다.
 // 미니 펌프(결정 I-6)는 허브가 도는 동안 3초마다 명령 처리·대기 질문 답변(첫 선택지, 본 뒤 5초 지나서)·세션 사이 메시지 전달을 한다.
-// 기본은 세션(planner·implementer·reviewer)을 돌리지 않는다: `create-session` 은 실제 Orca 워크트리를 만들지만 세션 시작은 인자만 기록한다.
+// 기본은 세션(planner·implementer·reviewer)을 돌리지 않는다: `create-session` 은 실제 git 워크트리를 만들지만 세션 시작은 인자만 기록한다.
 // `roleSessions: 'real'`(scenario-hub 만)이면 역할 세션도 실제로 띄운다(`scripts/scenario-roles.mjs`). 역할 모델은 앱 설정의 역할 모델 경로로 넘긴다.
 // 판정은 앱 함수가 만든 레코드·그룹 스토어 값으로만 한다(`scripts/scenario-judge.mjs`). 모델 문장은 쓰지 않는다.
 //
-// 환경 변수: SCENARIO_MODEL(기본 anthropic/claude-haiku-5-5)·SCENARIO_THINKING(기본 xhigh)·SCENARIO_PI_CLI(pi 번들 또는 가짜 pi)·SCENARIO_ORCA_BIN·
+// 환경 변수: SCENARIO_MODEL(기본 anthropic/claude-haiku-5-5)·SCENARIO_THINKING(기본 xhigh)·SCENARIO_PI_CLI(pi 번들 또는 가짜 pi)·
 // SCENARIO_ROLES=fake(역할 세션을 실제 pi 대신 가짜 pi 자식 프로세스로 — `check:scenario-project --live` 전용).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { newOrcaWorktrees } from './scenario-judge.mjs'
-import { listWorktreeRows, useOrcaRepo } from './scenario-orca.mjs'
+import { newWorktrees as newWorktreesOf } from './scenario-judge.mjs'
 import { createRoleRunner, parseArgs, withoutFirstPrompt } from './scenario-roles.mjs'
 
 export { parseArgs, withoutFirstPrompt }
@@ -28,7 +27,7 @@ const PUMP_MS = 3000
 /** 대기 질문을 처음 본 뒤 답하기까지 두는 시간(앱에서 사용자가 읽고 고르는 시간을 흉내 낸다). */
 const ANSWER_DELAY_MS = 5000
 export const STUCK = Symbol('stuck')
-/** `finally` 정리의 한 단계(Orca 새로고침·저장소 등록 해제·역할 터미널 닫기)가 기다리는 최대 시간. 넘기면 정리 실패로 세고 다음 단계로 넘어간다. */
+/** `finally` 정리의 한 단계(역할 터미널 닫기)가 기다리는 최대 시간. 넘기면 정리 실패로 세고 다음 단계로 넘어간다. */
 const CLEANUP_STEP_MS = 2 * 60_000
 /** 허브를 새로 실행하려면 전체 마감까지 남아 있어야 하는 최소 시간. */
 const MIN_HUB_RUN_MS = 30_000
@@ -57,7 +56,7 @@ export const singleFlight = (fn) => {
 
 /**
  * 허브 실행 루프: 질문이 있으면 답하고 이어 실행 → 보낼 메시지가 있으면 이어 실행 → 끝나지 않았으면 nudge.
- * 부수효과는 모두 `io` 로 받는다 — `check-scenario-project` 가 가짜 `io` 로 Orca·pi 없이 이 루프를 돌려 본다.
+ * 부수효과는 모두 `io` 로 받는다 — `check-scenario-project` 가 가짜 `io` 로 pi 없이 이 루프를 돌려 본다.
  *
  * io: { remaining() → 전체 마감까지 남은 ms, log(line), failed() → 실패 사유가 이미 있나, fail(reason),
  *       isDone(), answerCount(), answerAfterExit() → 허브가 끝난 뒤 남은 질문에 답한다(Promise),
@@ -113,7 +112,6 @@ export async function runHubLoop({ label, firstText, continueText, extraTurns, n
 
 const oneLine = (text) => String(text).split(NL).join(' ').slice(0, 300)
 const norm = (path) => resolve(String(path)).replaceAll('\\', '/').replace(/\/+$/u, '').toLowerCase()
-const inside = (parent, child) => norm(child).startsWith(`${norm(parent)}/`)
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const need = (condition, message) => {
   if (!condition) throw new Error(message)
@@ -316,10 +314,10 @@ export const missingRoleTags = (launches, tags) => tags.filter((tag) => tag !== 
  *   isDone(records, group)  참이면 이어 실행을 멈춘다(기록 줄 배열과 그룹 상태를 받는다). 터미널 허브는 프로세스가 끝나지 않으므로 이것이 멈출 조건이다
  *   repoFiles     임시 저장소(하나)에 둘 파일 { 경로: 내용 }
  *   repos         저장소를 여럿 둘 때 [{ tag, files }]. tag 는 폴더 이름 접미사(`-backend`)이며 판정이 저장소를 가르는 데 쓴다. 있으면 `repoFiles` 는 무시한다
- *   roleSessions  'real' 이면 역할 세션도 실제로 띄운다(Orca 터미널 + pi, `SCENARIO_ROLES=fake` 면 가짜 pi). 허브·봇은 늘 `pi -p`/기록만이다
+ *   roleSessions  'real' 이면 역할 세션도 실제로 띄운다(내장 터미널 + pi, `SCENARIO_ROLES=fake` 면 가짜 pi). 허브·봇은 늘 `pi -p`/기록만이다
  *   hubSessions   'real' 이면 허브도 역할 세션처럼 실제 터미널에서 돈다(앱과 같은 길). 이때 허브는 `pi -p` 로 돌지 않고 터미널에 살아 있으므로,
  *                 기다림은 `isDone` 또는 전체 마감으로 끝나고 그 이유를 `hubEnd` 에 남긴다. `roleSessions` 도 함께 켜진 것으로 본다
- *   totalLimitMs  전체 시간 상한(기본 60분). 준비(Orca 새로고침·프로젝트·그룹 만들기)·허브 실행·펌프·답변·전달·afterHub 의 모든 기다림이 이 마감 안에서만 기다린다(`guarded`·`step`)
+ *   totalLimitMs  전체 시간 상한(기본 60분). 준비(워크트리 새로고침·프로젝트·그룹 만들기)·허브 실행·펌프·답변·전달·afterHub 의 모든 기다림이 이 마감 안에서만 기다린다(`guarded`·`step`)
  *   runLimitMs    허브 실행 한 번의 상한(기본 25분). 전체 상한보다 길 수 없다
  *   afterHub(ctx) 역할 세션이 모두 뜬 뒤 한 번 부르는 훅(역할 세션 사이 메시지를 일으킬 때 쓴다). ctx 는 `afterHubContext` 참고.
  *                 `pi -p` 허브면 허브 실행 루프가 끝난 뒤 부르고, 마지막 허브 실행이 시간초과이거나 종료 코드가 0 이 아니면 부르지 않는다
@@ -327,7 +325,7 @@ export const missingRoleTags = (launches, tags) => tags.filter((tag) => tag !== 
  *                 그 허브는 끝나지 않으므로 주입 시점을 세션 수로 잡는다(행 60 입력은 그 뒤에만 보낸다)
  *
  * 돌려주는 값: { label, root, dataDir, repoDir, repos, firstPrompt, project, group, records, commands, processed, launches, roleMode, roleLaunches,
- *               beforeFirstAnswer, answers, hub, turns, hubEnd, timedOut, failure, cleanup, orcaWorktrees, tail }
+ *               beforeFirstAnswer, answers, hub, turns, hubEnd, timedOut, failure, cleanup, newWorktrees, tail }
  *   turns[]  허브 실행마다 { n, kind, exit, timedOut, tail, questions, pendingQuestions, createSessionCommands, worktrees, answered } — 그 실행이 끝난 시점의 값(answered 는 그 실행 중·직후에 답한 수)
  *            터미널 허브(`hubSessions: 'real'`)는 `pi -p` 실행이 없어 비어 있다
  *   hubEnd  터미널 허브를 멈춘 이유: 'done'(isDone 충족)·'timeout'(전체 마감)·'failure'(실패 사유). `pi -p` 허브면 null
@@ -335,7 +333,7 @@ export const missingRoleTags = (launches, tags) => tags.filter((tag) => tag !== 
  *   failure  펌프가 전체 시간 안에 못 끝났거나 가짜 역할 세션이 실패했을 때의 사유. 없으면 null — 시나리오는 이것이 null 이어야 PASS 다
  *   cleanup  역할 세션 터미널 정리 결과 { closed, gone, failed }(finally 에서 채운다). failed 가 0 이 아니면 시나리오는 FAIL 이다.
  *            정리의 각 단계는 `CLEANUP_STEP_MS` 안에서만 기다리고, 넘기면 failed 에 센다
- *   orcaWorktrees  시작 전·끝 `orca worktree list` 차이로 그룹 저장소에 새로 생긴 워크트리 id(허브가 앱을 거치지 않고 만든 것 포함). 목록을 못 읽었으면 null
+ *   newWorktrees  시작 전·끝 `git worktree list` 차이로 그룹 저장소에 새로 생긴 워크트리 id(허브가 앱을 거치지 않고 만든 것 포함)
  *
  * afterHubContext: { groupId, cliPath, log(line), group(), records(), roleSessions() → [{ sessionId, tag, cwd }], sendToSession(sessionId, text), waitFor(predicate(records), ms) → boolean }
  */
@@ -363,7 +361,7 @@ export async function runProjectScenario(opts) {
   const dataRoot = join(root, 'data')
   const workspaces = join(root, 'workspaces')
   const sessionsDir = join(root, 'sessions')
-  // Orca 는 워크트리를 `<작업공간>/<저장소 폴더 이름>/…` 에 만든다. 이름을 실행마다 다르게 해 사용자의 폴더와 겹치지 않게 한다.
+  // 워크트리는 그룹 폴더 아래 `<저장소>/<워크트리 이름>` 에 만든다. 이름을 실행마다 다르게 해 사용자의 폴더와 겹치지 않게 한다.
   const repoName = `gpd-scn-repo-${Date.now().toString(36)}`
   // 저장소가 여럿이면 `<repoName>-<tag>` 폴더로 가른다. 하나(`repoFiles`)면 접미사가 없다.
   const repoSpecs = (opts.repos ?? [{ tag: '', files: repoFiles }]).map(({ tag, files }) => {
@@ -378,7 +376,6 @@ export async function runProjectScenario(opts) {
   log(`${label} model=${MODEL}/${THINKING} data=${root}`)
 
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-  const repoIds = []
   for (const spec of repoSpecs) {
     writeFileSync(join(spec.dir, 'README.md'), `# ${label} 시나리오 저장소${spec.tag === '' ? '' : ` (${spec.tag})`}`)
     for (const [path, content] of Object.entries(spec.files)) {
@@ -388,8 +385,7 @@ export async function runProjectScenario(opts) {
     git('-C', spec.dir, 'init', '-q', '-b', 'main')
     git('-C', spec.dir, 'add', '-A')
     git('-C', spec.dir, '-c', 'user.email=s@e', '-c', 'user.name=s', 'commit', '-q', '-m', 'init')
-    // 실제 앱의 프로젝트 저장소는 Orca 에 등록돼 있다. 종료 때 이 저장소의 워크트리·등록만 치운다(임시 폴더는 남기고 경로를 출력한다).
-    repoIds.push(useOrcaRepo({ repoPath: spec.dir, tempRoots: [] }))
+    // 임시 저장소는 finally 에서도 지우지 않고 경로를 출력한다.
   }
 
   const cliPath = join(process.cwd(), 'packages/harness/src/cli.ts').replaceAll('\\', '/')
@@ -400,23 +396,27 @@ export async function runProjectScenario(opts) {
   const { answeredQuestion } = await import('../src/main/harness/question-records.ts')
   const { launchDirOf, launchRoleSession } = await import('../src/main/pi/launch.ts')
   const { createPiService } = await import('../src/main/pi/index.ts')
-  const { createOrcaService } = await import('../src/main/orca/index.ts')
+  const { createWorktreeService } = await import('../src/main/worktree-service.ts')
+  const { createTerminalManager } = await import('../src/main/terminal/manager.ts')
+  const { listWorktrees, worktreeIdOf } = await import('../src/main/git/worktrees.ts')
   const { createGroupStore } = await import('../src/main/state/groups.ts')
   const { createProjectStore } = await import('../src/main/state/projects.ts')
   const { createSettingsStore } = await import('../src/main/state/store.ts')
-  const { appSettingsFile, dataDir, launchDir, stateFile: stateFilePath } = await import('../src/main/paths.ts')
+  const { appSettingsFile, dataDir, stateFile: stateFilePath } = await import('../src/main/paths.ts')
   const { createProjectService } = await import('../src/main/projects/service.ts')
-  const { projectServiceDeps, repoPathOfRepoId } = await import('../src/main/projects/wire.ts')
+  const { projectServiceDeps } = await import('../src/main/projects/wire.ts')
   const { emptyRoleModels, ROLE_SLOTS } = await import('../src/shared/contract/bots.ts')
 
   const settings = createSettingsStore(appSettingsFile())
   const roleModels = emptyRoleModels()
   for (const slot of ROLE_SLOTS) roleModels[slot] = { model: MODEL, thinking: THINKING }
   settings.set({ roleModels })
-  const orca = createOrcaService({ intervalMs: PUMP_MS })
+  const repoIds = repoSpecs.map((spec) => worktreeIdOf(spec.dir))
   const pi = createPiService()
   const groups = createGroupStore()
   const projects = createProjectStore()
+  const worktrees = createWorktreeService({ repoPaths: () => projects.list().flatMap((project) => project.repos.map((repo) => repo.path)), intervalMs: PUMP_MS })
+  const terminals = createTerminalManager()
   const groupFolder = (groupId) => groups.get(groupId)?.hubCwd ?? ''
   const readSnapshot = (groupId) => readGroupSnapshot(groupFolder(groupId) || null, groupId)
   const appendAnswer = (groupId, record) => appendGroupRecord(groupFolder(groupId) || null, record)
@@ -436,9 +436,9 @@ export async function runProjectScenario(opts) {
       },
       req,
     )
-  const wireInput = { projects, groups, settings, orca, cliPath: () => cliPath }
+  const wireInput = { projects, groups, settings, worktrees, terminals, cliPath: () => cliPath }
   // 역할 세션 실행기: `roleSessions: 'real'`(그리고 허브를 터미널로 띄우는 `hubSessions: 'real'`)만 켠다. 그 밖의 세션은 늘 기록만 한다.
-  // `SCENARIO_ROLES=fake` 면 터미널 자리에 가짜 pi 를 띄운다(Orca 없이 기계만 검증하는 `check:scenario-project --live`).
+  // `SCENARIO_ROLES=fake` 면 터미널 자리에 가짜 pi 를 띄운다(내장 터미널로 기계만 검증하는 `check:scenario-project --live`).
   const wantsReal = opts.roleSessions === 'real' || opts.hubSessions === 'real'
   let roleMode = wantsReal ? 'real' : 'stub'
   if (roleMode === 'real' && process.env['SCENARIO_ROLES'] === 'fake') roleMode = 'fake'
@@ -447,22 +447,22 @@ export async function runProjectScenario(opts) {
   const roles =
     roleMode === 'stub'
       ? null
-      : await createRoleRunner({ mode: roleMode, hubInTerminal, orca, pi, projects, groups, settings, sessionsDir, cliPath, log: (line) => log(`${label} ${line}`) })
+      : await createRoleRunner({ mode: roleMode, hubInTerminal, terminals, pi, projects, groups, settings, sessionsDir, cliPath, log: (line) => log(`${label} ${line}`) })
   const launchOne = (req) => (roles !== null && (hubInTerminal || (req.role !== 'hub' && req.role !== 'bot')) ? roles.launch(req) : recordedLaunch(req))
-  const exec = { ...createExecDeps(wireInput), launch: launchOne }
+  const exec = { ...createExecDeps({ ...wireInput, readSnapshot: (folder, id) => readGroupSnapshot(folder, id) }), launch: launchOne }
   const createCommands = {
     project: (projectId) => projects.get(projectId),
     group: (groupId) => groups.get(groupId),
     groupsOf: () => groups.list(),
     botProjectOf: (sessionId) => projects.list().find((project) => project.botSessionId === sessionId)?.id ?? null,
-    worktrees: () => orca.get().worktrees,
-    repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
+    worktrees: () => worktrees.get().worktrees,
+    repoPathOf: (repoId) => repoId,
     routesOf: async (groupId) => (await readSnapshot(groupId)).routes,
     createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
     createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
   }
   const projectService = createProjectService({
-    ...projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: () => cliPath }),
+    ...projectServiceDeps({ projects, groups, settings, worktrees, terminals, files: () => pi.files(), cliPath: () => cliPath, guardExtension: null }),
     launch: recordedLaunch,
   })
 
@@ -477,17 +477,15 @@ export async function runProjectScenario(opts) {
   suspend.start()
   const sleepGuard = roleMode === 'real' ? startSleepGuard({ log: (line) => log(`${label} ${line}`) }) : { stop: () => {} }
   try {
-    const snapshot = await step('Orca 연결 확인(orca.refresh)', orca.refresh())
-    need(snapshot.reachable, 'Orca 에 연결되지 않았습니다. Orca 를 켜고 다시 실행하세요.')
-    // 행 62(b): 허브가 앱을 거치지 않고 `orca worktree create` 로 만든 워크트리를 끝에서 가려내려고 시작 전 목록을 잡는다.
-    const worktreesBefore = listWorktreeRows()
+    // 행 62(b): 허브가 앱을 거치지 않고 `git worktree add` 로 만든 워크트리를 끝에서 가려내려고 시작 전 목록을 잡는다.
+    const worktreesBefore = await listWorktrees(repoSpecs.map((spec) => spec.dir))
+    await step('워크트리 새로고침(worktrees.refresh)', worktrees.refresh())
 
     // ── 프로젝트와 그룹: 앱이 쓰는 함수로 만든다.
-    const created = await step('프로젝트 만들기(projectService.create)', projectService.create({ name: `gpd-scn-${Date.now().toString(36)}`, repos: repoSpecs.map((spec) => spec.dir) }))
+    const created = await step('프로젝트 만들기(projectService.create)', projectService.create({ name: `gpd-scn-${Date.now().toString(36)}`, repos: repoSpecs.map((spec) => ({ kind: 'existing', path: spec.dir })), jobId: `gpd-scn-${Date.now().toString(36)}` }))
     need(created.ok, `프로젝트를 만들지 못했습니다: ${created.error}`)
     const project = projects.get(created.projectId)
     need(project !== null, '프로젝트 레코드를 찾지 못했습니다')
-    await step('Orca 새로고침(orca.refresh)', orca.refresh())
     const plan = planCreateGroup({ value: groupName, folder: 'main', preset, prompt: firstPrompt }, project, groups.list())
     need(plan.ok, `그룹 계획이 거부됐습니다: ${plan.ok ? '' : plan.error}`)
     const outcome = await step('그룹 만들기(executeCreateGroup)', executeCreateGroup(exec, project, plan))
@@ -523,15 +521,15 @@ export async function runProjectScenario(opts) {
     const commandPump = async () => {
       const pending = (await readSnapshot(groupId)).commands.filter((record) => record.status === 'pending')
       if (pending.length === 0) return 0
-      await orca.refresh()
+      await worktrees.refresh()
       const group = groups.get(groupId)
       if (group === null) return 0
       try {
         const work = runCommands(
           pending,
-          { worktreeName: ownedWorktreeName(group.worktreeIds, orca.get().worktrees), terminalForSession: () => null },
+          { worktreeName: ownedWorktreeName(group.worktreeIds, worktrees.get().worktrees), terminalForSession: () => null },
           {
-            removeWorktree: hubWorktreeRemover(orca, groups),
+            removeWorktree: hubWorktreeRemover(worktrees, groups),
             closeTerminal: async (id) => ({ ok: false, error: `시나리오는 터미널을 열지 않았습니다: ${id}` }),
             renameWorktree: (id, name) => groups.setAlias('worktree', id, name),
             renameSession: (id, name) => groups.setAlias('session', id, name),
@@ -595,7 +593,7 @@ export async function runProjectScenario(opts) {
     /** 펌프 한 틱. 돌려주는 값은 처리한 명령 수(드레인 루프가 0 이면 멈춘다). 겹쳐 불러도 한 번만 돈다. */
     const pumpOnce = singleFlight(async () => {
       if (failure !== null) return 0
-      // 명령 처리 안의 읽기·Orca 새로고침도 마감 안에서만 기다린다(`runCommands` 는 `commandPump` 안에서 따로 끊는다).
+      // 명령 처리 안의 읽기·워크트리 새로고침도 마감 안에서만 기다린다(`runCommands` 는 `commandPump` 안에서 따로 끊는다).
       const pumped = await guarded('펌프의 명령 읽기', commandPump())
       const handled = pumped === STUCK ? 0 : pumped
       if (answerQuestions && failure === null) await guarded('질문 답변(answerNow)', answerNow(answerDelayMs, 'in-run'))
@@ -635,8 +633,8 @@ export async function runProjectScenario(opts) {
       }
     }
 
-    /** 역할 세션이 어느 저장소에서 도는지: 워크트리 경로(`<작업공간>/<저장소 폴더>/<이름>`)의 저장소 폴더로 가른다. */
-    const tagOfCwd = (cwd) => repoSpecs.find((spec) => norm(basename(dirname(cwd))) === norm(spec.name))?.tag ?? null
+    /** 역할 세션이 어느 저장소에서 도는지: 워크트리 경로(`<그룹>/repository/<저장소 폴더>` 또는 `<그룹>/<저장소 폴더>/<이름>`)의 저장소 폴더로 가른다. */
+    const tagOfCwd = (cwd) => repoSpecs.find((spec) => [basename(cwd), basename(dirname(cwd))].some((name) => norm(name) === norm(spec.name)))?.tag ?? null
     const roleLaunches = () =>
       roles === null ? [] : roles.launched.filter((entry) => !entry.resume).map(({ role, sessionId, cwd, terminalId }) => ({ role, sessionId, cwd, terminalId, repo: tagOfCwd(cwd) }))
     const missingTags = () => missingRoleTags(roleLaunches(), repoSpecs.map((spec) => spec.tag))
@@ -764,7 +762,7 @@ export async function runProjectScenario(opts) {
       log(`${label} ${failure}`)
     }
     const last = turns[turns.length - 1]
-    const orcaWorktrees = newOrcaWorktrees(worktreesBefore, listWorktreeRows(), repoIds)
+    const newWorktrees = newWorktreesOf(worktreesBefore, await listWorktrees(repoSpecs.map((spec) => spec.dir)), repoIds)
     return {
       label,
       root,
@@ -789,7 +787,7 @@ export async function runProjectScenario(opts) {
       failure,
       suspended: { ...suspend.suspended },
       cleanup,
-      orcaWorktrees,
+      newWorktrees,
       tail: last?.tail ?? '',
     }
   } finally {
@@ -810,13 +808,7 @@ export async function runProjectScenario(opts) {
         return STUCK
       }
     }
-    // 프로젝트·그룹 폴더 작업공간 등록만 해제한다. 임시 저장소의 워크트리·등록 해제는 `useOrcaRepo` 의 종료 훅이 한다.
-    await cleanupStep('폴더 작업공간 등록 해제', (async () => {
-      await orca.refresh()
-      for (const entry of orca.get().projects) {
-        if (inside(root, entry.path) && !repoSpecs.some((spec) => norm(entry.path) === norm(spec.dir))) for (const repoId of entry.repoIds ?? []) await orca.hideRepo(repoId)
-      }
-    })())
+    // 내장 워크트리·터미널 서비스는 여기서 멈춘다.
     if (roles !== null) {
       const closed = await cleanupStep('역할 세션 터미널 정리', roles.closeAll(), true)
       if (closed !== STUCK) {
@@ -827,7 +819,8 @@ export async function runProjectScenario(opts) {
       }
       log(`${label} 역할 세션 터미널 ${cleanup.closed}개를 닫았습니다(이미 닫힘 ${cleanup.gone}개, 닫지 못함 ${cleanup.failed}개)`)
     }
-    orca.stop()
+    terminals.dispose()
+    worktrees.stop()
     pi.stop()
   }
 }
@@ -853,7 +846,7 @@ export function printEvidence(result) {
   console.log(`scenario note=${result.tail}`)
 }
 
-/** 시나리오 실행 파일의 공통 틀: 오류는 FAIL 로 출력하고 종료 코드 1. 종료 훅(`useOrcaRepo`)이 만든 워크트리를 치운다. */
+/** 시나리오 실행 파일의 공통 틀: 오류는 FAIL 로 출력하고 종료 코드 1. */
 export async function runAndExit(main) {
   try {
     process.exit((await main()) ? 0 : 1)

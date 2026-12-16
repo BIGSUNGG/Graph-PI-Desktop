@@ -3,7 +3,7 @@
 // 같은 재개 경로(`createRoleResumer`)를 시나리오에서 이어 붙인다. 전달 순서 규칙을 이 파일에 복사해 두지 않는다.
 //
 // 모드
-//   real  Orca 터미널에 실제 pi 를 띄운다(앱과 같은 `launchRoleSession`). 세션 목록은 pi 세션 파일에서 읽는다.
+//   real  내장 터미널에 실제 pi 를 띄운다(앱과 같은 `launchRoleSession`). 세션 목록은 pi 세션 파일에서 읽는다.
 //   fake  가짜 pi(`scripts/fake-pi.mjs`)를 자식 프로세스로 띄운다. `check:scenario-project --live` 가 쓴다. 세션 파일이 없어 세션 목록을 시나리오가 만든다.
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
@@ -15,14 +15,13 @@ export const parseArgs = (command) =>
 export const withoutFirstPrompt = (args) => args.filter((arg) => !arg.startsWith('@'))
 
 /**
- * Orca 가 '이미 없는 터미널 핸들'에 돌려주는 오류 코드(`orca terminal close` 실측: 종료 코드 1, `error.code === 'terminal_handle_stale'`,
- * 앱 쪽 문자열은 `terminal_handle_stale: terminal_handle_stale`). 닫으려던 터미널이 이미 없는 것이라 정리 실패가 아니다.
+ * 내장 터미널이 '이미 없는 터미널'에 돌려주는 오류 코드(`terminal_not_found`). 닫으려던 터미널이 이미 없는 것이라 정리 실패가 아니다.
  */
-const TERMINAL_GONE = /terminal_handle_stale/u
+const TERMINAL_GONE = /\bterminal_not_found\b/u
 
 /**
- * 터미널을 하나씩 닫는다. 닫았으면 closed, 이미 없다는 오류(`terminal_handle_stale`)면 gone, 그 밖의 실패만 failed 로 센다.
- * `close(id)` 는 `{ ok, error? }` 를 돌려주는 함수(앱의 `orca.closeTerminal`), 던지는 오류는 실패로 센다.
+ * 터미널을 하나씩 닫는다. 닫았으면 closed, 이미 없다는 오류(`terminal_not_found`)면 gone, 그 밖의 실패만 failed 로 센다.
+ * `close(id)` 는 `{ ok, error? }` 를 돌려주는 함수(앱의 `terminals.close`), 던지는 오류는 실패로 센다.
  */
 export async function closeTerminals(ids, close, log) {
   let closed = 0
@@ -66,10 +65,10 @@ const killTree = async (pid) => {
 
 /**
  * 역할 세션 실행기. `launch` 는 `exec.launch` 의 역할 세션 자리(허브·봇이 아닌 것)에 넣고, `deliverPending` 은 펌프가 틱마다 부른다.
- * @param {{ mode: 'real' | 'fake', hubInTerminal?: boolean, orca: any, pi: any, projects: any, groups: any, settings: any, sessionsDir: string, cliPath: string, log: (line: string) => void }} ctx
+ * @param {{ mode: 'real' | 'fake', hubInTerminal?: boolean, terminals: any, pi: any, projects: any, groups: any, settings: any, sessionsDir: string, cliPath: string, log: (line: string) => void }} ctx
  */
 export async function createRoleRunner(ctx) {
-  const { mode, hubInTerminal = false, orca, pi, projects, groups, settings, sessionsDir, cliPath, log } = ctx
+  const { mode, hubInTerminal = false, terminals: terminalManager, pi, projects, groups, settings, cliPath, log } = ctx
   const { launchRoleSession } = await import('../src/main/pi/launch.ts')
   const { createRoleResumer } = await import('../src/main/bots/resume.ts')
   const { deliverBatch } = await import('../src/main/pi/deliver.ts')
@@ -82,7 +81,7 @@ export async function createRoleRunner(ctx) {
 
   /** 이 실행기가 띄운 역할 세션(재개 포함). 터미널 정리와 판정 근거로 쓴다. */
   const launched = []
-  /** 이 실행기가 연 터미널 id 전부(real 은 Orca 터미널, fake 는 가짜 id). */
+  /** 이 실행기가 연 터미널 id 전부(real 은 내장 터미널, fake 는 가짜 id). */
   const terminals = new Set()
   const fakeTerminals = new Map()
   const children = new Set()
@@ -109,8 +108,7 @@ export async function createRoleRunner(ctx) {
 
   const createTerminal = async (terminal) => {
     if (mode === 'real') {
-      // 터미널은 앱 환경 변수를 물려받지 않아 pi 세션 폴더를 명령 앞에 붙인다(앱 데이터 폴더는 `toShellCommand` 가 이미 붙인다).
-      const created = await orca.createTerminal({ ...terminal, command: `$env:PI_CODING_AGENT_SESSION_DIR='${sessionsDir}'; ${terminal.command}` })
+      const created = await terminalManager.create(terminal)
       // 터미널이 만들어진 순간에 닫기 목록에 넣는다. 그 뒤 `launch` 가 실패해도 이 터미널은 닫는다.
       if (created.ok) terminals.add(created.result.terminalId)
       return created
@@ -134,7 +132,7 @@ export async function createRoleRunner(ctx) {
   }
 
   const sendPrompt = async (terminalId, text) => {
-    if (mode === 'real') return orca.sendPrompt(terminalId, text)
+    if (mode === 'real') return terminalManager.sendPrompt(terminalId, text)
     const terminal = fakeTerminals.get(terminalId)
     if (terminal === undefined) return { ok: false, error: `가짜 터미널이 없습니다: ${terminalId}` }
     runFake(terminal, [text])
@@ -208,7 +206,7 @@ export async function createRoleRunner(ctx) {
   const tellAnswer = async (groupId, record, remaining = 0) => {
     const group = groups.get(groupId)
     if (group === null) return
-    if (record.sessionId === group.hubSessionId && !hubInTerminal) return
+    if (record.sessionId === group.hubSessionId && (!hubInTerminal || mode === 'fake')) return
     const terminalId = terminalOf(groupId, record.sessionId)
     if (terminalId === null) return
     const sent = await sendPrompt(terminalId, resumePrompt(record, remaining))
@@ -221,7 +219,7 @@ export async function createRoleRunner(ctx) {
    */
   const closeAll = async () => {
     let counts
-    if (mode === 'real') counts = await closeTerminals(terminals, (terminalId) => orca.closeTerminal(terminalId), log)
+    if (mode === 'real') counts = await closeTerminals(terminals, (terminalId) => terminalManager.close(terminalId), log)
     else {
       let closed = 0
       for (const child of children) {

@@ -3,7 +3,7 @@
 //   (a) 첫 요청이 있는 그룹: 허브 프롬프트에 첫 요청이 실리고 Feature·Loop 단계 지시가 없고, 허브가 구조를 정했다(question 또는 create-session ≥ 1).
 //   (b) 첫 요청이 없는 그룹: 허브 프롬프트에 대기 문구가 있고, 허브가 끝나거나 실행 상한(8분)이 될 때까지 create-session 0건·워크트리 0개다.
 // 그룹마다 임시 프로젝트·저장소를 따로 쓰며 차례로 돈다. 판정은 `scripts/scenario-judge.mjs`(`judgeManual`·`judgeManualWait`).
-// 실행: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-manual.mjs (저장소 루트에서, Orca 실행 중)
+// 실행: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-manual.mjs (저장소 루트에서, 앱 실행 중)
 import { judgeManual, judgeManualRow, judgeManualWait } from './scenario-judge.mjs'
 import { printEvidence, runAndExit, runProjectScenario } from './scenario-project.mjs'
 

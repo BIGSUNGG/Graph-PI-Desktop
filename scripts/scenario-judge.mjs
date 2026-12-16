@@ -1,4 +1,4 @@
-// scenario-hub·loop·manual 의 판정(수용기준 58~62·64). 파일·Orca·모델을 건드리지 않는 순수 함수만 둔다 —
+// scenario-hub·loop·manual 의 판정(수용기준 58~62·64). 파일·터미널·모델을 건드리지 않는 순수 함수만 둔다 —
 // `scripts/scenario-project.mjs` 가 돌려준 결과(또는 `scripts/check-scenario-project.mjs` 의 가짜 레코드)를 받아 PASS/FAIL 을 낸다.
 // 판정은 앱 함수가 만든 레코드·그룹 스토어 값으로만 한다. 모델 문장은 쓰지 않는다.
 //
@@ -14,7 +14,7 @@
 //   result.failure   펌프·가짜 역할 세션이 실패한 사유. 없으면 null(없어도 된다) — 있으면 모든 행이 FAIL 이다
 //   result.cleanup   역할 세션 터미널 정리 결과 { closed, failed }. 없어도 된다 — failed 가 0 이 아니면 모든 행이 FAIL 이다
 //   result.hub       { firstPromptText, … } 허브 첫 프롬프트 파일 내용
-//   result.orcaWorktrees  시작 전·끝 `orca worktree list` 차이로 그룹 저장소에 새로 생긴 워크트리 id 배열(`newOrcaWorktrees`). 목록을 못 읽었으면 null — 행 62(b) 가 FAIL 이다
+//   result.newWorktrees  시작 전·끝 `git worktree list` 차이로 그룹 저장소에 새로 생긴 워크트리 id 배열(`newWorktrees`). 목록을 못 읽었으면 null — 행 62(b) 가 FAIL 이다
 
 import { MANUAL_WAIT_LINE } from '../src/main/preset.ts'
 
@@ -59,10 +59,10 @@ const clean = (result) => (result.failure ?? null) === null && (result.cleanup?.
 const hubRan = (turn) => turn !== undefined && (turn.timedOut === true || turn.exit === 0)
 
 /**
- * 시작 전·끝 `orca worktree list` 행에서 그룹 저장소(`repoIds`)에 새로 생긴 워크트리(메인 제외) id.
- * 앱 그룹 스토어(`group.worktreeIds`)를 거치지 않고 허브가 `orca worktree create` 로 직접 만든 것도 잡는다. 한쪽이라도 목록을 못 읽었으면(null) null.
+ * 시작 전·끝 `git worktree list` 행에서 그룹 저장소(`repoIds`)에 새로 생긴 워크트리(메인 제외) id.
+ * 앱 그룹 스토어(`group.worktreeIds`)를 거치지 않고 허브가 git worktree add 로 직접 만든 것도 잡는다. 한쪽이라도 목록을 못 읽었으면(null) null.
  */
-export function newOrcaWorktrees(before, after, repoIds) {
+export function newWorktrees(before, after, repoIds) {
   if (!Array.isArray(before) || !Array.isArray(after)) return null
   const known = new Set(before.map((row) => String(row.id ?? '')))
   return after
@@ -88,10 +88,14 @@ export function judgeLoop(result) {
   }
 }
 
-/** 워크트리 경로(`<작업공간>/<저장소 폴더>/<이름>`)가 어느 시나리오 저장소의 것인지(`repos[].tag`). 모르면 null. */
+/** 워크트리 경로(`<그룹>/repository/<저장소 폴더>` 또는 `<작업공간>/<저장소 폴더>/<이름>`)가 어느 시나리오 저장소의 것인지(`repos[].tag`). 모르면 null. */
 export function repoTagOfPath(path, repos) {
-  const folder = String(path ?? '').split(/[\\/]+/u).filter((part) => part !== '').at(-2)
-  return folder === undefined ? null : (repos.find((repo) => repo.name.toLowerCase() === folder.toLowerCase())?.tag ?? null)
+  const parts = String(path ?? '').split(/[\\/]+/u).filter((part) => part !== '')
+  for (const folder of [parts.at(-2), parts.at(-1)]) {
+    const hit = folder === undefined ? undefined : repos.find((repo) => repo.name.toLowerCase() === folder.toLowerCase())
+    if (hit !== undefined) return hit.tag
+  }
+  return null
 }
 
 /**
@@ -241,10 +245,10 @@ export function judgeManual(result) {
 /**
  * 행 62 (b) — 첫 요청이 없는 Manual 그룹. 수용기준 문장의 뒷부분 '첫 프롬프트가 없으면 입력을 기다린다'.
  * 허브 첫 프롬프트에 `MANUAL_WAIT_LINE` 이 있고, 허브를 실행해 끝나거나 실행 상한이 될 때까지 create-session 명령 0건이고 워크트리가 0개다.
- * 워크트리는 두 곳에서 센다: 그룹 스토어(`group.worktreeIds`)와 Orca 의 시작 전·끝 `worktree list` 차이(`result.orcaWorktrees`) — 후자는 허브가 앱을 거치지 않고
- * `orca worktree create` 로 직접 만든 것까지 잡는다. 둘 다 0 이어야 하고, Orca 목록을 못 읽었으면(null) 근거가 없어 FAIL 이다.
+ * 워크트리는 두 곳에서 센다: 그룹 스토어(`group.worktreeIds`)와 git 의 시작 전·끝 `worktree list` 차이(`result.newWorktrees`) — 후자는 허브가 앱을 거치지 않고
+ * `git worktree add` 로 직접 만든 것까지 잡는다. 둘 다 0 이어야 하고, 목록을 못 읽었으면(null) 근거가 없어 FAIL 이다.
  * 상한(시간초과)으로 끝난 것은 실패가 아니다 — 기다리는 허브는 끝나지 않을 수도 있다. 허브가 실행조차 안 됐거나 비정상 종료(exit≠0)했으면 근거가 없어 FAIL 이다.
- * 최종 상태로 본다: 실행 중 어느 시점에 만들었어도 `result.commands`·`result.group`·Orca 목록에 남는다.
+ * 최종 상태로 본다: 실행 중 어느 시점에 만들었어도 `result.commands`·`result.group`·git 목록에 남는다.
  */
 export function judgeManualWait(result) {
   const first = result.turns[0]
@@ -252,7 +256,7 @@ export function judgeManualWait(result) {
   const ran = hubRan(first)
   const createSessionCommands = (result.commands ?? []).filter((record) => record.action === 'create-session').length
   const worktrees = result.group.worktreeIds.length
-  const orcaWorktrees = Array.isArray(result.orcaWorktrees) ? result.orcaWorktrees.length : null
+  const newWorktrees = Array.isArray(result.newWorktrees) ? result.newWorktrees.length : null
   return {
     failure: result.failure ?? null,
     hasWaitLine,
@@ -260,8 +264,8 @@ export function judgeManualWait(result) {
     hubTimedOut: first?.timedOut === true,
     createSessionCommands,
     worktrees,
-    orcaWorktrees,
-    row62b: clean(result) && hasWaitLine && ran && createSessionCommands === 0 && worktrees === 0 && orcaWorktrees === 0,
+    newWorktrees,
+    row62b: clean(result) && hasWaitLine && ran && createSessionCommands === 0 && worktrees === 0 && newWorktrees === 0,
   }
 }
 

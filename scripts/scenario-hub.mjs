@@ -1,9 +1,9 @@
 // Feature 프리셋 그룹에서 허브·역할 세션(LLM)이 프리셋 지시를 따르는지 실제 모델로 관찰한다(수용기준 58·59·60).
-// 프로젝트·그룹은 앱 함수로 만든다. 허브도 역할 세션과 같이 Orca 터미널의 실제 pi 다(`hubSessions: 'real'`, `scripts/scenario-roles.mjs`).
+// 프로젝트·그룹은 앱 함수로 만든다. 허브도 역할 세션과 같이 내장 터미널의 실제 pi 다(`hubSessions: 'real'`, `scripts/scenario-roles.mjs`).
 // 허브가 터미널에 살아 있어야 세션이 보낸 보고를 앱과 같은 길로 받고, 받은 보고로 세션에 지시·계약을 돌려보낸다(행 60).
 // 역할 모델은 앱 설정의 역할 모델 경로로 넘긴다(허브 시나리오만의 예외 — loop·manual 은 허브만 실제 모델이다).
 // 저장소는 백엔드·프론트엔드 둘이다(프로젝트에 저장소 2개). 판정은 `scripts/scenario-judge.mjs`, 수용기준 문장 그대로다.
-// 실행: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-hub.mjs (저장소 루트에서, Orca 실행 중, 전체 90분 상한)
+// 실행: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario-hub.mjs (저장소 루트에서, 전체 90분 상한)
 import { featureDone, judgeFeature } from './scenario-judge.mjs'
 import { printEvidence, runAndExit, runProjectScenario } from './scenario-project.mjs'
 

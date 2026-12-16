@@ -1,5 +1,5 @@
 /**
- * 통합 스모크: 임시 레포 → Orca 워크트리 → Pi 세션 실행 → 앱 계약 계층(createPiService)이
+ * 통합 스모크: 임시 레포 → git 워크트리 → Pi 세션 실행 → 앱 계약 계층(createPiService)이
  * 세션 노드(모델·시작 시각·마지막 활동·토큰)를 읽는지 확인 → 자원 정리(잔여 0).
  *
  * 근거: docs/30-specs/SPEC-mvp-acceptance.md (14·20행), docs/40-guides/build-and-verify.md
@@ -10,9 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 
-import { orcaJson } from '../src/main/orca/cli.ts'
-import { addProject, listWorktrees } from '../src/main/orca/projects.ts'
-import { createWorktree, removeWorktree } from '../src/main/orca/worktrees.ts'
+import { createWorktreeService } from '../src/main/worktree-service.ts'
 import { createPiService } from '../src/main/pi/index.ts'
 
 const MODEL = process.env['SMOKE_MODEL'] ?? 'opencode-go/deepseek-v4.1-flash'
@@ -30,7 +28,6 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/** 워크트리 경로에 세션 노드가 나타날 때까지 돈다. 앱이 쓰는 서비스 그대로 쓴다. */
 const norm = (value) => value.split(sep).join('/').toLowerCase()
 
 async function waitForNode(pi, cwd) {
@@ -39,9 +36,8 @@ async function waitForNode(pi, cwd) {
   while (Date.now() - started < NODE_WAIT_MS) {
     const scanned = await pi.sessions('smoke', [cwd])
     last = scanned
-    // Orca 는 경로를 `C:/…` 로, 세션 헤더는 `C:\…` 로 준다. 구분자를 맞춰 비교한다.
     const node = scanned.sessions.find(
-      (session) => norm(session.worktreeId) === norm(cwd) || norm(session.filePath).includes(norm(cwd))
+      (session) => norm(session.worktreeId) === norm(cwd) || norm(session.filePath).includes(norm(cwd)),
     )
     if (node !== undefined) return node
     await sleep(3000)
@@ -50,27 +46,21 @@ async function waitForNode(pi, cwd) {
 }
 
 const tmpRepo = mkdtempSync(join(tmpdir(), 'graph-pi-smoke-'))
+const tmpGroup = mkdtempSync(join(tmpdir(), 'graph-pi-smoke-group-'))
+const worktrees = createWorktreeService({ repoPaths: () => [tmpRepo], intervalMs: 3000 })
 let created = null
-let closedOk = false
 
 try {
   execFileSync('git', ['init', '-q', '-b', 'main', tmpRepo])
-  // 빈 커밋만 있는 레포는 Orca 가 프로젝트로 등록하지 않는다(실측). 파일 하나를 커밋해야 목록에 나타난다.
   writeFileSync(join(tmpRepo, 'README.md'), 'smoke repo\n')
   execFileSync('git', ['-C', tmpRepo, 'add', '-A'])
   execFileSync('git', ['-C', tmpRepo, '-c', 'user.email=smoke@example.com', '-c', 'user.name=Smoke', 'commit', '-q', '-m', 'smoke: init'])
   step('temp-repo', true, tmpRepo)
+  await worktrees.refresh()
 
-  const project = await addProject(tmpRepo)
-  const target = norm(tmpRepo)
-  const matched = project.ok ? project.result.filter((p) => norm(p.path) === target) : []
-  step('repo-add', project.ok && matched.length > 0, project.ok ? `projects=${project.result.length} matched=${matched.length}` : project.error)
-  if (!project.ok || matched.length === 0) process.exitCode = 1
-
-  const repoSelector = matched[0]?.id ?? tmpRepo
-  const createdRes = await createWorktree({ repo: repoSelector, name, branch, base: 'main', parentWorktreeId: null })
-  if (!createdRes.ok || createdRes.result === null) {
-    step('worktree-create', false, createdRes.ok ? '응답에서 워크트리를 찾지 못함' : createdRes.error)
+  const createdRes = await worktrees.createWorktree({ repoPath: tmpRepo, name, branch, base: 'main', groupFolder: tmpGroup })
+  if (!createdRes.ok) {
+    step('worktree-create', false, createdRes.error)
     process.exitCode = 1
   } else {
     created = createdRes.result
@@ -79,9 +69,7 @@ try {
   }
 
   if (created !== null && created.path !== '') {
-    // pi 세션을 그 워크트리에서 실제로 만든다(비대화형, 도구 비활성, 저비용 모델).
     try {
-      // shell:true 로 띄우면 cwd 가 적용되지 않아 세션이 다른 폴더에 생긴다(실측). cmd.exe 로 감싸 cwd 를 보장한다.
       const args = ['-p', '--model', MODEL, '--no-tools', '--name', 'smoke', 'ok 이라고만 답해줘.']
       if (process.platform === 'win32') {
         execFileSync('cmd.exe', ['/c', 'pi', ...args], { cwd: created.path, encoding: 'utf8', timeout: 240_000 })
@@ -114,24 +102,29 @@ try {
     }
   }
 } finally {
-  // 정리: 터미널 → 워크트리 → 임시 레포
   if (created !== null) {
-    const closed = await orcaJson(['terminal', 'close', '--worktree', `path:${created.path}`, '--all'])
-    closedOk = closed.ok
-    step('terminal-close', true, closed.ok ? 'closed' : `nothing to close (${closed.error})`)
-    // Windows 는 방금 끝난 프로세스의 핸들이 잠시 남는다. 잠금은 force + 재시도로 푼다.
-    let removed = await removeWorktree(created.id, { force: true })
-    for (let attempt = 0; attempt < 3 && !removed.ok; attempt += 1) {
+    let removed = await worktrees.removeWorktree(created, { force: true })
+    for (let attempt = 0; attempt < 4 && !removed.ok; attempt += 1) {
       await sleep(2000)
-      removed = await removeWorktree(created.id, { force: true })
+      removed = await worktrees.removeWorktree(created, { force: true })
     }
     step('worktree-remove', removed.ok, removed.ok ? created.id : removed.error)
-    const after = await listWorktrees()
-    const left = after.ok ? after.result.filter((w) => w.id === created.id || w.displayName === name) : []
-    step('no-leftover', after.ok && left.length === 0, `remaining=${left.length}`)
+    await worktrees.refresh()
+    const left = worktrees.get().worktrees.filter((w) => w.id === created.id || w.path === created.path)
+    step('no-leftover', left.length === 0, `remaining=${left.length}`)
     if (!removed.ok || left.length > 0) process.exitCode = 1
   }
-  rmSync(tmpRepo, { recursive: true, force: true })
+  worktrees.stop()
+  for (const dir of [tmpRepo, tmpGroup]) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+        break
+      } catch {
+        await sleep(2000)
+      }
+    }
+  }
   const failed = results.filter((r) => !r.ok).length
-  process.stdout.write(`smoke-integration ${failed === 0 ? 'PASS' : 'FAIL'} (steps=${results.length}, failed=${failed}, terminalClosed=${closedOk})\n`)
+  process.stdout.write(`smoke-integration ${failed === 0 ? 'PASS' : 'FAIL'} (steps=${results.length}, failed=${failed})\n`)
 }

@@ -1,7 +1,7 @@
 // R6: 실제 모델로 경로 판정(Router) → 자동 검증 실패 → 재라우팅 → 단순/복잡 감사 실행을 확인하는 시나리오.
 //
 // 앱과 같은 함수를 쓴다 — `launchRoleSession` 이 만든 pi 인자, `runPendingAudits`·`runVerify`·`git` 은 실제 함수다.
-// Orca 터미널 대신 자식 프로세스(`pi -p`)로 실행하는 것만 다르다. 실제 모델·네트워크가 필요하므로
+// 내장 터미널 대신 자식 프로세스(`pi -p`)로 실행하는 것만 다르다. 실제 모델·네트워크가 필요하므로
 // `npm test`·`npm run e2e` 에 넣지 않는다.
 //
 // 사용: npm run scenario:router -- --model <id> [--timeout-sec 600]

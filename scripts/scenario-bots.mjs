@@ -1,17 +1,15 @@
-// Bots 전체 흐름(봇 → 그룹 → 허브 → 세션 → 응답 → 방 → 삭제)을 실제 pi·실제 Orca 로 증명한다(SPEC-bots 완료 조건 [시나리오]).
+// Bots 전체 흐름(봇 → 그룹 → 허브 → 세션 → 응답 → 방 → 삭제)을 실제 pi·내장 터미널·워크트리 서비스로 증명한다(SPEC-bots 완료 조건 [시나리오]).
 // 설계: docs/10-architecture/projects-and-bots.md '### 시나리오'. 실행: node scripts/scenario-bots.mjs (저장소 루트에서).
-// 판정은 앱 함수(runCommands·launchRoleSession·BotsService·buildRoom·deleteProject)가 만든 레코드·파일·Orca·git 출력으로만 한다. 모델 문장은 쓰지 않는다.
+// 판정은 앱 함수(runCommands·launchRoleSession·BotsService·buildRoom·deleteProject)가 만든 레코드·파일·워크트리·터미널 상태·git 출력으로만 한다. 모델 문장은 쓰지 않는다.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { WORKTREE_LIST_LIMIT } from '../src/main/orca/worktree-list.ts'
 
 const NL = String.fromCharCode(10)
 const cwd = process.cwd()
-// pi 번들·Orca 실행 파일 위치는 이 PC 기준 기본값이다. 다른 PC 는 SCENARIO_PI_CLI·SCENARIO_ORCA_BIN 으로 바꾼다.
+// pi 번들 위치는 이 PC 기준 기본값이다. 다른 PC 는 SCENARIO_PI_CLI 로 바꾼다.
 const PI_ENTRY = process.env['SCENARIO_PI_CLI'] ?? 'C:/Users/DAESUNG/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
-const ORCA = process.env['SCENARIO_ORCA_BIN'] ?? join(process.env['LOCALAPPDATA'] ?? '', 'Programs/Orca/resources/bin/orca.exe')
 // 설계는 deepseek 이다. 쿼터·장애로 못 쓸 때만 환경 변수로 바꾼다(실행 로그 첫 줄에 쓴 값이 찍힌다).
 const MODEL = process.env['SCENARIO_MODEL'] ?? 'opencode-go/deepseek-v4.1-flash'
 const THINKING = process.env['SCENARIO_THINKING'] ?? 'max'
@@ -24,7 +22,7 @@ const root = mkdtempSync(join(tmpdir(), 'gpd-bots-scn-'))
 const dataRoot = join(root, 'data')
 const workspaces = join(root, 'workspaces')
 const sessionsDir = join(root, 'sessions')
-// Orca 는 워크트리를 `<작업공간>/<저장소 폴더 이름>/…` 에 만든다. 이름을 실행마다 다르게 해 사용자의 폴더와 겹치지 않게 한다(검토 04f R-02).
+// 워크트리·임시 폴더 이름을 실행마다 다르게 해 사용자의 폴더와 겹치지 않게 한다(검토 04f R-02).
 const REPO_NAME = `gpd-scn-repo-${Date.now().toString(36)}`
 const repoDir = join(root, REPO_NAME)
 for (const dir of [dataRoot, workspaces, sessionsDir, repoDir]) mkdirSync(dir, { recursive: true })
@@ -35,18 +33,19 @@ process.env['PI_CODING_AGENT_SESSION_DIR'] = sessionsDir // pi 가 세션 파일
 const cliPath = join(cwd, 'packages/harness/src/cli.ts').replaceAll('\\', '/')
 
 const { runCommands, ownedWorktreeName, hubWorktreeRemover } = await import('../src/main/harness/commands.ts')
-const { executeCreateGroup, executeCreateSession } = await import('../src/main/harness/create-commands.ts')
-const { createExecDeps } = await import('../src/main/harness/create-wire.ts')
+const { createCommandDeps } = await import('../src/main/harness/create-wire.ts')
 const { readGroupSnapshot, readProjectSnapshot: readProjectSnapshotOf, appendGroupRecord, appendProjectRecord: appendProjectRecordOf } = await import('../src/main/harness/bridge.ts')
 const { launchRoleSession } = await import('../src/main/pi/launch.ts')
 const { createPiService } = await import('../src/main/pi/index.ts')
-const { createOrcaService } = await import('../src/main/orca/index.ts')
+const { createWorktreeService } = await import('../src/main/worktree-service.ts')
+const { createTerminalManager } = await import('../src/main/terminal/manager.ts')
+const { worktreeIdOf } = await import('../src/main/git/worktrees.ts')
 const { createGroupStore } = await import('../src/main/state/groups.ts')
 const { createProjectStore, normalizeRepoPath, repoPathKey } = await import('../src/main/state/projects.ts')
 const { createSettingsStore } = await import('../src/main/state/store.ts')
 const { appSettingsFile, dataDir, rootDir, stateFile } = await import('../src/main/paths.ts')
 const { createProjectService } = await import('../src/main/projects/service.ts')
-const { projectServiceDeps, repoPathOfRepoId } = await import('../src/main/projects/wire.ts')
+const { projectServiceDeps } = await import('../src/main/projects/wire.ts')
 const { projectDeleteDeps } = await import('../src/main/projects/delete-wire.ts')
 const { deleteProject, previewProjectDelete } = await import('../src/main/projects/delete.ts')
 const { createBotsService } = await import('../src/main/bots/service.ts')
@@ -76,15 +75,7 @@ const need = (condition, message) => {
   if (!condition) throw new Error(message)
 }
 
-const orcaCli = (args) => {
-  const raw = execFileSync(ORCA, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 60_000 })
-  return JSON.parse(raw).result
-}
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-/** 폴더 저장소(앱이 만든 프로젝트·그룹 폴더)는 메인 체크아웃 행으로 나온다 — 워크트리 판정에서 뺀다(검토 M8). */
-const worktreeRows = () => (orcaCli(['worktree', 'list', '--limit', String(WORKTREE_LIST_LIMIT), '--json']).worktrees ?? []).filter((row) => row.isMainWorktree !== true)
-const worktreeIds = () => new Set(worktreeRows().map((row) => String(row.id)))
-const terminalRows = () => orcaCli(['terminal', 'list', '--json']).terminals ?? []
 
 /** 앱이 만든 명령줄(`$env:…; pi '<인자>' …`)에서 pi 인자 목록을 되살린다. */
 const parseArgs = (command) =>
@@ -96,10 +87,14 @@ const roleModels = emptyRoleModels()
 for (const slot of ROLE_SLOTS) roleModels[slot] = { ...MODEL_SETTING }
 settings.set({ roleModels })
 
-const orca = createOrcaService({ intervalMs: 3000 })
 const pi = createPiService()
 const groups = createGroupStore()
 const projects = createProjectStore()
+const worktrees = createWorktreeService({ repoPaths: () => projects.list().flatMap((project) => project.repos.map((repo) => repo.path)), intervalMs: 3000 })
+const terminals = createTerminalManager()
+/** 폴더 저장소(앱이 만든 프로젝트·그룹 폴더)는 메인 체크아웃 행으로 나온다 — 워크트리 판정에서 뺀다(검토 M8). */
+const worktreeRows = () => worktrees.get().worktrees.filter((row) => row.isMainWorktree !== true)
+const worktreeIds = () => new Set(worktreeRows().map((row) => String(row.id)))
 const projectFolder = (projectId) => projects.get(projectId)?.folder ?? ''
 const groupFolder = (groupId) => groups.get(groupId)?.hubCwd ?? ''
 const projectStateFile = (projectId) => stateFile(rootDir(projectFolder(projectId)))
@@ -123,34 +118,22 @@ const recordedLaunch = (req) =>
     },
     req,
   )
-/** 실제 Orca 터미널에서 pi 를 띄운다. 터미널은 앱 환경 변수를 물려받지 않아 pi 세션 폴더를 명령 앞에 붙인다. */
+/** 실제 내장 터미널에서 pi 를 띄운다. 터미널은 앱 환경 변수(세션 폴더 포함)를 물려받는다. */
 const realLaunch = (req) =>
   launchRoleSession(
     {
       dataDir: dataDir(),
       roleModels: settings.get().roleModels,
-      createTerminal: (terminal) =>
-        orca.createTerminal({ ...terminal, command: `$env:PI_CODING_AGENT_SESSION_DIR='${sessionsDir}'; ${terminal.command}` }),
+      createTerminal: (terminal) => terminals.create(terminal),
     },
     req,
   )
 
-const wireInput = { projects, groups, settings, orca, cliPath: () => cliPath }
-const exec = { ...createExecDeps(wireInput), launch: (req) => (req.role === 'hub' ? recordedLaunch(req) : realLaunch(req)) }
-const createCommands = {
-  project: (projectId) => projects.get(projectId),
-  group: (groupId) => groups.get(groupId),
-  groupsOf: () => groups.list(),
-  botProjectOf: (sessionId) => projects.list().find((project) => project.botSessionId === sessionId)?.id ?? null,
-  worktrees: () => orca.get().worktrees,
-  repoPathOf: (repoId) => repoPathOfRepoId(orca.get(), repoId),
-  routesOf: async () => [],
-  createGroup: (project, plan) => executeCreateGroup(exec, project, plan),
-  createSession: (group, project, plan) => executeCreateSession(exec, group, project, plan),
-}
+const wireInput = { projects, groups, settings, worktrees, terminals, cliPath: () => cliPath, readSnapshot: (folder, groupId) => readGroupSnapshot(folder, groupId) }
+const createCommands = createCommandDeps(wireInput)
 
 const projectService = createProjectService({
-  ...projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: () => cliPath }),
+  ...projectServiceDeps({ projects, groups, settings, worktrees, terminals, files: () => pi.files(), cliPath: () => cliPath, guardExtension: null }),
   launch: recordedLaunch,
 })
 
@@ -162,8 +145,8 @@ const bots = createBotsService(
   botsServiceDeps({
     projects,
     groups,
-    orca,
-    resumer: createRoleResumer({ projects, groups, launch: realLaunch, sendPrompt: (terminalId, text) => orca.sendPrompt(terminalId, text) }),
+    terminals,
+    resumer: createRoleResumer({ projects, groups, launch: realLaunch, sendPrompt: (terminalId, text) => terminals.sendPrompt(terminalId, text) }),
     harness: {
       readSnapshot,
       readProjectSnapshot,
@@ -348,30 +331,23 @@ const ROLES = ['planner', 'implementer', 'reviewer']
 try {
   // ── 0 준비
   await phase(0, '준비', async () => {
-    const status = orcaCli(['status', '--json'])
-    need(status?.app?.running === true && status?.runtime?.reachable === true, `Orca 가 실행 중이고 연결돼 있어야 합니다: app.running=${status?.app?.running} runtime.reachable=${status?.runtime?.reachable}`)
     writeFileSync(join(repoDir, 'README.md'), '# 시나리오 저장소')
     git('-C', repoDir, 'init', '-q', '-b', 'main')
     git('-C', repoDir, 'add', '-A')
     git('-C', repoDir, '-c', 'user.email=s@e', '-c', 'user.name=s', 'commit', '-q', '-m', 'init')
     beforeBranches.push(...git('-C', repoDir, 'branch', '--format=%(refname:short)').split(NL))
-    const added = await orca.addProject(repoDir)
-    need(added.ok, `저장소를 Orca 에 등록하지 못했습니다: ${added.ok ? '' : added.error}`)
-    const snapshot = await orca.refresh()
-    need(snapshot.reachable, 'Orca 에 연결되지 않았습니다')
-    state.repoId = snapshot.projects.find((project) => norm(project.path) === norm(repoDir))?.repoIds?.[0]
-    need(typeof state.repoId === 'string', '임시 저장소의 Orca 저장소 id 를 찾지 못했습니다')
+    state.repoId = worktreeIdOf(repoDir)
+    await worktrees.refresh()
     beforeWorktrees = worktreeIds()
-    for (const row of terminalRows()) beforeTerminals.add(row.handle)
-    const created = await projectService.create({ name: `gpd-scn-${Date.now().toString(36)}`, repos: [repoDir] })
+    for (const row of terminals.list()) beforeTerminals.add(row.id)
+    const created = await projectService.create({ name: `gpd-scn-${Date.now().toString(36)}`, repos: [{ kind: 'existing', path: repoDir }], jobId: `gpd-scn-${Date.now().toString(36)}` })
     need(created.ok, `프로젝트를 만들지 못했습니다: ${created.error}`)
     state.projectId = created.projectId
     state.project = projects.get(created.projectId)
-    await orca.refresh()
-    const registered = orca.get().worktrees.some((row) => row.repoId === state.project.folderRepoId)
+    await worktrees.refresh()
     need(
-      registered && state.project.botSessionId !== null,
-      `프로젝트 폴더가 작업공간으로 등록되지 않았거나 봇 세션 id 가 없습니다: registered=${registered} folderRepoId=${state.project.folderRepoId} bot=${state.project.botSessionId} botError=${created.botError}`,
+      existsSync(state.project.folder) && state.project.botSessionId !== null,
+      `프로젝트 폴더가 없거나 봇 세션 id 가 없습니다: folder=${state.project.folder} bot=${state.project.botSessionId} botError=${created.botError}`,
     )
     state.botLaunch = launches.find((launch) => launch.role === 'bot')
     need(state.botLaunch !== undefined, '봇 시작 인자가 기록되지 않았습니다')
@@ -420,7 +396,7 @@ try {
   await phase(2, '실행기:그룹', async () => {
     requirePhases(1)
     const project = projects.get(state.projectId)
-    await orca.refresh()
+    await worktrees.refresh()
     const pending = (await readProjectSnapshot(project.id)).commands.find((command) => command.id === state.createGroup.id)
     need(pending?.status === 'pending', 'create-group 명령이 대기 상태가 아닙니다')
     await runCommands(
@@ -459,7 +435,7 @@ try {
     const file = groupStateFile(group.id)
     const args = parseArgs(state.hubLaunch.command)
     const repoKeys = new Set(projects.get(state.projectId).repos.map((repo) => repoPathKey(normalizeRepoPath(repo.path))))
-    await orca.refresh()
+    await worktrees.refresh()
     const before = worktreeIds()
     const found = await modelPhase({
       label: '허브',
@@ -499,19 +475,19 @@ try {
   await phase(4, '실행기:세션', async () => {
     requirePhases(3)
     const group = groups.get(state.groupId)
-    await orca.refresh()
+    await worktrees.refresh()
     const before = worktreeIds()
     const pending = (await readSnapshot(group.id)).commands.find((command) => command.id === state.createSession.id)
     need(pending?.status === 'pending', 'create-session 명령이 대기 상태가 아닙니다')
     await runCommands(
       [pending],
       {
-        worktreeName: ownedWorktreeName(group.worktreeIds, orca.get().worktrees),
+        worktreeName: ownedWorktreeName(group.worktreeIds, worktrees.get().worktrees),
         terminalForSession: () => null,
       },
       {
-        removeWorktree: hubWorktreeRemover(orca, groups),
-        closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
+        removeWorktree: hubWorktreeRemover(worktrees, groups),
+        closeTerminal: async (terminalId) => terminals.close(terminalId),
         renameWorktree: (id, name) => groups.setAlias('worktree', id, name),
         renameSession: (id, name) => groups.setAlias('session', id, name),
         append: async (record) => {
@@ -668,18 +644,19 @@ try {
     need(state.projectId !== undefined, '프로젝트가 없어 삭제할 것이 없습니다')
     const project = projects.get(state.projectId)
     need(project !== null, '프로젝트 레코드가 이미 없습니다')
-    await orca.refresh()
+    await worktrees.refresh()
     // 삭제 목록은 앱의 세션 스캔(`pi.files()`)에서 오므로 직전에 스캔을 한 번 돌린다.
     await pi.sessions(project.id, [rootDir(project.folder)], project.botSessionId, [], {})
     const groupRecords = groups.list().filter((group) => group.projectId === project.id)
     for (const group of groupRecords) await pi.sessions(group.id, rootsOf(group), group.hubSessionId, [project.botSessionId ?? ''], { hubByIdOnly: true })
     const recordedSessions = [project.botSessionId, ...groupRecords.flatMap((group) => [group.hubSessionId, ...Object.keys(group.sessionRoles)])].filter((id) => typeof id === 'string')
     const sessionFiles = recordedSessions.map(sessionFileOf).filter((file) => file !== null)
-    const terminals = [project.botTerminalId, ...groupRecords.flatMap((group) => [group.hubTerminalId, ...Object.values(group.sessionTerminals)])].filter((id) => typeof id === 'string' && id !== '')
+    const terminalIds = [project.botTerminalId, ...groupRecords.flatMap((group) => [group.hubTerminalId, ...Object.values(group.sessionTerminals)])].filter((id) => typeof id === 'string' && id !== '')
     const deps = projectDeleteDeps({
       projects,
       groups,
-      orca,
+      worktrees,
+      terminals,
       files: () => pi.files(),
       harness: { readSnapshot, append: (groupId, record) => appendAnswer(groupId, record).then(() => undefined) },
     })
@@ -703,18 +680,18 @@ try {
     if (existsSync(project.folder)) leftovers.push(`프로젝트 폴더 ${project.folder}`)
     if (projects.get(project.id) !== null) leftovers.push(`프로젝트 레코드 ${project.id}`)
     await sleep(1500)
-    const live = terminalRows().filter((row) => terminals.includes(row.handle) || (row.worktreePath && (inside(root, row.worktreePath) || norm(row.worktreePath) === norm(state.session?.worktreePath ?? '-'))))
-    for (const row of live) leftovers.push(`터미널 ${row.handle}`)
+    const live = terminals.list().filter((row) => row.state === 'running' && (terminalIds.includes(row.id) || inside(root, row.cwd)))
+    for (const row of live) leftovers.push(`터미널 ${row.id}`)
     for (const file of state.controls ?? []) if (!existsSync(file)) leftovers.push(`대조군 세션 파일이 지워졌습니다 ${file}`)
     need(leftovers.length === 0, `삭제 뒤 잔여 항목: ${leftovers.join('; ')}`)
     const shown = preview.preview
     const count = (value) => (Array.isArray(value) ? value.length : value)
-    return `미리보기 그룹=${count(shown.groups)} 워크트리=${count(shown.worktrees)} 미커밋=${count(shown.dirty)} 미병합=${count(shown.unmerged)} 실행중후보=${count(shown.runningSessions)} / 지운 세션 파일=${sessionFiles.length} 터미널=${terminals.length} 대조군=${(state.controls ?? []).length} 남음`
+    return `미리보기 그룹=${count(shown.groups)} 워크트리=${count(shown.worktrees)} 미커밋=${count(shown.dirty)} 미병합=${count(shown.unmerged)} 실행중후보=${count(shown.runningSessions)} / 지운 세션 파일=${sessionFiles.length} 터미널=${terminalIds.length} 대조군=${(state.controls ?? []).length} 남음`
   })
 
-  // ── 뒤처리: 어느 단계가 실패했든 Orca·임시 폴더에 시나리오 흔적을 남기지 않는다.
+  // ── 뒤처리: 어느 단계가 실패했든 워크트리·터미널·임시 폴더에 시나리오 흔적을 남기지 않는다.
   try {
-    await orca.refresh()
+    await worktrees.refresh()
     // repoId 를 못 구했으면(typeof 가 문자열이 아니면) 어느 워크트리가 이 실행의 것인지 알 수 없으므로 지우지 않는다. 지울 때도 경로가 이 실행의 폴더 안인지 함께 본다.
     const strays =
       typeof state.repoId === 'string'
@@ -727,7 +704,7 @@ try {
           )
         : []
     for (const row of strays) {
-      await orca.removeWorktree(String(row.id), { force: true })
+      await worktrees.removeWorktree(row, { force: true })
       const branch = String(row.branch ?? '').replace(/^refs\/heads\//u, '')
       if (branch !== '') {
         try {
@@ -738,28 +715,17 @@ try {
       }
       log(`뒤처리: 남은 워크트리 ${row.id} 를 지웠습니다`)
     }
-    for (const row of terminalRows()) {
-      // 시나리오가 만든 터미널만 닫는다: 임시 폴더 안이거나 임시 저장소의 워크트리 터미널(터미널 행의 worktreeId 는 `<저장소 id>::<경로>` 이다).
-      const mine = String(row.worktreeId ?? '').startsWith(`${state.repoId}::`) || (row.worktreePath && inside(root, row.worktreePath))
-      if (!beforeTerminals.has(row.handle) && mine) {
-        await orca.closeTerminal(row.handle)
-        log(`뒤처리: 남은 터미널 ${row.handle} 를 닫았습니다`)
+    for (const row of terminals.list()) {
+      // 시나리오가 만든 터미널만 닫는다: 임시 폴더 안에서 띄운 터미널.
+      if (!beforeTerminals.has(row.id) && row.state === 'running' && inside(root, row.cwd)) {
+        terminals.close(row.id)
+        log(`뒤처리: 남은 터미널 ${row.id} 를 닫았습니다`)
       }
-    }
-    if (typeof state.repoId === 'string') await orca.hideRepo(state.repoId)
-    for (const repo of orca.get().projects) {
-      if (inside(root, repo.path) && repo.repoIds?.[0] !== undefined) await orca.hideRepo(repo.repoIds[0])
     }
   } catch (error) {
     log(`뒤처리 경고: ${oneLine(error instanceof Error ? error.message : String(error))}`)
   }
-  // Orca 가 워크트리 상위(작업공간/<저장소 이름>)를 만들었고 비어 있으면 걷는다. 다른 것이 들어 있으면 건드리지 않는다.
-  const parent = state.session?.worktreePath === undefined ? null : dirname(state.session.worktreePath)
-  if (parent !== null && basename(parent) === REPO_NAME && existsSync(parent) && readdirSync(parent).length === 0) {
-    rmSync(parent, { recursive: true, force: true })
-    log(`뒤처리: 빈 워크트리 상위 폴더 ${parent} 를 지웠습니다`)
-  }
-  orca.stop()
+  worktrees.stop()
   pi.stop()
 }
 
