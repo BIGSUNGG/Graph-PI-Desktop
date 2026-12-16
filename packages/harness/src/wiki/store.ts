@@ -1468,3 +1468,33 @@ export async function isReflected(rootWikiDir: string, groupId: string): Promise
   const events = await readEvents(rootWikiDir);
   return isGroupReflected(events, groupId);
 }
+
+/** 앱 전용: Root 에서 이 그룹의 반영 상태를 본다. merged 뒤 reflected 전이면 pending, 없으면 none. */
+export async function groupReflectionInfo(
+  rootWikiDir: string,
+  groupId: string,
+): Promise<{ state: 'none' | 'pending' | 'reflected'; mergeGroupId: string | null }> {
+  try {
+    const events = await readEvents(rootWikiDir);
+    const status = foldGroups(events).find((group) => group.groupId === groupId);
+    if (status === undefined || status.mergedAt === null) return { state: 'none', mergeGroupId: null };
+    if (status.pending) return { state: 'pending', mergeGroupId: status.mergeGroupId };
+    return { state: status.reflected ? 'reflected' : 'none', mergeGroupId: status.mergeGroupId };
+  } catch {
+    return { state: 'none', mergeGroupId: null };
+  }
+}
+
+export async function groupReflectionState(rootWikiDir: string, groupId: string): Promise<'none' | 'pending' | 'reflected'> {
+  return (await groupReflectionInfo(rootWikiDir, groupId)).state;
+}
+
+/** 앱 전용: Group Wiki 에 보관되지 않은 활성 페이지가 있는지 본다. 폴더가 없거나 읽지 못하면 false. */
+export async function hasActiveWikiPages(wikiDirPath: string): Promise<boolean> {
+  try {
+    const scan = await scanPages(wikiDirPath);
+    return scan.pages.some((page) => page.status !== 'archived');
+  } catch {
+    return false;
+  }
+}

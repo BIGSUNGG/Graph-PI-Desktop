@@ -1,11 +1,13 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import type { WebContents } from 'electron';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { harnessCliPath, registerIpc, wikiGuardPath } from './ipc.ts';
 import { createRoleResumer } from './bots/resume.ts';
 import { launchRoleSession } from './pi/launch.ts';
 import { createProjectHub } from './projects/hub.ts';
 import { createProjectService } from './projects/service.ts';
+import { createKnowledgeManager } from './projects/knowledge.ts';
 import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
 import { createLooseGroupCleanup } from './projects/loose-cleanup.ts';
@@ -111,7 +113,20 @@ void app.whenReady().then(async () => {
   const orca = createOrcaService({ intervalMs: 3_000 });
   const pi = createPiService();
 
-  const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath() });
+  let notifyModelStatus = (): void => {};
+  const modelWire = createModelWire({ modelsDir: modelsDir(), onChange: () => notifyModelStatus() });
+  const knowledge = createKnowledgeManager({
+    projects,
+    groups,
+    launch: (req) =>
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: (terminal) => orca.createTerminal(terminal) }, req),
+    closeTerminal: (terminalId) => orca.closeTerminal(terminalId),
+    sessionFileExists: (sessionId) => pi.files().some((file) => file.sessionId === sessionId),
+    cliPath: harnessCliPath,
+    newSessionId: () => randomUUID(),
+    ensureModel: () => modelWire.ensureModel(),
+  });
+  const serviceDeps = projectServiceDeps({ projects, groups, settings, orca, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath(), knowledge, ensureModel: () => modelWire.ensureModel() });
   const projectService = createProjectService(serviceDeps);
   const projectHub = createProjectHub({
     ...serviceDeps,
@@ -161,9 +176,18 @@ void app.whenReady().then(async () => {
     removeGroup: (groupId) => groupEditor.remove(groupId),
     log: (message) => console.warn(message),
   });
-  let notifyModelStatus = (): void => {};
-  const modelWire = createModelWire({ modelsDir: modelsDir(), onChange: () => notifyModelStatus() });
-  const createCommands = createCommandDeps({ projects, groups, settings, orca, cliPath: harnessCliPath, readSnapshot: readGroupSnapshot, guardExtension: wikiGuardPath(), ensureModel: () => modelWire.ensureModel() });
+  const createCommands = createCommandDeps({
+    projects,
+    groups,
+    settings,
+    orca,
+    cliPath: harnessCliPath,
+    readSnapshot: readGroupSnapshot,
+    guardExtension: wikiGuardPath(),
+    ensureModel: () => modelWire.ensureModel(),
+    knowledge,
+    removeGroupRecord: (groupId) => groupEditor.remove(groupId),
+  });
   // 창을 열고 펌프를 돌리기 전에 끝낸다. 실패는 앱 시작을 막지 않고 로그만 남긴다(남은 그룹은 숨고 다음 시작에 다시 시도한다).
   await looseCleanup.run({ orcaReady: false }).catch((error: unknown) => { console.error('[looseCleanup]', error); });
   const resumer = createRoleResumer({

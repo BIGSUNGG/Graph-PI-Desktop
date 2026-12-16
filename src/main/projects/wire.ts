@@ -17,6 +17,7 @@ import { normalizeRepoPath, repoPathKey, type ProjectStore } from '../state/proj
 import type { SettingsStore } from '../state/store.ts';
 import { usedRepoPathsOf, type OrcaRepoRef, type ProjectServiceDeps } from './service.ts';
 import { runRepoItems } from './repos.ts';
+import type { KnowledgeManager } from './knowledge.ts';
 
 const GIT_TIMEOUT_MS = 15_000;
 
@@ -66,6 +67,8 @@ export type ProjectWireInput = {
   files(): SessionFileInfo[];
   cliPath(): string;
   guardExtension: string | null;
+  knowledge?: KnowledgeManager;
+  ensureModel?: () => void;
 };
 
 export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps {
@@ -121,5 +124,7 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
     cliPath: input.cliPath,
     now: () => Date.now(),
     newSessionId: () => randomUUID(),
+    ...(input.knowledge === undefined ? {} : { knowledge: input.knowledge }),
+    ...(input.ensureModel === undefined ? {} : { ensureModel: input.ensureModel }),
   };
 }

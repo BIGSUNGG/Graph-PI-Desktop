@@ -77,7 +77,7 @@ const PAY: RoomGroup = { id: 'g2', name: '결제', hubSessionId: null, sessionNa
 
 function input(over: Partial<RoomInput> = {}): RoomInput {
   return {
-    project: { id: 'p1', botSessionId: 'bot-1', querySessions: {} },
+    project: { id: 'p1', botSessionId: 'bot-1', knowledgeSessionId: null, querySessions: {} },
     groups: [LOGIN, PAY],
     projectSnapshot: EMPTY,
     groupSnapshots: {},
@@ -111,7 +111,7 @@ test('참가자는 봇·허브·앱이 기록한 살아 있는 세션·사용자
 });
 
 test('프로젝트 봇 질의자는 Bot/<이름> 참가자다 — 세션 파일이 없어진 기록은 빠진다(질의자세션 2단계)', () => {
-  const project = { id: 'p1', botSessionId: 'bot-1', querySessions: { 'q-1': { name: '의존성조사', terminalId: null }, 'q-gone': { name: '끝난조사', terminalId: null } } };
+  const project = { id: 'p1', botSessionId: 'bot-1', knowledgeSessionId: null, querySessions: { 'q-1': { name: '의존성조사', terminalId: null }, 'q-gone': { name: '끝난조사', terminalId: null } } };
   const room = buildRoom(
     input({ project, sessions: [{ id: 'q-1', title: 'Bot/의존성조사' }] }),
   );

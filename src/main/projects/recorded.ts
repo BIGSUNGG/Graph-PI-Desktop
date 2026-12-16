@@ -8,13 +8,14 @@
 import type { Project } from '../../shared/contract/bots.ts';
 import type { GroupRecord } from '../state/groups.ts';
 
-type RecordedProject = Pick<Project, 'botSessionId' | 'querySessions'>;
+type RecordedProject = Pick<Project, 'botSessionId' | 'knowledgeSessionId' | 'querySessions'>;
 type RecordedGroup = Pick<GroupRecord, 'hubSessionId' | 'sessionRoles'>;
 
 /** 앱이 기록한 세션 id. `groups` 는 이 프로젝트에 속한 그룹이어야 한다(호출자가 거른다). */
 export function recordedSessionIds(project: RecordedProject, groups: readonly RecordedGroup[]): Set<string> {
   const ids = new Set<string>();
   if (project.botSessionId !== null) ids.add(project.botSessionId);
+  if (project.knowledgeSessionId !== null) ids.add(project.knowledgeSessionId);
   for (const sessionId of Object.keys(project.querySessions)) ids.add(sessionId);
   for (const group of groups) {
     if (group.hubSessionId !== null) ids.add(group.hubSessionId);

@@ -36,6 +36,8 @@ function project(overrides: Partial<Project> = {}): Project {
     ],
     botSessionId: 'bot-1',
     botTerminalId: 'term-bot',
+    knowledgeSessionId: null,
+    knowledgeTerminalId: null,
     deleting: null,
     createdAt: '2026-12-06T00:00:00.000Z',
     querySessions: {},

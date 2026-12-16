@@ -17,6 +17,7 @@ import {
   rowMarks,
   runGroupDelete,
   runningSessionsWarning,
+  unreflectedWikiWarning,
   sessionsStateOf,
   summarizeChanges,
   uncheckedWarning,
@@ -106,6 +107,7 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
   const dirtyText = summary.checking ? null : dirtyWarning(summary.dirty);
   const uncheckedText = summary.checking ? null : uncheckedWarning(summary.unchecked);
   const sessionsText = runningSessionsWarning(sessions);
+  const unreflectedText = unreflectedWikiWarning(sessions);
 
   const confirmDelete = async (): Promise<void> => {
     if (status !== null && status.orca !== 'ok') {
@@ -187,6 +189,7 @@ export function GroupDeleteDialog(props: { groupId: string; onClose: () => void 
           {dirtyText === null ? null : <div className={cx('warn', dlg.warn)}>{dirtyText}</div>}
           {uncheckedText === null ? null : <div className={cx('warn', dlg.warn)}>{uncheckedText}</div>}
           {sessionsText === null ? null : <div className={cx('warn', dlg.warn)}>{sessionsText}</div>}
+          {unreflectedText === null ? null : <div className={cx('warn', dlg.warn)}>{unreflectedText}</div>}
         </div>
         <div id="dlg-gdel-error">
           {error === null ? null : (

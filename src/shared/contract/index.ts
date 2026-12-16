@@ -149,7 +149,7 @@ export type DeleteGroupRequest = { groupId: string };
  */
 export type GroupDeletePreviewRequest = { groupId: string };
 export type GroupDeletePreviewResult =
-  | { ok: true; runningSessions: number; totalSessions: number }
+  | { ok: true; runningSessions: number; totalSessions: number; unreflectedWiki: boolean }
   | { ok: false; error: string };
 
 /* ── IPC 채널 맵 ───────────────────────────────────────────────── */

@@ -33,7 +33,7 @@ export type RoomGroup = {
 export type RoomSnapshot = Pick<HarnessSnapshot, 'availability' | 'messages' | 'questions' | 'commands'>;
 
 export type RoomInput = {
-  project: Pick<Project, 'id' | 'botSessionId' | 'querySessions'>;
+  project: Pick<Project, 'id' | 'botSessionId' | 'knowledgeSessionId' | 'querySessions'>;
   /** 이 프로젝트의 그룹만. 다른 프로젝트의 그룹은 넣지 않는다. */
   groups: readonly RoomGroup[];
   /**
@@ -112,6 +112,13 @@ export function roomRoster(input: RoomInput): Roster {
   const botId = input.project.botSessionId;
   participants.push({ id: botId ?? BOT_PLACEHOLDER_ID, name: ROOM_BOT, kind: 'bot', groupId: null });
   if (botId !== null) nameById.set(botId, ROOM_BOT);
+
+  const knowledgeId = input.project.knowledgeSessionId;
+  if (knowledgeId !== null) {
+    const name = botSessionName(SESSION_ROLE_LABELS.knowledge);
+    participants.push({ id: knowledgeId, name, kind: 'knowledge', groupId: null });
+    nameById.set(knowledgeId, name);
+  }
 
   // 프로젝트 봇이 만든 질의자(질의자세션 2단계). 그룹이 없어 `groupId: null` 이고, 세션 파일이 있는 것만 후보로 세운다(그룹 규칙과 같다).
   for (const [id, entry] of Object.entries(input.project.querySessions)) {

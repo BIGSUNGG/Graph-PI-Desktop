@@ -82,7 +82,7 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
       if (appCreated && group.hubCwd !== '' && project !== null && isStrictlyInside(project.folder, group.hubCwd)) {
         await deps.removeFolder(group.hubCwd).catch(() => undefined);
       }
-      if (group.projectId !== null) {
+      if (group.projectId !== null && group.preset !== 'merge') {
         await deps.appendGroupEvent(group.projectId, { groupId: group.id, name: group.name, state: 'deleted' }).catch((error: unknown) => {
           console.error(`위키 그룹 사건 기록 실패: ${error instanceof Error ? error.message : String(error)}`);
         });

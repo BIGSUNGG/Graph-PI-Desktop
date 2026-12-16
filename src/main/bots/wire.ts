@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { PiSession } from '../../shared/contract/pi.ts';
 import type { HarnessRecord, HarnessSnapshot } from '../../shared/contract/harness.ts';
 import type { OrcaService } from '../orca/index.ts';
+import { rootDir } from '../paths.ts';
 import type { GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import { buildRoom } from './room.ts';
@@ -75,6 +76,10 @@ export function botsServiceDeps(input: BotsWireInput): BotsServiceDeps {
       if (participant.kind === 'bot') {
         const session = (await input.projectSessions(projectId, true)).find((entry) => entry.id === project.botSessionId) ?? null;
         return { terminalId: project.botTerminalId, session, cwd: project.folder };
+      }
+      if (participant.kind === 'knowledge') {
+        const session = (await input.projectSessions(projectId, true)).find((entry) => entry.id === project.knowledgeSessionId) ?? null;
+        return { terminalId: project.knowledgeTerminalId, session, cwd: rootDir(project.folder) };
       }
       // 프로젝트 봇이 만든 질의자는 그룹이 없다(질의자세션 2단계). 그룹 조회보다 먼저 기록된 터미널로 답한다.
       if (participant.kind === 'querier' && participant.groupId === null) {

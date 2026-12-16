@@ -4,10 +4,12 @@
  */
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { addWikiWriter, appendGroupEvent } from '../../../packages/harness/src/wiki/store.ts';
+import { addWikiWriter, appendGroupEvent, groupReflectionInfo } from '../../../packages/harness/src/wiki/store.ts';
 import { artifactDirOf } from './artifact-paths.ts';
 import type { HarnessSnapshot } from '../../shared/contract/harness.ts';
 import type { OrcaService } from '../orca/index.ts';
+import type { KnowledgeManager } from '../projects/knowledge.ts';
+import { removeGroupWorktree } from '../projects/worktree-remove.ts';
 import { launchRoleSession } from '../pi/launch.ts';
 import { dataDir, wikiDir } from '../paths.ts';
 import { ensureFolderOnDisk, removeFolderIfEmptyOnDisk, repoIdOfPath, repoPathOfRepoId } from '../projects/wire.ts';
@@ -35,6 +37,10 @@ export type CreateWireInput = {
   guardExtension?: string | null;
   /** 지식 관리자 세션을 띄울 때 임베딩 모델 다운로드를 시작한다. */
   ensureModel?: () => void;
+  /** 프로젝트 전용 지식 관리자(reflect). */
+  knowledge?: KnowledgeManager;
+  /** 그룹 기록·터미널·폴더 정리. 앱은 groupEditor.remove 를 넘긴다. */
+  removeGroupRecord?: (groupId: string) => Promise<{ ok: boolean; error: string | null }>;
 };
 
 /** Orca 에서 이 경로의 저장소 id 를 찾는다. 없으면 등록하고 다시 찾는다. */
@@ -84,6 +90,14 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     },
     artifactDir: (groupFolder, listItemId) => artifactDirOf(groupFolder, listItemId),
     scratchDir: () => join(dataDir(), 'scratch'),
+    ...(input.knowledge === undefined ? {} : { knowledge: input.knowledge }),
+    reflectionOf: async (projectId, groupId) => {
+      const project = projects.get(projectId);
+      if (project === null) return { state: 'none' as const, mergeGroupId: null };
+      return groupReflectionInfo(wikiDir(project.folder), groupId);
+    },
+    removeWorktree: (groupId, worktreeId) => removeGroupWorktree({ groups, orca }, { groupId, worktreeId }),
+    removeGroupRecord: input.removeGroupRecord ?? (async (groupId) => { await groups.remove(groupId); return { ok: true, error: null }; }),
   };
 }
 
@@ -91,6 +105,7 @@ export function createCommandDeps(input: CreateWireInput): CreateCommandDeps {
   const { projects, groups, orca } = input;
   const exec = createExecDeps(input);
   return {
+    ...exec,
     project: (projectId) => projects.get(projectId),
     group: (groupId) => groups.get(groupId),
     groupsOf: () => groups.list(),

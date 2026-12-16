@@ -824,7 +824,7 @@ function command(overrides: Partial<AgentCommandRecord>): AgentCommandRecord {
 
 type Wired = { appended: AgentCommandRecord[]; created: string[]; run: (records: AgentCommandRecord[], create?: Partial<CreateCommandDeps>) => Promise<number> };
 
-function wired(): Wired {
+function wired(extraGroups: Record<string, GroupView> = {}): Wired {
   const appended: AgentCommandRecord[] = [];
   const created: string[] = [];
   const projects: Record<string, ProjectView> = {
@@ -837,6 +837,7 @@ function wired(): Wired {
     g2: { ...GROUP, id: 'g2', name: 'Billing', projectId: 'p2' },
     gd: { ...GROUP, id: 'gd', name: 'Old', projectId: 'pd' },
     gn: { ...GROUP, id: 'gn', name: 'Legacy', projectId: null },
+    ...extraGroups,
   };
   const base: CreateCommandDeps = {
     project: (id) => projects[id] ?? null,
@@ -907,6 +908,55 @@ test('runCommands: Merge create-group 은 record.target 을 대상 그룹 이름
   assert.deepEqual(bad.created, []);
   assert.equal(bad.appended[0]?.status, 'failed');
   assert.equal(bad.appended[0]?.result, '대상 그룹이 없습니다: 없는그룹');
+});
+
+test('runCommands: reflect 는 Merge 그룹에서 지식 관리자 반영을 요청하고 결과를 남긴다', async () => {
+  const mergeGroup = { ...GROUP, id: 'gm', name: '병합-Login', preset: 'merge' as const, mergeTarget: { groupId: 'g1' } };
+  const calls: string[][] = [];
+  const w = wired({ gm: mergeGroup });
+  await w.run(
+    [command({ projectId: 'p1', groupId: 'gm', action: 'reflect', fromSessionId: 'hub-merge' })],
+    {
+      knowledge: {
+        reflect: async (projectId, mergeGroupId, hubSessionId) => {
+          calls.push([projectId, mergeGroupId, hubSessionId]);
+          return { ok: true, result: undefined };
+        },
+      },
+    },
+  );
+  assert.deepEqual(calls, [['p1', 'gm', 'hub-merge']]);
+  assert.equal(w.appended[0]?.status, 'done');
+  assert.equal(w.appended[0]?.result, '반영 대기 있음으로 알렸습니다');
+});
+
+test('runCommands: remove-group 은 봇만 지울 수 있고 반영 안 된 그룹은 거부하며 반영되면 워크트리 → 그룹 순서로 지운다', async () => {
+  const removed: string[] = [];
+  const base = {
+    reflectionOf: async () => ({ state: 'reflected' as const, mergeGroupId: 'm1' }),
+    removeWorktree: async (groupId: string, worktreeId: string) => {
+      removed.push(`worktree:${groupId}:${worktreeId}`);
+      return { ok: true, error: null };
+    },
+    removeGroupRecord: async (groupId: string) => {
+      removed.push(`group:${groupId}`);
+      return { ok: true, error: null };
+    },
+  };
+  const w = wired();
+  await w.run([command({ projectId: 'p1', action: 'remove-group', target: 'Login', value: null, fromSessionId: 'hub-1' })], base);
+  assert.deepEqual(removed, []);
+  assert.equal(w.appended[0]?.result, 'remove-group 은 봇만 쓸 수 있습니다.');
+  await w.run([command({ id: 'r2', projectId: 'p1', action: 'remove-group', target: 'Login', value: null, fromSessionId: 'bot-1' })], {
+    ...base,
+    reflectionOf: async () => ({ state: 'pending', mergeGroupId: 'm1' }),
+  });
+  assert.deepEqual(removed, []);
+  assert.equal(w.appended[1]?.result, '아직 Root 위키에 반영되지 않았습니다: Login');
+  await w.run([command({ id: 'r3', projectId: 'p1', action: 'remove-group', target: 'Login', value: null, fromSessionId: 'bot-1' })], base);
+  assert.deepEqual(removed, ['worktree:g1:wt-own', 'group:g1']);
+  assert.equal(w.appended[2]?.status, 'done');
+  assert.equal(w.appended[2]?.result, '그룹을 지웠습니다: Login');
 });
 
 test('runCommands: 계획이 거부되면 실행하지 않고 failed 와 이유를 남긴다', async () => {

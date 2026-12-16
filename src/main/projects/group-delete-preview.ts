@@ -10,13 +10,16 @@ export type GroupDeletePreviewDeps = {
   hasGroup(groupId: string): boolean;
   /** 그룹의 세션을 지금 디스크에서 읽는다(캐시한 스캔을 쓰지 않는다). */
   readSessions(groupId: string): Promise<readonly { state: SessionState }[]>;
+  /** Group Wiki 에 활성 페이지가 있고 아직 Root 에 반영되지 않았는지 본다. */
+  isUnreflectedWiki(groupId: string): Promise<boolean>;
 };
 
 export async function previewGroupDelete(deps: GroupDeletePreviewDeps, groupId: string): Promise<GroupDeletePreviewResult> {
   if (!deps.hasGroup(groupId)) return { ok: false, error: GROUP_MISSING_MESSAGE };
   try {
     const sessions = await deps.readSessions(groupId);
-    return { ok: true, runningSessions: sessions.filter((session) => session.state === 'running').length, totalSessions: sessions.length };
+    const unreflectedWiki = await deps.isUnreflectedWiki(groupId).catch(() => false);
+    return { ok: true, runningSessions: sessions.filter((session) => session.state === 'running').length, totalSessions: sessions.length, unreflectedWiki };
   } catch (error) {
     return { ok: false, error: error instanceof Error && error.message !== '' ? error.message : '세션을 읽지 못했습니다' };
   }

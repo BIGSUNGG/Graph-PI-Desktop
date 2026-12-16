@@ -516,6 +516,14 @@ export type CreateExecDeps = {
   artifactDir(groupFolder: string, listItemId: string | null): string;
   /** 지식 관리자가 위키 본문 임시 파일을 쓰는 scratch 폴더. 없으면 지시에 넣지 않는다. */
   scratchDir?(sessionId: string): string;
+  /** Merge 허브의 reflect 요청: Root merged 사건·지식 관리자 보장·알림. */
+  knowledge?: { reflect(projectId: string, mergeGroupId: string, hubSessionId: string): Promise<OrcaRunResult<void>> };
+  /** Root 위키의 그룹 반영 상태. remove-group 대상 검사에 쓴다. */
+  reflectionOf?(projectId: string, groupId: string): Promise<{ state: 'none' | 'pending' | 'reflected'; mergeGroupId: string | null }>;
+  /** 그룹 워크트리 하나를 지운다(force 없음). 실패하면 기록을 건드리지 않는다. */
+  removeWorktree?(groupId: string, worktreeId: string): Promise<{ ok: boolean; error: string | null }>;
+  /** 그룹 기록·터미널·폴더 정리(groupEditor.remove). */
+  removeGroupRecord?(groupId: string): Promise<{ ok: boolean; error: string | null }>;
 };
 
 /** 새 워크트리가 기준으로 삼는 브랜치를 모를 때의 값. 기존 워크트리 만들기 대화상자의 기본값과 같다. */
@@ -776,7 +784,7 @@ export async function executeCreateQuery(
 // ── 명령 실행기와의 연결 ────────────────────────────────────────
 
 /** `runCommands` 가 프로젝트 범위 규칙과 새 그룹·새 세션을 처리하려고 쓰는 읽기·실행 창구. */
-export type CreateCommandDeps = {
+export type CreateCommandDeps = Pick<CreateExecDeps, 'knowledge' | 'reflectionOf' | 'removeWorktree' | 'removeGroupRecord'> & {
   project(projectId: string): ProjectView | null;
   group(groupId: string): GroupView | null;
   groupsOf(projectId: string): readonly GroupPlanView[];
@@ -846,5 +854,47 @@ export async function runCreateCommand(record: AgentCommandRecord, deps: CreateC
     if (project === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
     return group === null ? deps.removeProjectQuery(project, record.target) : deps.removeQuery(group, record.target);
   }
+  if (record.action === 'reflect') {
+    if (project === null || group === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    if (group.preset !== 'merge' || group.mergeTarget === null) return { ok: false, error: 'Merge 그룹이 아닙니다.' };
+    if (deps.knowledge === undefined) return { ok: false, error: '지식 관리자 연결이 없습니다' };
+    const reflected = await deps.knowledge.reflect(project.id, group.id, record.fromSessionId);
+    return reflected.ok ? { ok: true, result: '반영 대기 있음으로 알렸습니다' } : { ok: false, error: reflected.error };
+  }
+  if (record.action === 'remove-group') {
+    if (project === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    return removeGroupByBot(project, record, deps);
+  }
   return null;
+}
+
+async function removeGroupByBot(project: ProjectView, record: AgentCommandRecord, deps: CreateCommandDeps): Promise<CreateOutcome> {
+  if (deps.botProjectOf(record.fromSessionId) !== project.id) return { ok: false, error: 'remove-group 은 봇만 쓸 수 있습니다.' };
+  const targetName = record.target.trim();
+  if (targetName === '') return { ok: false, error: '--target 으로 지울 그룹을 정해야 합니다.' };
+  const target = deps.groupsOf(project.id).find((group) => group.projectId === project.id && group.name === targetName);
+  if (target === undefined) return { ok: false, error: '그룹을 찾을 수 없습니다.' };
+  const reflection = deps.reflectionOf === undefined ? { state: 'none' as const, mergeGroupId: null } : await deps.reflectionOf(project.id, target.id);
+  if (target.preset === 'merge') {
+    if (target.mergeTarget === null) return { ok: false, error: 'Merge 그룹이 아닙니다.' };
+    const targetReflection = deps.reflectionOf === undefined ? { state: 'none' as const, mergeGroupId: null } : await deps.reflectionOf(project.id, target.mergeTarget.groupId);
+    if (targetReflection.state !== 'reflected') {
+      const mergeTargetGroup = deps.groupsOf(project.id).find((group) => group.id === target.mergeTarget?.groupId);
+      return { ok: false, error: `아직 Root 위키에 반영되지 않았습니다: ${mergeTargetGroup?.name ?? target.mergeTarget.groupId}` };
+    }
+  } else {
+    if (reflection.state === 'none') return { ok: false, error: '병합이 끝난 그룹과 Merge 그룹만 지울 수 있습니다.' };
+    if (reflection.state !== 'reflected') return { ok: false, error: `아직 Root 위키에 반영되지 않았습니다: ${target.name}` };
+  }
+  if (deps.removeWorktree === undefined || deps.removeGroupRecord === undefined) return { ok: false, error: '그룹 삭제 연결이 없습니다' };
+  for (const worktreeId of target.worktreeIds) {
+    const removed = await deps.removeWorktree(target.id, worktreeId);
+    if (!removed.ok) {
+      const worktree = deps.worktrees().find((entry) => entry.id === worktreeId);
+      return { ok: false, error: `워크트리를 지우지 못했습니다: ${worktree?.path ?? worktreeId} — ${removed.error ?? '알 수 없는 오류'}` };
+    }
+  }
+  const cleared = await deps.removeGroupRecord(target.id);
+  if (!cleared.ok) return { ok: false, error: cleared.error ?? '그룹을 삭제하지 못했습니다.' };
+  return { ok: true, result: `그룹을 지웠습니다: ${target.name}` };
 }

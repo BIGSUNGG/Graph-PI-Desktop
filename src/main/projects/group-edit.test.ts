@@ -191,3 +191,18 @@ test('삭제: 없는 그룹과 삭제 중인 프로젝트의 그룹은 지우지
     cleanup();
   }
 });
+
+
+test('삭제: Merge 그룹은 Root deleted 사건을 남기지 않고 일반 Feature 그룹은 남긴다', async () => {
+  const { groups, nimbus, editor, calls, cleanup } = await setup();
+  try {
+    const merge = await groups.create({ ...BASE, name: '병합-로그인', preset: 'merge', mergeTarget: { groupId: 'g-login' }, projectId: nimbus.id });
+    await editor.remove(merge.id);
+    assert.ok(!calls.some((call) => call.includes('병합-로그인')));
+    const feature = await groups.create({ ...BASE, name: '결제', preset: 'feature', projectId: nimbus.id });
+    await editor.remove(feature.id);
+    assert.ok(calls.includes(`event ${nimbus.id} 결제 deleted`));
+  } finally {
+    cleanup();
+  }
+});

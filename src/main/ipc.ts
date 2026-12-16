@@ -42,7 +42,9 @@ import { runVerify } from './harness/verify.ts';
 import { launchRoleSession, userResumeCommand, LAUNCH_SHELL, groupScope } from './pi/launch.ts';
 
 /** 감사 세션을 띄울 때 쓰는 모델. */
-import { stateFile, rootDir, dataDir, defaultProjectFolder } from './paths.ts';
+import { stateFile, rootDir, dataDir, defaultProjectFolder, wikiDir } from './paths.ts';
+import { groupWikiDir } from '../../packages/harness/src/paths.ts';
+import { hasActiveWikiPages, isReflected } from '../../packages/harness/src/wiki/store.ts';
 import { orcaBin } from './orca/cli.ts';
 import { planHub } from './pi/hub.ts';
 import { claimLaunchedSessions, isLaunchExpired, type UserLaunch } from './pi/claim.ts';
@@ -1159,6 +1161,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void; pushStatus: (
         hasGroup: (id) => groups.get(id) !== null,
         readSessions: async (id) =>
           (await pi.sessions(id, rootsOf(id), groups.get(id)?.hubSessionId ?? null, excludedFor(id))).sessions,
+        isUnreflectedWiki: async (id) => {
+          const group = groups.get(id);
+          if (group === null || group.projectId === null) return false;
+          const project = projects.get(group.projectId);
+          if (project === null) return false;
+          if (!(await hasActiveWikiPages(groupWikiDir(group.hubCwd)))) return false;
+          return !(await isReflected(wikiDir(project.folder), id));
+        },
       },
       groupId,
     ),

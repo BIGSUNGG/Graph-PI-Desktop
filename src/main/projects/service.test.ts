@@ -818,3 +818,51 @@ test('저장소 목적지 검사: 빈 경로·상대 경로·중복·폴더 이�
     h.cleanup();
   }
 });
+
+
+test('만들기: 지식 관리자를 시작하고 실패하면 knowledgeError 를 남기며 모델 준비를 시작한다', async () => {
+  const h = harness();
+  try {
+    let model = 0;
+    let fail = false;
+    h.deps.ensureModel = () => { model += 1; };
+    h.deps.knowledge = {
+      ensureRootKnowledge: async (id) => {
+        assert.ok(h.projects.get(id)?.botSessionId !== null);
+        return fail ? { ok: false, error: 'nope' } : { ok: true, result: { sessionId: 'k1' } };
+      },
+      reflect: async () => ({ ok: true, result: undefined }),
+    };
+    const service = createProjectService(h.deps);
+    const ok = await service.create({ jobId: 'job-test', name: 'Nimbus', repos: existingList(REPO_A) });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.knowledgeError, null);
+    assert.equal(model, 1);
+    fail = true;
+    const bad = await service.create({ jobId: 'job-test', name: 'Other', repos: existingList(REPO_A), folder: 'C:/custom/Other' });
+    assert.equal(bad.ok, true, bad.error ?? '');
+    assert.equal(bad.knowledgeError, '지식 관리자를 시작하지 못했습니다: nope');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('ensureBot: 격리 실행 중인 세션 목록으로 지식 관리자도 보장한다', async () => {
+  const h = harness();
+  try {
+    const service = createProjectService(h.deps);
+    const createdResult = await service.create({ jobId: 'job-test', name: 'Nimbus', repos: existingList(REPO_A) });
+    const calls: string[][] = [];
+    h.deps.knowledge = {
+      ensureRootKnowledge: async (_id, active) => {
+        calls.push((active ?? []).map((session) => session.id));
+        return { ok: true, result: { sessionId: 'k1' } };
+      },
+      reflect: async () => ({ ok: true, result: undefined }),
+    };
+    await service.ensureBot(createdResult.projectId ?? '', [{ id: 'bot-session-1' } as PiSession]);
+    assert.deepEqual(calls, [['bot-session-1']]);
+  } finally {
+    h.cleanup();
+  }
+});

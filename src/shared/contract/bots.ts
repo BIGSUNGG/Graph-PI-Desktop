@@ -85,7 +85,7 @@ export type PiModelsResult = { ok: true; models: PiModel[] } | { ok: false; erro
 
 /** Bots 방 참가자. `name` 은 `-` 형식의 표시 이름이고 @ 입력도 같은 형식이다(결정 15). */
 /** 방 참가자 종류. 질의자는 역할 세션과 같은 세션이지만 목록·@ 표기에서 따로 구분한다. */
-export type RoomParticipantKind = 'user' | 'bot' | 'hub' | 'session' | 'querier';
+export type RoomParticipantKind = 'user' | 'bot' | 'hub' | 'session' | 'querier' | 'knowledge';
 
 export type RoomParticipant = {
   id: string;
@@ -120,6 +120,9 @@ export type Project = {
   repos: ProjectRepo[];
   botSessionId: string | null;
   botTerminalId: string | null;
+  /** 프로젝트 전용 지식 관리자 세션·터미널(설계 §4.5.3). 없으면 null. */
+  knowledgeSessionId: string | null;
+  knowledgeTerminalId: string | null;
   /**
    * 프로젝트 봇이 만든 질의자: 세션 id → 이름·터미널. 그룹 밖에서 돌아 방 이름이 `Bot/<이름>` 이다(질의자세션 2단계).
    * 그룹 허브가 만든 질의자는 그룹 기록(`sessionRoles`·`sessionNames`)에 남는다.
@@ -156,7 +159,7 @@ export type ProjectCreateRequest = { name: string; repos: ProjectRepoInput[]; fo
 /**
  * 검증 실패는 `error`(프로젝트를 만들지 않음). 프로젝트는 만들어졌지만 봇을 시작하지 못했으면 `ok: true` 와 `botError`(`봇을 시작하지 못했습니다: <사유>`)다.
  */
-export type ProjectCreateResult = { ok: boolean; projectId: string | null; error: string | null; botError: string | null };
+export type ProjectCreateResult = { ok: boolean; projectId: string | null; error: string | null; botError: string | null; knowledgeError: string | null };
 
 /** `project:update`. 이름과 저장소 목록 전체를 보낸다(저장소는 하나씩 추가·제거한 결과). */
 export type ProjectUpdateRequest = { projectId: string; name: string; repos: ProjectRepoInput[]; jobId: string };
