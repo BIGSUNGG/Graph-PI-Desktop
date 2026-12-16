@@ -70,7 +70,7 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
         },
         req,
       ),
-    closeTerminal: async (terminalId) => terminals.close(terminalId),
+    closeTerminal: async (terminalId) => await terminals.close(terminalId),
     isOpen(projectId, groupId) {
       const project = projects.get(projectId);
       if (project === null || project.deleting !== null) return false;

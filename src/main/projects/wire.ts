@@ -92,7 +92,7 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
         },
         req,
       ),
-    closeTerminal: async (terminalId) => { terminals.close(terminalId); },
+    closeTerminal: async (terminalId) => await terminals.close(terminalId),
     sessionFileExists: (sessionId) => input.files().some((file) => file.sessionId === sessionId),
     cliPath: input.cliPath,
     now: () => Date.now(),

@@ -11,6 +11,7 @@ import {
 type SpawnFn = TerminalManagerDeps['spawn'];
 
 class FakePty {
+  pid = 4242;
   cols = 0;
   rows = 0;
   written: string[] = [];
@@ -180,7 +181,7 @@ test('터미널 입력: sendPrompt 지연 제출·줄바꿈 거부·종료/없�
   if (!sendExited.ok) assert.equal(sendExited.error, 'terminal_exited');
 });
 
-test('터미널 resize·close·dispose·spawn 실패', () => {
+test('터미널 resize·close·dispose·spawn 실패', async () => {
   const fake = fakeSpawn();
   const manager = createTerminalManager({ spawn: fake.spawn });
   const first = manager.create(baseReq);
@@ -196,10 +197,13 @@ test('터미널 resize·close·dispose·spawn 실패', () => {
   assert.equal(manager.resize(id1, 0, 40).ok, false);
   assert.equal(manager.resize('missing', 10, 10).ok, false);
 
-  assert.equal(manager.close(id1).ok, true);
+  const closing = manager.close(id1);
+  assert.equal(manager.get(id1)?.state, 'running');
+  fake.ptys[0]!.exit(0);
+  assert.deepEqual(await closing, { ok: true, result: undefined });
   assert.equal(fake.ptys[0]!.kills, 1);
   assert.equal(manager.get(id1)?.state, 'exited');
-  assert.equal(manager.close(id1).ok, true);
+  assert.deepEqual(await manager.close(id1), { ok: true, result: undefined });
   assert.equal(fake.ptys[0]!.kills, 1);
 
   manager.dispose();
@@ -214,4 +218,34 @@ test('터미널 resize·close·dispose·spawn 실패', () => {
   const failed = failing.create(baseReq);
   assert.equal(failed.ok, false);
   if (!failed.ok) assert.match(failed.error, /실행 파일 없음/);
+});
+
+test('터미널 close: 프로세스 트리 종료를 기다리고 종료 전에는 상태가 running 이다', async () => {
+  const fake = fakeSpawn();
+  const treeKills: number[] = [];
+  const manager = createTerminalManager({
+    spawn: fake.spawn,
+    killTree: async (pid) => {
+      treeKills.push(pid);
+    },
+  });
+  const created = manager.create(baseReq);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const id = created.result.terminalId;
+  const pty = fake.ptys[0]!;
+  let settled = false;
+  const closing = manager.close(id).then((result) => {
+    settled = true;
+    return result;
+  });
+  await Promise.resolve();
+  assert.deepEqual(treeKills, [4242]);
+  assert.equal(settled, false);
+  assert.equal(manager.get(id)?.state, 'running');
+
+  pty.exit(0);
+  assert.deepEqual(await closing, { ok: true, result: undefined });
+  assert.equal(pty.kills, 1);
+  assert.equal(manager.get(id)?.state, 'exited');
 });

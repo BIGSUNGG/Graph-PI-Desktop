@@ -147,9 +147,9 @@ export function projectDeleteDeps(input: DeleteWireInput): DeleteProjectDeps {
     },
     now: () => new Date().toISOString(),
 
-    closeTerminal: (terminalId) => {
-      const closed = terminals.close(terminalId);
-      return Promise.resolve(closed.ok ? closed : { ok: true, result: undefined });
+    closeTerminal: async (terminalId) => {
+      const closed = await terminals.close(terminalId);
+      return closed.ok ? closed : { ok: true, result: undefined };
     },
     removeWorktree: async (worktreeId, force) => {
       const row = worktrees.get().worktrees.find((worktree) => worktree.id === worktreeId);

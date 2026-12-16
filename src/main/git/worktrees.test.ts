@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -180,6 +180,35 @@ test('git 워크트리 목록: detached 워크트리는 (detached) 브랜치로 
     assert.ok(row);
     assert.equal(row.branch, '(detached)');
     assert.equal(row.isMainWorktree, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('git 워크트리 삭제: 등록은 사라지고 폴더만 남으면 폴더를 지운다', async () => {
+  const { root, repo } = makeRepo();
+  try {
+    const groupFolder = join(root, 'group');
+    mkdirSync(groupFolder);
+    const created = await createWorktree({
+      repoPath: repo,
+      name: 'orphan',
+      branch: 'orphan-branch',
+      base: 'HEAD',
+      groupFolder,
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+    const row = created.result;
+    const adminMatch = /gitdir: (.+)/u.exec(readFileSync(join(row.path, '.git'), 'utf8'));
+    assert.ok(adminMatch);
+    rmSync(resolve(adminMatch[1]!.trim()), { recursive: true, force: true });
+    assert.equal((await listWorktrees([repo])).some((item) => item.id === row.id), false);
+
+    const removed = await removeWorktree({ path: row.path, repoId: row.repoId }, { force: true });
+    assert.deepEqual(removed, { ok: true, result: undefined });
+    assert.equal(existsSync(row.path), false);
+    assert.equal(gitBranchExists(repo, 'orphan-branch'), true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

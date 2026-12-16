@@ -78,7 +78,7 @@ test('실제 git: 미커밋 변경 워크트리·병합되지 않은 브랜치�
         refresh: async () => snapshot,
         removeWorktree: async () => ({ ok: true, result: undefined }),
       },
-      terminals: { close: () => ({ ok: true, result: undefined }) },
+      terminals: { close: async () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
     };
@@ -149,7 +149,7 @@ test('실제 git(검토 04c R-01): git 조회가 실패하면 깨끗하다고 �
         refresh: async () => snapshot,
         removeWorktree: async (row, opts) => (removed.push({ id: row.path.endsWith('no-dotgit') ? 'wt-nogit' : row.path.endsWith('empty-dotgit') ? 'wt-emptygit' : 'wt-broken', force: opts?.force }), { ok: true, result: undefined }),
       },
-      terminals: { close: () => ({ ok: true, result: undefined }) },
+      terminals: { close: async () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
     });
@@ -213,7 +213,7 @@ test('실제 git(UX-12 N5·N6): .git 이 없거나 비어 있는 워크트리는
         refresh: async () => snapshot,
         removeWorktree: async (row, opts) => (removed.push({ id: row.path.endsWith('no-dotgit') ? 'wt-nogit' : row.path.endsWith('empty-dotgit') ? 'wt-emptygit' : 'wt-broken', force: opts?.force }), { ok: true, result: undefined }),
       },
-      terminals: { close: () => ({ ok: true, result: undefined }) },
+      terminals: { close: async () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
     });
@@ -252,7 +252,7 @@ test('실제 git(검토 04c R-10): 안전 삭제(-d)는 병합되지 않은 브�
         refresh: async () => EMPTY_WORKTREE_SNAPSHOT,
         removeWorktree: async () => ({ ok: true, result: undefined }),
       },
-      terminals: { close: () => ({ ok: true, result: undefined }) },
+      terminals: { close: async () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: { readSnapshot: async () => emptyHarness(), append: async () => undefined },
     });
@@ -302,7 +302,7 @@ test('삭제 시작: 그룹의 대기 중 명령만 실패 처리해 같은 상�
         refresh: async () => EMPTY_WORKTREE_SNAPSHOT,
         removeWorktree: async () => ({ ok: true, result: undefined }),
       },
-      terminals: { close: () => ({ ok: true, result: undefined }) },
+      terminals: { close: async () => ({ ok: true, result: undefined }) },
       files: () => [],
       harness: {
         readSnapshot: async () => emptyHarness([{ ...base, id: 'c1', status: 'pending' }, { ...base, id: 'c2', status: 'done' }]),

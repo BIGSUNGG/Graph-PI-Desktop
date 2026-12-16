@@ -153,7 +153,7 @@ if (preset === 'manual') {
 } else if (preset === 'loop') {
   if (created.length === 0) {
     const hubGoal = idOf(scoped('goal', '--objective', '가짜 허브 목표', '--check', '가짜 완료 조건'))
-    const requests = Array.from({ length: sessionCount }, (_, index) => ({ name: `가짜세션${index + 1}`, repo: repos[0], prompt: '가짜 지시' }))
+    const requests = Array.from({ length: sessionCount }, (_, index) => ({ name: `가짜세션${index + 1}`, repo: repos[index % repos.length], prompt: '가짜 지시' }))
     for (const sessionId of await createSessions(requests)) {
       const subGoal = idOf(scoped('goal', '--session', sessionId, '--parent-goal', hubGoal, '--objective', '가짜 조합 목표', '--check', '가짜 완료 조건'))
       scoped('loop', '--session', sessionId, '--goal', subGoal, '--target', '가짜 목표', '--measure', 'node -e 0')

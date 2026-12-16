@@ -136,7 +136,7 @@ void app.whenReady().then(async () => {
   const groupEditor = createGroupEditor({
     groups,
     projects,
-    closeTerminal: async (terminalId) => { terminals.close(terminalId); },
+    closeTerminal: async (terminalId) => await terminals.close(terminalId),
     removeFolder: removeFolderOnDisk,
   });
   // 프로젝트에 속하지 않은 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 창을 열기 전에 끝내야 첫 실행 판단이 '삭제 후' 기준이 된다.

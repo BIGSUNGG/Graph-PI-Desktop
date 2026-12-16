@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir } from 'node:fs/promises';
+import { access, mkdir, rm } from 'node:fs/promises';
 import { basename, posix, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { WorktreeRow } from '../../shared/contract/worktrees.ts';
@@ -177,6 +177,24 @@ export async function removeWorktree(
   if (opts.force === true) args.push('--force');
   args.push(row.path);
   const removed = await git(args);
-  if (!removed.ok) return removed;
-  return { ok: true, result: undefined };
+  if (removed.ok) return { ok: true, result: undefined };
+  // Windows에서 git 이 등록은 지웠는데 폴더 삭제만 실패할 수 있다. 그때는 등록이 정말 사라진 것을 확인한 뒤 폴더를 직접 지운다.
+  if (worktreeIdOf(row.path) !== worktreeIdOf(row.repoId)) {
+    const listed = await git(['-C', row.repoId, 'worktree', 'list', '--porcelain']);
+    if (listed.ok) {
+      const targetId = worktreeIdOf(row.path);
+      const stillRegistered = parsePorcelain(listed.stdout, row.repoId).some(
+        (item) => worktreeIdOf(item.path) === targetId,
+      );
+      if (!stillRegistered) {
+        try {
+          await rm(row.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+          return { ok: true, result: undefined };
+        } catch (error) {
+          return { ok: false, error: errorText(error) };
+        }
+      }
+    }
+  }
+  return removed;
 }

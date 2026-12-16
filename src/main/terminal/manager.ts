@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as pty from 'node-pty';
 import type { IPty } from 'node-pty';
@@ -31,6 +32,7 @@ export type TerminalManagerDeps = {
   env?: NodeJS.ProcessEnv;
   submitDelayMs?: number;
   scrollback?: number;
+  killTree?: (pid: number) => Promise<void>;
 };
 
 export type TerminalManager = {
@@ -39,7 +41,7 @@ export type TerminalManager = {
   write(terminalId: string, data: string): RunResult<void>;
   resize(terminalId: string, cols: number, rows: number): RunResult<void>;
   attach(terminalId: string): Promise<RunResult<{ state: TerminalState; snapshot: string; seq: number }>>;
-  close(terminalId: string): RunResult<void>;
+  close(terminalId: string): Promise<RunResult<void>>;
   get(terminalId: string): TerminalInfo | null;
   bySession(sessionId: string): TerminalInfo | null;
   list(): TerminalInfo[];
@@ -63,6 +65,8 @@ type TerminalRecord = {
   seq: number;
   order: number;
   disposable?: { dispose(): void };
+  exitPromise: Promise<number>;
+  closing?: Promise<RunResult<void>>;
 };
 
 function errorText(error: unknown): string {
@@ -81,6 +85,14 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
   const spawn = deps.spawn ?? pty.spawn;
   const submitDelayMs = deps.submitDelayMs ?? DEFAULT_SUBMIT_DELAY_MS;
   const scrollback = deps.scrollback ?? DEFAULT_SCROLLBACK;
+  const killTree =
+    deps.killTree ??
+    (process.platform === 'win32' && deps.spawn === undefined
+      ? (pid: number) =>
+          new Promise<void>((resolve) => {
+            execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => resolve());
+          })
+      : null);
   const records = new Map<string, TerminalRecord>();
   const latestBySession = new Map<string, string>();
   const dataListeners = new Set<(terminalId: string, data: string, seq: number) => void>();
@@ -168,6 +180,10 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
         return { ok: false, error: errorText(error) };
       }
       const sessionId = req.sessionId ?? null;
+      let resolveExit!: (exitCode: number) => void;
+      const exitPromise = new Promise<number>((resolve) => {
+        resolveExit = resolve;
+      });
       const record: TerminalRecord = {
         info: {
           id,
@@ -182,6 +198,7 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
         headless,
         seq: 0,
         order: ++nextOrder,
+        exitPromise,
       };
       records.set(id, record);
       if (sessionId !== null) latestBySession.set(sessionId, id);
@@ -194,6 +211,7 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
       child.onExit(({ exitCode }: { exitCode: number }) => {
         record.info.state = 'exited';
         record.info.exitCode = exitCode;
+        resolveExit(exitCode);
         emitExit(id, exitCode);
       });
       return { ok: true, result: { terminalId: id } };
@@ -248,18 +266,44 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
       }
     },
 
-    close(terminalId: string): RunResult<void> {
+    async close(terminalId: string): Promise<RunResult<void>> {
       const found = requireRecord(terminalId);
       if (!found.ok) return found;
       const record = found.result;
       if (record.info.state === 'exited') return { ok: true, result: undefined };
-      try {
-        record.pty.kill();
-        record.info.state = 'exited';
+      if (record.closing !== undefined) return record.closing;
+      const closing = (async (): Promise<RunResult<void>> => {
+        try {
+          const pid = record.pty.pid;
+          if (killTree !== null && Number.isInteger(pid) && pid > 0) {
+            await killTree(pid);
+            try {
+              record.pty.kill();
+            } catch {
+              // taskkill 이 이미 프로세스 트리를 끝냈을 수 있다.
+            }
+          } else {
+            record.pty.kill();
+          }
+        } catch (error) {
+          return { ok: false, error: errorText(error) };
+        }
+        // 종료 이벤트가 오지 않아도 삭제 흐름이 멈추지 않게 5초까지만 기다린다.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const exited = await Promise.race([
+          record.exitPromise.then(() => true),
+          new Promise<boolean>((resolve) => {
+            timer = setTimeout(() => resolve(false), 5000);
+          }),
+        ]);
+        clearTimeout(timer);
+        if (!exited) return { ok: false, error: '터미널 프로세스가 5초 안에 종료되지 않았습니다' };
         return { ok: true, result: undefined };
-      } catch (error) {
-        return { ok: false, error: errorText(error) };
-      }
+      })();
+      record.closing = closing;
+      const result = await closing;
+      if (!result.ok) record.closing = undefined;
+      return result;
     },
 
     get(terminalId: string): TerminalInfo | null {

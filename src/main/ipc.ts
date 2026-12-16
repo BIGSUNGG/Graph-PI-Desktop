@@ -383,7 +383,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       },
       {
         removeWorktree: hubWorktreeRemover(worktrees, groups),
-        closeTerminal: async (terminalId) => terminals.close(terminalId),
+        closeTerminal: async (terminalId) => await terminals.close(terminalId),
         renameWorktree: (worktreeId, name) => groups.setAlias('worktree', worktreeId, name),
         renameSession: (sessionId, name) => groups.setAlias('session', sessionId, name),
         append: async (record) => {
