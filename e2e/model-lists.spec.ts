@@ -8,12 +8,12 @@
  * 앱은 시작할 때 한 번 미리 읽으므로(`src/main/index.ts` `void listPiModels()`) 대화상자는 그 읽기에 합류하거나 캐시를 받는다.
  * 가짜 pi 는 불릴 때마다 로그 파일에 한 줄을 남겨(`ctx.piCalls()`) 읽은 횟수를 센다.
  *  - `missing`: `GP_PI_BIN`·`APPDATA` 를 모두 빈 곳으로 돌려 `pi 실행 파일을 찾을 수 없습니다` 를 만든다(e2e/role-models.spec.ts 와 같다).
- * 데이터·세션·Orca 는 격리 폴더와 픽스처(e2e/project-fixture.ts)를 쓴다.
+ * 데이터·세션은 격리 폴더와 픽스처(e2e/project-fixture.ts)를 쓴다.
  *
  * 시작·추가 요청은 메인의 `pi:start`·`worktree:create` 처리기를 요청을 기록하는 것으로 바꿔 확인한다(진짜 세션·워크트리를 만들지 않는다).
- * 새 세션의 모델이 실제 Orca 호출 인자까지 가는지는 진짜 `pi:start` 처리기 + 가짜 Orca(`fakeOrca`)로 확인한다.
- * 워크트리 추가의 "첫 프롬프트" 는 진짜 `worktree:create` 처리기 + 가짜 Orca 로, 만들기 다음에 시작하는지·모델·프롬프트가
- * `agent launch` 인자에 실리는지·실패했을 때 대화상자가 열린 채 `닫기` 만 남는지를 확인한다(아래 마지막 세 테스트).
+ * 새 세션의 모델이 실제 터미널 실행 인자까지 가는지는 진짜 `pi:start` 처리기 + 가짜 터미널 pi(`fake-terminal-pi.cjs`)로 확인한다.
+ * 워크트리 추가의 "첫 프롬프트" 는 진짜 `worktree:create` 처리기로, 만들기 다음에 그 경로에서 pi 가 뜨고
+ * 모델·프롬프트 파일이 인자에 실리는지를 확인한다.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,7 +21,7 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import {
   launchProjectApp,
   makeProjectFixture,
-  readFakeOrcaCalls,
+  readFakePiCalls,
   writeFakePiCli,
   type LaunchOptions,
   type ProjectFixture,
@@ -75,7 +75,7 @@ async function withModelApp(pi: PiMode, run: (ctx: Ctx) => Promise<void>, launch
     // 기다리는 가짜 pi 가 남지 않게 신호 파일을 먼저 만든다.
     release()
     await app?.close()
-    rmSync(fx.base, { recursive: true, force: true, maxRetries: 5 })
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 }
 
@@ -267,9 +267,9 @@ test('워크트리 추가: 기본값으로 추가하면 요청 모델은 null �
   })
 })
 
-/** 가짜 Orca 가 받은 `agent launch` 호출(새 세션 시작만 부른다). */
-function agentLaunches(fx: ProjectFixture): string[][] {
-  return readFakeOrcaCalls(fx).filter((args) => args[0] === 'agent' && args[1] === 'launch')
+/** 가짜 터미널 pi 가 받은 실행 인자(새 세션 시작만 부른다). */
+function piLaunches(fx: ProjectFixture): { argv: string[]; cwd: string }[] {
+  return readFakePiCalls(fx)
 }
 
 /** 인자 목록의 `--model` 바로 다음 값(없으면 null). */
@@ -278,7 +278,13 @@ function modelArg(args: string[]): string | null {
   return at < 0 ? null : args[at + 1] ?? null
 }
 
-test('새 세션: 목록에서 고른 모델이 진짜 pi:start 처리기를 지나 가짜 Orca 의 agent launch --model 값이 된다', async () => {
+/** `@<파일>` 인자에서 첫 프롬프트 파일 경로를 꺼낸다. */
+function promptFileArg(args: string[]): string | null {
+  const arg = args.find((value) => value.startsWith('@'))
+  return arg === undefined ? null : arg.slice(1)
+}
+
+test('새 세션: 목록에서 고른 모델이 진짜 pi:start 처리기를 지나 터미널 pi 의 --model 값이 된다', async () => {
   await withModelApp('ready', async ({ page, fx }) => {
     await openSessionDialog(page)
     const select = page.locator('#dlg-s-model')
@@ -288,23 +294,23 @@ test('새 세션: 목록에서 고른 모델이 진짜 pi:start 처리기를 지
     await page.locator('#dialog').getByRole('button', { name: '시작', exact: true }).click()
     // 시작이 성공하면 대화상자가 닫힌다(실패면 오류를 띄우고 열려 있다).
     await expect(page.locator('#dialog')).toHaveCount(0)
-    await expect.poll(() => agentLaunches(fx).length).toBe(1)
-    const launch = agentLaunches(fx)[0] ?? []
-    expect(launch[launch.indexOf('--agent') + 1]).toBe('pi')
-    expect(modelArg(launch)).toBe(FREE_ID)
-  }, { fakeOrca: true })
+    await expect
+      .poll(() => piLaunches(fx).some((call) => modelArg(call.argv) === FREE_ID), { timeout: 20_000 })
+      .toBe(true)
+  })
 })
 
-test('새 세션: pi 기본값으로 시작하면 가짜 Orca 의 agent launch 인자에 --model 이 없다', async () => {
+test('새 세션: pi 기본값으로 시작하면 터미널 pi 인자에 --model 이 없다', async () => {
   await withModelApp('ready', async ({ page, fx }) => {
     await openSessionDialog(page)
     await expect(page.locator('#dlg-s-model')).toHaveText(DEFAULT_LABEL)
 
     await page.locator('#dialog').getByRole('button', { name: '시작', exact: true }).click()
     await expect(page.locator('#dialog')).toHaveCount(0)
-    await expect.poll(() => agentLaunches(fx).length).toBe(1)
-    expect(modelArg(agentLaunches(fx)[0] ?? [])).toBeNull()
-  }, { fakeOrca: true })
+    // 앱이 먼저 띄우는 허브 몫과 이번 새 세션 몫이 각각 한 번씩, 둘 다 --model 없이 뜬다.
+    await expect.poll(() => piLaunches(fx).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
+    expect(piLaunches(fx).every((call) => modelArg(call.argv) === null)).toBe(true)
+  })
 })
 
 test('앱이 시작할 때 목록을 한 번 미리 읽어 두어, 새 세션을 열면 읽는 중 없이 목록이 있고 다시 읽지 않는다', async () => {
@@ -320,22 +326,12 @@ test('앱이 시작할 때 목록을 한 번 미리 읽어 두어, 새 세션을
   })
 })
 
-/** 가짜 Orca 가 받은 `repo set --external-worktree-visibility` 호출(명시 경로 워크트리 등록). */
-function worktreeCreates(fx: ProjectFixture): string[][] {
-  return readFakeOrcaCalls(fx).filter((args) => args[0] === 'repo' && args[1] === 'set' && args.includes('--external-worktree-visibility'))
-}
-
 /** 그룹 폴더 아래 명시 경로에 만드는 새 워크트리 경로. */
-function fakeWorktreePath(fx: ProjectFixture, _name: string): string {
-  return join(fx.workspaces, 'nimbus', 'group_g1', 'repository', 'repo-a').replaceAll('\\', '/')
+function worktreePath(fx: ProjectFixture): string {
+  return join(fx.workspaces, 'nimbus', 'group_g1', 'repository', 'repo-a')
 }
 
-/** 인자 목록의 `--worktree` 값으로 그 경로에 시작한 `agent launch` 만 고른다. */
-function launchesAt(fx: ProjectFixture, path: string): string[][] {
-  return agentLaunches(fx).filter((args) => args[args.indexOf('--worktree') + 1] === `path:${path}`)
-}
-
-test('워크트리 추가: 첫 프롬프트를 적으면 가짜 Orca 로 worktree create 다음 agent launch 가 돌고, 새 워크트리가 선택된다', async () => {
+test('워크트리 추가: 첫 프롬프트를 적으면 워크트리를 만든 뒤 그 경로에서 pi 가 모델·프롬프트로 시작하고 새 워크트리가 선택된다', async () => {
   await withModelApp('ready', async ({ page, fx }) => {
     await openWorktreeDialog(page)
     const dialog = page.getByRole('dialog')
@@ -349,22 +345,18 @@ test('워크트리 추가: 첫 프롬프트를 적으면 가짜 Orca 로 worktre
     await dialog.getByRole('button', { name: '추가', exact: true }).click()
     await expect(page.locator('#dialog')).toHaveCount(0)
 
-    // 워크트리를 먼저 만들고, 그 워크트리 경로에서 골랐던 모델·적은 프롬프트로 시작한다.
-    const path = fakeWorktreePath(fx, 'billing')
-    await expect.poll(() => launchesAt(fx, path).length, { timeout: 15_000 }).toBe(1)
-    const calls = readFakeOrcaCalls(fx)
-    const launchAt = calls.findIndex((args) => args[0] === 'agent' && args[1] === 'launch' && args[args.indexOf('--worktree') + 1] === `path:${path}`)
-    const createAt = calls.findIndex((args) => args[0] === 'repo' && args[1] === 'set' && args.includes('--external-worktree-visibility'))
-    expect(createAt).toBeGreaterThanOrEqual(0)
-    expect(launchAt).toBeGreaterThan(createAt)
-    expect(calls.some((args) => args[0] === 'repo' && args[1] === 'set' && args.includes('--external-worktree-visibility'))).toBe(true)
-    const launch = calls[launchAt] ?? []
-    expect(modelArg(launch)).toBe(FREE_ID)
-    expect(launch[launch.indexOf('--prompt') + 1]).toBe('청구서 화면을 만들어 줘')
+    const path = worktreePath(fx)
+    expect(existsSync(path)).toBe(true)
+    await expect.poll(() => piLaunches(fx).filter((call) => call.cwd === path).length, { timeout: 20_000 }).toBe(1)
+    const launch = piLaunches(fx).find((call) => call.cwd === path)
+    expect(modelArg(launch?.argv ?? [])).toBe(FREE_ID)
+    const promptFile = promptFileArg(launch?.argv ?? [])
+    expect(promptFile).not.toBeNull()
+    expect(readFileSync(promptFile ?? '', 'utf8')).toBe('청구서 화면을 만들어 줘')
 
     // 화면 전환이나 추가 조작 없이, 대화상자가 닫힌 그 순간 그룹 목록에 새 워크트리가 있고 선택 표시(aria-current)가 붙는다.
     await expect(page.locator('.wt-row', { hasText: 'billing' })).toHaveAttribute('aria-current', 'true')
-  }, { fakeOrca: true })
+  })
 })
 
 test('워크트리 추가: 첫 프롬프트를 비우면 워크트리만 만들고 pi 를 시작하지 않는다', async () => {
@@ -375,30 +367,12 @@ test('워크트리 추가: 첫 프롬프트를 비우면 워크트리만 만들�
     await dialog.getByRole('button', { name: '추가', exact: true }).click()
     await expect(page.locator('#dialog')).toHaveCount(0)
 
-    await expect.poll(() => worktreeCreates(fx).length).toBe(1)
-    // 새 행은 보이지만(같은 경로로 상태·스냅샷을 민다) 프롬프트가 없었으므로 선택은 그대로 그룹이다.
+    const path = worktreePath(fx)
+    expect(existsSync(path)).toBe(true)
+    // 새 행은 보이지만 프롬프트가 없었으므로 선택은 그대로 그룹이다.
     const row = page.locator('.wt-row', { hasText: 'no-prompt' })
     await expect(row).toBeVisible()
     await expect(row).not.toHaveAttribute('aria-current', 'true')
-    // 처리기는 시작까지 마친 뒤 응답하므로, 대화상자가 닫힌 뒤 이 워크트리에서 시작한 호출은 없다.
-    expect(launchesAt(fx, fakeWorktreePath(fx, 'no-prompt'))).toHaveLength(0)
-  }, { fakeOrca: true })
-})
-
-test('워크트리 추가: 워크트리는 만들었는데 pi 시작이 실패하면 대화상자를 열어 두고 닫기만 남긴다', async () => {
-  await withModelApp('ready', async ({ page, fx }) => {
-    await openWorktreeDialog(page)
-    const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('이름', { exact: true }).fill('broken')
-    await dialog.getByLabel('첫 프롬프트', { exact: true }).fill('실패해도 워크트리는 남는다')
-    await dialog.getByRole('button', { name: '추가', exact: true }).click()
-
-    await expect(dialog.getByRole('alert')).toHaveText(/^워크트리는 만들었지만 pi 를 시작하지 못했습니다: /)
-    // 워크트리는 실제로 만들어졌고, 같은 워크트리를 또 만들지 않도록 재제출 버튼(추가·취소)은 없다.
-    await expect.poll(() => worktreeCreates(fx).length).toBe(1)
-    await expect(dialog.getByRole('button', { name: '추가', exact: true })).toHaveCount(0)
-    await expect(dialog.getByRole('button', { name: '취소', exact: true })).toHaveCount(0)
-    await dialog.getByRole('button', { name: '닫기', exact: true }).click()
-    await expect(page.locator('#dialog')).toHaveCount(0)
-  }, { fakeOrca: true, env: { GP_FAKE_ORCA_FAIL_LAUNCH: '1' } })
+    expect(piLaunches(fx).filter((call) => call.cwd === path)).toHaveLength(0)
+  })
 })

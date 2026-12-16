@@ -3,7 +3,6 @@
  *
  * pi 를 부르지 않는다: `GP_PI_BIN` 이 가짜 `cli.js` 를 가리켜 `--list-models` 표를 흉내 내고(2초 뒤 출력 → 로딩 문구가 보인다),
  * 실패 시나리오는 `GP_PI_BIN`·`APPDATA` 를 모두 빈 곳으로 돌려 `pi 실행 파일을 찾을 수 없습니다` 를 만든다.
- * 데이터·세션·Orca 는 격리 폴더와 픽스처(`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`·`GP_ORCA_FIXTURE`)를 쓴다.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,7 +17,7 @@ const TABLE = [
   'tokenharbor   deepseek-v4-flash:free         128K     32K      yes       no',
 ].join('\n')
 
-type Fixture = { base: string; data: string; sessions: string; fixture: string; fakeCli: string; emptyAppData: string }
+type Fixture = { base: string; data: string; sessions: string; fakeCli: string; emptyAppData: string }
 
 function makeFixture(): Fixture {
   const base = mkdtempSync(join(tmpdir(), 'graph-pi-role-models-'))
@@ -26,14 +25,12 @@ function makeFixture(): Fixture {
   const sessions = join(base, 'sessions')
   const emptyAppData = join(base, 'appdata')
   for (const dir of [data, sessions, emptyAppData]) mkdirSync(dir, { recursive: true })
-  const fixture = join(data, 'orca.json')
-  writeFileSync(fixture, JSON.stringify({ reachable: true, projects: [], worktrees: [] }))
   const fakeCli = join(base, 'fake-pi-cli.js')
   writeFileSync(
     fakeCli,
     `if (process.argv[2] !== '--list-models') process.exit(2)\nsetTimeout(() => process.stdout.write(${JSON.stringify(`${TABLE}\n`)}), 2000)\n`,
   )
-  return { base, data, sessions, fixture, fakeCli, emptyAppData }
+  return { base, data, sessions, fakeCli, emptyAppData }
 }
 
 async function launch(fx: Fixture, piBin: string): Promise<{ app: ElectronApplication; page: Page }> {
@@ -43,7 +40,6 @@ async function launch(fx: Fixture, piBin: string): Promise<{ app: ElectronApplic
       ...process.env,
       GRAPH_PI_DATA_DIR: fx.data,
       PI_SESSIONS_DIR: fx.sessions,
-      GP_ORCA_FIXTURE: fx.fixture,
       GP_PI_BIN: piBin,
       APPDATA: fx.emptyAppData,
       NODE_ENV: 'production',

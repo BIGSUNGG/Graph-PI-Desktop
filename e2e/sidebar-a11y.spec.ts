@@ -5,18 +5,18 @@
  * ② 그룹 머리 버튼이 실제 펼침·접힘을 `aria-expanded` 로 알린다. 비활성 그룹을 선택하면 그 목록도 함께 펼쳐진다.
  * ③ 상태 점은 색만이 아니라 `.visually-hidden` 문구로 읽힌다. 질문 대기의 숨김 문구는 행에 한 번 붙고 `?` 기호는 이름에 없다.
  * ④ `+` 버튼을 역할·이름으로 찾을 수 있다(`aria-label`).
- * ⑤ 워크트리 수를 모르는 상태(비활성 그룹·Orca 미연결)는 `0` 을 그리지 않는다.
  * ⑥ 장식 글자(`▾`/`⋯`)는 화면에 남되 접근 가능한 이름에서는 빠진다(`aria-hidden`).
  *
- * 시드는 다른 스펙과 같은 방식이다: 임시 `GRAPH_PI_DATA_DIR`/`PI_SESSIONS_DIR` + `groups.json`/`orca.json`.
+ * 시드는 다른 스펙과 같은 방식이다: 임시 `GRAPH_PI_DATA_DIR`/`PI_SESSIONS_DIR` + `groups.json`.
  * 세션 상태는 `src/main/pi/session-file.ts:506-516` 규칙을 따른다(최근 120초 활동 → running).
  * 질문 레코드는 `e2e/live.spec.ts:121-138` 과 같은 모양으로 그룹 상태 파일에 심는다.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { E2E_PROJECT_ID, worktreeIdOfPath, writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-a11y-fixture'
 
@@ -95,6 +95,12 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
   const betaGroupDir = join(data, 'projects', 'e2e', 'group_beta')
   for (const dir of [alphaRepo, alphaRepo2, alphaGroupDir, betaGroupDir]) mkdirSync(dir, { recursive: true })
   for (const dir of [alphaGroupDir, betaGroupDir]) mkdirSync(join(dir, '.graph-pi'), { recursive: true })
+  // 실제 git 저장소와 연결 워크트리(브랜치 main·dev)여야 앱이 워크트리 행 두 개를 읽는다.
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { cwd, stdio: 'ignore' })
+  git(alphaRepo, 'init', '-q', '-b', 'main')
+  git(alphaRepo, 'commit', '-q', '--allow-empty', '-m', 'init')
+  git(alphaRepo, 'worktree', 'add', '-q', '-b', 'dev', alphaRepo2)
 
   // 알파: 워크트리에 붙은 세션 1건(최근 활동 → running) + 허브. 두 번째 워크트리에는 세션이 없다.
   writeSession(sessions, new Date(Date.now() - 5_000).toISOString(), 'alpha-1', alphaRepo, '알파 작업')
@@ -105,41 +111,20 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
   // 알파 세션에 미답 질문을 심는다(허브 상태 파일이 유일한 출처).
   writeFileSync(join(alphaGroupDir, '.graph-pi', 'state.jsonl'), questionRecord('alpha', 'alpha-1'))
 
+  const wtAlpha = worktreeIdOfPath(alphaRepo)
+  const wtAlpha2 = worktreeIdOfPath(alphaRepo2)
   writeProjectGroups(data, [
-    group('alpha', 'Alpha', 'alpha-hub', alphaGroupDir, {
-      'wt-alpha-1': alphaRepo,
-      'wt-alpha-2': alphaRepo2,
-    }),
+    group('alpha', 'Alpha', 'alpha-hub', alphaGroupDir, { [wtAlpha]: alphaRepo, [wtAlpha2]: alphaRepo2 }),
     group('beta', 'Beta', 'beta-hub', betaGroupDir, {}),
   ])
+  // 프로젝트의 저장소 목록이 워크트리 조회의 출처다.
+  const projectsFile = join(data, 'projects.json')
+  const projectsStore = JSON.parse(readFileSync(projectsFile, 'utf8')) as { projects: { id: string; repos: { path: string }[] }[] }
+  for (const project of projectsStore.projects) if (project.id === E2E_PROJECT_ID) project.repos = [{ path: alphaRepo }]
+  writeFileSync(projectsFile, JSON.stringify(projectsStore))
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'alpha', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),
-  )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-alpha', displayName: 'Alpha', path: alphaRepo }],
-      worktrees: [
-        {
-          id: 'wt-alpha-1',
-          displayName: 'alpha-1',
-          branch: 'main',
-          path: alphaRepo,
-          repoId: 'p-alpha',
-          parentWorktreeId: null,
-        },
-        {
-          id: 'wt-alpha-2',
-          displayName: 'alpha-2',
-          branch: 'dev',
-          path: alphaRepo2,
-          repoId: 'p-alpha',
-          parentWorktreeId: null,
-        },
-      ],
-    }),
   )
 
   const app = await electron.launch({
@@ -148,7 +133,6 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
       ...process.env,
       GRAPH_PI_DATA_DIR: data,
       PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
       NODE_ENV: 'production',
     },
   })
@@ -261,50 +245,6 @@ test('사이드바가 선택·펼침·상태·이름을 접근성 속성으로 �
     await expect(betaHead).toHaveAttribute('aria-current', 'true')
     await expect(betaGrp.locator('.grp-body')).toBeVisible()
     await expect(betaGrp).not.toHaveClass(/is-closed/u)
-  } finally {
-    await app.close()
-  }
-})
-
-test('Orca 에 연결되지 않았으면 활성 그룹 머리에 워크트리 수를 그리지 않는다', async () => {
-  const base = mkdtempSync(join(tmpdir(), 'graph-pi-a11y-off-'))
-  const sessions = join(base, 'sessions')
-  const data = join(base, 'data')
-  const repo = join(base, 'off-wt')
-  const offGroupDir = join(data, 'projects', 'e2e', 'group_off')
-  for (const dir of [repo, offGroupDir]) mkdirSync(dir, { recursive: true })
-
-  writeSession(sessions, new Date(Date.now() - 600_000).toISOString(), 'off-hub', offGroupDir, 'Off 관리')
-  writeProjectGroups(data, [group('off', 'Off', 'off-hub', offGroupDir, { 'wt-off-1': repo })])
-  writeFileSync(
-    join(data, 'app-settings.json'),
-    JSON.stringify({ lastGroupId: 'off', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),
-  )
-  // e2e/banner.spec.ts:63 과 같은 오프라인 픽스처 — 워크트리 목록을 읽지 못한다.
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({ reachable: false, projects: [], worktrees: [] }),
-  )
-
-  const app = await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      GRAPH_PI_DATA_DIR: data,
-      PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
-      NODE_ENV: 'production',
-    },
-  })
-
-  try {
-    const page = await app.firstWindow()
-    await page.setViewportSize({ width: 1240, height: 860 })
-
-    const head = page.locator('.grp[data-group="off"] .grp-head')
-    await expect(head).toBeVisible({ timeout: 20_000 })
-    // ⑤ 활성 그룹이어도 Orca 미연결이면 수를 모른다. 모르는 수(0)는 그리지 않는다.
-    await expect(head.locator('b')).toHaveCount(0)
   } finally {
     await app.close()
   }

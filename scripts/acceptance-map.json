@@ -25,7 +25,7 @@
       "group": "graph",
       "package": "P1",
       "source": "G3",
-      "requirement": "Orca 미실행에서도 채팅 열람, 제어 버튼 비활성, 상단 배너(2026-12-15 히스토리 화면 제거)",
+      "requirement": "외부 도구 없이도 채팅 열람·제어 버튼 비활성·하네스 배너가 동작한다",
       "proof": "e2e",
       "evidence": [
         "e2e/banner.spec.ts",
@@ -33,7 +33,7 @@
         "src/main/ipc.ts"
       ],
       "status": "done",
-      "note": "Orca 픽스처 reachable:false 에서 `.banner` 오프라인 문구와 `새 세션`·`워크트리` 버튼 비활성을 e2e 로 확인(`npx playwright test e2e/banner.spec.ts`).",
+      "note": "하네스 상태 파일이 없을 때 `.banner` 가 뜨고 그룹이 없으면 배너가 사라지며, 상태 파일 생성·삭제를 실시간으로 따라간다(e2e/banner.spec.ts).",
       "auditedAt": "2026-12-15"
     },
     {
@@ -41,13 +41,14 @@
       "group": "graph",
       "package": "P1",
       "source": "G11",
-      "requirement": "Orca CLI 실패 시 배너가 뜨고 마지막 성공 값이 유지된다",
+      "requirement": "하네스 상태가 바뀌면 닫았던 배너도 따라가고 잘못된 닫기 요청은 무시한다",
       "proof": "unit",
       "evidence": [
-        "src/main/orca/poller.test.ts"
+        "src/main/state/harness-watch.test.ts",
+        "e2e/banner.spec.ts"
       ],
       "status": "done",
-      "note": "성공/예외/도달 실패 세 경우 모두 직전 성공 값을 유지하고 stale 로 표시한다(5 테스트). 배너는 e2e/banner.spec.ts 가 확인한다.",
+      "note": "harness-watch.test.ts 6건이 판정 변화·그룹 전환을 검증하고, e2e/banner.spec.ts 가 상태 파일 생성·삭제에 따른 배너 갱신과 닫기 요청 검증을 확인한다.",
       "auditedAt": "2026-11-24"
     },
     {
@@ -170,7 +171,7 @@
       "group": "graph",
       "package": "P2",
       "source": "G14",
-      "requirement": "Orca 에 없는 경로 세션은 `외부` 라벨로 남고 제어가 비활성이다",
+      "requirement": "워크트리 밖 경로 세션은 `외부` 라벨로 남고 제어가 비활성이다",
       "proof": "e2e",
       "evidence": [
         "e2e/external.spec.ts",
@@ -218,15 +219,15 @@
       "group": "graph",
       "package": "P11",
       "source": "G6",
-      "requirement": "새 세션 시작 시 Orca PTY 세션이 생기고 보드에 나타난다",
-      "proof": "cli",
+      "requirement": "새 세션 시작 시 내장 PTY 세션이 생기고 보드에 나타난다",
+      "proof": "e2e",
       "evidence": [
-        "e2e/live-pty.spec.ts",
-        "src/main/orca/agents.ts",
+        "e2e/live-terminal.spec.ts",
+        "src/main/pi/launch.ts",
         "src/main/pi/index.ts"
       ],
       "status": "done",
-      "note": "실측(GP_LIVE=1): 임시 레포에 진짜 Orca 워크트리를 만들고 startPiAgent 로 PTY 세션을 띄운 뒤, 실제 Orca 를 보는 앱을 열어 #view-board .node[data-session] 이 그려지는 것을 확인했다(1 passed, 1.3m). 픽스처 없는 관찰이다.",
+      "note": "내장 터미널이 PTY 로 pi 를 띄우고 세션 파일을 관찰해 보드에 나타난다. GP_LIVE=1 e2e/live-terminal.spec.ts 에서 실제 pi 로 확인한다.",
       "auditedAt": "2026-11-24"
     },
     {
@@ -286,13 +287,13 @@
       "requirement": "허브가 요청한 워크트리·세션 삭제와 이름 변경이 확인 없이 실행되고 보드에 반영된다",
       "proof": "unit",
       "evidence": [
-        "e2e/live-pty.spec.ts",
+        "e2e/commands.spec.ts",
         "src/main/harness/commands.ts",
         "src/main/harness/commands.test.ts",
         "src/main/ipc.ts"
       ],
       "status": "done",
-      "note": "실측(GP_LIVE=1): 실제 Orca·실제 세션이 떠 있는 앱에 허브 command(rename-session)를 덧붙이자 확인 대화상자 없이 실행되고 보드 노드 제목이 바뀌었다. 판정 규칙은 commands.test.ts 7건.",
+      "note": "허브 command(rename-session)가 확인 대화상자 없이 실행되고 보드 노드 제목이 바뀌는 것을 e2e/commands.spec.ts 로 확인한다. 판정 규칙은 commands.test.ts 7건.",
       "auditedAt": "2026-11-24"
     },
     {
@@ -300,7 +301,7 @@
       "group": "graph",
       "package": "P11",
       "source": "G10",
-      "requirement": "워크트리 삭제는 확인 대화상자 뒤에만 실행되고 확인 후 Orca 목록에서 사라진다",
+      "requirement": "워크트리 삭제는 확인 대화상자 뒤에만 실행되고 확인 후 목록에서 사라진다",
       "proof": "e2e",
       "evidence": [
         "e2e/worktree-delete.spec.ts",
@@ -320,11 +321,11 @@
       "proof": "cli",
       "evidence": [
         "scripts/smoke-chat.mjs",
-        "src/main/orca/terminals.ts",
+        "src/main/terminal/manager.ts",
         "package.json"
       ],
       "status": "done",
-      "note": "채팅에서 보낸 프롬프트가 PTY 로 전달되어 세션 JSONL 의 user 메시지로 남는다(실 Orca·실 pi 스모크 8단계 PASS).",
+      "note": "채팅에서 보낸 프롬프트가 내장 PTY 터미널로 전달되어 세션 JSONL 의 user 메시지로 남는다(scripts/smoke-chat.mjs 실 pi 스모크).",
       "auditedAt": "2026-11-24"
     },
     {
@@ -422,7 +423,7 @@
         "src/main/ipc.ts"
       ],
       "status": "done",
-      "note": "실측: scripts/smoke-resume.mjs 가 Orca 워크트리+PTY 세션을 띄운 뒤 앱과 같은 resumeSession 으로 재개 프롬프트를 보내고, 세션 파일에 user 메시지로 남는 것을 확인했다(PASS steps=7). ipc 의 resumeAfterAnswer 도 같은 헬퍼를 쓴다.",
+      "note": "실측: scripts/smoke-resume.mjs 가 워크트리와 내장 PTY 세션을 띄운 뒤 앱과 같은 resumeSession 으로 재개 프롬프트를 보내고, 세션 파일에 user 메시지로 남는 것을 확인했다(PASS steps=7). ipc 의 resumeAfterAnswer 도 같은 헬퍼를 쓴다.",
       "auditedAt": "2026-11-24"
     },
     {
@@ -1018,7 +1019,7 @@
         "src/main/harness/create-commands.ts"
       ],
       "status": "done",
-      "note": "2026-12-08 실제 모델 anthropic/claude-haiku-5-5 xhigh, 프로젝트 그룹 흐름 2회(HEAD 4b0fc9a, 264a499): 첫 요청 있는 Manual 그룹은 프리셋 단계 지시 없이 허브가 exit 0 으로 질문 1~2건을 올려 구조를 정했다(row62a=PASS). 첫 요청 없는 Manual 그룹은 허브 첫 프롬프트에 대기 문구가 있고 exit 0, create-session 0·워크트리 0(그룹 기록과 Orca 목록 전후 차이 모두)이었다(row62b=PASS) → row62=PASS.",
+      "note": "2026-12-08 실제 모델 anthropic/claude-haiku-5-5 xhigh, 프로젝트 그룹 흐름 2회(HEAD 4b0fc9a, 264a499): 첫 요청 있는 Manual 그룹은 프리셋 단계 지시 없이 허브가 exit 0 으로 질문 1~2건을 올려 구조를 정했다(row62a=PASS). 첫 요청 없는 Manual 그룹은 허브 첫 프롬프트에 대기 문구가 있고 exit 0, create-session 0·워크트리 0(그룹 기록과 세션 목록 전후 차이 모두)이었다(row62b=PASS) → row62=PASS.",
       "auditedAt": "2026-12-08"
     },
     {

@@ -1,34 +1,23 @@
 /**
  * 사이드바 프로젝트 트리·그룹 편집(이름·메모만, 프로젝트 이동 없음)·그룹 삭제(결정 9·24, ADR-0014, 단위 18). 프로젝트에 속하지 않은 그룹은 시작할 때 지워지므로 시드하지 않는다(e2e/loose-groups.spec.ts).
- * 격리 데이터와 진짜 git 저장소를 쓴다(공용 시드: e2e/project-fixture.ts). Orca CLI 는 없는 파일이라 호출이 결정적으로 실패한다.
+ * 격리 데이터와 진짜 git 저장소를 쓴다(공용 시드: e2e/project-fixture.ts).
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator } from '@playwright/test'
-import { defaultOrca, launchProjectApp, makeProjectFixture, readGroups, withProjectApp, type SeedOptions } from './project-fixture.ts'
+import { launchProjectApp, makeProjectFixture, readGroups, withProjectApp, type SeedOptions } from './project-fixture.ts'
 
 const dialog = '#dialog .dialog'
 
 const SEED: SeedOptions = {
   projects: (fx) => [
-    { id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA], folderRepoId: 'rF' },
+    { id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] },
     { id: 'p2', name: 'Zeta', slug: 'zeta', repos: [fx.repoB] },
   ],
   groups: () => [
-    { id: 'g1', name: '로그인', projectId: 'p1', worktreeIds: ['wtA1'] },
-    { id: 'g2', name: '결제', projectId: 'p2', worktreeIds: ['wtB1'] },
+    { id: 'g1', name: '로그인', projectId: 'p1' },
+    { id: 'g2', name: '결제', projectId: 'p2' },
   ],
-  // 앱이 만든 폴더 저장소(rF)는 사용자의 저장소가 아니라서 목록에 보이면 안 된다.
-  orca: (fx) => {
-    const base = defaultOrca(fx)
-    return {
-      projects: [...base.projects, { id: 'oF', displayName: 'nimbus-folder', path: `${fx.workspaces}/nimbus`, repoIds: ['rF'] }],
-      worktrees: [
-        ...base.worktrees,
-        { id: 'wtF', displayName: 'nimbus', branch: 'main', path: `${fx.workspaces}/nimbus`, repoId: 'rF', parentWorktreeId: null, isMainWorktree: true },
-      ],
-    }
-  },
   lastProjectId: 'p1',
 }
 
@@ -56,21 +45,7 @@ test('사이드바는 프로젝트 ⊃ 그룹을 보이고(`프로젝트 없음`
     // 프로젝트 줄을 누르면 그 프로젝트가 선택된다.
     await page.locator('.proj-head[data-proj="p1"]').click()
     await expect(page.locator('#room-who')).toHaveText('Nimbus')
-  })
-})
-
-test('프로젝트 그룹은 자기 워크트리만 보이고, 앱이 만든 폴더 저장소는 보이지 않는다', async () => {
-  await withProjectApp(SEED, async (page) => {
-    await page.locator('.grp[data-group="g1"] .grp-head').click()
-    const rows = page.locator('.grp[data-group="g1"] .wt-row')
-    await expect(rows).toHaveCount(1)
-    await expect(rows.first()).toContainText('login · feat/login')
-
-    await expect(page.locator('.sidebar')).not.toContainText('pay · feat/pay') // 다른 프로젝트 그룹의 워크트리는 선택하지 않은 그룹에 펼치지 않는다.
-    // 프로젝트 `Nimbus` 의 작업 폴더 저장소(rF)와 그 메인 워크트리는 어느 목록에도 없다.
-    await expect(page.locator('.sidebar')).not.toContainText('nimbus · main')
-    await expect(page.locator('.sidebar')).not.toContainText('nimbus-folder')
-  })
+  }, { startView: 'chat' })
 })
 
 test('그룹 편집에는 이름·메모만 있다: 프로젝트 선택과 부모 저장소 입력이 없고, 저장하면 소속 프로젝트는 그대로다', async () => {
@@ -98,32 +73,22 @@ test('그룹 편집에는 이름·메모만 있다: 프로젝트 선택과 부�
     expect(after?.note).toBe('새 메모')
     expect(after?.projectId).toBe('p1')
     expect(after?.hubCwd).toBe(before?.hubCwd)
-  })
+  }, { startView: 'chat' })
 })
 
-test('그룹 삭제: 워크트리가 없으면 그룹이 지워지고, Orca 가 지우지 못하면 오류를 보이며 그룹을 남긴다', async () => {
+test('그룹 삭제: 워크트리가 없으면 확인 뒤 그룹이 지워진다', async () => {
   const seed: SeedOptions = { ...SEED, groups: (fx) => [...SEED.groups(fx), { id: 'g0', name: '메모', projectId: 'p1', note: '임시' }] }
   await withProjectApp(seed, async (page, fx) => {
     await page.getByRole('button', { name: '메모 그룹 편집' }).click()
     await page.locator('#dlg-gedit-delete').click()
     await expect(page.locator('#dialog .dialog > h2')).toHaveText('그룹 삭제')
     await expect(page.locator(dialog)).toContainText('워크트리 없음')
-    await expect(page.getByRole('button', { name: '취소' })).toBeFocused() // 파괴 동작이라 첫 포커스는 `취소`.
+    await expect(page.getByRole('button', { name: '취소' })).toBeFocused()
     await page.locator('#dlg-ok').click()
     await expect(page.locator('#dialog')).toBeHidden()
     await expect(page.locator('.grp[data-group="g0"]')).toHaveCount(0)
     expect(readGroups(fx).map((group) => group.id)).not.toContain('g0')
-
-    await page.getByRole('button', { name: '로그인 그룹 편집' }).click()
-    await page.locator('#dlg-gedit-delete').click()
-    await expect(page.locator(dialog)).toContainText('이 그룹의 워크트리 1개가 Orca에서 함께 삭제됩니다')
-    await expect(page.locator(dialog)).toContainText('login')
-    await page.locator('#dlg-ok').click()
-    await expect(page.locator(dialog).getByRole('alert')).toBeVisible()
-    await expect(page.locator('#dialog')).toBeVisible() // 실패하면 닫지 않는다.
-    await page.getByRole('button', { name: '취소' }).click()
-    expect(readGroups(fx).map((group) => group.id)).toContain('g1')
-  })
+  }, { startView: 'chat' })
 })
 
 // AI-04: 질문 대기는 선택하지 않은 그룹·프로젝트의 머리에도 보인다. 상태 파일을 앱을 띄우기 전에 심고(그룹 g2·프로젝트 p2), 띄운 뒤 다른 그룹(g1)의 상태 파일을 새로 만든다.
@@ -160,7 +125,7 @@ test('선택하지 않은 그룹·프로젝트 머리에도 질문 대기 수가
   // g2(프로젝트 p2): 대기 1 + 답한 질문 1(세지 않는다). p2 의 봇 질문 대기 1. g1(선택된 그룹, 프로젝트 p1)은 질문 없음.
   writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending'), question({ groupId: 'g2' }, 'q-g2-done', 2, 'answered')])
   writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
-  const { app, page } = await launchProjectApp(fx)
+  const { app, page } = await launchProjectApp(fx, { startView: 'chat' })
   try {
     const wait = { timeout: 10_000 }
     const groupBadge = (id: string) => page.locator(`.grp[data-group="${id}"] .grp-head .grp-q`)
@@ -197,7 +162,7 @@ test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 `전�
   const fx = makeProjectFixture(SEED)
   writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
   writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
-  const { app, page } = await launchProjectApp(fx)
+  const { app, page } = await launchProjectApp(fx, { startView: 'chat' })
   try {
     const wait = { timeout: 10_000 }
     const groupBadge = page.locator('.grp[data-group="g2"] .grp-head .grp-q')
@@ -206,6 +171,7 @@ test('질문 카드에서 답하면 그룹·프로젝트 머리의 수와 `전�
 
     // 방은 선택한 프로젝트(p2)의 그룹·봇 질문을 함께 보인다.
     await page.locator('.proj-head[data-proj="p2"]').click()
+    await page.locator('#chat-all').click()
     await expect(allBadge).toHaveAttribute('data-question-count', '2', wait)
     await expect(projectBadge).toHaveText('질문 2', wait)
 
@@ -232,7 +198,7 @@ test('버전이 다른 그룹의 질문은 그룹·프로젝트 머리와 `전�
   const mismatched = question({ groupId: 'g2' }, 'q-g2-v2', 1, 'pending') as Record<string, unknown>
   writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), [{ ...mismatched, schemaVersion: 2 }])
   writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
-  const { app, page } = await launchProjectApp(fx)
+  const { app, page } = await launchProjectApp(fx, { startView: 'chat' })
   try {
     const wait = { timeout: 10_000 }
     const groupBadge = page.locator('.grp[data-group="g2"] .grp-head .grp-q')
@@ -248,6 +214,7 @@ test('버전이 다른 그룹의 질문은 그룹·프로젝트 머리와 `전�
     await expect(groupBadge).toHaveCount(0)
 
     // 방에도 그 그룹의 질문 줄은 없고, `전체` 줄의 수도 프로젝트 합과 같다.
+    await page.locator('#chat-all').click()
     await expect(page.locator('#room-log [data-question-id="q-p2-bot"]')).toBeVisible(wait)
     await expect(page.locator('#room-log [data-question-id="q-g2-v2"]')).toHaveCount(0)
     await expect(allBadge).toHaveAttribute('data-question-count', '1', wait)
@@ -271,7 +238,7 @@ test('삭제 중·삭제 실패 프로젝트의 질문은 그룹·프로젝트 �
   writeJsonl(join(fx.workspaces, 'nimbus', 'group_g1', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g1' }, 'q-g1-open', 1, 'pending')])
   writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), [question({ groupId: 'g2' }, 'q-g2-open', 1, 'pending')])
   writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), [question({ projectId: 'p2' }, 'q-p2-bot', 1, 'pending')])
-  const { app, page } = await launchProjectApp(fx)
+  const { app, page } = await launchProjectApp(fx, { startView: 'chat' })
   try {
     const wait = { timeout: 10_000 }
     const groupBadge = (id: string) => page.locator(`.grp[data-group="${id}"] .grp-head .grp-q`)
@@ -326,7 +293,7 @@ test('긴 그룹·프로젝트 이름과 두 자리 수에서도 `질문 N` 배�
   writeJsonl(join(fx.workspaces, 'nimbus', 'group_g1', '.graph-pi', 'state.jsonl'), many({ groupId: 'g1' }, 'q-g1', 12))
   writeJsonl(join(fx.workspaces, 'zeta', 'group_g2', '.graph-pi', 'state.jsonl'), many({ groupId: 'g2' }, 'q-g2', 12))
   writeJsonl(join(fx.workspaces, 'zeta', 'root', '.graph-pi', 'state.jsonl'), many({ projectId: 'p2' }, 'q-p2', 3))
-  const { app, page } = await launchProjectApp(fx)
+  const { app, page } = await launchProjectApp(fx, { startView: 'chat' })
   try {
     const wait = { timeout: 10_000 }
     const sidebar = await (async () => {

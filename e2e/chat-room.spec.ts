@@ -1,18 +1,17 @@
 /**
  * 대화 화면의 `전체` 방(결정 3·14·15·17). 목업 `mock/index.html` 의 대화 장면과 같은 구조를 확인한다.
  *
- * pi·Orca 를 부르지 않는다: 데이터·세션 폴더·Orca 스냅샷은 격리 폴더와 픽스처(`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`·
- * `GP_ORCA_FIXTURE`)를 쓰고, `GP_ORCA_BIN` 은 없는 파일을 가리켜 전달이 결정적으로 실패하게 한다(실제 터미널에 쓰지 않는다).
- * 재개문처럼 전달 자체를 봐야 하는 검사만 가짜 Orca(`installFakeOrca`, `fakeOrcaLog`)를 쓴다.
+ * pi 를 부르지 않는다: 데이터·세션 폴더는 격리 폴더와 픽스처(`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`)를 쓴다.
+ * 재개문처럼 전달 자체를 봐야 하는 검사는 가짜 터미널 pi 가 남긴 재개 프롬프트 파일을 읽는다.
  * 방 내용은 하네스 상태 파일(`projects/<id>/state.jsonl`, `groups/<id>/state.jsonl`)에 미리 심은 기록에서 계산된다.
  */
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { fakeOrcaLog, installFakeOrca, readFakeOrcaCalls } from './project-fixture.ts'
+import { initGitRepo, linkWorktree, worktreeIdOfPath } from './project-fixture.ts'
 
-type Fixture = { base: string; data: string; sessions: string; orcaFixture: string; missingOrca: string }
+type Fixture = { base: string; data: string; sessions: string }
 
 const AT = '2026-12-06T10:00:00.000Z'
 const SLUG = '-C-Projects-chat-fixture'
@@ -29,7 +28,11 @@ function writeSession(sessions: string, id: string, cwd: string, title: string, 
     JSON.stringify({ type: 'message', message: { role: 'user', at: stamp, content: title } }),
   ]
   mkdirSync(join(sessions, SLUG), { recursive: true })
-  writeFileSync(join(sessions, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
+  const path = join(sessions, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`)
+  writeFileSync(path, `${lines.join('\n')}\n`)
+  // 세션 상태는 파일 mtime 으로 달라진다 — 지난 대화답게 시각을 맞춘다.
+  const at = new Date(Date.now() - minutesAgo * 60_000)
+  utimesSync(path, at, at)
 }
 
 function envelope(scope: { groupId: string } | { projectId: string }, id: string, seq: number): Record<string, unknown> {
@@ -97,9 +100,9 @@ function project(fx: Fixture, seed: SeedProject): Record<string, unknown> {
     slug: seed.name.toLowerCase(),
     folder: seed.botCwd,
     folderRepoId: null,
-    repos: [{ path: join(fx.base, 'repo', seed.name), orcaRepoId: null }],
+    repos: [{ path: join(fx.base, 'repo', seed.name) }],
     botSessionId: seed.bot,
-    botTerminalId: `t-${seed.bot}`,
+    botTerminalId: null,
     deleting: null,
     createdAt: AT,
   }
@@ -108,6 +111,7 @@ function project(fx: Fixture, seed: SeedProject): Record<string, unknown> {
 function group(fx: Fixture, seed: SeedProject): Record<string, unknown> {
   const hubCwd = join(seed.botCwd, `group_${seed.group.id}`)
   const worktree = join(fx.base, 'wt', `${seed.name}-${seed.group.session}`)
+  const worktreeId = worktreeIdOfPath(worktree)
   return {
     id: seed.group.id,
     name: seed.group.name,
@@ -115,10 +119,10 @@ function group(fx: Fixture, seed: SeedProject): Record<string, unknown> {
     hubSessionId: seed.group.hub,
     parentRepo: '',
     createdAt: AT,
-    worktreeIds: [`wt-${seed.group.id}`],
-    worktreePaths: { [`wt-${seed.group.id}`]: worktree },
+    worktreeIds: [worktreeId],
+    worktreePaths: { [worktreeId]: worktree },
     worktreeTerminals: {},
-    hubTerminalId: `t-${seed.group.hub}`,
+    hubTerminalId: null,
     hubCwd,
     preset: 'manual',
     firstPrompt: '',
@@ -140,19 +144,18 @@ function makeFixture(): Fixture {
     base,
     data: join(base, 'data'),
     sessions: join(base, 'sessions'),
-    orcaFixture: join(base, 'data', 'orca.json'),
-    missingOrca: join(base, 'no-such-orca.exe'),
   }
   for (const seed of [NIMBUS, ZETA]) {
     seed.botCwd = join(base, 'data', 'projects', seed.name)
     mkdirSync(join(seed.botCwd, 'root', '.graph-pi'), { recursive: true })
     mkdirSync(join(seed.botCwd, `group_${seed.group.id}`, '.graph-pi'), { recursive: true })
-    mkdirSync(join(base, 'wt', `${seed.name}-${seed.group.session}`), { recursive: true })
+    const repo = join(base, 'repo', seed.name)
+    initGitRepo(repo)
+    linkWorktree(repo, join(base, 'wt', `${seed.name}-${seed.group.session}`), `wt-${seed.group.id}-${seed.group.session}`)
   }
   mkdirSync(fx.sessions, { recursive: true })
   mkdirSync(fx.data, { recursive: true })
-  writeFileSync(join(fx.data, 'layout-v2'), 'e2e\n')
-  writeFileSync(fx.orcaFixture, JSON.stringify({ reachable: true, projects: [], worktrees: [] }))
+  writeFileSync(join(fx.data, 'layout-v3'), 'e2e\n')
 
   writeFileSync(join(fx.data, 'projects.json'), JSON.stringify({ version: 1, projects: [project(fx, NIMBUS), project(fx, ZETA)] }))
   writeFileSync(join(fx.data, 'groups.json'), JSON.stringify({ version: 1, groups: [group(fx, NIMBUS), group(fx, ZETA)] }))
@@ -181,19 +184,14 @@ function makeFixture(): Fixture {
   return fx
 }
 
-async function launch(fx: Fixture, options: { fakeOrca?: boolean } = {}): Promise<{ app: ElectronApplication; page: Page }> {
-  // 가짜 Orca 는 앱의 cwd 에 스텁을 둔다. 앱 경로는 cwd 와 상관없이 절대 경로로 준다(`launchProjectApp` 과 같은 방식).
-  const fakeCwd = options.fakeOrca === true ? installFakeOrca(fx) : undefined
+async function launch(fx: Fixture): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
-    args: [fakeCwd === undefined ? '.' : process.cwd()],
-    ...(fakeCwd === undefined ? {} : { cwd: fakeCwd }),
+    args: ['.'],
     env: {
       ...process.env,
       GRAPH_PI_DATA_DIR: fx.data,
       PI_SESSIONS_DIR: fx.sessions,
-      GP_ORCA_FIXTURE: fx.orcaFixture,
-      GP_ORCA_BIN: fakeCwd === undefined ? fx.missingOrca : process.execPath,
-      GP_FAKE_ORCA_LOG: fakeOrcaLog(fx),
+      GP_FAKE_PI_LOG: join(fx.base, 'fake-pi.log'),
       NODE_ENV: 'production',
     },
   })
@@ -211,14 +209,25 @@ async function releaseGate(app: ElectronApplication, key: string): Promise<void>
   }, key)
 }
 
+async function showChat(page: Page): Promise<void> {
+  await expect(page.locator('#view-chat, #view-board')).toBeVisible()
+  if ((await page.locator('#view-chat').count()) === 0) await page.locator('#view-tab-board').click()
+  await expect(page.locator('#view-chat')).toBeVisible()
+}
+
+async function showBoard(page: Page): Promise<void> {
+  await expect(page.locator('#view-chat, #view-board')).toBeVisible()
+  if ((await page.locator('#view-board').count()) === 0) await page.locator('#view-tab-board').click()
+  await expect(page.locator('#view-board')).toBeVisible()
+}
+
 async function withApp(
   run: (page: Page, fx: Fixture, app: ElectronApplication) => Promise<void>,
   seed?: (fx: Fixture) => void,
-  options: { fakeOrca?: boolean } = {},
 ): Promise<void> {
   const fx = makeFixture()
   seed?.(fx)
-  const { app, page } = await launch(fx, options)
+  const { app, page } = await launch(fx)
   try {
     // 시작 선택이 그룹의 세션이면 대화 화면은 그 세션 대화를 보인다(결정 5·11). 이 파일의 방 검사는 `전체` 로 방을 연다.
     await page.locator('#chat-all').click()
@@ -232,9 +241,9 @@ async function withApp(
 test('대화 탭에서 `전체` 가 목록 맨 위이고 프로젝트를 따라 방이 바뀌며 모든 층의 @ 대화가 같은 모양으로 보인다', async () => {
   await withApp(async (page, fx) => {
     const tabs = page.locator('#nav [role="tab"]')
-    await expect(tabs).toHaveCount(2)
+    await expect(tabs).toHaveCount(1)
     await expect(tabs.first()).toHaveAttribute('aria-label', '보드')
-    await expect(page.locator('.nav-item[data-view="chat"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'false')
     await expect(page.locator('#view-chat')).toBeVisible()
     // 세션 목록 맨 위가 `전체` 이고, 그 줄의 배지는 지금 프로젝트의 답을 기다리는 질문 수다(Nimbus 는 봇의 질문 1개).
     const all = page.locator('#chat-all')
@@ -319,6 +328,10 @@ test('입력창의 @ 는 참가자 후보 메뉴를 열고 키보드로 고른�
 
 test('@ 없이 보내면 @Bot 이 붙고 전달이 실패하면 줄 아래에 사유가 남는다', async () => {
   await withApp(async (page, fx) => {
+    // 실행 중인데 터미널 기록이 없는 봇 세션 — 내장 터미널 경로의 전달 실패를 본다.
+    const botFile = readdirSync(join(fx.sessions, SLUG)).find((name) => name.endsWith('_bot-1.jsonl'))
+    if (botFile === undefined) throw new Error('bot-1 session file missing')
+    utimesSync(join(fx.sessions, SLUG, botFile), new Date(), new Date())
     const input = page.locator('#room-input')
     await input.fill('화면 시안을 먼저 보여줘')
     await page.keyboard.press('Enter')
@@ -366,11 +379,14 @@ test('방의 질문 카드에서 선택지를 누르면 답이 기록되고 카�
   })
 })
 
-/** 가짜 Orca 가 받은 `terminal send` 의 본문들(답을 기록한 뒤 나가는 재개문). */
+/** 봇 세션 재개로 쓰인 프롬프트 파일들(`resume-1.md`, `resume-2.md`, …)의 본문. */
 function resumeTexts(fx: Fixture): string[] {
-  return readFakeOrcaCalls(fx)
-    .filter((args) => args[0] === 'terminal' && args[1] === 'send')
-    .map((args) => args[args.indexOf('--text') + 1] ?? '')
+  const dir = join(fx.data, 'projects', 'Nimbus', 'root', '.graph-pi', 'launch', 'bot-1')
+  if (!existsSync(dir)) return []
+  const files = readdirSync(dir).filter((name) => /^resume-\d+\.md$/u.test(name))
+  return files
+    .sort((a, b) => Number(a.match(/\d+/u)?.[0] ?? 0) - Number(b.match(/\d+/u)?.[0] ?? 0))
+    .map((name) => readFileSync(join(dir, name), 'utf8'))
 }
 
 test('답을 기록하면 재개문에 같은 세션의 남은 질문 수를 붙이고, 마지막 답에는 붙이지 않는다(AX-11)', async () => {
@@ -393,7 +409,6 @@ test('답을 기록하면 재개문에 같은 세션의 남은 질문 수를 붙
       appendFileSync(join(fx.data, 'projects', 'Nimbus', 'root', '.graph-pi', 'state.jsonl'), `${JSON.stringify(question({ projectId: 'p1' }, 'q2', 4, 'bot-1'))}
 `)
     },
-    { fakeOrca: true },
   )
 })
 test('설명이 없는 선택지는 라벨만 보이고 설명이 있는 선택지는 "라벨 — 설명" 그대로다(AI-02)', async () => {
@@ -455,9 +470,7 @@ test('다중 선택 질문 카드는 여럿을 고른 뒤 답하기로 카드 �
       const answered = page.locator('#room-log .chat-question.is-answered')
       await expect(answered).toHaveCount(1)
       await expect(answered).toContainText('답: web, docs')
-      // 이 e2e 는 GP_ORCA_BIN 이 없는 파일이라 답은 기록되지만 세션 재개는 실패한다. 그 오류는
-      // 방에서 카드가 답변함으로 바뀐 뒤에도 카드 안에서 보여야 한다(예전에는 방 배너에만 떴다).
-      await expect(answered.getByRole('alert')).toContainText('답은 기록했지만 세션을 이어 가지 못했습니다')
+      await expect(answered.getByRole('alert')).toHaveCount(0)
       const latest = readFileSync(join(fx.data, 'projects', 'Nimbus', 'root', '.graph-pi', 'state.jsonl'), 'utf8')
         .trim()
         .split('\n')
@@ -545,24 +558,16 @@ const MULTI_OPTIONS: QuestionOption[] = [
   { label: 'docs', description: '문서' },
 ]
 
-/** 인스펙터 카드에 다중 선택 질문 하나를 세우고, 세션 줄이 보이도록 Orca 스냅샷에 그룹 워크트리를 둔다. */
+/** 인스펙터 카드에 다중 선택 질문 하나를 세운다(세션 줄은 그룹 워크트리 기록으로 이미 보인다). */
 function seedPanelMultiQuestion(fx: Fixture): void {
   appendFileSync(join(fx.data, 'projects', 'Nimbus', 'group_g1', '.graph-pi', 'state.jsonl'), `${JSON.stringify(question({ groupId: 'g1' }, 'q-multi', 3, 'impl-1', MULTI_OPTIONS, true))}\n`)
-  writeFileSync(
-    fx.orcaFixture,
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'oA', displayName: 'nimbus', path: join(fx.base, 'repo', 'Nimbus'), repoIds: ['rA'] }],
-      worktrees: [{ id: 'wt-g1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'Nimbus-impl-1'), repoId: 'rA', parentWorktreeId: null }],
-    }),
-  )
 }
 
 /** 대화 화면에서 그룹 세션을 고른 뒤 보드로 가 인스펙터 카드를 띄운다(수용기준 22 와 같은 길). */
 async function openPanelForImpl(page: Page): Promise<void> {
-  await page.locator('#view-tab-chat').click()
+  await showChat(page)
   await page.locator('.wt-sess-row[data-session="impl-1"]').click()
-  await page.locator('#view-tab-board').click()
+  await showBoard(page)
 }
 
 test('다중 선택 답은 보내는 중 잠기고 성공하면 카드가 사라진다(AI-06)', async () => {
@@ -610,8 +615,8 @@ test('다중 선택 답은 보내는 중 잠기고 성공하면 카드가 사라
     await expect(page.locator('#view-board .status.err')).toHaveCount(0)
     // 보내는 중 상태(선택·잠금·오류)는 성공하면 레코드에서 지운다. 스텁은 답을 기록하지 않아
     // 기록은 아직 pending 이므로, 화면을 옮겼다 돌아오면 카드가 다시 붙는다 — 그때 아무것도 남아 있으면 안 된다.
-    await page.locator('#view-tab-chat').click()
-    await page.locator('#view-tab-board').click()
+    await showChat(page)
+    await showBoard(page)
     await expect(card).toBeVisible()
     await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'false')
     await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'false')
@@ -631,8 +636,8 @@ test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 �
       await card.getByRole('button', { name: /^web/ }).click()
       await card.getByRole('button', { name: /^docs/ }).click()
       // 화면을 옮겼다 돌아와도 같은 질문은 같은 선택을 보인다(카드 컴포넌트 상태였다면 사라진다).
-      await page.locator('#view-tab-board').click()
-      await page.locator('#view-tab-chat').click()
+      await showBoard(page)
+      await showChat(page)
       await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(submit).toBeEnabled()
@@ -649,8 +654,8 @@ test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 �
       })
       await submit.click()
       await expect(submit).toBeDisabled()
-      await page.locator('#view-tab-board').click()
-      await page.locator('#view-tab-chat').click()
+      await showBoard(page)
+      await showChat(page)
       await expect(submit).toBeDisabled()
       await expect(card.getByRole('button', { name: /^web/ })).toBeDisabled()
       await expect(card.getByRole('button', { name: /^docs/ })).toBeDisabled()
@@ -667,8 +672,8 @@ test('다중 선택 고른 것과 보내는 중 잠금은 화면을 옮겼다 �
       expect(readFileSync(join(fx.data, 'projects', 'Nimbus', 'root', '.graph-pi', 'state.jsonl'), 'utf8')).not.toContain('"status":"answered"')
 
       // 화면을 또 옮겨 새로 붙은 카드도 같은 오류를 보여 준다(오류는 카드 인스턴스가 아니라 질문 레코드에 있다).
-      await page.locator('#view-tab-board').click()
-      await page.locator('#view-tab-chat').click()
+      await showBoard(page)
+      await showChat(page)
       await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
       await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
     },
@@ -694,8 +699,8 @@ test('인스펙터 카드에서 답을 보내지 못하면 오류를 alert 로 �
     await card.getByRole('button', { name: /^docs/ }).click()
     await card.getByRole('button', { name: /^web/ }).click()
     // 인스펙터에서 고른 선택지도 화면을 옮겼다 돌아와도 남는다(AI-06: 카드가 아니라 질문 레코드가 들고 있다).
-    await page.locator('#view-tab-chat').click()
-    await page.locator('#view-tab-board').click()
+    await showChat(page)
+    await showBoard(page)
     await expect(card.getByRole('button', { name: /^docs/ })).toHaveAttribute('aria-pressed', 'true')
     await expect(card.getByRole('button', { name: /^web/ })).toHaveAttribute('aria-pressed', 'true')
     const submit = card.getByRole('button', { name: '답하기 (2)', exact: true })
@@ -726,8 +731,8 @@ test('단일 선택 답을 보내지 못하면 카드 안 alert 로 알리고 �
     await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
     await expect(card.getByRole('button', { name: /api/ })).toBeEnabled()
     // 오류는 카드 인스턴스가 아니라 질문 레코드에 있어, 화면을 옮겼다 돌아와도 같은 카드에 남는다.
-    await page.locator('#view-tab-board').click()
-    await page.locator('#view-tab-chat').click()
+    await showBoard(page)
+    await showChat(page)
     await expect(card.getByRole('alert')).toHaveText('질문을 찾을 수 없습니다')
     // 다시 보내기 시작하면 지난 오류는 바로 사라지고(다중 선택과 같다), 실패하면 다시 남는다.
     await app.evaluate(({ ipcMain }) => {
@@ -801,15 +806,6 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
   for (const [id, seq] of [['q2', 3], ['q3', 4]] as const) {
     appendFileSync(groupState, `${JSON.stringify(question({ groupId: 'g1' }, id, seq, 'impl-1', id === 'q3' ? q3Options : DEFAULT_OPTIONS))}\n`)
   }
-  // 사이드바가 세션 줄을 그리려면 그 그룹의 워크트리가 Orca 스냅샷에 있어야 한다.
-  writeFileSync(
-    fx.orcaFixture,
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'oA', displayName: 'nimbus', path: join(fx.base, 'repo', 'Nimbus'), repoIds: ['rA'] }],
-      worktrees: [{ id: 'wt-g1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'Nimbus-impl-1'), repoId: 'rA', parentWorktreeId: null }],
-    }),
-  )
   const { app, page } = await launch(fx)
   try {
     const inline = (id: string) => page.locator(`.chat-question[data-question-id="${id}"]`)
@@ -825,13 +821,13 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     await expect(page.locator('#chat-all .grp-q')).toHaveAttribute('data-question-count', '3')
 
     // 대화 화면: 그 세션을 고르면 같은 질문이 채팅 인라인 카드로 보인다.
-    await page.locator('#view-tab-chat').click()
+    await showChat(page)
     await page.locator('.wt-sess-row[data-session="impl-1"]').click()
     await expect(inline('q2')).toBeVisible()
     await expect(inline('q3')).toBeVisible()
 
     // 보드 화면: 선택한 세션의 인스펙터에도 같은 질문이 카드로 보인다(수용기준 22: 같은 질문이 두 곳에).
-    await page.locator('#view-tab-board').click()
+    await showBoard(page)
     await expect(panel('q2')).toBeVisible()
     await expect(panel('q3')).toBeVisible()
 
@@ -842,14 +838,14 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     await panel('q2').getByRole('button', { name: /api/ }).click()
     await expect(panel('q2')).toHaveCount(0)
     await expect(panel('q3')).toBeVisible()
-    await page.locator('#view-tab-chat').click()
+    await showChat(page)
     await expect(inline('q3')).toBeVisible()
     await expect(inline('q2')).toHaveCount(0)
     await expect(inline('q3').getByRole('button', { name: '공통', exact: true })).toHaveAccessibleName('공통')
     await expect(inline('q3').getByRole('button', { name: 'web — 프런트엔드', exact: true })).toBeVisible()
 
     // 방에서 보면 q2 는 답변함으로 바뀌었고 q3 는 아직 대기다. 세션을 고른 뒤에는 `전체` 로 돌아간다(결정 5).
-    await page.locator('#view-tab-chat').click()
+    await showChat(page)
     await page.locator('#chat-all').click()
     await expect(roomCard('q2')).toHaveCount(0)
     await expect(page.locator('#room-log .chat-question.is-answered')).toHaveCount(1)
@@ -858,11 +854,11 @@ test('같은 질문 카드는 인스펙터·채팅 인라인·방에서 함께 �
     // 방에서 q3 에 답하면, 대화 화면의 인라인 카드와 보드 화면의 인스펙터 카드가 모두 사라진다.
     await roomCard('q3').getByRole('button', { name: /web/ }).click()
     await expect(page.locator('#room-log .chat-question.is-answered')).toHaveCount(2)
-    await page.locator('#view-tab-chat').click()
+    await showChat(page)
     await expect(page.locator('.wt-sess-row[data-session="impl-1"]')).toBeVisible()
     await page.locator('.wt-sess-row[data-session="impl-1"]').click()
     await expect(page.locator('.chat-question')).toHaveCount(0)
-    await page.locator('#view-tab-board').click()
+    await showBoard(page)
     await expect(page.locator('.insp-tabs')).toBeVisible()
     await expect(page.locator('.sup-question')).toHaveCount(0)
     // 답은 레코드 id 로 확인한다: 질문 q2·q3 가 각각 answered 다(같은 id 는 뒤 기록이 이긴다).

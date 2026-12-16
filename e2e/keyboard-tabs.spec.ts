@@ -1,5 +1,5 @@
 /**
- * UX-05: 앱의 tablist 2개(화면 전환·인스펙터 4탭)를 **키보드만으로** 조작한다.
+ * UX-05: 레일의 보드 탭과 인스펙터 4탭을 키보드로 조작한다.
  *
  * 실행 관례는 e2e/app.spec.ts 와 같다: 임시 `GRAPH_PI_DATA_DIR` + `NODE_ENV=production` +
  * `electron.launch({ args: ['.'] })`(빌드 결과 out/ 를 띄운다).
@@ -77,55 +77,26 @@ function seedGroup(base: string): void {
   )
 }
 
-test('화면 전환 탭: 화살표·Home·End 로 선택과 포커스가 함께 움직이고 끝에서 순환한다', async () => {
+test('레일의 보드 탭은 하나뿐이고 키보드로 보드↔대화를 오간다', async () => {
   const launched = await launchApp()
   const { window } = launched
   try {
     const nav = window.locator('#nav')
     const board = window.getByRole('tab', { name: '보드' })
-    const chat = window.getByRole('tab', { name: '대화' })
-
-    // 세로 배치 tablist 이고, 이 목록의 탭 2개가 모두 같은 패널(#view-panel)을 가리킨다.
     await expect(nav).toHaveAttribute('aria-orientation', 'vertical')
-    await expect(nav.locator('[role="tab"][aria-controls="view-panel"]')).toHaveCount(2)
+    await expect(nav.locator('[role="tab"][aria-controls="view-panel"]')).toHaveCount(1)
+    await expect(window.getByRole('tab', { name: '대화' })).toHaveCount(0)
 
-    // 빈 데이터로 시작하면 대화 화면이 열린다(UX-13). 아래 순서는 보드에서 출발하므로 보드를 먼저 연다.
-    await openBoardAfterFirstRun(window)
+    // 대화로 시작한다: 탭은 선택되지 않았고 보드 섹션이 없다.
+    await expect(board).toHaveAttribute('aria-selected', 'false')
+    await expect(window.locator('#view-chat')).toBeVisible()
     await board.focus()
-    await expect(board).toBeFocused()
-
-    // ↓ 는 다음 탭(세로 배치이므로 vertical).
-    await window.keyboard.press('ArrowDown')
-    await expect(chat).toHaveAttribute('aria-selected', 'true')
-    await expect(chat).toBeFocused()
-    await expect(window.locator('#view-chat')).toBeVisible()
-
-    // roving tabindex: Tab 순서에 남는 탭은 선택된 하나뿐이다.
-    await expect(nav.locator('[role="tab"][tabindex="0"]')).toHaveCount(1)
-    await expect(nav.locator('[role="tab"][tabindex="0"]')).toHaveAttribute('aria-label', '대화')
-
-    await window.keyboard.press('End')
-    await expect(chat).toHaveAttribute('aria-selected', 'true')
-    await expect(chat).toBeFocused()
-    await expect(window.locator('#view-chat')).toBeVisible()
-
-    // Home 은 첫 탭 — 보드가 목록 맨 위다.
-    await window.keyboard.press('Home')
+    await window.keyboard.press('Enter')
     await expect(board).toHaveAttribute('aria-selected', 'true')
-    await expect(board).toBeFocused()
     await expect(window.locator('#view-board')).toBeVisible()
-
-    // roving tabindex: 포커스가 **첫 탭**일 때 Tab 은 tablist 를 곧바로 벗어난다.
-    // (마지막 탭에서 누르면 roving 이 깨져도 통과하므로 첫 탭에서 검사한다.)
-    await window.keyboard.press('Tab')
-    await expect(nav.locator('[role="tab"]:focus')).toHaveCount(0)
-
-    // ↑ 는 이전 탭, 첫 탭에서는 끝으로 순환한다(Tab 으로 빠져나왔으니 첫 탭으로 되돌린 뒤 누른다).
-    await board.focus()
-    await expect(board).toBeFocused()
-    await window.keyboard.press('ArrowUp')
-    await expect(chat).toHaveAttribute('aria-selected', 'true')
-    await expect(chat).toBeFocused()
+    await window.keyboard.press('Space')
+    await expect(board).toHaveAttribute('aria-selected', 'false')
+    await expect(window.locator('#view-chat')).toBeVisible()
   } finally {
     await closeApp(launched)
   }
@@ -135,7 +106,8 @@ test('인스펙터 탭: ArrowRight·End·Home 이 aria-selected·포커스·패�
   const launched = await launchApp({ group: true })
   const { window } = launched
   try {
-    // app-settings 로 그룹이 선택된 상태로 뜨면 인스펙터 본문이 그려진다(빈 안내 문구가 아니다).
+    // 시작 화면은 대화라 보드 탭을 눌러야 인스펙터가 보인다.
+    await window.getByRole('tab', { name: '보드' }).click()
     await expect(window.locator('.insp-tabs')).toBeVisible()
     await expect(window.locator('#insp-panel')).toBeVisible()
     // 이 목록의 탭 4개가 모두 같은 패널(#insp-panel)을 가리킨다.

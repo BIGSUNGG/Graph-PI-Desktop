@@ -10,7 +10,6 @@ import {
   E2E_PROJECT_ID,
   launchProjectApp,
   makeProjectFixture,
-  readFakeOrcaCalls,
   type ProjectFixture,
 } from './project-fixture.ts'
 
@@ -140,7 +139,7 @@ test('허브의 create-query 명령이 실행되면 질의자가 늘고 명령 �
   }
   writeFileSync(join(groupDir, 'state.jsonl'), `${JSON.stringify(record)}\n`)
 
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  const { app, page } = await launchProjectApp(fx)
   try {
     await expect(page.locator('#view-board')).toBeVisible()
     // 명령이 실행되면 state.jsonl 에 결과 줄이 붙는다(첫 턴 전이라 아직 세션 파일은 없다).
@@ -165,10 +164,10 @@ test('허브의 create-query 명령이 실행되면 질의자가 늘고 명령 �
   expect(roles.filter((role) => role === 'querier').length).toBe(2)
 })
 
-test('remove-query 는 질의자를 보드·사이드바·참가자에서 지우고 터미널을 닫는다', async () => {
+test('remove-query 는 질의자를 보드·사이드바·참가자에서 지운다', async () => {
   const { fx } = querierFixture()
   const file = seedCommand(fx, { id: 'cmd-rm', action: 'remove-query', target: 'q-login' })
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  const { app, page } = await launchProjectApp(fx)
   try {
     await expect
       .poll(() => readFileSync(file, 'utf8').trim().split(/\r?\n/u).length, { timeout: 20_000 })
@@ -180,8 +179,10 @@ test('remove-query 는 질의자를 보드·사이드바·참가자에서 지우
     await app.close()
   }
 
-  const calls = readFakeOrcaCalls(fx)
-  expect(calls.some((args) => args[0] === 'terminal' && args[1] === 'close' && args.includes('term-q'))).toBe(true)
+  const stored = JSON.parse(readFileSync(join(fx.data, 'groups.json'), 'utf8')) as { groups: StoredGroup[] }
+  const group = stored.groups[0]
+  expect(group?.sessionRoles['q-login']).toBeUndefined()
+  expect(group?.sessionTerminals['q-login']).toBeUndefined()
 })
 
 test('이름이 겹치는 create-query 는 실패로 남고 새 질의자를 만들지 않는다', async () => {
@@ -192,7 +193,7 @@ test('이름이 겹치는 create-query 는 실패로 남고 새 질의자를 만
     value: '로그인 조사',
     args: { prompt: '같은 이름으로 또 조사' },
   })
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  const { app, page } = await launchProjectApp(fx)
   try {
     await expect(page.locator('#view-board')).toBeVisible()
     await expect
@@ -218,7 +219,7 @@ test('create-session 으로 질의자를 만들려는 명령은 거부된다', a
     value: '로그인 조사',
     args: { role: 'querier' },
   })
-  const { app } = await launchProjectApp(fx, { fakeOrca: true })
+  const { app } = await launchProjectApp(fx)
   try {
     await expect
       .poll(() => readFileSync(file, 'utf8').trim().split(/\r?\n/u).length, { timeout: 20_000 })

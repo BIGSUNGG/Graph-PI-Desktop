@@ -8,10 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitForFirstRunStart } from './project-fixture.ts';
 
-const VIEW_TABS = [
-  { tab: '보드', section: '#view-board' },
-  { tab: '대화', section: '#view-chat' }
-] as const;
+
 
 const INSPECTOR_TABS = ['Goal', 'List', 'Loop', 'Audit'] as const;
 
@@ -38,15 +35,17 @@ async function closeApp(app: Awaited<ReturnType<typeof electron.launch>>, dataDi
   await rm(dataDir, { recursive: true, force: true, maxRetries: 10 });
 }
 
-test('4개 화면 탭을 차례로 누르면 각 뷰 섹션이 보인다', async () => {
+test('보드 탭으로 보드와 대화 화면을 오간다', async () => {
   const { app, window, dataDir } = await launchApp();
   try {
-    for (const view of VIEW_TABS) {
-      const tab = window.getByRole('tab', { name: view.tab });
-      await tab.click();
-      await expect(tab).toHaveAttribute('aria-selected', 'true');
-      await expect(window.locator(view.section)).toBeVisible();
-    }
+    const board = window.getByRole('tab', { name: '보드' });
+    await expect(board).toHaveAttribute('aria-selected', 'false');
+    await board.click();
+    await expect(board).toHaveAttribute('aria-selected', 'true');
+    await expect(window.locator('#view-board')).toBeVisible();
+    await board.click();
+    await expect(board).toHaveAttribute('aria-selected', 'false');
+    await expect(window.locator('#view-chat')).toBeVisible();
   } finally {
     await closeApp(app, dataDir);
   }
@@ -84,7 +83,6 @@ test('사용자가 직접 그룹을 만드는 UI·IPC 가 없다(결정 7)', asy
 test('세션이 없는 대화 뷰는 안내 문구를 보여준다', async () => {
   const { app, window, dataDir } = await launchApp();
   try {
-    await window.getByRole('tab', { name: '대화' }).click();
     await expect(window.locator('#view-chat')).toBeVisible();
     await expect(window.locator('#view-chat .chat-list')).toContainText('세션이 없습니다');
   } finally {

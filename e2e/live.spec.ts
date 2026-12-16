@@ -3,13 +3,12 @@
  * - 5: 실행 중 세션이 노드로 보이고 세션 파일 성장분이 열람에 반영된다(새 세션 파일도 등장).
  * - 22: 질문이 오면 인스펙터 카드와 채팅 인라인에 동시에 보인다.
  * - 23: 앱 재시작 후에도 미답 질문이 남는다(강조·카드 유지).
- * Orca GUI 없이 돌리기 위해 GP_ORCA_FIXTURE 를 쓰고, 상태 파일은 허브 CLI 와 같은 방식으로 덧붙인다.
  */
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { initGitRepo, setProjectRepos, worktreeIdOfPath, writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-live-fixture'
 
@@ -76,11 +75,13 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
   const sessions = join(base, 'sessions')
   const cwd = join(base, 'repo')
   const data = join(base, 'data')
+  const groupDir = join(data, 'projects', 'e2e', 'group_live')
   mkdirSync(cwd, { recursive: true })
-  mkdirSync(join(data, 'projects', 'e2e', 'group_live', '.graph-pi'), { recursive: true })
+  initGitRepo(cwd)
+  mkdirSync(join(groupDir, '.graph-pi'), { recursive: true })
 
   const now = Date.now()
-  writeSession(sessions, new Date(now - 600_000).toISOString(), 'live-hub', cwd, 'Live 관리')
+  writeSession(sessions, new Date(now - 600_000).toISOString(), 'live-hub', groupDir, 'Live 관리')
   writeProjectGroups(data, [
     {
       id: 'live',
@@ -91,8 +92,8 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
       hubSessionId: 'live-hub',
       parentRepo: cwd,
       createdAt: new Date().toISOString(),
-      worktreeIds: ['wt-1'],
-      worktreePaths: { 'wt-1': cwd },
+      worktreeIds: [worktreeIdOfPath(cwd)],
+      worktreePaths: { [worktreeIdOfPath(cwd)]: cwd },
       worktreeNames: {},
       sessionNames: {},
       worktreeTerminals: {},
@@ -100,17 +101,10 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
       hubCwd: cwd,
     },
   ])
+  setProjectRepos(data, [cwd])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'live', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
-  )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Live', path: cwd, repoIds: ['r-1'] }],
-      worktrees: [{ id: 'wt-1', displayName: 'live', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-    }),
   )
   const stateFile = join(data, 'projects', 'e2e', 'group_live', '.graph-pi', 'state.jsonl')
   writeFileSync(stateFile, '')
@@ -118,9 +112,11 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
   const env = {
     GRAPH_PI_DATA_DIR: data,
     PI_SESSIONS_DIR: sessions,
-    GP_ORCA_FIXTURE: join(data, 'orca.json'),
   }
   const first = await launch(env)
+  await expect(first.page.locator('#view-chat')).toBeVisible()
+  await first.page.locator('#view-tab-board').click()
+  await expect(first.page.locator('#view-board')).toBeVisible()
   await expect.poll(() => first.page.locator('.node').count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1)
 
   // 5: 앱이 켜진 뒤에 생긴 세션도 노드로 등장한다(폴링 반영).
@@ -134,7 +130,7 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
   await expect(first.page.locator('.sup-question')).toContainText('로그인 API')
 
   // 22: 같은 질문이 채팅 인라인에도 보인다.
-  await first.page.getByRole('tab', { name: '대화' }).click()
+  await first.page.locator('#view-tab-board').click()
   await expect(first.page.locator('.chat-question')).toBeVisible({ timeout: 20_000 })
   await expect(first.page.locator('.chat-question')).toContainText('로그인 API')
   await first.app.close()
@@ -142,7 +138,7 @@ test('질문과 새 세션이 앱 밖 변경만으로 화면에 나타나고 재
   // 23: 재시작해도 미답 질문이 남는다(상태 파일이 유일한 출처).
   const second = await launch(env)
   // 첫 실행에서 대화 화면을 보고 닫았으므로 설정에 view 가 남는다. 보드로 되돌린 뒤 노드를 센다.
-  await second.page.getByRole('tab', { name: '보드' }).click()
+  if ((await second.page.locator('#view-board').count()) === 0) await second.page.locator('#view-tab-board').click()
   await expect.poll(() => second.page.locator('.node').count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
   await second.page.locator('.node[data-session="live-hub"]').click()
   await expect(second.page.locator('.sup-question')).toBeVisible({ timeout: 20_000 })

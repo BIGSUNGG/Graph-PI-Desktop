@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { initGitRepo, setProjectRepos, worktreeIdOfPath, writeProjectGroups } from './project-fixture.ts'
 
 const SESSION_COUNT = 20
 const RENDER_BUDGET_MS = 3000
@@ -35,8 +35,8 @@ function writeSession(dir: string, stamp: string, id: string, cwd: string, title
   writeFileSync(join(dir, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
 }
 
-function seedSessions(seed: Seed): void {
-  writeSession(seed.dir, new Date(Date.now() - 3600_000).toISOString(), seed.id, seed.cwd, seed.title)
+function seedSessions(seed: Seed, hubCwd: string): void {
+  writeSession(seed.dir, new Date(Date.now() - 3600_000).toISOString(), seed.id, hubCwd, seed.title)
   for (let index = 0; index < SESSION_COUNT; index += 1) {
     const stamp = new Date(Date.now() - index * 60_000).toISOString()
     const id = `perf-${String(index).padStart(2, '0')}`
@@ -49,9 +49,11 @@ test('20세션 보드가 예산 안에 그려지고 화면 전환도 끊기지 �
   const sessions = join(base, 'sessions')
   const cwd = join(base, 'repo')
   const data = join(base, 'data')
+  const groupDir = join(data, 'projects', 'e2e', 'group_perf')
   mkdirSync(cwd, { recursive: true })
+  initGitRepo(cwd)
   mkdirSync(data, { recursive: true })
-  seedSessions({ dir: sessions, id: 'perf-hub', cwd, title: 'Perf 관리' })
+  seedSessions({ dir: sessions, id: 'perf-hub', cwd, title: 'Perf 관리' }, groupDir)
   writeProjectGroups(data, [
     {
       id: 'perf',
@@ -60,23 +62,17 @@ test('20세션 보드가 예산 안에 그려지고 화면 전환도 끊기지 �
       hubSessionId: 'perf-hub',
       parentRepo: cwd,
       createdAt: new Date().toISOString(),
-      worktreeIds: ['wt-1'],
-      worktreePaths: { 'wt-1': cwd },
+      worktreeIds: [worktreeIdOfPath(cwd)],
+      worktreePaths: { [worktreeIdOfPath(cwd)]: cwd },
       worktreeTerminals: {},
       hubTerminalId: null,
       hubCwd: cwd,
     },
   ])
-  // Orca GUI 없이 레인을 그리기 위한 스냅샷 고정(GP_ORCA_FIXTURE).
+  setProjectRepos(data, [cwd])
   writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Perf', path: cwd, repoIds: ['r-1'] }],
-      worktrees: [
-        { id: 'wt-1', displayName: 'perf', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null },
-      ],
-    }),
+    join(data, 'app-settings.json'),
+    JSON.stringify({ lastGroupId: 'perf', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),
   )
 
   const app = await electron.launch({
@@ -85,14 +81,15 @@ test('20세션 보드가 예산 안에 그려지고 화면 전환도 끊기지 �
       ...process.env,
       GRAPH_PI_DATA_DIR: data,
       PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
       NODE_ENV: 'production',
     },
   })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1240, height: 860 })
 
+  await expect(page.locator('#view-chat')).toBeVisible({ timeout: 20_000 })
   const started = Date.now()
+  await page.locator('#view-tab-board').click()
   await expect(page.locator('#view-board')).toBeVisible()
   await expect.poll(() => page.locator('.node').count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
   const firstDraw = Date.now() - started
@@ -101,8 +98,10 @@ test('20세션 보드가 예산 안에 그려지고 화면 전환도 끊기지 �
   expect(firstDraw).toBeLessThan(RENDER_BUDGET_MS)
 
   const redrawStart = Date.now()
-  await page.getByRole('tab', { name: '대화' }).click()
-  await page.getByRole('tab', { name: '보드' }).click()
+  await page.locator('#view-tab-board').click()
+  await expect(page.locator('#view-chat')).toBeVisible()
+  await page.locator('#view-tab-board').click()
+  await expect(page.locator('#view-board')).toBeVisible()
   await expect.poll(() => page.locator('.node').count(), { timeout: 20_000 }).toBe(nodes)
   const redraw = Date.now() - redrawStart
   console.log(`perf: 화면 왕복 재그리기 ${redraw}ms (노드 ${nodes}개)`)

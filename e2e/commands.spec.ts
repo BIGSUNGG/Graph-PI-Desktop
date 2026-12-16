@@ -2,13 +2,13 @@
  * 수용기준 18: 허브가 남긴 command 레코드가 사용자 확인 없이 실행되고 보드에 반영된다.
  *
  * 허브 세션이 CLI 로 남기는 상황을 흉내내 `state.jsonl` 에 pending 이름 변경 요청을 심고,
- * 앱이 그것을 실행해 보드 제목이 바뀌는지 본다. 외부 의존(Orca·모델) 없이 실행되는 경로만 쓴다.
+ * 앱이 그것을 실행해 보드 제목이 바뀌는지 본다. 외부 의존(모델·외부 CLI) 없이 실행되는 경로만 쓴다.
  */
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { initGitRepo, setProjectRepos, worktreeIdOfPath, writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-command-fixture'
 
@@ -28,9 +28,10 @@ test('허브의 이름 변경 요청이 확인 없이 실행되어 보드 제목
   const repo = join(base, 'repo')
   const groupDir = join(data, 'projects', 'e2e', 'group_cmd')
   mkdirSync(repo, { recursive: true })
+  initGitRepo(repo)
   mkdirSync(join(groupDir, '.graph-pi'), { recursive: true })
 
-  writeSession(sessions, new Date(Date.now() - 600_000).toISOString(), 'hub', repo, 'Cmd 관리')
+  writeSession(sessions, new Date(Date.now() - 600_000).toISOString(), 'hub', groupDir, 'Cmd 관리')
   writeSession(sessions, new Date(Date.now() - 300_000).toISOString(), 'sess-a', repo, '원래 제목')
 
   writeProjectGroups(data, [
@@ -41,26 +42,17 @@ test('허브의 이름 변경 요청이 확인 없이 실행되어 보드 제목
       hubSessionId: 'hub',
       parentRepo: repo,
       createdAt: new Date().toISOString(),
-      worktreeIds: ['wt-1'],
-      worktreePaths: { 'wt-1': repo },
+      worktreeIds: [worktreeIdOfPath(repo)],
+      worktreePaths: { [worktreeIdOfPath(repo)]: repo },
       worktreeTerminals: {},
       hubTerminalId: null,
       hubCwd: repo,
     },
   ])
+  setProjectRepos(data, [repo])
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'cmd', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
-  )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Cmd', path: repo }],
-      worktrees: [
-        { id: 'wt-1', displayName: 'cmd', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null },
-      ],
-    }),
   )
   const record = {
     type: 'command',
@@ -87,12 +79,13 @@ test('허브의 이름 변경 요청이 확인 없이 실행되어 보드 제목
       ...process.env,
       GRAPH_PI_DATA_DIR: data,
       PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
       NODE_ENV: 'production',
     },
   })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1240, height: 860 })
+  await expect(page.locator('#view-chat')).toBeVisible()
+  await page.locator('#view-tab-board').click()
 
   await expect(page.locator('#view-board')).toBeVisible()
   await expect(page.locator('.node').first()).toBeVisible({ timeout: 20_000 })

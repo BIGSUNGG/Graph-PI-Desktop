@@ -11,13 +11,12 @@
  *   ⑦ ComboSelect 팝업이 열려 있으면 Esc 는 팝업만 닫고, 다이얼로그는 다음 Esc 에 닫힌다
  * 골격(`#dialog.backdrop > .dialog`)과 기존 className 은 그대로다(ADR-0008).
  *
- * 격리: 모든 테스트가 `GP_ORCA_FIXTURE` 로 Orca 스냅샷을 고정한다. 이 PC 에서 실행 중인 실제
- * Orca 에 붙으면 `.wt-item` 이 수십 개 잡히고, 삭제 같은 조작이 실제 워크트리를 지울 수 있다.
  *
  * 실행 관례는 e2e/worktree-delete.spec.ts 와 같다:
  * 임시 GRAPH_PI_DATA_DIR/PI_SESSIONS_DIR + NODE_ENV=production + `electron.launch({ args: ['.'] })`.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,7 +30,6 @@ type Launched = { app: ElectronApplication; page: Page; base: string }
 
 /**
  * 임시 데이터 폴더(`GRAPH_PI_DATA_DIR`/`PI_SESSIONS_DIR`)로 앱을 띄운다.
- * `seed` 는 launch 전에 폴더를 심고 추가 env(예: `GP_ORCA_FIXTURE`)를 돌려줄 수 있다.
  */
 async function launch(seed?: (base: string) => Record<string, string> | void): Promise<Launched> {
   const base = mkdtempSync(join(tmpdir(), 'graph-pi-dlgfocus-'))
@@ -60,11 +58,12 @@ async function close(launched: Launched): Promise<void> {
   await rm(launched.base, { recursive: true, force: true, maxRetries: 5 })
 }
 
-/** 그룹 1개 + 워크트리 1개를 심고, 같은 orca.json 을 `GP_ORCA_FIXTURE` 로 고정한다. */
-function seedGroupWithWorktree(base: string): Record<string, string> {
+function seedGroupWithWorktree(base: string): void {
   const data = join(base, 'data')
   const cwd = join(base, 'repo')
   mkdirSync(cwd, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main', cwd], { windowsHide: true })
+  const worktreeId = cwd.split(String.fromCharCode(92)).join('/').replace(/^[A-Z]:/, (d) => d.toLowerCase())
   mkdirSync(join(data, 'projects', 'e2e', 'group_del'), { recursive: true })
   writeProjectGroups(data, [
     {
@@ -76,8 +75,8 @@ function seedGroupWithWorktree(base: string): Record<string, string> {
       hubSessionId: null,
       parentRepo: cwd,
       createdAt: new Date().toISOString(),
-      worktreeIds: ['wt-1'],
-      worktreePaths: { 'wt-1': cwd },
+      worktreeIds: [worktreeId],
+      worktreePaths: { [worktreeId]: cwd },
       worktreeNames: {},
       sessionNames: {},
       worktreeTerminals: {},
@@ -85,38 +84,52 @@ function seedGroupWithWorktree(base: string): Record<string, string> {
       hubCwd: cwd,
     },
   ])
+  const projectFile = join(data, 'projects.json')
+  const projectStore = JSON.parse(readFileSync(projectFile, 'utf8')) as { projects: { repos: { path: string }[] }[] }
+  projectStore.projects[0].repos = [{ path: cwd }]
+  writeFileSync(projectFile, JSON.stringify(projectStore))
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'del', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
   )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Del', path: cwd, repoIds: ['r-1'] }],
-      worktrees: [{ id: 'wt-1', displayName: 'del-main', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-    }),
-  )
   mkdirSync(join(data, 'projects', 'e2e', 'group_del', '.graph-pi'), { recursive: true })
   writeFileSync(join(data, 'projects', 'e2e', 'group_del', '.graph-pi', 'state.jsonl'), '')
-  // 픽스처를 돌려주지 않으면 앱이 이 PC 의 실제 Orca 에 붙어 엉뚱한 워크트리를 보여준다.
-  return { GP_ORCA_FIXTURE: join(data, 'orca.json') }
+}
+
+/** 워크트리 추가 대화상자가 로컬 프로젝트의 저장소 경로를 보여 주도록 projects.json 을 심는다. */
+function seedRepoProjects(base: string, paths: string[]): void {
+  const data = join(base, 'data')
+  const hub = join(data, 'projects', 'e2e', 'group_add')
+  mkdirSync(hub, { recursive: true })
+  writeProjectGroups(data, [
+    {
+      id: 'add',
+      name: 'Add',
+      note: '',
+      parentRepo: paths[0] ?? '',
+      createdAt: new Date().toISOString(),
+      worktreeIds: [],
+      worktreePaths: {},
+      worktreeTerminals: {},
+      worktreeNames: {},
+      sessionNames: {},
+      hubTerminalId: null,
+      hubCwd: hub,
+      hubSessionId: null,
+    },
+  ])
+  const file = join(data, 'projects.json')
+  const parsed = JSON.parse(readFileSync(file, 'utf8')) as { projects: { repos: { path: string }[] }[] }
+  if (parsed.projects[0] !== undefined) parsed.projects[0].repos = paths.map((path) => ({ path }))
+  writeFileSync(file, JSON.stringify(parsed))
+  writeFileSync(
+    join(data, 'app-settings.json'),
+    JSON.stringify({ lastGroupId: 'add', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
+  )
 }
 
 test('워크트리 추가: 첫 입력(이름) 포커스 · Tab 순환 · Esc 복귀 · 오류 role=alert', async () => {
-  // 상단 액션 버튼은 Orca 가 reachable 일 때만 활성화된다(canLaunch) → 픽스처로 고정한다.
-  const launched = await launch((base) => {
-    const fixture = join(base, 'orca.json')
-    writeFileSync(
-      fixture,
-      JSON.stringify({
-        reachable: true,
-        projects: [{ id: 'p-1', displayName: 'alpha', path: 'C:/repo/alpha' }],
-        worktrees: [],
-      }),
-    )
-    return { GP_ORCA_FIXTURE: fixture }
-  })
+  const launched = await launch()
   const { page } = launched
   try {
     // 프로젝트·그룹이 없으면 앱은 Bots 로 시작한다(UX-13). `워크트리` 버튼은 보드 상단에 있다.
@@ -161,6 +174,7 @@ test('워크트리 삭제 확인: 입력이 없으면 첫 포커스 가능 요�
   const launched = await launch(seedGroupWithWorktree)
   const { page } = launched
   try {
+    await openBoardAfterFirstRun(page)
     const opener = page.locator('.wt-item .wt-del')
     await expect(opener).toHaveCount(1, { timeout: 20_000 })
     await opener.click()
@@ -198,16 +212,7 @@ test('워크트리 삭제 확인: 입력이 없으면 첫 포커스 가능 요�
 
 test('워크트리 추가: ComboSelect 팝업의 Esc 는 팝업만 닫고, 다음 Esc 가 다이얼로그를 닫는다', async () => {
   const launched = await launch((base) => {
-    const fixture = join(base, 'orca.json')
-    writeFileSync(
-      fixture,
-      JSON.stringify({
-        reachable: true,
-        projects: [{ id: 'p-1', displayName: 'alpha', path: 'C:/repo/alpha', repoIds: ['r-1'] }],
-        worktrees: [],
-      }),
-    )
-    return { GP_ORCA_FIXTURE: fixture }
+    seedRepoProjects(base, ['C:/repo/alpha'])
   })
   const { page } = launched
   try {
@@ -242,20 +247,7 @@ test('워크트리 추가: ComboSelect 팝업의 Esc 는 팝업만 닫고, 다�
 
 test('워크트리 추가: 레포지토리 콤보는 클릭하면 목록이 열리고 타이핑으로 걸러진다', async () => {
   const launched = await launch((base) => {
-    const fixture = join(base, 'orca.json')
-    writeFileSync(
-      fixture,
-      JSON.stringify({
-        reachable: true,
-        projects: [
-          { id: 'p-1', displayName: 'alpha', path: 'C:/repo/alpha', repoIds: ['r-1'] },
-          { id: 'p-2', displayName: 'beta-service', path: 'C:/repo/beta-service', repoIds: ['r-2'] },
-          { id: 'p-3', displayName: 'gamma', path: 'C:/repo/gamma', repoIds: ['r-3'] },
-        ],
-        worktrees: [],
-      }),
-    )
-    return { GP_ORCA_FIXTURE: fixture }
+    seedRepoProjects(base, ['C:/repo/alpha', 'C:/repo/beta-service', 'C:/repo/gamma'])
   })
   const { page } = launched
   try {
@@ -278,23 +270,9 @@ test('워크트리 추가: 레포지토리 콤보는 클릭하면 목록이 열�
   }
 })
 
-test('워크트리 추가: Orca 에서 숨긴 저장소만 가진 프로젝트는 레포지토리 목록에 없고 기본값도 되지 않는다(UX-14)', async () => {
+test('워크트리 추가: 저장소가 없으면 추가가 레포지토리 선택 오류를 알린다', async () => {
   const launched = await launch((base) => {
-    const fixture = join(base, 'orca.json')
-    // `repo list` 의 hiddenAt 이 있던 저장소는 `hiddenRepoIds` 로 온다. 숨긴 프로젝트를 목록 맨 앞에 둬 기본값 후보가 되게 한다.
-    writeFileSync(
-      fixture,
-      JSON.stringify({
-        reachable: true,
-        projects: [
-          { id: 'p-hidden', displayName: 'smoke-run-7f3a', path: 'C:/repo/smoke-run-7f3a', repoIds: ['r-1'], hiddenRepoIds: ['r-1'] },
-          { id: 'p-mixed', displayName: 'mixed-service', path: 'C:/repo/mixed-service', repoIds: ['r-2', 'r-3'], hiddenRepoIds: ['r-2'] },
-          { id: 'p-shown', displayName: 'shown-api', path: 'C:/repo/shown-api', repoIds: ['r-4'] },
-        ],
-        worktrees: [],
-      }),
-    )
-    return { GP_ORCA_FIXTURE: fixture }
+    seedRepoProjects(base, [])
   })
   const { page } = launched
   try {
@@ -302,15 +280,11 @@ test('워크트리 추가: Orca 에서 숨긴 저장소만 가진 프로젝트�
     await page.getByRole('button', { name: '워크트리', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible({ timeout: 20_000 })
-
     const combo = dialog.locator('.field', { hasText: '레포지토리' }).locator('.combo')
-    // 기본 선택은 보이는 첫 프로젝트다(숨긴 저장소가 아니다).
-    await expect(combo.locator('.combo-val')).toContainText('mixed-service')
-    await combo.locator('.combo-btn').click()
-    await expect(combo.locator('.combo-item')).toHaveCount(2)
-    await expect(combo.locator('.combo-item', { hasText: 'smoke-run-7f3a' })).toHaveCount(0)
-    await expect(combo.locator('.combo-item', { hasText: 'mixed-service' })).toHaveCount(1)
-    await expect(combo.locator('.combo-item', { hasText: 'shown-api' })).toHaveCount(1)
+    await expect(combo.locator('.combo-btn')).toContainText('저장소 없음')
+    await dialog.getByLabel('이름', { exact: true }).fill('새것')
+    await dialog.getByRole('button', { name: '추가', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toContainText('레포지토리를 선택하세요')
   } finally {
     await close(launched)
   }

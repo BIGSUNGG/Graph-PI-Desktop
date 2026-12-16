@@ -79,14 +79,6 @@ test('에이전트 메시지는 보낸 세션 채팅과 받은 세션 채팅에 
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: GROUP_ID, view: 'chat', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
   )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: '에이전트메시지', path: repo, repoIds: ['r-1'] }],
-      worktrees: [{ id: 'wt-1', displayName: 'agent-msg', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null }],
-    }),
-  )
 
   const app = await electron.launch({
     args: ['.'],
@@ -94,7 +86,6 @@ test('에이전트 메시지는 보낸 세션 채팅과 받은 세션 채팅에 
       ...process.env,
       GRAPH_PI_DATA_DIR: data,
       PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
       NODE_ENV: 'production',
     },
   })

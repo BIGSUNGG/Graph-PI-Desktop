@@ -52,10 +52,6 @@ test('마지막 그룹이 복원되고 그룹을 바꾸면 저장된다', async 
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'beta', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),
   )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({ reachable: true, projects: [], worktrees: [] }),
-  )
 
   const app = await electron.launch({
     args: ['.'],
@@ -63,7 +59,6 @@ test('마지막 그룹이 복원되고 그룹을 바꾸면 저장된다', async 
       ...process.env,
       GRAPH_PI_DATA_DIR: data,
       PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
       NODE_ENV: 'production',
     },
   })

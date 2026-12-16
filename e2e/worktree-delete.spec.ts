@@ -1,17 +1,17 @@
 /**
  * 수용기준 19(SPEC-graph-pi-ade 198): 워크트리 삭제는 확인 대화상자 없이 실행되지 않는다.
  * 취소/Esc 는 아무것도 지우지 않고, `삭제` 는 worktree:remove 를 실제로 호출한다.
- * 픽스처 워크트리는 Orca 에 없으므로 호출 결과는 실패 문구로 나타난다(호출 자체의 증거).
+ * 픽스처 워크트리는 실제 git 워크트리가 아니므로 호출 결과는 실패 문구로 나타난다(호출 자체의 증거).
  *
  * UX-12(SPEC-graph-pi-ade §6 8번): 확인 대화상자는 열릴 때 main 이 그 워크트리 폴더의 `git status` 를 읽어
  * 미커밋 변경을 보인다. 실제 임시 git 저장소로 확인하고, 확인 중·거부 같은 시간 의존 경로는 main 의 IPC 핸들러를 바꿔 확정한다.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { worktreeIdOfPath, writeProjectGroups } from './project-fixture.ts'
 
 async function launch(env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({ args: ['.'], env: { ...process.env, ...env, NODE_ENV: 'production' } })
@@ -21,7 +21,7 @@ async function launch(env: Record<string, string>): Promise<{ app: ElectronAppli
   return { app, page }
 }
 
-type Seed = { base: string; cwd: string; cwd2: string; env: Record<string, string> }
+type Seed = { base: string; cwd: string; cwd2: string; wt1: string; wt2: string; env: Record<string, string> }
 
 /**
  * 그룹 `del` 하나와 그 워크트리 `wt-1`(폴더 `<base>/repo`, 브랜치 `main`)을 가진 격리 데이터 폴더를 만든다.
@@ -30,17 +30,31 @@ type Seed = { base: string; cwd: string; cwd2: string; env: Record<string, strin
  */
 function seedGroup(git: 'init' | 'none', second?: 'init' | 'none'): Seed {
   const base = mkdtempSync(join(tmpdir(), 'graph-pi-del-'))
+  const mainRepo = join(base, 'main')
   const cwd = join(base, 'repo')
   const cwd2 = join(base, 'repo2')
   const data = join(base, 'data')
-  mkdirSync(cwd, { recursive: true })
+  mkdirSync(mainRepo, { recursive: true })
   mkdirSync(join(data, 'projects', 'e2e', 'group_del', '.graph-pi'), { recursive: true })
-  if (git === 'init') execFileSync('git', ['init', '-q', '-b', 'main', cwd], { windowsHide: true })
-  if (second !== undefined) {
-    mkdirSync(cwd2, { recursive: true })
-    if (second === 'init') execFileSync('git', ['init', '-q', '-b', 'feat/b', cwd2], { windowsHide: true })
+  const runGit = (cwd: string, ...args: string[]): void => {
+    execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], {
+      cwd,
+      stdio: 'ignore',
+      windowsHide: true,
+    })
   }
+  runGit(mainRepo, 'init', '-q', '-b', 'base')
+  runGit(mainRepo, 'commit', '-q', '--allow-empty', '-m', 'init')
+  const entries = [
+    { path: cwd, branch: 'main', kind: git },
+    ...(second === undefined ? [] : [{ path: cwd2, branch: 'feat/b', kind: second }]),
+  ]
+  for (const entry of entries) runGit(mainRepo, 'worktree', 'add', '-q', '-b', entry.branch, entry.path)
+  // `.git` 이 없는 워크트리도 `git worktree list` 에는 남는다. git 저장소가 아닌 폴더를 같은 행으로 시험하기 위한 것이다.
+  for (const entry of entries) if (entry.kind === 'none') unlinkSync(join(entry.path, '.git'))
   const at = new Date().toISOString()
+  const wt1 = worktreeIdOfPath(cwd)
+  const wt2 = worktreeIdOfPath(cwd2)
 
   writeProjectGroups(data, [
     {
@@ -50,10 +64,10 @@ function seedGroup(git: 'init' | 'none', second?: 'init' | 'none'): Seed {
       preset: 'manual',
       firstPrompt: '',
       hubSessionId: null,
-      parentRepo: cwd,
+      parentRepo: mainRepo,
       createdAt: at,
-      worktreeIds: second === undefined ? ['wt-1'] : ['wt-1', 'wt-2'],
-      worktreePaths: second === undefined ? { 'wt-1': cwd } : { 'wt-1': cwd, 'wt-2': cwd2 },
+      worktreeIds: second === undefined ? [wt1] : [wt1, wt2],
+      worktreePaths: second === undefined ? { [wt1]: cwd } : { [wt1]: cwd, [wt2]: cwd2 },
       worktreeNames: {},
       sessionNames: {},
       worktreeTerminals: {},
@@ -61,27 +75,22 @@ function seedGroup(git: 'init' | 'none', second?: 'init' | 'none'): Seed {
       hubCwd: cwd,
     },
   ])
+  const projectFile = join(data, 'projects.json')
+  const projectStore = JSON.parse(readFileSync(projectFile, 'utf8')) as { projects: { repos: { path: string }[] }[] }
+  projectStore.projects[0]!.repos = [{ path: mainRepo }]
+  writeFileSync(projectFile, JSON.stringify(projectStore))
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'del', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
-  )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Del', path: cwd, repoIds: ['r-1'] }],
-      worktrees: [
-        { id: 'wt-1', displayName: 'del-main', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null },
-        ...(second === undefined ? [] : [{ id: 'wt-2', displayName: 'del-b', branch: 'feat/b', path: cwd2, repoId: 'p-1', parentWorktreeId: null }]),
-      ],
-    }),
   )
   writeFileSync(join(data, 'projects', 'e2e', 'group_del', '.graph-pi', 'state.jsonl'), '')
   return {
     base,
     cwd,
     cwd2,
-    env: { GRAPH_PI_DATA_DIR: data, PI_SESSIONS_DIR: join(base, 'sessions'), GP_ORCA_FIXTURE: join(data, 'orca.json') },
+    wt1,
+    wt2,
+    env: { GRAPH_PI_DATA_DIR: data, PI_SESSIONS_DIR: join(base, 'sessions') },
   }
 }
 
@@ -121,7 +130,7 @@ test('삭제는 확인 다이얼로그를 거치고, 취소는 아무것도 지�
     await expect(page.locator('.dialog')).toBeVisible()
     await page.locator('.dialog .btn.danger').click()
 
-    // 픽스처 워크트리는 Orca 에 없으므로 호출은 실패 문구로 끝나거나, 오류가 없으면 닫힌다.
+    // 픽스처 워크트리는 실제 git 워크트리가 아니므로 호출은 실패 문구로 끝나거나, 오류가 없으면 닫힌다.
     await expect(async () => {
       const alert = await page.locator('.dialog [role="alert"]').count()
       const open = await page.locator('.dialog').count()
@@ -179,7 +188,7 @@ test('UX-12: 열려 있는 확인이 다른 워크트리의 확인으로 바뀌�
   const { app, page } = await launch(seed.env)
   try {
     // 첫째(wt-1)는 바로 dirty, 둘째(wt-2)는 사용자가 풀 때까지 답하지 않고 clean 이다. 바뀐 직후 앞의 답이 남아 있는지 확정해서 본다.
-    await app.evaluate(({ ipcMain }) => {
+    await app.evaluate(({ ipcMain }, wt2) => {
       let release: () => void = () => undefined
       const gate = new Promise<void>((resolve) => {
         release = resolve
@@ -187,20 +196,20 @@ test('UX-12: 열려 있는 확인이 다른 워크트리의 확인으로 바뀌�
       Object.defineProperty(globalThis, 'releaseWorktreeChanges', { value: release })
       ipcMain.removeHandler('worktree:changes')
       ipcMain.handle('worktree:changes', async (_event, request: { worktreeId: string }) => {
-        if (request.worktreeId !== 'wt-2') return { ok: true, changes: { kind: 'dirty' } }
+        if (request.worktreeId !== wt2) return { ok: true, changes: { kind: 'dirty' } }
         await gate
         return { ok: true, changes: { kind: 'clean' } }
       })
-    })
+    }, seed.wt2)
     const dialog = page.locator('.dialog')
     await expect(page.locator('.wt-item')).toHaveCount(2, { timeout: 20_000 })
     await deleteTriggerOf(page, 'main').click()
     await expect(dialog.getByText('미커밋 변경이 있습니다.')).toBeVisible({ timeout: 20_000 })
 
     // 열림 이벤트는 열려 있는 대화상자를 교체한다(대화상자가 떠 있는 동안 화면 뒤쪽은 inert 라 사용자가 직접 바꾸지는 못한다).
-    await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree-delete', worktreeId: 'wt-2' } }))
-    })
+    await page.evaluate((worktreeId) => {
+      window.dispatchEvent(new CustomEvent('graph-pi:dialog', { detail: { kind: 'worktree-delete', worktreeId } }))
+    }, seed.wt2)
     await expect(dialog).toContainText('feat/b')
     await expect(dialog.getByText('미커밋 변경을 확인하는 중입니다…')).toBeVisible()
     await expect(dialog).not.toContainText('미커밋 변경이 있습니다')

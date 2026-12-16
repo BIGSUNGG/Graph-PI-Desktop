@@ -1,10 +1,8 @@
 /**
  * 프로젝트·그룹 화면 e2e 공용 시드(단위 18). 스펙이 아니라 도우미 모듈이다.
  *
- * Orca·pi 를 부르지 않는다: 데이터·작업 폴더·세션 폴더·Orca 스냅샷은 격리 폴더와 픽스처
- * (`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`·`GP_ORCA_FIXTURE`)를 쓰고,
- * `GP_ORCA_BIN` 은 없는 파일을 가리켜 Orca 호출이 결정적으로 실패하게 한다(사용자의 Orca 를 건드리지 않는다).
- * pi 도 부르지 않는다: 앱이 시작할 때 모델 목록을 미리 읽는다(UX-15). `GP_PI_BIN` 은 playwright 전역 준비(`e2e/global-setup.ts`)가 가짜 `cli.js`(`writeFakePiCli`)로 두고
+ * pi 를 부르지 않는다: 데이터·작업 폴더·세션 폴더는 격리 폴더(`GRAPH_PI_DATA_DIR`·`PI_SESSIONS_DIR`)를 쓰고,
+ * 앱이 시작할 때 모델 목록을 미리 읽는다(UX-15). `GP_PI_BIN` 은 playwright 전역 준비(`e2e/global-setup.ts`)가 가짜 `cli.js`(`writeFakePiCli`)로 두고
  * 모든 spec 이 `...process.env` 로 물려받는다. 다른 표·지연이 필요한 spec 은 `env.GP_PI_BIN` 으로 덮어쓴다.
  * 저장소는 임시 폴더의 진짜 git 저장소다(커밋 1개).
  */
@@ -19,8 +17,6 @@ export type ProjectFixture = {
   data: string
   sessions: string
   workspaces: string
-  orcaFixture: string
-  missingOrca: string
   /** 진짜 git 저장소(이름이 곧 목록에 보이는 저장소 이름이다). */
   repoA: string
   repoB: string
@@ -49,13 +45,16 @@ export type SeedGroup = {
   sessionRoles?: Record<string, 'planner' | 'architect' | 'implementer' | 'senior' | 'reviewer' | 'knowledge' | 'querier'>
   sessionNames?: Record<string, string>
   sessionTerminals?: Record<string, string>
+  /** 작업 트리 alias → 표시 이름. 앱은 허브가 정한 이름을 이 맵에서 읽는다. */
+  worktreeNames?: Record<string, string>
+  /** 허브 세션. 생략하면 기존처럼 null 이다. */
+  hubSessionId?: string | null
+  hubTerminalId?: string | null
 }
 
 export type SeedOptions = {
   projects: (fx: ProjectFixture) => SeedProject[]
   groups: (fx: ProjectFixture) => SeedGroup[]
-  /** Orca 픽스처에 더할 프로젝트·워크트리. 기본은 repoA·repoB 와 워크트리 둘이다. */
-  orca?: (fx: ProjectFixture) => { projects: unknown[]; worktrees: unknown[] }
   lastProjectId?: string | null
   lastGroupId?: string | null
   view?: 'chat' | 'board'
@@ -67,23 +66,39 @@ function git(cwd: string, ...args: string[]): void {
   execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { cwd, stdio: 'ignore' })
 }
 
+/** 앱의 `worktreeIdOf` 와 같은 규칙(슬래시 경로, 드라이브 소문자). */
+export function worktreeIdOfPath(path: string): string {
+  return path.split(String.fromCharCode(92)).join('/').replace(/^[A-Z]:/, (letter) => letter.toLowerCase())
+}
+
+/** `makeProjectFixture` 가 만든 워크트리의 실제 행 id. */
+export function fixtureWorktreeId(fx: ProjectFixture, alias: string): string {
+  return worktreeIdOfPath(join(fx.base, 'wt', alias))
+}
+
 function makeRepo(path: string): void {
   mkdirSync(path, { recursive: true })
   git(path, 'init', '-q', '-b', 'main')
   git(path, 'commit', '-q', '--allow-empty', '-m', 'init')
 }
 
-export function defaultOrca(fx: ProjectFixture): { projects: unknown[]; worktrees: unknown[] } {
-  return {
-    projects: [
-      { id: 'oA', displayName: 'repo-a', path: fx.repoA, repoIds: ['rA'] },
-      { id: 'oB', displayName: 'repo-b', path: fx.repoB, repoIds: ['rB'] },
-    ],
-    worktrees: [
-      { id: 'wtA1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'login'), repoId: 'rA', parentWorktreeId: null },
-      { id: 'wtB1', displayName: 'pay', branch: 'feat/pay', path: join(fx.base, 'wt', 'pay'), repoId: 'rB', parentWorktreeId: null },
-    ],
-  }
+/** 임시 워크트리 밖 픽스처용 실제 git 저장소(커밋 1개). */
+export function initGitRepo(path: string): void {
+  makeRepo(path)
+}
+
+/** 실제 연결 워크트리를 저장소에 더한다. */
+export function linkWorktree(repo: string, path: string, branch: string): void {
+  mkdirSync(join(path, '..'), { recursive: true })
+  git(repo, 'worktree', 'add', '-q', '-b', branch, path)
+}
+
+/** `writeProjectGroups` 가 만든 프로젝트의 저장소 목록을 채운다(워크트리 조회의 출처). */
+export function setProjectRepos(data: string, paths: readonly string[]): void {
+  const file = join(data, 'projects.json')
+  const store = JSON.parse(readFileSync(file, 'utf8')) as { projects: { id: string; repos: { path: string }[] }[] }
+  for (const project of store.projects) if (project.id === E2E_PROJECT_ID) project.repos = paths.map((path) => ({ path }))
+  writeFileSync(file, JSON.stringify(store))
 }
 
 export function makeProjectFixture(options: SeedOptions): ProjectFixture {
@@ -93,8 +108,6 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
     data: join(base, 'data'),
     sessions: join(base, 'sessions'),
     workspaces: join(base, 'data', 'projects'),
-    orcaFixture: join(base, 'data', 'orca.json'),
-    missingOrca: join(base, 'no-such-orca.exe'),
     repoA: join(base, 'repos', 'repo-a'),
     repoB: join(base, 'repos', 'repo-b'),
     plain: join(base, 'repos', 'plain'),
@@ -103,8 +116,8 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
   mkdirSync(fx.sessions, { recursive: true })
   mkdirSync(fx.workspaces, { recursive: true })
   mkdirSync(fx.plain, { recursive: true })
-  // e2e 씨앗은 이미 새 레이아웃이므로 앱 시작 정리(layout-v2)가 지우지 않게 마커를 둔다.
-  writeFileSync(join(fx.data, 'layout-v2'), 'e2e\n')
+  // e2e 씨앗은 이미 새 레이아웃이므로 앱 시작 정리(layout-v3)가 지우지 않게 마커를 둔다.
+  writeFileSync(join(fx.data, 'layout-v3'), 'e2e\n')
   makeRepo(fx.repoA)
   makeRepo(fx.repoB)
 
@@ -118,7 +131,7 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
       slug: seed.slug,
       folder,
       folderRepoId: seed.folderRepoId ?? null,
-      repos: seed.repos.map((path) => ({ path, orcaRepoId: null })),
+      repos: seed.repos.map((path) => ({ path })),
       botSessionId: null,
       botTerminalId: null,
       deleting: seed.deleting ?? null,
@@ -129,22 +142,36 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
     const owner = projects.find((project) => project.id === seed.projectId)
     const hubCwd = join(owner?.folder ?? join(fx.base, 'loose'), `group_${seed.id}`)
     mkdirSync(hubCwd, { recursive: true })
-    const worktreeIds = seed.worktreeIds ?? []
+    const worktreeAliases = seed.worktreeIds ?? []
+    const paths = worktreeAliases.map((alias) => join(fx.base, 'wt', alias))
+    const gitPaths = paths.map((path) => path.replaceAll('\\', '/'))
+    for (const [index, path] of paths.entries()) {
+      const alias = worktreeAliases[index]
+      mkdirSync(join(fx.base, 'wt'), { recursive: true })
+      git(fx.repoA, 'worktree', 'add', '-q', '-b', `wt-${seed.id}-${alias}`, path)
+    }
+    const worktreeIds = paths.map(worktreeIdOfPath)
+    const worktreeNames = Object.fromEntries(
+      worktreeAliases.flatMap((alias, index) => {
+        const name = seed.worktreeNames?.[alias]
+        return name === undefined ? [] : [[worktreeIds[index], name]]
+      }),
+    )
     return {
       id: seed.id,
       name: seed.name,
       note: seed.note ?? '',
-      hubSessionId: null,
+      hubSessionId: seed.hubSessionId ?? null,
       parentRepo: seed.projectId === null ? fx.repoA : '',
       createdAt: AT,
       worktreeIds,
-      worktreePaths: Object.fromEntries(worktreeIds.map((id) => [id, join(fx.base, 'wt', id)])),
+      worktreePaths: Object.fromEntries(worktreeIds.map((id, index) => [id, gitPaths[index]])),
       worktreeTerminals: {},
-      hubTerminalId: null,
+      hubTerminalId: seed.hubTerminalId ?? null,
       hubCwd,
       preset: 'manual',
       firstPrompt: '',
-      worktreeNames: {},
+      worktreeNames,
       sessionNames: seed.sessionNames ?? {},
       projectId: seed.projectId,
       sessionRoles: seed.sessionRoles ?? {},
@@ -165,8 +192,6 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
       inspectorHeight: 260,
     }),
   )
-  const orca = (options.orca ?? defaultOrca)(fx)
-  writeFileSync(fx.orcaFixture, JSON.stringify({ reachable: true, projects: orca.projects, worktrees: orca.worktrees }))
   return fx
 }
 
@@ -177,14 +202,13 @@ export const E2E_PROJECT_ID = 'p_e2e'
  * 프로젝트 하나(`projects.json`)와 그 프로젝트에 속한 그룹들(`groups.json`)을 `data` 에 쓴다.
  * 앱은 시작할 때 `projectId` 가 없는 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 그래서 그룹 레코드를 직접 쓰는 스펙은
  * 이 도우미로 시드한다. `groups` 는 스펙이 쓰던 레코드 그대로 두고, `projectId` 가 없는 것에만 이 프로젝트의 id 를 더한다.
- * 프로젝트 폴더(`data` 옆 `project-ws/e2e`)는 만든다. 프로젝트 봇 시작이 사용자의 Orca 에 닿지 않게
- * playwright 전역 준비(`e2e/global-setup.ts`)가 `GP_ORCA_BIN` 을 없는 파일로 둔다.
+ * 프로젝트 폴더(`data` 옆 `project-ws/e2e`)는 만든다.
  */
 export function writeProjectGroups(data: string, groups: readonly object[]): void {
   const folder = join(data, 'projects', 'e2e')
   mkdirSync(join(folder, 'root'), { recursive: true })
   mkdirSync(data, { recursive: true })
-  writeFileSync(join(data, 'layout-v2'), 'e2e\n')
+  writeFileSync(join(data, 'layout-v3'), 'e2e\n')
   const project = {
     id: E2E_PROJECT_ID,
     name: 'E2E',
@@ -240,31 +264,34 @@ export function writeFakePiCli(file: string, options: { table?: string; signalFi
 }
 
 export type LaunchOptions = {
-  /** 없는 Orca CLI 대신 가짜 Orca CLI(e2e/fake-orca.cjs)를 쓴다. 호출 기록은 `readFakeOrcaCalls`. */
-  fakeOrca?: boolean
-  /** 앱 프로세스에 더할 환경 변수(가짜 Orca 의 삭제 실패 주입 같은 것). */
+  /** 앱 프로세스에 더할 환경 변수. */
   env?: Record<string, string>
+  /** 기본은 보드 화면까지 이동한다. 시작 화면 자체를 보는 스펙은 'chat' 을 준다. */
+  startView?: 'chat' | 'board'
 }
 
 export async function launchProjectApp(fx: ProjectFixture, options: LaunchOptions = {}): Promise<{ app: ElectronApplication; page: Page }> {
-  const fakeCwd = options.fakeOrca === true ? installFakeOrca(fx) : undefined
   const app = await electron.launch({
-    // 가짜 Orca 는 앱의 cwd 에 스텁을 둔다. 앱 경로는 cwd 와 상관없이 절대 경로로 준다(`app.getAppPath()`).
-    args: [fakeCwd === undefined ? '.' : process.cwd()],
-    ...(fakeCwd === undefined ? {} : { cwd: fakeCwd }),
+    args: ['.'],
     env: {
       ...process.env,
       GRAPH_PI_DATA_DIR: fx.data,
       PI_SESSIONS_DIR: fx.sessions,
-      GP_ORCA_FIXTURE: fx.orcaFixture,
-      GP_ORCA_BIN: fakeCwd === undefined ? fx.missingOrca : process.execPath,
-      GP_FAKE_ORCA_LOG: fakeOrcaLog(fx),
+      GP_FAKE_PI_LOG: join(fx.base, 'fake-pi.log'),
       NODE_ENV: 'production',
       ...options.env,
     },
   })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1240, height: 860 })
+  if (options.startView !== 'chat') {
+    // 앱은 대화로 시작한다. 기능별 스펙은 보드에서 출발하므로 여기서 탭을 한 번 누른다.
+    await expect(page.locator('#view-chat')).toBeVisible({ timeout: 15_000 })
+    if ((await page.locator('#view-board').count()) === 0) {
+      await page.getByRole('tab', { name: '보드' }).click()
+    }
+    await expect(page.locator('#view-board')).toBeVisible({ timeout: 15_000 })
+  }
   return { app, page }
 }
 
@@ -284,20 +311,34 @@ export async function withProjectApp(
 }
 
 /**
- * 프로젝트도 그룹도 없는 빈 데이터로 띄운 앱(UX-13)이 첫 화면(대화 화면의 `전체`)을 정할 때까지 기다린다.
- * 처음 그려질 때는 저장된 화면(기본 보드)이고, 상태가 도착한 뒤에야 시작 규칙이 대화로 옮긴다.
- * 그 전에 탭을 누르면 규칙이 나중에 화면을 대화로 되돌려 버리므로 먼저 이 신호를 기다린다.
+ * 앱이 첫 화면(기본 대화)을 그릴 때까지 기다린다.
  */
 export async function waitForFirstRunStart(page: Page): Promise<void> {
-  await expect(page.getByRole('tab', { name: '대화' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('#view-chat')).toBeVisible()
 }
 
-/** 빈 데이터로 띄운 앱에서 보드 화면을 연다: 첫 화면(대화 화면의 `전체`)을 기다린 뒤 `보드` 탭을 누른다. */
+/** 첫 화면(대화)을 기다린 뒤 `보드` 탭을 누른다. */
 export async function openBoardAfterFirstRun(page: Page): Promise<void> {
   await waitForFirstRunStart(page)
   const board = page.getByRole('tab', { name: '보드' })
   await board.click()
   await expect(board).toHaveAttribute('aria-selected', 'true')
+}
+
+/** 대화 화면을 연다. 보드에 있으면 `보드` 탭을 눌러 전환한다. */
+export async function showChat(page: Page): Promise<void> {
+  if ((await page.locator('#view-chat').count()) === 0) {
+    await page.locator('#view-tab-board').click()
+  }
+  await expect(page.locator('#view-chat')).toBeVisible()
+}
+
+/** 보드 화면을 연다. 대화에 있으면 `보드` 탭을 눌러 전환한다. */
+export async function showBoard(page: Page): Promise<void> {
+  if ((await page.locator('#view-board').count()) === 0) {
+    await page.locator('#view-tab-board').click()
+  }
+  await expect(page.locator('#view-board')).toBeVisible()
 }
 
 /** 디스크에 저장된 프로젝트 목록(앱이 쓰는 `projects.json`). */
@@ -307,7 +348,7 @@ export type StoredProject = {
   slug: string
   folder: string
   folderRepoId: string | null
-  repos: { path: string; orcaRepoId: string | null }[]
+  repos: { path: string }[]
   botSessionId: string | null
   botTerminalId: string | null
 }
@@ -317,40 +358,21 @@ export function readProjects(fx: ProjectFixture): StoredProject[] {
   return parsed.projects
 }
 
-export function readGroups(fx: ProjectFixture): { id: string; name: string; note: string; projectId: string | null; hubCwd: string; worktreeIds: string[] }[] {
+export function readGroups(fx: ProjectFixture): { id: string; name: string; note: string; projectId: string | null; hubCwd: string; hubSessionId: string | null; worktreeIds: string[] }[] {
   const parsed = JSON.parse(readFileSync(join(fx.data, 'groups.json'), 'utf8')) as { groups: never[] }
   return parsed.groups
 }
 
-/** 가짜 Orca 가 흉내 내는 `orca <그룹> …` 의 그룹 이름. 그룹마다 `<그룹>.js` 스텁이 cwd 에 생긴다. */
-const FAKE_ORCA_GROUPS = ['repo', 'terminal', 'worktree', 'project', 'orchestration', 'agent']
+export type FakePiCall = { argv: string[]; cwd: string }
 
-/**
- * 가짜 Orca CLI 를 깐다: `GP_ORCA_BIN`(node 실행 파일)이 `node repo add --path … --json` 으로 불리면 node 는 cwd 의
- * `repo.js` 를 실행한다. 스텁 폴더를 만들어 돌려주고(앱의 cwd 가 된다), 스텁은 e2e/fake-orca.cjs 를 읽는다.
- * (`NODE_OPTIONS` 로 끼워 넣는 길은 Electron 이 환경 변수를 지워서 막혀 있다. 실측.)
- * 호출 기록은 `<base>/fake-orca.log`(한 줄에 인자 배열 하나)다.
- */
-export function installFakeOrca(fx: { base: string }): string {
-  const dir = join(fx.base, 'fake-orca-cwd')
-  mkdirSync(dir, { recursive: true })
-  const script = join(process.cwd(), 'e2e', 'fake-orca.cjs').replaceAll('\\', '/')
-  for (const group of FAKE_ORCA_GROUPS) writeFileSync(join(dir, `${group}.js`), `require(${JSON.stringify(script)})\n`)
-  return dir
-}
-
-export function fakeOrcaLog(fx: { base: string }): string {
-  return join(fx.base, 'fake-orca.log')
-}
-
-/** 가짜 Orca 가 받은 호출들(인자 배열). */
-export function readFakeOrcaCalls(fx: { base: string }): string[][] {
-  const log = fakeOrcaLog(fx)
+/** 가짜 터미널 pi 가 기록한 실행 인자들. */
+export function readFakePiCalls(fx: ProjectFixture): FakePiCall[] {
+  const log = join(fx.base, 'fake-pi.log')
   if (!existsSync(log)) return []
   return readFileSync(log, 'utf8')
     .split('\n')
     .filter((line) => line !== '')
-    .map((line) => JSON.parse(line) as string[])
+    .map((line) => JSON.parse(line) as FakePiCall)
 }
 
 export function exists(path: string): boolean {

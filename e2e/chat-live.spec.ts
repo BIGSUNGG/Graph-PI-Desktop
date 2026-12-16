@@ -126,14 +126,6 @@ function seedFixture(turns: number): { file: string; data: string; sessions: str
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'chat-live', view: 'chat', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
   )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'ChatLive', path: cwd, repoIds: ['r-1'] }],
-      worktrees: [{ id: 'wt-1', displayName: 'chat-live', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-    }),
-  )
   writeFileSync(join(data, 'projects', 'e2e', 'group_chat-live', 'state.jsonl'), '')
   return { file, data, sessions }
 }
@@ -331,7 +323,6 @@ test('세션 파일이 자라면 다시 고르지 않아도 대화가 따라오�
   const { app, page } = await launch({
     GRAPH_PI_DATA_DIR: data,
     PI_SESSIONS_DIR: sessions,
-    GP_ORCA_FIXTURE: join(data, 'orca.json'),
   })
 
   try {
@@ -413,7 +404,6 @@ test('200개 상한으로 앞쪽 행이 잘려도 읽던 행이 화면에서 흔
   const { app, page } = await launch({
     GRAPH_PI_DATA_DIR: data,
     PI_SESSIONS_DIR: sessions,
-    GP_ORCA_FIXTURE: join(data, 'orca.json'),
   })
 
   try {
@@ -469,7 +459,6 @@ test('앵커 행이 200개 상한에서 잘려 사라지면 남은 첫 행을 �
   const { app, page } = await launch({
     GRAPH_PI_DATA_DIR: data,
     PI_SESSIONS_DIR: sessions,
-    GP_ORCA_FIXTURE: join(data, 'orca.json'),
   })
 
   try {
@@ -512,10 +501,10 @@ test('앵커 행이 200개 상한에서 잘려 사라지면 남은 첫 행을 �
     // 바닥으로 튀지 않았다(폴백이 없으면 남은 scrollTop 이 그대로 남아 첫 행이 위로 잘린다).
     expect(afterTop!.distance).toBeGreaterThan(BOTTOM_SLACK_PX)
     // 잘린 행은 화면에서 사라지고, 창은 여전히 200줄이다(상한이 실제로 걸려 있다).
-    const trimmedGone = await page.evaluate((id: string | undefined) => {
+    const trimmedGone = await page.evaluate(({ id }: { id: string | undefined }) => {
       const row = id === undefined ? null : document.querySelector(`.chat-main .chat-log [data-row-id="${CSS.escape(id)}"]`)
       return { gone: row === null, rendered: document.querySelectorAll('.chat-main .chat-log .msg').length }
-    }, beforeTop.ids[0])
+    }, { id: beforeTop.ids[0] })
     expect(trimmedGone.gone).toBe(true)
     expect(trimmedGone.rendered).toBe(200)
   } finally {
@@ -536,7 +525,6 @@ test('파일이 연달아 자라도 읽던 행이 화면에서 흔들리지 않�
   const { app, page } = await launch({
     GRAPH_PI_DATA_DIR: data,
     PI_SESSIONS_DIR: sessions,
-    GP_ORCA_FIXTURE: join(data, 'orca.json'),
   })
 
   try {
@@ -577,7 +565,6 @@ test('그룹에서 세션이 정말 사라지면 방으로 넘어가 그 세션�
   const { app, page } = await launch({
     GRAPH_PI_DATA_DIR: data,
     PI_SESSIONS_DIR: sessions,
-    GP_ORCA_FIXTURE: join(data, 'orca.json'),
   })
 
   try {

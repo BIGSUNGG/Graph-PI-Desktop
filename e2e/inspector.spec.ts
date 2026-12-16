@@ -4,11 +4,11 @@
  * 에이전트가 쓰는 형식이 같다는 것도 이 테스트가 함께 확인한다.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { openBoardAfterFirstRun, writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-insp-fixture'
 const CLI = join(process.cwd(), 'packages', 'harness', 'src', 'cli.ts')
@@ -45,6 +45,8 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
   const cwd = join(base, 'repo')
   const data = join(base, 'data')
   mkdirSync(cwd, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main', cwd], { windowsHide: true })
+  const worktreeId = cwd.split(String.fromCharCode(92)).join('/').replace(/^[A-Z]:/, (d) => d.toLowerCase())
   mkdirSync(join(data, 'projects', 'e2e', 'group_insp'), { recursive: true })
 
   const stamp = new Date(Date.now() - 900_000).toISOString()
@@ -60,8 +62,8 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
       hubSessionId: 'insp-hub',
       parentRepo: cwd,
       createdAt: new Date().toISOString(),
-      worktreeIds: ['wt-1'],
-      worktreePaths: { 'wt-1': cwd },
+      worktreeIds: [worktreeId],
+      worktreePaths: { [worktreeId]: cwd },
       worktreeNames: {},
       sessionNames: {},
       worktreeTerminals: {},
@@ -69,17 +71,13 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
       hubCwd: cwd,
     },
   ])
+  const projectFile = join(data, 'projects.json')
+  const projectStore = JSON.parse(readFileSync(projectFile, 'utf8')) as { projects: { repos: { path: string }[] }[] }
+  projectStore.projects[0]!.repos = [{ path: cwd }]
+  writeFileSync(projectFile, JSON.stringify(projectStore))
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'insp', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
-  )
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Insp', path: cwd, repoIds: ['r-1'] }],
-      worktrees: [{ id: 'wt-1', displayName: 'insp', branch: 'main', path: cwd, repoId: 'p-1', parentWorktreeId: null }],
-    }),
   )
 
   // 하네스 상태: 일시정지 Goal + 완료 조건, List 항목, Loop, Audit, TODO 3상태.
@@ -100,13 +98,13 @@ test('노드 상세·4슬롯 배지·TODO 읽기 전용·일시정지 사유가 
       ...process.env,
       GRAPH_PI_DATA_DIR: data,
       PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
       NODE_ENV: 'production',
     },
   })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1240, height: 860 })
   await expect(page.locator('.app')).toBeVisible()
+  await openBoardAfterFirstRun(page)
 
   // 6: 노드 카드가 모델·시작 시각·토큰을 보여준다.
   await expect.poll(() => page.locator('.node').count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1)

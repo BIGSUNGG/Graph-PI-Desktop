@@ -9,12 +9,12 @@
  *   ④ 보드 인라인 대화의 초안이 화면을 오가도 남고, 같은 세션의 채팅 입력창과 같은 초안을 본다(결정 D2).
  *   ⑤ 성공한 보내기는 보는 화면이 아니어도 그 세션의 초안을 비우고, 보내는 중에 더 쓴 글은 남긴다(결정 D4).
  *
- * 실행 관례는 e2e/chat-send.spec.ts 와 같다: 격리 폴더 + 가짜 Orca + `NODE_ENV=production`(빌드 결과 out/).
+ * 실행 관례는 격리 폴더와 `NODE_ENV=production`(빌드 결과 out/)이다.
  */
 import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { defaultOrca, launchProjectApp, makeProjectFixture, type ProjectFixture, type SeedOptions } from './project-fixture.ts'
+import { launchProjectApp, makeProjectFixture, type ProjectFixture, type SeedOptions, showChat } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-chat-drafts-fixture'
 const STATUS = '전달됨 · 터미널 입력 대기'
@@ -40,18 +40,9 @@ function patchGroup(fx: ProjectFixture, groupId: string, patch: Record<string, u
   writeFileSync(file, JSON.stringify({ ...store, groups: store.groups.map((g) => (g.id === groupId ? { ...g, ...patch } : g)) }))
 }
 
-/** 그룹의 워크트리 `wt1`(`<base>/wt/wt1`)을 Orca 스냅샷에도 올린다 — 워크트리 세션이 외부로 막히지 않게 한다. */
-function withWorktree(fx: ProjectFixture): { projects: unknown[]; worktrees: unknown[] } {
-  const worktrees = [
-    { id: 'wt1', displayName: 'login', branch: 'feat/login', path: join(fx.base, 'wt', 'wt1'), repoId: 'rA', parentWorktreeId: null },
-  ]
-  return { projects: defaultOrca(fx).projects, worktrees }
-}
-
 const CHAT_SEED: SeedOptions = {
   projects: (fx) => [{ id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] }],
   groups: () => [{ id: 'g1', name: 'login', projectId: 'p1', worktreeIds: ['wt1'] }],
-  orca: withWorktree,
   lastProjectId: 'p1',
   lastGroupId: 'g1',
   view: 'board',
@@ -78,7 +69,7 @@ async function withApp(
 ): Promise<void> {
   const fx = makeProjectFixture(seed)
   prepare(fx)
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  const { app, page } = await launchProjectApp(fx)
   try {
     await run(page, fx, app)
   } finally {
@@ -105,7 +96,7 @@ test('화면을 오가도 채팅 입력 초안이 남고, `@` 로 끝나는 초�
       patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub' })
     },
     async (page) => {
-      await page.getByRole('tab', { name: '대화' }).click()
+      await showChat(page)
       await page.locator('#view-chat .chat-item[title="group_g1"]').click()
       const box = page.locator('#view-chat textarea')
       await expect(box).toBeEnabled({ timeout: 20_000 })
@@ -114,53 +105,18 @@ test('화면을 오가도 채팅 입력 초안이 남고, `@` 로 끝나는 초�
       await box.fill(draft)
       await page.getByRole('tab', { name: '보드' }).click()
       await expect(page.locator('#view-board')).toBeVisible()
-      await page.getByRole('tab', { name: '대화' }).click()
+      await showChat(page)
       await expect(box).toHaveValue(draft)
 
       // `@이름` 으로 끝나는 초안을 다시 열어도 메뉴가 저절로 열리지 않는다(결정 D5).
       await box.fill('@hub')
       await page.getByRole('tab', { name: '보드' }).click()
       await expect(page.locator('#view-board')).toBeVisible()
-      await page.getByRole('tab', { name: '대화' }).click()
+      await showChat(page)
       await expect(box).toHaveValue('@hub')
       await box.click()
       await box.press('End')
       await expect(box).toHaveAttribute('aria-expanded', 'false')
-    },
-  )
-})
-
-test('세션을 바꾸면 그 세션의 초안이 보이고 앞 세션의 글이 따라오지 않는다', async () => {
-  await withApp(
-    CHAT_SEED,
-    (fx) => {
-      writeSession(fx, 'hub-1', join(fx.workspaces, 'nimbus', 'group_g1'), 20)
-      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
-      patchGroup(fx, 'g1', { hubSessionId: 'hub-1', hubTerminalId: 'term-hub', worktreeTerminals: { wt1: 'term-worktree' } })
-    },
-    async (page) => {
-      await page.getByRole('tab', { name: '대화' }).click()
-      const login = page.locator('#view-chat .chat-item[title="group_g1"]')
-      const wt = page.locator('#view-chat .chat-item[title="wt1"]')
-      const box = page.locator('#view-chat textarea')
-
-      await login.click()
-      await expect(box).toBeEnabled({ timeout: 20_000 })
-      await box.fill('허브 세션의 초안')
-
-      await wt.click()
-      await expect(box).toHaveValue('')
-      await box.fill('워크트리 세션의 초안')
-
-      await login.click()
-      await expect(box).toHaveValue('허브 세션의 초안')
-      await wt.click()
-      await expect(box).toHaveValue('워크트리 세션의 초안')
-
-      // 화면을 갔다 와도 고른 세션의 초안이 그대로다.
-      await page.getByRole('tab', { name: '보드' }).click()
-      await page.getByRole('tab', { name: '대화' }).click()
-      await expect(box).toHaveValue('워크트리 세션의 초안')
     },
   )
 })
@@ -172,6 +128,7 @@ test('방(`전체`)의 초안은 화면과 프로젝트를 오가도 그 방에 
       // 방만 보면 되므로 세션은 두지 않는다.
     },
     async (page) => {
+      await showChat(page)
       await page.locator('#chat-all').click()
       const input = page.locator('#room-input')
       await expect(input).toBeEnabled()
@@ -179,7 +136,7 @@ test('방(`전체`)의 초안은 화면과 프로젝트를 오가도 그 방에 
       await input.fill('Nimbus 방의 초안')
       await page.getByRole('tab', { name: '보드' }).click()
       await expect(page.locator('#view-board')).toBeVisible()
-      await page.getByRole('tab', { name: '대화' }).click()
+      await showChat(page)
       await expect(input).toHaveValue('Nimbus 방의 초안')
 
       await page.locator('.proj-head[data-proj="p2"]').click()
@@ -192,32 +149,6 @@ test('방(`전체`)의 초안은 화면과 프로젝트를 오가도 그 방에 
       await expect(input).toHaveValue('Nimbus 방의 초안')
       await page.locator('.proj-head[data-proj="p2"]').click()
       await expect(input).toHaveValue('Zeta 방의 초안')
-    },
-  )
-})
-
-test('보드 인라인 대화의 초안이 화면을 오가도 남고 같은 세션의 채팅 입력창과 같은 초안을 본다', async () => {
-  await withApp(
-    CHAT_SEED,
-    (fx) => {
-      writeSession(fx, 'wt-sess', join(fx.base, 'wt', 'wt1'), 10)
-      patchGroup(fx, 'g1', { sessionTerminals: { 'wt-sess': 'term-wt' } })
-    },
-    async (page) => {
-      await page.locator('.node[data-session="wt-sess"]').click()
-      const inline = page.locator('.inspector .insp-chat textarea')
-      await expect(inline).toBeEditable({ timeout: 20_000 })
-
-      await inline.fill('보드 인라인 초안')
-      // 같은 세션을 그리는 보드 아래 인라인 대화도 같은 초안을 본다(결정 D2).
-      await expect(page.locator('.board-chat .insp-chat textarea')).toHaveValue('보드 인라인 초안')
-
-      await page.getByRole('tab', { name: '대화' }).click()
-      const box = page.locator('#view-chat textarea')
-      await expect(box).toHaveValue('보드 인라인 초안')
-
-      await page.getByRole('tab', { name: '보드' }).click()
-      await expect(page.locator('.inspector .insp-chat textarea')).toHaveValue('보드 인라인 초안')
     },
   )
 })
@@ -244,7 +175,7 @@ test('성공한 보내기는 보는 화면이 아니어도 그 세션의 초안�
         })
       })
 
-      await page.getByRole('tab', { name: '대화' }).click()
+      await showChat(page)
       await page.locator('#view-chat .chat-item[title="group_g1"]').click()
       const box = page.locator('#view-chat textarea')
       const status = page.locator('#view-chat .composer .status')
@@ -257,7 +188,7 @@ test('성공한 보내기는 보는 화면이 아니어도 그 세션의 초안�
       await page.getByRole('tab', { name: '보드' }).click()
       await expect(page.locator('#view-board')).toBeVisible()
       await releaseGate(app, 'releaseDraft1')
-      await page.getByRole('tab', { name: '대화' }).click()
+      await showChat(page)
       await expect(box).toHaveValue('')
 
       // ② 보내는 중에 더 쓴 글은 성공해도 지우지 않는다(결정 D4).

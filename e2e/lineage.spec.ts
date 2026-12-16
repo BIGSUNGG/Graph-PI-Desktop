@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { initGitRepo, setProjectRepos, worktreeIdOfPath, writeProjectGroups } from './project-fixture.ts'
 
 const SLUG = '-C-Projects-lineage-fixture'
 
@@ -38,6 +38,7 @@ test('부모·자식 세션이 계보 트리로 보이고 감사 세션에 배�
   const data = join(base, 'data')
   const inside = join(base, 'repo')
   mkdirSync(inside, { recursive: true })
+  initGitRepo(inside)
   mkdirSync(data, { recursive: true })
 
   const root = new Date(Date.now() - 900_000).toISOString()
@@ -55,22 +56,17 @@ test('부모·자식 세션이 계보 트리로 보이고 감사 세션에 배�
       hubSessionId: null,
       parentRepo: inside,
       createdAt: new Date().toISOString(),
-      worktreeIds: ['wt-1'],
-      worktreePaths: { 'wt-1': inside },
+      worktreeIds: [worktreeIdOfPath(inside)],
+      worktreePaths: { [worktreeIdOfPath(inside)]: inside },
       worktreeTerminals: {},
       hubTerminalId: null,
       hubCwd: '',
     },
   ])
+  setProjectRepos(data, [inside])
   writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Lin', path: inside }],
-      worktrees: [
-        { id: 'wt-1', displayName: 'lin', branch: 'main', path: inside, repoId: 'p-1', parentWorktreeId: null },
-      ],
-    }),
+    join(data, 'app-settings.json'),
+    JSON.stringify({ lastGroupId: 'lin', view: 'chat', listFilter: 'all', inspectorTab: 'goal' }),
   )
 
   const app = await electron.launch({
@@ -79,15 +75,12 @@ test('부모·자식 세션이 계보 트리로 보이고 감사 세션에 배�
       ...process.env,
       GRAPH_PI_DATA_DIR: data,
       PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
       NODE_ENV: 'production',
     },
   })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1240, height: 860 })
 
-  await expect(page.locator('#view-board')).toBeVisible()
-  await page.getByRole('tab', { name: '대화' }).click()
   await expect(page.locator('#view-chat')).toBeVisible()
 
   // 루트 1개, 자식 2개(자식 세션 + 감사 세션). 목록 제목은 cwd 폴더 이름이라 id 로 구분한다.

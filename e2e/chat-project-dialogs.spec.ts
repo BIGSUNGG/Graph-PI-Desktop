@@ -2,8 +2,7 @@
  * 프로젝트 만들기·편집·삭제 대화상자(결정 10·11·16·21·33, 단위 18). 목업 `projectCreateDialog`·`projectEditDialog`·
  * `projectDeleteDialog` 와 같은 문구·동작을 격리 데이터로 확인한다(공용 시드: e2e/project-fixture.ts).
  *
- * 사용자의 Orca 를 건드리지 않는다. 첫 테스트는 검증 오류와, Orca 등록이 실패했을 때 폴더를 되돌리고 프로젝트를 만들지 않는 경로를
- * 본다(CLI 가 없는 파일이다). 만들기의 성공 경로(폴더 저장소 등록 → 봇 시작)는 가짜 Orca CLI(e2e/fake-orca.cjs)로 돌린다.
+ * 격리 데이터와 임시 git 저장소만 쓰고 외부 도구를 부르지 않는다.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -29,7 +28,7 @@ const SEED: SeedOptions = {
   lastProjectId: 'p1',
 }
 
-test('새 프로젝트: 기본 경로·검증 오류·한글 경고를 보이고, Orca 등록이 실패하면 폴더도 프로젝트도 남기지 않는다', async () => {
+test('새 프로젝트: 기본 경로·검증 오류·한글 경고를 보인다', async () => {
   const fx = makeProjectFixture(SEED)
   const occupied = join(fx.base, 'occupied')
   mkdirSync(occupied)
@@ -81,14 +80,6 @@ test('새 프로젝트: 기본 경로·검증 오류·한글 경고를 보이고
     await page.locator('#dlg-ok').click()
     await expect(page.locator('#dlg-pform-error')).toHaveText('이미 있는 프로젝트 이름입니다.')
 
-    // Orca 를 부를 수 없으면(이 시드에서는 CLI 가 없다) 폴더를 되돌리고 프로젝트를 만들지 않는다.
-    await page.locator('#dlg-pname').fill('Fresh App')
-    await page.locator('#dlg-ok').click()
-    await expect(page.locator('#dlg-pform-error')).toContainText('프로젝트 폴더를 Orca에 등록하지 못했습니다')
-    await expect(page.locator(dialog)).toBeVisible()
-    expect(exists(join(fx.workspaces, 'Fresh App'))).toBe(false)
-    expect(readProjects(fx).map((project) => project.name)).toEqual(['Nimbus', 'Zeta'])
-
     // 취소하면 아무것도 만들지 않고 닫힌다.
     await page.getByRole('button', { name: '취소' }).click()
     await expect(page.locator('#dialog')).toBeHidden()
@@ -100,7 +91,7 @@ test('새 프로젝트: 기본 경로·검증 오류·한글 경고를 보이고
 
 test('새 프로젝트: URL에서 복제·새 저장소 만들기로 만든 저장소가 <폴더>/root/repository/<x>/.git 에 남는다', async () => {
   const fx = makeProjectFixture(SEED)
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  const { app, page } = await launchProjectApp(fx)
   try {
     await page.getByRole('button', { name: '새 프로젝트', exact: true }).click()
     await page.locator('#dlg-pname').fill('Fresh App')
@@ -144,7 +135,6 @@ test('새 프로젝트: URL에서 복제·새 저장소 만들기로 만든 저�
     expect(created).toBeDefined()
     const norm = (value: string): string => value.replaceAll('\\', '/')
     expect(created?.repos.map((repo) => norm(repo.path))).toEqual([norm(join(parent, 'repo-a')), norm(join(parent, 'ui'))])
-    expect(created?.folderRepoId).toMatch(/^fake-repo-/)
     expect(created?.botSessionId).toMatch(/^[0-9a-f-]{36}$/)
     await expect(page.locator('.proj-head[aria-pressed="true"]')).toContainText('Fresh App')
   } finally {
@@ -156,7 +146,7 @@ test('새 프로젝트: URL에서 복제·새 저장소 만들기로 만든 저�
 test('새 프로젝트: 복제가 실패하면 오류를 보이고 이번에 만든 폴더를 되돌린다', async () => {
   const fx = makeProjectFixture(SEED)
   const missingUrl = pathToFileURL(join(fx.base, 'no-such-repo.git')).href
-  const { app, page } = await launchProjectApp(fx, { fakeOrca: true })
+  const { app, page } = await launchProjectApp(fx)
   try {
     await page.getByRole('button', { name: '새 프로젝트', exact: true }).click()
     await page.locator('#dlg-pname').fill('Fresh App')
@@ -255,7 +245,7 @@ test('프로젝트 삭제: 이름을 그대로 쳐야 삭제되고, 취소하면
     await expect(page.locator('#dialog .dialog > h2')).toHaveText('프로젝트 삭제')
     // 파괴 동작이라 첫 포커스는 `취소` 다.
     await expect(page.getByRole('button', { name: '취소' })).toBeFocused()
-    await expect(page.locator(dialog)).toContainText('그룹 0개와 워크트리 0개가 Orca에서 함께 삭제되고')
+    await expect(page.locator(dialog)).toContainText('그룹 0개와 워크트리 0개가 함께 삭제되고')
     await expect(page.locator('#dlg-pdel-recheck')).toContainText('먼저 멈추고 목록을 다시 확인합니다')
     await expect(page.locator('#dlg-pdel-excluded')).toBeVisible()
 

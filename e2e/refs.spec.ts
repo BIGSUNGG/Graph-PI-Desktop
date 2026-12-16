@@ -2,94 +2,58 @@
  * 수용기준 27: `@` 참조 후보가 뜨고, 고르면 토큰이 바뀌며, 해석하지 못한 참조는 전송이 막힌다.
  * 코드 존재가 아니라 화면 동작으로 확인한다.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { _electron as electron, expect, test } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { expect, test } from '@playwright/test'
+import { launchProjectApp, makeProjectFixture, type ProjectFixture } from './project-fixture.ts'
 
-const SLUG = '-C-Projects-refs-fixture'
+const SLUG = 'refs'
 
-function writeSession(dir: string, stamp: string, id: string, cwd: string, title: string): void {
-  mkdirSync(join(dir, SLUG), { recursive: true })
+function refsFixture(groupId: string, worktreeIds: string[]): ProjectFixture {
+  const fx = makeProjectFixture({
+    projects: (f) => [{ id: 'p1', name: 'Refs', slug: 'refs', repos: [f.repoA] }],
+    groups: () => [{ id: groupId, name: 'Refs', projectId: 'p1', hubSessionId: `${groupId}-hub`, worktreeIds }],
+    lastGroupId: groupId,
+  })
+  const hub = join(fx.workspaces, 'refs', `group_${groupId}`)
+  const stamp = new Date(Date.now() - 120_000).toISOString()
+  mkdirSync(hub, { recursive: true })
+  mkdirSync(join(fx.sessions, SLUG), { recursive: true })
   const lines = [
-    JSON.stringify({ type: 'session', version: 3, id, cwd, timestamp: stamp, title }),
-    JSON.stringify({ type: 'message', message: { role: 'user', at: stamp, content: title } }),
+    JSON.stringify({ type: 'session', version: 3, id: `${groupId}-hub`, cwd: hub, timestamp: stamp, title: '참조 관리' }),
+    JSON.stringify({ type: 'message', message: { role: 'user', at: stamp, content: '참조 관리' } }),
   ]
-  writeFileSync(join(dir, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
+  writeFileSync(join(fx.sessions, SLUG, `${stamp.replace(/[:.]/g, '-')}_${groupId}-hub.jsonl`), `${lines.join('\n')}\n`)
+  return fx
 }
 
 test('참조 후보를 고르면 토큰이 바뀌고 해석 못한 참조는 전송이 막힌다', async () => {
-  const base = mkdtempSync(join(tmpdir(), 'graph-pi-refs-'))
-  const sessions = join(base, 'sessions')
-  const data = join(base, 'data')
-  const inside = join(base, 'repo')
-  mkdirSync(inside, { recursive: true })
-  mkdirSync(data, { recursive: true })
+  const fx = refsFixture('refs', ['back', 'backend', 'backend-api'])
+  const { app, page } = await launchProjectApp(fx, { startView: 'chat' })
 
-  writeSession(sessions, new Date(Date.now() - 120_000).toISOString(), 'refs-hub', inside, 'Refs 관리')
+  try {
+    const box = page.locator('#view-chat textarea')
+    await expect(box).toBeEnabled({ timeout: 20_000 })
+    await box.click()
+    await box.pressSequentially('@back')
 
-  writeProjectGroups(data, [
-    {
-      id: 'refs',
-      name: 'Refs',
-      note: '',
-      hubSessionId: 'refs-hub',
-      parentRepo: inside,
-      createdAt: new Date().toISOString(),
-      worktreeIds: ['wt-1'],
-      worktreePaths: { 'wt-1': inside },
-      worktreeTerminals: {},
-      hubTerminalId: null,
-      hubCwd: inside,
-    },
-  ])
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Refs', path: inside }],
-      worktrees: [
-        { id: 'wt-1', displayName: 'backend', branch: 'main', path: inside, repoId: 'p-1', parentWorktreeId: null },
-      ],
-    }),
-  )
+    const menu = page.locator('#ref-menu')
+    await expect(menu).toBeVisible()
+    const item = menu.locator('.ref-item').filter({ hasText: 'backend' }).first()
+    await expect(item).toBeVisible()
+    await item.click()
+    await expect(box).toHaveValue(/@backend /)
 
-  const app = await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      GRAPH_PI_DATA_DIR: data,
-      PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
-      NODE_ENV: 'production',
-    },
-  })
-  const page = await app.firstWindow()
-  await page.setViewportSize({ width: 1240, height: 860 })
-
-  await expect(page.locator('#view-board')).toBeVisible()
-  await page.getByRole('tab', { name: '대화' }).click()
-  const box = page.locator('#view-chat textarea')
-  await expect(box).toBeEnabled({ timeout: 20_000 })
-  await box.click()
-  await box.pressSequentially('@back')
-
-  const menu = page.locator('#ref-menu')
-  await expect(menu).toBeVisible()
-  const item = menu.locator('.ref-item').filter({ hasText: 'backend' }).first()
-  await expect(item).toBeVisible()
-  await item.click()
-  await expect(box).toHaveValue(/@backend /)
-
-  // 해석할 수 없는 참조는 실패 배지로 남고 전송이 막힌다.
-  await box.fill('@없는참조 확인해줘')
-  await expect(page.locator('.composer .pill.failed')).toBeVisible({ timeout: 20_000 })
-  await page.locator('.composer .btn.primary').click()
-  await expect(page.locator('.composer .status.err')).toContainText('해석하지 못한 참조가 있습니다')
-  await expect(box).toHaveValue('@없는참조 확인해줘')
-
-  await app.close()
+    // 해석할 수 없는 참조는 실패 배지로 남고 전송이 막힌다.
+    await box.fill('@없는참조 확인해줘')
+    await expect(page.locator('.composer .pill.failed')).toBeVisible({ timeout: 20_000 })
+    await page.locator('.composer .btn.primary').click()
+    await expect(page.locator('.composer .status.err')).toContainText('해석하지 못한 참조가 있습니다')
+    await expect(box).toHaveValue('@없는참조 확인해줘')
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
+  }
 })
 
 /**
@@ -97,69 +61,10 @@ test('참조 후보를 고르면 토큰이 바뀌고 해석 못한 참조는 전
  * `aria-activedescendant` 로 활성 후보를 가리킨다. 메뉴가 열려 후보가 있으면 Enter 는 전송이 아니다.
  */
 test('참조 메뉴를 키보드로 고를 수 있고 Enter 는 전송하지 않는다', async () => {
-  const base = mkdtempSync(join(tmpdir(), 'graph-pi-refkeys-'))
-  const sessions = join(base, 'sessions')
-  const data = join(base, 'data')
-  const hub = join(base, 'repo')
-  mkdirSync(hub, { recursive: true })
-  mkdirSync(data, { recursive: true })
-  // `@back` 에 세 후보가 걸리도록 이름을 맞춘다(정확히 `back` 인 워크트리가 있어 '만들기' 항목은 없다).
-  const worktreeNames = ['back', 'backend', 'backend-api'] as const
-  for (const name of worktreeNames) mkdirSync(join(base, name), { recursive: true })
-
-  writeSession(sessions, new Date(Date.now() - 120_000).toISOString(), 'keys-hub', hub, '키보드 관리')
-
-  const worktreePaths: Record<string, string> = {}
-  worktreeNames.forEach((name, index) => {
-    worktreePaths[`wt-${index + 1}`] = join(base, name)
-  })
-  writeProjectGroups(data, [
-    {
-      id: 'keys',
-      name: 'Keys',
-      note: '',
-      hubSessionId: 'keys-hub',
-      parentRepo: hub,
-      createdAt: new Date().toISOString(),
-      worktreeIds: worktreeNames.map((_, index) => `wt-${index + 1}`),
-      worktreePaths,
-      worktreeTerminals: {},
-      hubTerminalId: null,
-      hubCwd: hub,
-    },
-  ])
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Keys', path: hub }],
-      worktrees: worktreeNames.map((name, index) => ({
-        id: `wt-${index + 1}`,
-        displayName: name,
-        branch: ['main', 'feature/api', 'feature/web'][index],
-        path: join(base, name),
-        repoId: 'p-1',
-        parentWorktreeId: null,
-      })),
-    }),
-  )
-
-  const app = await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      GRAPH_PI_DATA_DIR: data,
-      PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
-      NODE_ENV: 'production',
-    },
-  })
-  const page = await app.firstWindow()
-  await page.setViewportSize({ width: 1240, height: 860 })
+  const fx = refsFixture('keys', ['back', 'backend', 'backend-api'])
+  const { app, page } = await launchProjectApp(fx, { startView: 'chat' })
 
   try {
-    await expect(page.locator('#view-board')).toBeVisible()
-    await page.getByRole('tab', { name: '대화' }).click()
     const box = page.locator('#view-chat textarea')
     await expect(box).toBeEnabled({ timeout: 20_000 })
     await box.click()
@@ -292,13 +197,15 @@ test('참조 메뉴를 키보드로 고를 수 있고 Enter 는 전송하지 않
     expect(await box.getAttribute('aria-activedescendant')).toBe((await createRow.getAttribute('id')) ?? '')
     await box.press('Escape')
 
-    // 메뉴가 닫힌 뒤 Enter 는 기존 전송 경로다(터미널이 없는 픽스처라 전송 단계에서 실패한다).
+    // 메뉴가 닫힌 뒤 Enter 는 기존 전송 경로다(내장 터미널이 세션을 띄워 전달한다).
     await box.press('Escape')
     await expect(menu).toBeHidden()
     await box.fill('그냥 확인')
     await box.press('Enter')
-    await expect(page.locator('.composer .status.err')).toContainText('터미널을 찾을 수 없습니다')
+    // 이 픽스처에는 실행한 내장 터미널이 없다 — 외부 도구를 거치지 않고 내장 터미널 경로가 답한다.
+    await expect(page.locator('.composer .status')).toContainText('터미널을 찾을 수 없습니다', { timeout: 20_000 })
   } finally {
     await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })

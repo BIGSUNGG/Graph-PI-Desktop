@@ -3,7 +3,6 @@
  *
  * `frame: false` 였을 때는 OS 캡션 버튼이 아예 없었다. 지금은 `titleBarStyle: 'hidden'` +
  * `titleBarOverlay`(src/main/index.ts) 로 OS 가 버튼을 그리고, 타이틀바는 그 자리를 비운다.
- * 실제 Orca CLI 상태에 기대지 않도록 픽스처(`GP_ORCA_FIXTURE`)로 띄운다 — banner.spec.ts 와 같은 패턴.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -20,14 +19,14 @@ type Wco = {
   getTitlebarAreaRect(): { x: number; y: number; width: number; height: number }
 }
 
-/** 오버레이 사각형·`.titlebar`·우측 pill 의 기하(CSS px). WCO 나 타이틀바가 없으면 null. */
+/** 오버레이 사각형·`.titlebar`·우측 타이틀바 컨트롤 의 기하(CSS px). WCO 나 타이틀바가 없으면 null. */
 type Chrome = {
   overlayVisible: boolean
   overlayY: number
   overlayHeight: number
   overlayRight: number
   titlebarHeight: number
-  pillRight: number | null
+  controlsRight: number | null
   innerWidth: number
 }
 
@@ -49,7 +48,7 @@ const CHROME_SHORT_SLACK_CSS_PX = 0.05
 const CHROME_LONG_SLACK_CSS_PX = 1.1
 
 /**
- * pill 오른쪽 끝과 창 버튼 자리(titlebar-area 오른쪽 끝) 사이 간격 상한(CSS px).
+ * 우측 컨트롤 오른쪽 끝과 창 버튼 자리(titlebar-area 오른쪽 끝) 사이 간격 상한(CSS px).
  * mock.css `.titlebar` 는 `10px + (100vw - titlebar-area-x - titlebar-area-width)` 를 우측 패딩으로
  * 비우므로 의도값은 10 px 이고, 실측 9.99~10.00(확대 0.694~1.25). 하한(겹침)만 보면 `env(titlebar-area-*)`
  * 단위가 `100vw` 와 어긋나 수백 px 를 비워도 통과하므로 상한을 둔다.
@@ -109,16 +108,6 @@ async function launchApp(profile = mkdtempSync(join(tmpdir(), 'graph-pi-wco-prof
   mkdirSync(data, { recursive: true })
   writeSession(sessions, new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'WCO 관리')
   seedGroup(data, repo, 'hub')
-  writeFileSync(
-    join(data, 'orca.json'),
-    JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'WCO', path: repo }],
-      worktrees: [
-        { id: 'wt-1', displayName: 'wco', branch: 'main', path: repo, repoId: 'p-1', parentWorktreeId: null },
-      ],
-    }),
-  )
 
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${profile}`],
@@ -126,7 +115,6 @@ async function launchApp(profile = mkdtempSync(join(tmpdir(), 'graph-pi-wco-prof
       ...process.env,
       GRAPH_PI_DATA_DIR: data,
       PI_SESSIONS_DIR: sessions,
-      GP_ORCA_FIXTURE: join(data, 'orca.json'),
       NODE_ENV: 'production',
     },
   })
@@ -142,14 +130,14 @@ async function readChrome(window: Page): Promise<Chrome | null> {
     const bar = document.querySelector('.titlebar')
     if (wco === undefined || bar === null) return null
     const rect = wco.getTitlebarAreaRect()
-    const pill = document.querySelector('.titlebar .pill')
+    const controls = document.querySelector('.titlebar .tb-right')
     return {
       overlayVisible: wco.visible,
       overlayY: rect.y,
       overlayHeight: rect.height,
       overlayRight: rect.x + rect.width,
       titlebarHeight: bar.getBoundingClientRect().height,
-      pillRight: pill === null ? null : pill.getBoundingClientRect().right,
+      controlsRight: controls === null ? null : controls.getBoundingClientRect().right,
       innerWidth: document.documentElement.clientWidth,
     }
   })
@@ -243,11 +231,11 @@ function expectOverlayBand(chrome: Chrome, where: string): void {
   ).toBeLessThanOrEqual(CHROME_LONG_SLACK_CSS_PX)
 }
 
-/** 우측 pill 이 창 버튼 자리에 가리지도, 그 자리를 과다 예약하지도 않는지. */
+/** 우측 타이틀바 컨트롤 이 창 버튼 자리에 가리지도, 그 자리를 과다 예약하지도 않는지. */
 function expectPillGap(chrome: Chrome, where: string): void {
-  expect(chrome.pillRight, `${where}: .titlebar .pill 이 없다`).not.toBeNull()
-  const gap = chrome.overlayRight - (chrome.pillRight ?? Number.NEGATIVE_INFINITY)
-  expect(gap, `${where}: pill 이 창 버튼 자리와 겹친다(간격 ${String(gap)}px)`).toBeGreaterThanOrEqual(0)
+  expect(chrome.controlsRight, `${where}: .titlebar .tb-right 이 없다`).not.toBeNull()
+  const gap = chrome.overlayRight - (chrome.controlsRight ?? Number.NEGATIVE_INFINITY)
+  expect(gap, `${where}: 우측 컨트롤이 창 버튼 자리와 겹친다(간격 ${String(gap)}px)`).toBeGreaterThanOrEqual(0)
   expect(
     gap,
     `${where}: 버튼 자리를 과다 예약했다(간격 ${gap.toFixed(2)}px > ${String(PILL_GAP_MAX_CSS_PX)}px)`,
@@ -270,7 +258,7 @@ test('창 버튼 자리가 있고 오버레이가 타이틀바 띠와 겹친다'
     // (b) titlebar-area 가 창 내부 폭보다 좁다 = 오른쪽에 창 버튼 자리가 있다.
     expect(chrome.overlayRight).toBeLessThan(chrome.innerWidth)
 
-    // (c) pill 이 버튼 자리를 침범하지 않고, 그 자리를 과다 예약하지도 않는다(간격 상한).
+    // (c) 우측 컨트롤이 버튼 자리를 침범하지 않고, 그 자리를 과다 예약하지도 않는다(간격 상한).
     expectPillGap(chrome, '확대 1')
 
     // (d) OS 버튼이 그려지는 띠가 타이틀바 띠와 같다. 창 플래그(isMinimizable 등)는

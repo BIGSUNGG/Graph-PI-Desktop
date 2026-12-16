@@ -1,11 +1,11 @@
 /**
  * 시작 시 자동 삭제(SPEC-bots `시작 시 자동 삭제`, ADR-0014): 프로젝트에 속하지 않은 그룹은 앱이 시작할 때 확인 없이 지워지고 상단 배너로 알린다.
- * 격리 데이터와 가짜 Orca CLI(e2e/fake-orca.cjs)를 쓴다. Orca 가 워크트리 삭제를 거부하는 경우는 `GP_FAKE_ORCA_FAIL_RM` 으로 주입한다.
+ * 격리 데이터와 실제 git 워크트리를 쓴다. 워크트리 삭제는 git worktree remove 로 수행한다.
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { launchProjectApp, makeProjectFixture, readFakeOrcaCalls, readGroups, withProjectApp, type ProjectFixture, type SeedOptions } from './project-fixture.ts'
+import { launchProjectApp, makeProjectFixture, readGroups, withProjectApp, type ProjectFixture, type SeedOptions } from './project-fixture.ts'
 
 const PROJECT: SeedOptions['projects'] = (fx) => [{ id: 'p1', name: 'Nimbus', slug: 'nimbus', repos: [fx.repoA] }]
 
@@ -19,12 +19,6 @@ function seedHarnessState(fx: ProjectFixture, groupId: string): string {
 
 const groupIds = (fx: ProjectFixture): string[] => readGroups(fx).map((group) => group.id)
 
-/** 가짜 Orca 가 받은 `worktree rm` 이 기대한 워크트리만 가리키고 `--force` 없이 불렸는지 본다(자동 삭제는 미커밋 변경을 강제로 지우지 않는다). */
-function expectNonForcedRemoval(fx: ProjectFixture, worktreeIds: string[]): void {
-  const removals = readFakeOrcaCalls(fx).filter((call) => call[0] === 'worktree' && call[1] === 'rm')
-  expect(removals.map((call) => call[3])).toEqual(worktreeIds)
-  for (const call of removals) expect(call).not.toContain('--force')
-}
 
 test('프로젝트에 속하지 않은 그룹은 시작할 때 지워지고, 배너로 알리며, 하네스 상태는 남는다', async () => {
   const seed: SeedOptions = {
@@ -45,7 +39,7 @@ test('프로젝트에 속하지 않은 그룹은 시작할 때 지워지고, 배
   try {
     const banner = page.locator('.banner')
     await expect(banner).toContainText('프로젝트에 속하지 않은 그룹 2개를 지웠습니다.')
-    await expect(banner).not.toContainText('Orca 에 남겼습니다')
+    await expect(banner).not.toContainText('지우지 못해 남았습니다')
     await expect(page.locator('.grp[data-group="g1"]')).toBeVisible()
     await expect(page.locator('.grp[data-group="g-null"]')).toHaveCount(0)
     await expect(page.locator('.grp[data-group="g-orphan"]')).toHaveCount(0)
@@ -72,8 +66,8 @@ test('프로젝트에 속하지 않은 그룹은 시작할 때 지워지고, 배
   }
 })
 
-test('Orca 가 워크트리 삭제를 거부하면 그 워크트리는 Orca 에 남기고 그룹 기록은 지우며 개수를 알린다', async () => {
-  const seed: SeedOptions = {
+test('미커밋 변경이 있는 워크트리는 지우지 못해 남기고 그룹 기록은 지우며 개수를 알린다', async () => {
+  const fx = makeProjectFixture({
     projects: PROJECT,
     groups: () => [
       { id: 'g1', name: '로그인', projectId: 'p1' },
@@ -82,26 +76,25 @@ test('Orca 가 워크트리 삭제를 거부하면 그 워크트리는 Orca 에 
     lastProjectId: 'p1',
     lastGroupId: 'g1',
     view: 'board',
+  })
+  writeFileSync(join(fx.base, 'wt', 'wtA1', 'dirty.txt'), 'dirty')
+  const { app, page } = await launchProjectApp(fx)
+  try {
+    const banner = page.locator('.banner')
+    await expect(banner).toContainText('프로젝트에 속하지 않은 그룹 1개를 지웠습니다. 워크트리 1개는 지우지 못해 남았습니다.', { timeout: 20_000 })
+    await expect(page.locator('.grp[data-group="g-wt"]')).toHaveCount(0)
+    await expect.poll(() => groupIds(fx)).toEqual(['g1'])
+    expect(existsSync(join(fx.base, 'wt', 'wtA1'))).toBe(true)
+    await banner.getByRole('button', { name: '배너 닫기' }).click()
+    await expect(page.locator('.banner', { hasText: '지웠습니다' })).toHaveCount(0)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
-  await withProjectApp(
-    seed,
-    async (page, fx) => {
-      // 워크트리가 있는 그룹은 Orca 가 연결된 뒤에 지운다. 지울 때까지 사이드바는 그 그룹을 그리지 않는다.
-      const banner = page.locator('.banner')
-      await expect(banner).toContainText('프로젝트에 속하지 않은 그룹 1개를 지웠습니다. 워크트리 1개는 지우지 못해 Orca 에 남겼습니다.', { timeout: 20_000 })
-      await expect(page.locator('.grp[data-group="g-wt"]')).toHaveCount(0)
-      await expect.poll(() => groupIds(fx)).toEqual(['g1'])
-      expectNonForcedRemoval(fx, ['wtA1'])
-
-      await banner.getByRole('button', { name: '배너 닫기' }).click()
-      await expect(page.locator('.banner', { hasText: '지웠습니다' })).toHaveCount(0)
-    },
-    { fakeOrca: true, env: { GP_FAKE_ORCA_FAIL_RM: 'wtA1' } },
-  )
 })
 
-test('Orca 가 워크트리를 지우면 첫 문장만 알리고 그룹 기록은 지운다', async () => {
-  const seed: SeedOptions = {
+test('그룹이 소유한 실제 git 워크트리는 시작 시 지우고 그룹 기록도 지운다', async () => {
+  const fx = makeProjectFixture({
     projects: PROJECT,
     groups: () => [
       { id: 'g1', name: '로그인', projectId: 'p1' },
@@ -110,18 +103,18 @@ test('Orca 가 워크트리를 지우면 첫 문장만 알리고 그룹 기록�
     lastProjectId: 'p1',
     lastGroupId: 'g1',
     view: 'board',
+  })
+  const { app, page } = await launchProjectApp(fx)
+  try {
+    const banner = page.locator('.banner')
+    await expect(banner).toContainText('프로젝트에 속하지 않은 그룹 1개를 지웠습니다.', { timeout: 20_000 })
+    await expect(banner).not.toContainText('지우지 못해 남았습니다')
+    await expect.poll(() => groupIds(fx)).toEqual(['g1'])
+    expect(existsSync(join(fx.base, 'wt', 'wtA1'))).toBe(false)
+  } finally {
+    await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
-  await withProjectApp(
-    seed,
-    async (page, fx) => {
-      const banner = page.locator('.banner')
-      await expect(banner).toContainText('프로젝트에 속하지 않은 그룹 1개를 지웠습니다.', { timeout: 20_000 })
-      await expect(banner).not.toContainText('Orca 에 남겼습니다')
-      await expect.poll(() => groupIds(fx)).toEqual(['g1'])
-      expectNonForcedRemoval(fx, ['wtA1'])
-    },
-    { fakeOrca: true },
-  )
 })
 
 test('프로젝트에 속하지 않은 그룹만 있는 데이터는 삭제 뒤 기준으로 첫 실행 화면(Bots, 새 프로젝트)으로 시작한다', async () => {
@@ -133,12 +126,12 @@ test('프로젝트에 속하지 않은 그룹만 있는 데이터는 삭제 뒤 
   }
   await withProjectApp(seed, async (page, fx) => {
     await expect(page.locator('#view-chat').getByRole('button', { name: '새 프로젝트' })).toBeVisible()
-    await expect(page.locator('.nav-item[data-view="chat"]')).toHaveClass(/is-active/)
+    await expect(page.locator('#view-tab-board')).toHaveAttribute('aria-selected', 'false')
     await expect(page.locator('#view-board')).toHaveCount(0)
     await expect(page.locator('.sidebar')).not.toContainText('임시')
     await expect(page.locator('.banner')).toContainText('프로젝트에 속하지 않은 그룹 1개를 지웠습니다.')
     await expect.poll(() => groupIds(fx)).toEqual([])
-  })
+  }, { startView: 'chat' })
 })
 
 /** `projects.json` 이 없는 데이터로 시작한다. 파일 생략을 지원하지 않는 픽스처라 앱을 띄우기 전에 지운다. */
@@ -161,7 +154,10 @@ test('projects.json 이 없는데 프로젝트에 속한 그룹이 있으면 자
   })
   try {
     // 자동 삭제는 창을 열기 전에 끝난다. 상태가 도착했다는 신호를 본 뒤 기록을 확인한다.
-    await expect(page.locator('.tb-right .pill', { hasText: 'Orca 연결됨' })).toBeVisible()
+    await page.evaluate(async () => {
+      const api = (globalThis as unknown as { api: { invoke: (channel: string) => Promise<unknown> } }).api
+      await api.invoke('app:status')
+    })
     await expect(page.locator('.banner', { hasText: '지웠습니다' })).toHaveCount(0)
     expect(groupIds(fx)).toEqual(['g1', 'g-null'])
     expect(existsSync(join(fx.data, 'projects.json'))).toBe(false)

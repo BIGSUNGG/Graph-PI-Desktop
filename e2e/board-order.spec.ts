@@ -2,86 +2,58 @@
  * 수용기준 10(SPEC-mvp-acceptance): 허브는 보드 상단에 전폭으로 서고, 워크트리 컬럼은 그 아래에 놓인다.
  * 컬럼이 하나면 전폭=컬럼 폭이라 의미가 없으므로 컬럼 2개 픽스처로 확인한다.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { writeProjectGroups } from './project-fixture.ts'
+import { expect, test } from '@playwright/test'
+import { launchProjectApp, makeProjectFixture } from './project-fixture.ts'
 
-async function launch(env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({ args: ['.'], env: { ...process.env, ...env, NODE_ENV: 'production' } })
-  const page = await app.firstWindow()
-  await page.setViewportSize({ width: 1240, height: 860 })
-  await expect(page.locator('.app')).toBeVisible()
-  return { app, page }
+function writeSession(sessions: string, cwd: string, id: string, title: string, at: string): void {
+  const dir = join(sessions, cwd.replace(/[/:\\]/g, '-'))
+  mkdirSync(dir, { recursive: true })
+  const lines = [
+    JSON.stringify({ type: 'session', version: 3, id, cwd, timestamp: at, title }),
+    JSON.stringify({ type: 'message', message: { role: 'user', at, content: title } }),
+  ]
+  writeFileSync(join(dir, `${at.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
 }
 
 test('허브는 전폭으로 위에, 워크트리 컬럼은 그 아래에 놓인다', async () => {
-  const base = mkdtempSync(join(tmpdir(), 'graph-pi-order-'))
-  const data = join(base, 'data')
-  const repoA = join(base, 'repo-a')
-  const repoB = join(base, 'repo-b')
-  const sessions = join(base, 'sessions')
-  for (const dir of [repoA, repoB]) mkdirSync(dir, { recursive: true })
-  mkdirSync(join(data, 'projects', 'e2e', 'group_order'), { recursive: true })
-
+  const fx = makeProjectFixture({
+    projects: (f) => [{ id: 'p1', name: 'Order', slug: 'order', repos: [f.repoA] }],
+    groups: () => [{ id: 'order', name: 'Order', projectId: 'p1', worktreeIds: ['wt-a', 'wt-b'] }],
+    lastGroupId: 'order',
+    lastProjectId: 'p1',
+    view: 'board',
+  })
   const at = new Date(Date.now() - 60_000).toISOString()
-  const slug = (dir: string): string => dir.replace(/[/:\\]/g, '-')
-  const writeSession = (dir: string, id: string, title: string): void => {
-    const dirPath = join(sessions, slug(dir))
-    mkdirSync(dirPath, { recursive: true })
-    const lines = [
-      JSON.stringify({ type: 'session', version: 3, id, cwd: dir, timestamp: at, title }),
-      JSON.stringify({ type: 'message', message: { role: 'user', at, content: title } }),
-    ]
-    writeFileSync(join(dirPath, `${at.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
-  }
-  writeSession(repoA, 'hub', '허브')
-  writeSession(repoA, 'child-a', 'A 세션')
-  writeSession(repoB, 'child-b', 'B 세션')
-
-  writeProjectGroups(data, [
-    {
-      id: 'order',
-      name: 'Order',
-      note: '',
-      preset: 'manual',
-      firstPrompt: '',
-      hubSessionId: 'hub',
-      parentRepo: repoA,
-      createdAt: at,
-      worktreeIds: ['wt-a', 'wt-b'],
-      worktreePaths: { 'wt-a': repoA, 'wt-b': repoB },
-      worktreeNames: {},
-      sessionNames: {},
-      worktreeTerminals: {},
-      hubTerminalId: null,
-      hubCwd: repoA,
-    },
-  ])
+  const hubCwd = join(fx.workspaces, 'order', 'group_order')
+  const wtA = join(fx.base, 'wt', 'wt-a')
+  const wtB = join(fx.base, 'wt', 'wt-b')
+  const wtId = (p: string): string => p.replace(/\\/g, '/').replace(/^[A-Z]:/, (d) => d.toLowerCase())
+  const file = join(fx.data, 'groups.json')
+  const store = JSON.parse(readFileSync(file, 'utf8')) as { groups: { id: string }[] }
   writeFileSync(
-    join(data, 'app-settings.json'),
-    JSON.stringify({ lastGroupId: 'order', view: 'board', listFilter: 'all', inspectorTab: 'goal', inspectorHeight: 260 }),
-  )
-  writeFileSync(
-    join(data, 'orca.json'),
+    file,
     JSON.stringify({
-      reachable: true,
-      projects: [{ id: 'p-1', displayName: 'Order', path: repoA, repoIds: ['r-1'] }],
-      worktrees: [
-        { id: 'wt-a', displayName: 'a', branch: 'main', path: repoA, repoId: 'p-1', parentWorktreeId: null },
-        { id: 'wt-b', displayName: 'b', branch: 'main', path: repoB, repoId: 'p-1', parentWorktreeId: null },
-      ],
+      ...store,
+      groups: store.groups.map((g) =>
+        g.id === 'order'
+          ? {
+              ...g,
+              hubSessionId: 'hub',
+              worktreeIds: [wtId(wtA), wtId(wtB)],
+              worktreePaths: { [wtId(wtA)]: wtA, [wtId(wtB)]: wtB },
+              sessionRoles: { 'child-a': 'implementer', 'child-b': 'implementer' },
+            }
+          : g,
+      ),
     }),
   )
-  writeFileSync(join(data, 'projects', 'e2e', 'group_order', 'state.jsonl'), '')
+  writeSession(fx.sessions, hubCwd, 'hub', '허브', at)
+  writeSession(fx.sessions, wtA, 'child-a', 'A 세션', at)
+  writeSession(fx.sessions, wtB, 'child-b', 'B 세션', at)
 
-  const { app, page } = await launch({
-    GRAPH_PI_DATA_DIR: data,
-    PI_SESSIONS_DIR: sessions,
-    GP_ORCA_FIXTURE: join(data, 'orca.json'),
-  })
-
+  const { app, page } = await launchProjectApp(fx)
   try {
     await expect.poll(() => page.locator('#view-board .node').count(), { timeout: 20_000 }).toBe(3)
     const hub = await page.locator('#view-board .node[data-session="hub"]').boundingBox()
@@ -103,5 +75,6 @@ test('허브는 전폭으로 위에, 워크트리 컬럼은 그 아래에 놓인
     expect(childA.x).toBeLessThan(childB.x)
   } finally {
     await app.close()
+    rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })
   }
 })

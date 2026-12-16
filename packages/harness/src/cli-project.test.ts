@@ -277,7 +277,7 @@ test('show --project: 저장소 경로·그룹·허브 이름·워크트리 브�
     JSON.stringify({
       version: 1,
       projects: [
-        { id: 'p1', name: 'Nimbus 웹', slug: 'nimbus-web', folder: join(data, 'projects', 'nimbus'), repos: [{ path: repo, orcaRepoId: null }], botSessionId: 'bot1' },
+        { id: 'p1', name: 'Nimbus 웹', slug: 'nimbus-web', folder: join(data, 'projects', 'nimbus'), repos: [{ path: repo }], botSessionId: 'bot1' },
         { id: 'p2', name: '다른 프로젝트', slug: 'other', folder: join(data, 'projects', 'other'), repos: [], botSessionId: null },
       ],
     }),
