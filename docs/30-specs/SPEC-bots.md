@@ -1,7 +1,7 @@
 ---
 type: spec
 status: active
-updated: 2026-12-15
+updated: 2026-12-17
 tags: [bots, project, hub, room, role-models]
 ---
 
@@ -9,7 +9,9 @@ tags: [bots, project, hub, room, role-models]
 
 한 줄 요약: 사용자가 프로젝트(여러 git 저장소의 묶음)를 만들고 프로젝트의 봇에게만 채팅하면, 봇이 그룹·허브를 만들고 허브가 워크트리와 기획자·구현자·리뷰어 세션을 만들어 일하는 구조와, 그 대화를 보여 주는 `전체` 방(옛 Bots 방)·프로젝트 관리·역할별 모델 설정을 확정한다. 병합은 Merge 프리셋 그룹이 병합자로 처리하고, 프로젝트를 만들 때 만든 프로젝트 전용 지식 관리자 세션이 Root Wiki 반영을 맡는다.
 
-관련 문서: [[30-specs/SPEC-hub-orchestration]], [[30-specs/SPEC-graph-pi-ade]], [[30-specs/SPEC-mvp-acceptance]], [[30-specs/SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2-design]], [[20-decisions/ADR-0019-llm-wiki-v2]], [[10-architecture/projects-and-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[00-meta/glossary]], [[20-decisions/ADR-0008-mock-first-design]]
+관련 문서: [[30-specs/SPEC-hub-orchestration]], [[30-specs/SPEC-graph-pi-ade]], [[30-specs/SPEC-mvp-acceptance]], [[30-specs/SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2-design]], [[10-architecture/embedded-terminal]], [[20-decisions/ADR-0019-llm-wiki-v2]], [[10-architecture/projects-and-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[00-meta/glossary]], [[20-decisions/ADR-0008-mock-first-design]]
+
+> **2026-12-17 갱신**: 봇·허브·역할 세션은 앱 내장 터미널에서 띄우고, 워크트리는 네이티브 `git worktree` 로 만들고 지운다([[10-architecture/embedded-terminal]], [[20-decisions/ADR-0020-external-terminal-manager-removal]], [[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]]). 화면은 왼쪽 레일의 `보드` 버튼 하나와 기본 대화 화면(`chat`)으로 바꿔었고, 세션은 `터미널로 보기` 로 터미널 도크 탭이 되며, 첫 실행 초기화가 `layout-v3` 표식과 함께 앱 기록을 한 번 지우며([[20-decisions/ADR-0025-first-run-reset-marker]]), 삭제 대화상자 문구에서 외부 도구 정리 안내가 사라졌다. 현행 정책은 아래 두 `2026-12-17 현행` 콜아웃과 [[30-specs/SPEC-graph-pi-ade]] 의 `### 8. 터미널 도크` 가 기준이고, 외부 도구·옛 화면 이름이 남은 아래 문단은 S4 정리 전까지 당시 기록으로 본다.
 
 ## 목적
 
@@ -20,6 +22,8 @@ tags: [bots, project, hub, room, role-models]
 자기 PC에서 Orca로 여러 레포지토리의 Pi 세션을 돌리는 1인 사용자. 조직 공유·다중 사용자 권한은 다루지 않는다([[30-specs/SPEC-graph-pi-ade]]와 같다).
 
 ## 포함 범위
+
+> **2026-12-17 현행**: 프로젝트·그룹·워크트리 관리는 앱이 직접 한다. 워크트리 생성·삭제는 네이티브 `git worktree` 이고, 봇·허브·역할 세션은 앱 내장 터미널(PTY)에서 띄운다. 화면은 왼쪽 레일 `보드` 버튼 하나와 기본 대화(`chat`)이며, 세션은 `터미널로 보기` 로 터미널 도크 탭이 된다. 외부 실행 도구·외부 IDE 연결 확인과 외부 도구 정리는 없다. 아래 항목의 외부 도구 기준 문장은 이 현행 동작으로 읽는다.
 
 - 프로젝트의 생성·편집·삭제, 프로젝트 ⊃ 그룹 ⊃ 워크트리 사이드바. 모든 그룹은 프로젝트에 속하고, 프로젝트에 속하지 않은 기존 그룹은 시작 시 자동으로 지운다([[SPEC-bots#시작 시 자동 삭제]]).
 - 대화 화면 세션 목록의 `전체` 와 프로젝트별 방(메시지 표시 형식, @ 입력, 질문 카드).
@@ -91,7 +95,7 @@ tags: [bots, project, hub, room, role-models]
 
 ### 사이드바
 
-- 화면 전환 목록은 `보드`·`대화`·`오케스트레이션`·`히스토리` 네 개다. 처음 보이는 화면은 저장된 화면이고 저장이 없으면 상태 보드다. 예전 버전이 저장한 `bots` 화면은 `대화` 로 읽는다(결정 58). 첫 실행 예외는 `상태·오류 처리` 표의 UX-13 행이다. 상태·설정을 읽기 전에는 화면 본문과 상단 제목·버튼을 그리지 않고, 읽기에 실패하면 기본 설정으로 그린다.
+- (2026-12-17 현행) 화면 전환은 왼쪽 레일 내비의 `보드` 버튼 하나다. 보드 화면이 아니면 기본 대화 화면(`chat`)을 보여 주고, 보드에서 그 버튼을 다시 누르면 대화로 돌아온다. 저장된 화면 값 중 없어진 값과 옛 `bots` 화면은 대화(`chat`)로 읽는다. 상태·설정을 읽기 전에는 화면 본문과 상단 제목·버튼을 그리지 않고, 읽기에 실패하면 기본 설정으로 그린다. 아래의 옛 네 화면 서술은 2026-12-15/17 개편 전 기록이다.
 - 사이드바 섹션 머리는 `프로젝트`이고 `+` 버튼의 이름은 `새 프로젝트`다. 기존 `새 그룹` `+` 버튼은 없다.
 - 구조는 프로젝트 ⊃ 그룹 ⊃ 워크트리다. 프로젝트 행 머리에는 이름, `⋯`(프로젝트 편집), 그룹 수가 있다. 그룹·워크트리·세션 행은 지금과 같다([[30-specs/SPEC-graph-pi-ade]] 사이드바 규칙을 따른다).
 - 모든 그룹은 프로젝트 행 아래에 그린다. `프로젝트 없음` 구역은 없다. 프로젝트에 속하지 않은 그룹과 `groups.json`에 정의가 없는 파생 그룹은 그리지 않는다([[SPEC-bots#시작 시 자동 삭제]]).
@@ -127,6 +131,8 @@ tags: [bots, project, hub, room, role-models]
 
 삭제 대화상자의 경고 문구: `이 삭제는 되돌릴 수 없습니다. 세션 기록(JSONL)·하네스 상태 파일·프로젝트 작업 폴더·워크트리 브랜치가 함께 지워집니다.` 병합되지 않은 브랜치가 있으면 `병합되지 않은 브랜치 N개가 삭제됩니다. 변경 내용이 사라집니다.` 미커밋 변경이 있으면 `미커밋 변경이 있는 워크트리 N개. 삭제하면 변경 내용이 사라집니다.`(기존 그룹 삭제 문구와 같은 구성).
 
+> **2026-12-17 현행 삭제 문구**(외부 도구 정리 안내 제거): 프로젝트 삭제는 `그룹 N개와 워크트리 N개가 함께 삭제되고 봇·허브·질의자·세션이 끝납니다.` 를 보이고 `삭제를 누르면 봇·허브·세션을 먼저 멈추고 목록을 다시 확인합니다.` 를 유지한다. 그룹 삭제는 `이 그룹의 워크트리 N개가 함께 삭제됩니다. 세션과 질의자 세션 기록은 로컬에 남습니다.` 이고, 워크트리 삭제는 `세션 기록은 로컬에 남습니다.` 다. 외부 도구의 워크트리·세션 정리나 연결 오류 안내는 없다. 위의 경고·입력 확인 절차는 그대로다.
+
 삭제 확인 순서(결정 21): `삭제`를 누르면 앱이 먼저 그 프로젝트의 봇·허브·세션을 멈추고(그동안 새 명령·메시지는 처리하지 않는다), 미리보기(그룹·워크트리 수, 미커밋 워크트리, 병합되지 않은 브랜치)를 다시 계산해 대화상자가 보여 준 목록과 비교한다. 같으면 삭제를 진행한다. 다르면 삭제하지 않고 같은 대화상자를 새 목록으로 다시 보여 주며 이름 입력칸을 비운다(이름을 다시 입력해야 한다). 이 비교에서 `실행 중 세션 수`는 멈춘 뒤 줄어드는 값이므로 제외한다. 목록이 달라져 중단했을 때도 멈춘 봇·허브는 앱의 기존 보장 규칙이 다시 시작하고 세션은 메시지가 오면 재개한다(별도 복구 동작을 만들지 않는다).
 
 ### 앱 설정: 역할별 모델
@@ -149,13 +155,16 @@ tags: [bots, project, hub, room, role-models]
 | 그룹 하네스 상태 | 허브·역할 세션의 `say`·`ask`·`command` 기록 | `<그룹 폴더>/.graph-pi/state.jsonl` |
 | 위키 | Root Wiki: `<프로젝트 폴더>/root/wiki/`, Group Wiki: `<그룹 폴더>/wiki/`. 페이지와 `.wiki/` 상태·작성자 목록·검색 색인. Merge 그룹에는 없다 | `[[30-specs/SPEC-llm-wiki]]` 데이터 |
 | 시작 파일·산출물 | 세션 시작 파일(`system.md` 등)과 기획자·설계자 산출물 | `<프로젝트 폴더>/root/.graph-pi/launch/<세션 id>/`, `<그룹 폴더>/.graph-pi/launch/<세션 id>/`, `<그룹 폴더>/.graph-pi/artifacts/<항목 id>/` |
-| 폴더 배치 표식 | 시작 시 한 번 옛 데이터를 지우는 표식 | `<dataDir>/layout-v2` |
+| 폴더 배치 표식 | 새 버전 첫 실행 때 앱 기록을 한 번 지우는 표식 | `<dataDir>/layout-v3` |
+| 터미널 도크 레이아웃 | 열린 터미널 탭·pane 분할·비율·도크 크기 | `<dataDir>/terminal-layout.json` |
 | 역할별 모델 | 역할 슬롯 11개 각각 `model`, `thinking`(없으면 `null`) | `<dataDir>/app-settings.json` |
 | 선택된 프로젝트 | 마지막으로 고른 프로젝트 id | `<dataDir>/app-settings.json` |
 
 방의 내용은 별도 저장하지 않고 위 하네스 상태(프로젝트·그룹)의 기록에서 시간순으로 합쳐 만든다. 자세한 구조는 [[10-architecture/projects-and-bots]].
 
 ## 규칙
+
+> **2026-12-17 현행 규칙**: 첫 실행 초기화는 `<dataDir>/layout-v3` 표식이 없을 때 `app-settings.json` 의 화면 값을 기본값으로 덮고 `projects.json`·`groups.json`·`projects/`·`groups/`·`launch/`·`terminal-layout.json` 을 지운 뒤 표식을 쓴다. 안내·배너 없이 한 번만 하고 데이터 이전은 없다([[20-decisions/ADR-0025-first-run-reset-marker]]). 시작 시 자동 삭제(`### 시작 시 자동 삭제`)는 이 초기화 뒤에도 일부러 남긴 옛 그룹·프로젝트 없는 그룹을 대상으로 하며, 외부 도구 연결을 기다리지 않고 바로 끝낸다. 아래 외부 연결·외부 워크트리를 전제한 문단은 S4 정리 전까지 당시 기록이다.
 
 ### 이름과 @
 

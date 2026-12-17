@@ -1,21 +1,23 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-15
+updated: 2026-12-17
 tags: [architecture, project, bot, hub, room, harness, launch]
 ---
 
 # projects-and-bots — 프로젝트·봇·`전체` 방 설계
 
-한 줄 요약: 프로젝트(저장소 묶음) 아래에 그룹을 두고 프로젝트마다 봇 코디네이터를 `orca terminal create --command pi …`로 띄우며, 봇·허브·세션의 `say`·`ask` 기록을 하네스 상태에서 시간순으로 합쳐 `전체` 방(옛 Bots 방)을 만든다. 변경할 모듈, 공개 API, 데이터, 메시지 흐름, 검증, 커밋 분할안, 실측 결과를 적는다.
+한 줄 요약: 프로젝트(저장소 묶음) 아래에 그룹을 두고 프로젝트마다 봇 코디네이터를 앱 내장 터미널의 Pi 세션으로 띄우며, 봇·허브·세션의 `say`·`ask` 기록을 하네스 상태에서 시간순으로 합쳐 `전체` 방(옛 Bots 방)을 만든다. 변경할 모듈, 공개 API, 데이터, 메시지 흐름, 검증, 커밋 분할안, 실측 결과를 적는다.
 
-관련 문서: [[30-specs/SPEC-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[10-architecture/mvp-app-and-harness]], [[10-architecture/llm-wiki]]
+관련 문서: [[30-specs/SPEC-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[10-architecture/mvp-app-and-harness]], [[10-architecture/embedded-terminal]], [[10-architecture/llm-wiki]]
 
 프로젝트 위키는 그룹이 아니라 프로젝트 단위라 이 문서의 그룹·허브 구조와 분리되어 있다. 위키 모듈·권한·stale 계산은 [[10-architecture/llm-wiki]] 가 기준이다.
 
 > **2026-12-08 갱신**: 그룹은 항상 프로젝트 안에 있다. `프로젝트 없음` 그룹, 그룹 이동(`group:move`·`moveGroup`), 그룹의 `parentRepo`, 프로젝트 없는 허브 지시는 제거되었다. 아래 설계·기록 절에 남은 그 서술은 당시 기준이며, 현재 구조는 [[10-architecture/projects-and-bots#프로젝트 필수 그룹 (ADR-0014)]] 가 기준이다.
 
 > **2026-12-15 갱신**: 폴더 배치 v2([[20-decisions/ADR-0018-project-folder-layout-v2]])로 프로젝트 폴더는 기본 `<dataDir>/projects/<이름>`(팝업에서 새·빈 폴더로 수정), 봇 cwd는 `<프로젝트 폴더>/root/`, 그룹 cwd는 `<프로젝트 폴더>/group_<폴더 이름>`, 워크트리는 `<그룹 폴더>/repository/<저장소 폴더 이름>`이다. 하네스 상태·위키·시작 파일·산출물도 각 폴더 아래로 옮겼고 `GRAPH_PI_WORKSPACES_DIR` 는 없앴다. 이 문서의 설계·구현 기록 절에 남은 옛 폴더·경로(`orca/workspaces`, `<dataDir>/groups/<id>`, `<dataDir>/projects/<id>/wiki` 등)는 v1 당시 기록이며, 현재 기준은 [[20-decisions/ADR-0018-project-folder-layout-v2]], [[30-specs/SPEC-bots]], [[10-architecture/mvp-app-and-harness]], [[10-architecture/llm-wiki]] 다.
+
+> **2026-12-16 갱신**: 세션 실행과 워크트리가 앱 안으로 들어왔다. 봇·허브·역할 세션은 외부 CLI 대신 앱 내장 터미널(`src/main/terminal/manager.ts`, node-pty + 헤드리스 xterm)에서 띄우고(`launchRoleSession`), 워크트리는 `src/main/git/worktrees.ts` 가 네이티브 `git worktree` 로 만들고 지우며, 대화 화면 오른쪽 터미널 도크에 탭·분할로 보인다. 구조는 [[10-architecture/embedded-terminal]], 결정은 [[20-decisions/ADR-0020-external-terminal-manager-removal]]·[[20-decisions/ADR-0021-embedded-terminal-and-tab-layout]]·[[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]]·[[20-decisions/ADR-0024-tray-residency-and-auto-resume]]·[[20-decisions/ADR-0025-first-run-reset-marker]], 화면·정책은 [[30-specs/SPEC-graph-pi-ade]]·[[30-specs/SPEC-bots]] 가 기준이다. 아래 설계·구현 기록 절에 남은 외부 CLI 이름·명령과 옛 세션/워크트리 구조는 당시 기록이며, 새 구조의 현행 동작은 SPEC 의 해당 절과 새 문서들을 본다.
 
 이 문서의 표기: **[실측]**은 2026-12-06에 실제로 실행해 확인한 것, **[코드]**는 이 저장소 코드를 읽어 확인한 것, **[설계]**는 이번에 정한 구조, **[미실측]**은 확인하지 않은 것이다. 코드 위치는 HEAD `0eb691d` 기준이다. 설계 검토(보고서 `C:/tmp/gpd-bots/review-03.md`, 2026-12-06)를 반영한 내용과 반영하지 않은 항목의 이유는 맨 아래 '검토 반영' 절에 모아 둔다. 결정 20·21은 SPEC-bots 결정표에 있다.
 
@@ -1213,9 +1215,12 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 
 ### 시작 순서 (`src/main/index.ts`)
 
+0. `applyFirstRunResetOnce(dataDir())`(`src/main/index.ts:105`, `src/main/first-run-reset.ts`) — `<dataDir>/layout-v3` 표식이 없으면 앱 기록(설정 파일·`projects/`·`groups/`·`launch/`·`terminal-layout.json` 등)을 지우고 표식을 쓴다([[20-decisions/ADR-0025-first-run-reset-marker]]).
 1. `createGroupStore`·`createProjectStore`(읽지 못한 파일은 `loadError()` 를 로그에 남기고 쓰기를 막는다).
-2. `createLooseGroupCleanup` 를 만들고 `run({ orcaReady: false })` 를 창을 열기 전에 기다린다. Orca 가 필요 없는 그룹이 먼저 사라져야 첫 실행 판단이 삭제 뒤 기준이 된다. 실패해도 앱 시작을 막지 않고 다음 시작에 다시 시도한다.
-3. 창·IPC 를 만든다. `src/main/ipc.ts` 의 동기화 루프가 Orca 가 처음 연결될 때 `hasDeferred()` 이면 `run({ orcaReady: true })` 를 한 번 더 부르고 상태를 푸시한다.
+2. `createLooseGroupCleanup` 를 만들고 창을 열기 전에 실행해 프로젝트 없는 옛 그룹을 정리한다. (당시 기록) 지금은 [[10-architecture/mvp-app-and-harness#데이터 흐름]] 의 시작 흐름과 `src/main/index.ts` 가 기준이다.
+3. `createWorktreeService`(`:111`)·`createTerminalManager`(`:115`)·`createTerminalLayoutStore`(`:167`)로 네이티브 워크트리·내장 터미널·도크 레이아웃 저장을 만들고 창·IPC 를 만든다.
+
+> 아래 시나리오 스크립트 절은 2026-12-06 당시 구조 기록이다. 현재 스크립트는 `package.json` 의 `scenario:*`·`smoke:*` 명령과 [[40-guides/build-and-verify]] 가 기준이다.
 
 ### 제거된 경로
 
@@ -1248,6 +1253,7 @@ type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | '
 - [[20-decisions/ADR-0013-project-scope-harness-channel]]
 - [[20-decisions/ADR-0014-groups-require-project]]
 - [[10-architecture/mvp-app-and-harness]]
+- [[10-architecture/embedded-terminal]]
 - [[40-guides/hub-scenario-check]]
 - [[40-guides/build-and-verify]]
 - [[orca-cli-and-pi-sessions]]

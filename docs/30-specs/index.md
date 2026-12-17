@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-15
+updated: 2026-12-17
 tags: []
 ---
 
@@ -13,10 +13,10 @@ tags: []
 
 | 문서 | 상태 | 한 줄 요약 |
 | --- | --- | --- |
-| [[30-specs/SPEC-graph-pi-ade]] | active | Pi 전용 ADE의 화면(보드·채팅, 2026-12-15 오케스트레이션·히스토리 제거)·조작·오류·완료 조건 |
+| [[30-specs/SPEC-graph-pi-ade]] | active | Pi 전용 ADE의 화면(레일 `보드`+기본 대화, 2026-12-17 터미널 도크 추가)·조작·오류·완료 조건 |
 | [[30-specs/SPEC-hub-orchestration]] | active | 허브 자율 관리·프리셋·Goal/List/Loop/Audit·TODO/대화/질문·채팅 @참조·Router 경로 판정과 재라우팅(R7 완료 조건 체크) |
 | [[30-specs/SPEC-mvp-acceptance]] | active | 두 SPEC 완료 조건을 합친 MVP 판정표 64행 |
-| [[30-specs/SPEC-bots]] | active | 프로젝트(저장소 묶음)·봇·`전체` 방·프로젝트 대화상자(팝업 B)·폴더 배치 v2·역할별 모델·Merge 프리셋·프로젝트 지식 관리자: 결정표·흐름·오류·완료 조건 |
+| [[30-specs/SPEC-bots]] | active | 프로젝트(저장소 묶음)·봇·`전체` 방·프로젝트 대화상자(팝업 B)·폴더 배치 v2·역할별 모델·Merge 프리셋·프로젝트 지식 관리자: 결정표·흐름·오류·완료 조건. 2026-12-17 내장 터미널·첫 실행 초기화 반영 |
 | [[30-specs/SPEC-llm-wiki]] | active | Root·Group 위키(`root/wiki/`, `group_<폴더>/wiki/`)의 페이지 형식·CLI 12명령·쓰기 권한(작성자 목록+가드)·stale·지식 요청(KR)·하이브리드 검색·모델 다운로드와 오류 정책 |
 
 ## 작성 규칙

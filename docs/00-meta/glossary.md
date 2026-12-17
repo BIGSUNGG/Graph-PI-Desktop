@@ -1,7 +1,7 @@
 ---
 type: meta
 status: active
-updated: 2026-12-15
+updated: 2026-12-17
 tags: []
 ---
 
@@ -30,7 +30,12 @@ tags: []
 | MVP | Minimum Viable Product. 이 프로젝트에서는 [[SPEC-graph-pi-ade]]의 포함·제외 범위와 완료 조건 체크리스트로 판정하는 첫 단계. | [[ADR-0004-orca-removal-then-pi-runtime-fork]] |
 | Pi 세션 | Pi 에이전트가 한 번의 대화 흐름을 기록한 JSONL 파일. `~/.pi/agent/sessions/` 아래에 프로젝트 슬러그 폴더로 나뉘어 저장된다. | [[orca-cli-and-pi-sessions]] |
 | 워크스페이스 | Orca가 관리하는 작업 공간 단위. 이 프로젝트에서는 목록·그래프·히스토리를 묶는 기준 단위다. | [[SPEC-graph-pi-ade]] |
-| 워크트리 | 저장소에서 분기해 별도 폴더로 체크아웃한 Git worktree. Orca가 생성·삭제를 관리한다. | [[orca-cli-and-pi-sessions]] |
+| 워크트리 | 저장소에서 분기해 별도 폴더로 체크아웃한 Git worktree. 앱이 `git worktree` 로 직접 만들고 지운다. | [[10-architecture/embedded-terminal]], [[SPEC-graph-pi-ade]] |
+| 터미널 도크 | 대화 화면 오른쪽(또는 아래)에 붙는 터미널 영역. 열린 탭이 없으면 접혀 있고, 탭·분할된 pane 을 담는다. 보드 화면에서는 보이지 않는다. | [[10-architecture/embedded-terminal]], [[SPEC-graph-pi-ade]] |
+| 터미널 탭 | 도크 pane 안에서 한 세션의 터미널 화면을 가리키는 탭. 세션은 `터미널로 보기` 로 열고, 같은 세션은 도크 어디에도 탭으로 하나만 열린다. 세션 시작만으로는 열리지 않는다. | [[10-architecture/embedded-terminal]], [[SPEC-graph-pi-ade]] |
+| 터미널 분할 | 도크의 한 pane 을 좌우(`row`) 또는 위아래(`col`) 두 pane 으로 나눈 것. 경계를 끌어 비율을 0.15~0.85 로 바꾸고, 탭을 가장자리로 끌어 분할하거나 합칠 수 있다. | [[10-architecture/embedded-terminal]] |
+| 터미널 레이아웃 파일 | 대화 화면 터미널 도크의 탭·분할·비율을 앱 재시작 뒤에도 복원하려고 `<dataDir>/terminal-layout.json` 에 저장하는 파일. 첫 실행 초기화가 지운다. | [[10-architecture/embedded-terminal]], [[20-decisions/ADR-0021-embedded-terminal-and-tab-layout]] |
+| 첫 실행 초기화 | 새 버전 첫 실행 때 `<dataDir>/layout-v3` 표식이 없으면 앱 기록(설정·프로젝트·그룹·시작 파일·터미널 레이아웃 등)을 한 번 지우고 표식을 쓰는 것. 안내 없이 조용히 하며 데이터 이전은 없다. | [[20-decisions/ADR-0025-first-run-reset-marker]], [[30-specs/SPEC-bots]] |
 | 레포지토리 | 워크트리 생성·불러오기에서 고르는 저장소 단위(web·api·worker·infra·shared·docs). 한 그룹이 여러 레포지토리의 워크트리를 함께 담는다. | [[SPEC-graph-pi-ade]] |
 | 오케스트레이션 Run | Orca가 여러 에이전트 작업을 묶는 단위. Task·Worker·Gate를 가진다. | [[SPEC-graph-pi-ade]] |
 | 프로젝트 | 사용자가 직접 만드는 여러 git 저장소의 묶음. 그룹의 상위 단위(프로젝트 ⊃ 그룹 ⊃ 워크트리)이고 프로젝트마다 봇이 하나다. Orca 저장소를 가리키던 옛 '프로젝트'(@참조의 프로젝트 후보 등)와 다르다. 그 뜻은 `Orca 프로젝트(저장소)`로 쓴다. | [[SPEC-bots]] |
