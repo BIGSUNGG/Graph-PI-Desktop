@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-17
+updated: 2026-12-18
 tags: []
 ---
 
@@ -19,6 +19,7 @@ tags: []
 | [[10-architecture/llm-wiki]] | active | 프로젝트 LLM 위키의 모듈·데이터·읽기/쓰기 흐름, 작성자 검사와 pi 가드의 두 겹 권한, stale 계산, 지식 요청, 테스트 지도 (2026-12-15 위키 위치 `<프로젝트 폴더>/root/wiki/`·가드 환경 경로 갱신) |
 | [[10-architecture/llm-wiki-v2-design]] | active | LLM 위키 v2 설계(4차 결정 반영): Root/Group 두 겹 위키·작업 현황, Merge 프리셋·병합자·프로젝트 전용 지식 관리자의 병합·반영·삭제 흐름, kind 9종 템플릿·lint 품질 체계, 메인 브랜치 기준 stale, FTS5+임베딩(onnxruntime-node) 하이브리드 검색·라이선스·다운로드 알림, 확정 결정 27건·미정 없음 |
 | [[10-architecture/hub-router]] | active | List 항목 경로(`route`) → `create-session --item` → `goal submit` → 자동 검증 → 경로별 감사 → 재라우팅 데이터 흐름과 모듈 책임(R7 에서 배선·근거 확인 완료) |
+| [[10-architecture/role-sessions-and-launcher]] | active | S2·S3 역할 세션 구조: 시스템 `node` 런처(`packages/launcher`)·격리된 런타임 폴더·로그인 서비스·역할 자원 허용 목록·검증 명령 허용 목록·트레이·자동 이어하기와 질문·역할 카드 연결 |
 
 ## 작성 규칙
 

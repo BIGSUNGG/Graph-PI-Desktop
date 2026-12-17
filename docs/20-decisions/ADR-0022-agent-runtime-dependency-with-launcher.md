@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-12-16
+updated: 2026-12-18
 tags: [adr, runtime, launcher, roles, tools]
 ---
 
@@ -60,11 +60,19 @@ tags: [adr, runtime, launcher, roles, tools]
 - 단점: 런처가 업스트림 SDK 인터페이스 변경에 의존한다. 기획자·설계자·지식 관리자는 bash를 유지하므로 쓰기 우회 가능성이 남는다. 기존 하네스 명령줄 호출과 보내기 구조를 도구 인터페이스로 바꾸는 작업량이 크다.
 - 되돌리기 비용: 런처와 역할 정의 데이터를 걷어내고 기존 실행 인자·명령줄 경로로 돌아가야 하지만 그 경로는 이미 제거됐다.
 
+## 구현 결과 (2026-12-17, S2·S3)
+
+- 런타임 의존성 `@earendil-works/pi-coding-agent`를 `package.json`에 **1.6.1 정확히** 고정하고 `packages/launcher`(main.mjs)에 SDK 래퍼 런처를 두었다. 런처는 `launch.json`·`system.md`·`first.md`를 읽어 세션을 만들고 `InteractiveMode`로 띄운다. 호출·인자·오류 근거는 [[90-reference/pi-runtime-sdk]].
+- 역할 정의 단일 출처는 `src/main/roles/definitions.ts`이고 10개 역할의 기본 도구·전용 도구·고정 리소스와 29개 하네스 도구 이름을 담는다. 하네스 도구는 `packages/harness/src/tools/*.ts`가 `defineTool`로 정의한다. 기존 셸 CLI 호출(`pi ...` 명령줄·`--exclude-tools`)은 세션 실행에서 제거됐다.
+- 런처는 세션 시작 뒤 `getActiveToolNames()`가 역할의 기대 도구 목록과 정확히 같은지(순서 포함) 검사하고, 다르면 `active tools mismatch ...`를 stderr에 남기고 실패한다(알 수 없는 도구 이름이 조용히 버려지는 SDK 동작 대비). 사용자 직접 세션은 `customTools: []`로 하네스 도구가 새지 않게 한다.
+- git 전용 도구(`packages/harness/src/tools/git.ts`)와 검증 명령 도구(`verify.ts`)를 구현했다. 검증 명령 허용 목록 결정은 [[ADR-0029-verify-command-allowlist|ADR-0029]]이다.
+- 역할별 스킬·확장·MCP 허용 목록은 `<dataDir>/role-resources.json`(version 1, 기본 모두 빈 배열)에 저장하고 `src/main/roles/resources.ts`가 고정 리소스와 합성한다. 설정 화면 `역할별 스킬·확장·MCP` 탭에서 역할×종류 체크리스트로 편집하며 변경은 다음 세션부터 적용된다. `launcher`는 `launch.json.resources`로 받아 `DefaultResourceLoader`의 `noSkills`/`skillsOverride`·`noExtensions`/`extensionsOverride`로 적용하고, 고정 리소스가 설치되어 있지 않으면 시작 오류로 중단한다(현재 모든 역할 고정 리소스 0개).
+- 사용자 직접 세션은 앱 커스텀 도구를 주입하지 않고 런타임 기본 도구를 쓴다.
+- 업스트림 버전 고정·갱신 절차는 [[40-guides/upgrade-pi-runtime]]에 남겼다.
+
 ## 후속 작업
 
-- S2에서 역할 정의 데이터와 전용 도구(git·검증 명령)를 구현한다.
-- S3에서 런처 전환·설정 격리([[ADR-0023-runtime-config-isolation-and-login|ADR-0023]])·로그인을 구현하고 업스트림 버전 갱신 절차를 문서화한다.
-- 현행 reviewer·querier 기본 도구 목록을 확인한다.
+- 패키징 산출물에 `packages/launcher`와 시스템 Node.js 요구사항을 포함하는 일은 별도 작업이다(시스템 `node`가 PATH에 없으면 [[ADR-0023-runtime-config-isolation-and-login|ADR-0023]]의 안내 문구로 실패한다).
 
 ## 관련 문서
 

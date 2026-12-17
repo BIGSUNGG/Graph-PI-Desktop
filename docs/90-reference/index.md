@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-17
+updated: 2026-12-18
 tags: []
 ---
 
@@ -20,6 +20,7 @@ tags: []
 | [[90-reference/embedded-terminal-libraries]] | active | 내장 터미널 라이브러리: `@xterm/xterm`·`@xterm/addon-fit`·`@xterm/headless`·`@xterm/addon-serialize` 6 계열, `node-pty` 1.1.0 버전·MIT 라이선스, 헤드리스 사용법·스냅샷·스크롤백·`sendPrompt` 지연과 확인 근거 |
 | [[90-reference/llm-wiki-v2-research]] | draft | LLM Wiki 개편용 외부 사례·메모리 논문·로컬 검색 기술·평가 방법 조사와 후보별 라이선스 비교 |
 | [[90-reference/llm-wiki-v2-embedding-licenses]] | draft | LLM Wiki v2 임베딩 모델·ONNX 변환본·리랭커·런타임·Hugging Face 다운로드 조건의 1차 출처 라이선스 검토(2026-12-15)와 한국어 상용 후보 순위 |
+| [[90-reference/pi-runtime-sdk]] | active | `@earendil-works/pi-coding-agent` 1.6.1 SDK 사용 근거: 런처 세션 생성·리소스 로더 격리·서비스/런타임 조립·대화형 모드·질문/인증 API 호출 순서와 인자·반환·오류 처리(2026-12-18) |
 
 ## 작성 규칙
 

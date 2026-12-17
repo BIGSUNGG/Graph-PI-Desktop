@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-12-16
+updated: 2026-12-18
 tags: [adr, runtime, config, login]
 ---
 
@@ -37,10 +37,18 @@ tags: [adr, runtime, config, login]
 - 단점: 첫 실행 때 사용자가 앱 안에서 직접 로그인해야 한다. 제공자별 OAuth 콜백·장치 코드 흐름이 메인 프로세스에서 동작하는지 제공자마다 확인해야 한다.
 - 되돌리기 비용: 격리 폴더를 쓰지 않으면 `dataDir` 아래 인증·모델·세션 파일 경로를 쓰는 코드(세션 파일 읽기·모델 목록·런처)를 함께 되돌려야 한다.
 
+## 구현 결과 (2026-12-17, S3)
+
+- 격리 경로: 런처에 `agentDir=<dataDir>/pi/agent`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR=<dataDir>/pi/sessions`, `PI_SKIP_VERSION_CHECK=1`을 넘기고 홈 `~/.pi`는 읽지 않는다. 세션 파일은 `PI_SESSIONS_DIR`이 있으면 그곳, 없으면 `<dataDir>/pi/sessions`에서 찾는다.
+- 격리 강제: `DefaultResourceLoader`에 `noContextFiles: true`, `noSkills`/`skillsOverride`, `noExtensions`/`extensionsOverride`를 명시한다. `projectTrusted:false`만으로는 프로젝트·상위 `AGENTS.md`와 HOME `.agents/skills`가 새므로 부족함을 스파이크 SP-1로 확인했다. 시스템 프롬프트는 런처가 `system.md` 내용으로 교체한다.
+- 시스템 node: SP-1 결과 `ELECTRON_RUN_AS_NODE` Electron은 ConPTY에서 TTY 입출력이 안 되므로 런처는 PATH의 시스템 `node`로 띄운다(쉘은 `powershell.exe` 명시, 인자는 작은따옴표 이중화·`"`·제어문자 거부). Node가 없으면 `LauncherUnavailableError`와 문구 `세션을 시작하지 못했습니다 — Node.js를 찾을 수 없습니다. Node.js를 설치한 뒤 앱을 다시 시작하세요.`로 실패한다.
+- 인증: `src/main/auth/auth-service.ts`가 앱 프로세스에 `ModelRuntime`을 하나 만들어 같은 `<dataDir>/pi/agent/auth.json`·`models.json`을 런처와 공유한다. 제공자 목록·검색·API 키/OAuth 로그인·로그아웃·취소·`settleCredentialWrites()`를 노출하고 renderer에는 상태만 준다(`auth:*` IPC, `src/shared/contract/auth.ts`).
+- 로그인 UI: 설정 `로그인` 탭에는 로그인된 제공자만 보이고 `다른 제공자 추가` 검색으로 미로그인 제공자를 로그인할 수 있다. OAuth 모달에는 `manual_code` 붙여넣기 입력을 항상 둔다(콜백 포트 1455 바인딩 실패가 조용히 무시됨). `source`가 `stored`가 아닌 키(환경변수·`models.json` 등)는 출처를 표시하고 로그아웃을 비활성화한다. 취소는 `AbortController`로 `login`을 중단하고 자격 증명을 저장하지 않는다.
+- 시작 안내·경고: 로그인된 제공자가 없으면 배너 `로그인된 제공자가 없습니다 — 설정에서 로그인`(버튼 `설정에서 로그인`)을 띄우고, 미로그인 제공자 모델로 세션·워크트리를 시작하면 `로그인되지 않은 모델입니다` 확인 창(`로그인 없이 시작하면 세션이 오류로 멈출 수 있음 — 그래도 진행` / `취소` / `그래도 진행`)을 거친다.
+
 ## 후속 작업
 
-- S3 구현: 격리 경로 지정, 제공자 목록·상태·로그인·로그아웃, 미로그인 안내·경고.
-- 제공자별 OAuth 로그인이 메인 프로세스에서 동작하는지 검증한다.
+- 없음(2026-12-17 S3 구현·검증 완료). Node.js를 앱에 함께 묶는 패키징은 범위 밖이다.
 
 ## 관련 문서
 

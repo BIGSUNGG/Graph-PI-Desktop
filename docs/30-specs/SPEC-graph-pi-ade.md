@@ -1,7 +1,7 @@
 ---
 type: spec
 status: active
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [ade, pi]
 ---
 
@@ -12,6 +12,8 @@ tags: [ade, pi]
 관련 문서: [[ADR-0001-standalone-ade-over-orca-plugin]], [[ADR-0002-pi-session-jsonl-data-source]], [[orca-cli-and-pi-sessions]], [[30-specs/SPEC-hub-orchestration]], [[30-specs/SPEC-bots]]
 
 > **2026-12-17 갱신**: 앱 내장 터미널·네이티브 Git 워크트리·터미널 도크·첫 실행 초기화가 들어왔다([[10-architecture/embedded-terminal]], [[20-decisions/ADR-0020-external-terminal-manager-removal]]~[[20-decisions/ADR-0025-first-run-reset-marker]]). 사용자에게 보이는 현행 동작은 아래 `2026-12-17 현행` 항목과 `### 8. 터미널 도크`, `상태·오류 처리`, `데이터` 절이 기준이다. 외부 도구·외부 CLI·옛 이름이 남은 다른 문단은 S4 문서 정리 전까지 당시 기록으로 본다.
+
+**2026-12-18 갱신**: S2·S3에서 세션은 시스템 `node`로 런처(`packages/launcher`)를 실행해 띄우고, 로그인·역할별 자원·트레이·자동 이어하기·검증 명령 허용 목록이 들어왔다([[10-architecture/role-sessions-and-launcher]], [[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]]~[[20-decisions/ADR-0024-tray-residency-and-auto-resume]], [[20-decisions/ADR-0029-verify-command-allowlist]]). 사용자에게 보이는 현행 동작은 아래 `### 9. 세션 실행·트레이·자동 이어하기 (2026-12-18 현행)`와 `상태·오류 처리`, `데이터` 절이 우선한다.
 
 ## 목적
 
@@ -140,6 +142,16 @@ Pi 세션이 어디서 돌고 무엇을 했는지 한 화면에서 파악하고,
 6. 탭이 가리키는 세션 터미널이 없으면(종료된 뒤 기록이 없거나 앱을 다시 켠 경우) 화면을 회색으로 덮고 `재개` 버튼을 보인다. 누르면 같은 세션을 새 터미널에서 이어 열고, 실패하면 `재개 실패 · <사유>` 를 보인다. 레이아웃에 남은 세션 id 가 세션 목록에서 사라졌으면 그 탭은 조용히 닫힌다.
 7. 셸·pi 가 종료되면 화면에 종료 코드와 `exited` 상태를 보인다. 같은 pane 안의 탭 전환·닫기는 대화 화면과 무관하게 도크 안에서만 일어난다.
 
+### 9. 세션 실행·트레이·자동 이어하기 (2026-12-18 현행)
+
+1. 봇·허브·역할 세션은 앱이 `powershell.exe -NoLogo -NoProfile -Command <명령>`으로 시스템 `node`를 찾아 런처(`packages/launcher/src/main.mjs`)를 실행해 띄운다. 런처는 `<dataDir>/pi/agent` 설정·스킬·확장만 읽고 개인 `~/.pi`·프로젝트 `.pi/`는 읽지 않으며 세션 기록은 `<dataDir>/pi/sessions`에 남긴다(격리, [[20-decisions/ADR-0023-runtime-config-isolation-and-login]]). 런처 인자는 `<dataDir>/sessions/<workspace>/<session>[.json]`의 `launch.json`에 적어 두고 명령줄에는 그 경로만 넘긴다.
+2. 시스템 `node`를 찾지 못하면 세션을 시작하지 않고 `세션을 시작하지 못했습니다 — Node.js를 찾을 수 없습니다. Node.js를 설치한 뒤 앱을 다시 시작하세요.`를 보인다. 런처 파일이 없으면 해당 오류를 보이고, 세션 실행 명령은 셸 인자에 제어 문자·작은따옴표를 안전하게 인용한 뒤 실행한다.
+3. 로그인은 앱 `로그인` 탭에서 API 키 또는 OAuth로 한다. OAuth는 `auth_url`을 외부 브라우저로 열고 `manual_code` 입력칸 또는 `device_code` 안내를 함께 보여 주며, 진행 중 `취소`로 중단할 수 있다. 자격 증명 값은 렌더러로 돌아가지 않는다. 로그인된 제공자가 없으면 상단 배너에 `로그인된 제공자가 없습니다 — 설정에서 로그인`을 보이고, 미로그인 모델로 세션을 시작하려 하면 확인 대화상자를 거친다.
+4. 각 역할 세션은 자산 허용 목록(`<dataDir>/role-resources.json`)에 따라 그 역할에서 허용한 스킬·확장·MCP만 로드한다. 기본값은 모두 꺼짐이고 변경은 다음 세션부터 적용된다. 역할 고정으로 꼭 필요한 리소스는 끌 수 없다.
+5. 창을 닫으면 설정된 `창 닫기 동작`에 따라 다르다: `매번 묻기`면 닫기 대화상자(취소·종료·트레이로 숨기기, `다시 묻지 않기`), `트레이로 숨기기`면 창만 숨기고, `앱 종료`면 앱을 종료한다. 트레이 메뉴에는 `창 열기`, `실행 중 세션 N개`(N>0일 때만), `종료`가 있고 아이콘을 누르면 창을 다시 연다.
+6. 앱이 시작되면 `<dataDir>/running-sessions.json`의 기록을 보고 세션을 자동으로 이어한다. 자동 이어하기는 한 번에 하나씩 진행되고, 결과를 `ResumeCard`에 `이전에 실행 중이던 세션 N개를 이어하는 중…`·`이전 세션 N개를 이어했습니다.`·`실패 — 원인: <사유>`로 표시하며 실패한 세션은 `다시 시도`로 재시도할 수 있다. 정상 종료된 세션은 기록에서 빠지고 앱 종료·자동 이어하기에서는 기록이 남는다([[20-decisions/ADR-0024-tray-residency-and-auto-resume]]).
+7. 리뷰어·감사자가 실행하는 검증 명령은 프로젝트별 허용 목록(`<dataDir>/projects/<projectId>/verify-allowlist.json`)에 있는 명령만 허용된다. 봇은 `register_verify`로 허용 목록에 명령을 추가하고, 사용자는 `앱 설정 > 검증 명령`에서 추가·삭제한다. 허용 목록에 없는 명령은 `${명령} 은(는) 검증 명령 허용 목록에 없습니다. 사용자에게 등록을 요청하세요.`처럼 거부된다([[20-decisions/ADR-0029-verify-command-allowlist]]).
+
 ## 상태·오류 처리
 
 | 상황 | 기대 동작 | 사용자에게 보이는 메시지 |
@@ -148,6 +160,13 @@ Pi 세션이 어디서 돌고 무엇을 했는지 한 화면에서 파악하고,
 | 터미널 도크의 세션 터미널 없음 | 탭은 남기고 `재개` 를 제공한다. 재개에 실패하면 입력 상태를 유지한다 | 화면 `재개` 버튼, 실패 시 `재개 실패 · <사유>` |
 | 터미널 레이아웃 파일 읽기 실패 | 빈 도크로 시작하고 원인을 로그에 남긴다 | 없음(탭 없음) |
 | 세션 시작 실패(실행 파일 없음 등) | 세션 대화상자 안에 오류를 보이고 대화 화면은 읽기 전용으로 남는다 | 대화상자 안 오류 문구 |
+| 시스템 Node.js 없음 | 세션을 시작하지 않고 오류를 보인다 | `세션을 시작하지 못했습니다 — Node.js를 찾을 수 없습니다. Node.js를 설치한 뒤 앱을 다시 시작하세요.` |
+| 로그인된 제공자 없음 | 상단 배너로 설정 로그인을 안내하고, 미로그인 모델로 시작하려 하면 확인 대화상자를 띄운다 | 배너 `로그인된 제공자가 없습니다 — 설정에서 로그인`, 확인 대화상자 |
+| OAuth 로그인 취소 | 진행 중인 로그인을 중단하고 설정 창으로 돌아간다 | `로그인을 취소했습니다.` |
+| 창 닫기 | 설정(매번 묻기·트레이로 숨기기·앱 종료)에 따라 숨기거나 종료한다. 트레이에 남은 세션은 계속 실행된다 | 닫기 대화상자: `앱을 종료할까요?`, `실행 중 N개 세션이 종료됩니다. 다음 시작 때 자동으로 이어집니다.` |
+| 자동 이어하기 실패 | 다른 세션 이어하기는 계속하고 실패 항목마다 원인과 `다시 시도`를 보이다 | `실패 — 원인: <사유>`, 사유가 없으면 `알 수 없는 오류` |
+| 자동 이어하기 재시도 대상 없음·이미 진행 중 | 재시도하지 않고 오류 문구를 보인다 | `다시 시도할 세션을 찾을 수 없습니다`·`이미 이어하는 중입니다` |
+| 검증 명령이 허용 목록에 없음 | 명령을 실행하지 않고 오류를 돌려준다 | `… 은(는) 검증 명령 허용 목록에 없습니다. 사용자에게 등록을 요청하세요.` |
 | Orca 실행 중, 데이터 정상 | 조회·제어 모두 가능 | 없음 |
 | Orca 미실행 | 세션 열람 유지, 실시간 상태·제어 비활성 | "Orca 연결 없음 — 지난 세션만 표시합니다" |
 | Orca CLI 호출 실패 | 마지막 성공 값 유지, 재시도 버튼 제공 | "Orca 상태를 읽지 못했습니다 (13:20 기준)" |
@@ -175,6 +194,9 @@ Pi 세션이 어디서 돌고 무엇을 했는지 한 화면에서 파악하고,
 | 워크스페이스·워크트리 | Git 작업 폴더와 워크트리 목록(`git worktree`) | 경로 |
 | 실행 중 상태·터미널 | 앱 내장 터미널(`TerminalManager`)·헤드리스 스냅샷 | 터미널 id, 세션 id |
 | 프롬프트 전송 | 앱 내장 터미널 입력(`terminal:input`) | 터미널 id |
+| 실행 중 세션 기록 | `<dataDir>/running-sessions.json` | 세션 ID |
+| 역할 자원 허용 목록 | `<dataDir>/role-resources.json` | 역할 슬롯 |
+| 검증 명령 허용 목록 | `<dataDir>/projects/<projectId>/verify-allowlist.json` | 프로젝트 ID |
 
 ### 저장하는 것
 
@@ -184,6 +206,9 @@ Pi 세션이 어디서 돌고 무엇을 했는지 한 화면에서 파악하고,
 - 첫 실행 초기화 표식(`<dataDir>/layout-v3`): 없으면 앱 기록을 한 번 초기화한다([[20-decisions/ADR-0025-first-run-reset-marker]]).
 - ~~세션 본문 검색 인덱스~~: 2026-12-15 제거. 원본 세션 파일은 읽기만 하고 수정하지 않는다.
 - 워크트리 그룹 정의(이름, 소속 프로젝트, 소속 워크트리, 순서, 부모 저장소 경로, 허브 세션 ID). 앱 로컬 설정으로만 저장한다.
+- 실행 중 세션 기록(`<dataDir>/running-sessions.json`): `{version:1, sessions:[{sessionId, role, modelSlot, title, cwd, scope, startedAt, model, thinking}]}`. 세션 시작 시 더하고 정상 종료 시 뺀다. 파일이 깨졌으면 빈 목록으로 읽는다.
+- 역할 자원 허용 목록(`<dataDir>/role-resources.json`): 역할별 스킬·확장·MCP 이름. 고정 리소스는 적지 않고 항상 포함한다.
+- 앱 설정의 `closeAction`·`trayNoticeShown`, 프로젝트별 검증 명령 허용 목록, 창 닫기 대화상자의 `다시 묻지 않기` 선택.
 - ~~인덱스는 앱 데이터 폴더의 SQLite 한 파일에 두고 FTS5 색인을 쓴다~~: 2026-12-15 제거(검색 인덱스 없음).
 
 ### 저장하지 않는 것
@@ -223,6 +248,12 @@ Pi 세션이 어디서 돌고 무엇을 했는지 한 화면에서 파악하고,
 | 오류 표시 | 상단 배너 + 마지막 값 유지 | 폴링 실패 포함, 배너 규칙은 위 `오류 표시` 항목 |
 | 위험 동작 확인 | 확인 대화상자 | 삭제·중단 |
 | 히스토리 검색 | 없음(2026-12-15 제거) | — |
+| 세션 실행기 | 시스템 `node` + 앱 런처(`packages/launcher`) | 사용자에게 보이는 창 없이 PTY 안에서 실행, 파이프에 의존하지 않음 |
+| 런타임 설정 격리 | `<dataDir>/pi/agent`·`<dataDir>/pi/sessions`만 사용 | 개인 설정·프로젝트 설정을 읽지 않음 |
+| 창 닫기·트레이 | 매번 묻기(기본)·트레이로 숨기기·앱 종료 | `closeAction`, 트레이 메뉴에 `실행 중 세션 N개` |
+| 자동 이어하기 | 앱 시작 시 실행 중 세션 기록을 순서대로 이어하기 | 결과 카드 `ResumeCard`, 실패는 `다시 시도`, 직접 세션·감사자는 직접 재개 경로 |
+| 역할 자원 | 역할별 허용 목록(기본 모두 끔) | 고정 리소스는 끌 수 없음, 변경은 다음 세션부터 |
+| 검증 명령 | 프로젝트별 허용 목록 | 리뷰어·감사자만 실행, 봇 `register_verify`·사용자 설정으로 추가 |
 
 ## 미정사항
 
@@ -251,6 +282,11 @@ Pi 세션이 어디서 돌고 무엇을 했는지 한 화면에서 파악하고,
 - [x] 보드 최상단에 그룹 허브 세션이 전폭 카드로 보이고, 그 아래 루트·하위 워크트리 카드가 계층 순서로 놓인다. — 근거: src/renderer/src/board/NodeCard.tsx(HubCard), e2e/inspector.spec.ts, [[2026-11-25]]
 - [x] 그룹이 만들어지면(지금은 그룹 생성 화면, [[30-specs/SPEC-bots]] 구현 뒤에는 봇의 `create-group` 명령) 허브 세션 1개만 생기고 워크트리는 0개다. — 근거: src/main/ipc.ts(group:create → 그룹 폴더 + 허브만), src/main/pi/hub.test.ts, [[2026-11-25]]
 - [x] 허브 세션을 제거하면 그룹 관리용 허브 세션이 새로 만들어져 최상단 카드로 다시 나타나고, 그 세션이 워크트리 열에 중복으로 그려지지 않는다. — 근거: src/main/pi/hub.test.ts 7건, src/main/ipc.ts ensureHub, [[2026-11-25]]
+- [x] 세션이 시스템 `node`로 앱 런처를 실행해 시작되고, `node`가 없으면 시작하지 않고 오류 문구를 보인다. 런처는 `<dataDir>/pi/agent`·`<dataDir>/pi/sessions`만 읽고 쓴다. — 근거: src/main/pi/launch.ts, packages/launcher/src/main.mjs, packages/launcher/src/resources.test.ts, [[2026-12-18]]
+- [x] 앱 로그인 탭에서 API 키·OAuth 로그인·취소·로그아웃을 할 수 있고 자격 증명 값은 렌더러로 돌아가지 않으며, 로그인된 제공자가 없으면 배너와 미로그인 모델 확인 대화상자가 보인다. — 근거: src/main/auth/auth-service.test.ts, src/main/state/banner.test.ts, src/renderer/src/dialogs/SettingsDialog.tsx, [[2026-12-18]]
+- [x] 창 닫기는 설정한 동작대로 하고 트레이 메뉴에서 `창 열기`·`실행 중 세션 N개`·`종료`를 고를 수 있으며, 앱 시작 시 실행 중 세션을 자동으로 이어하고 결과를 `ResumeCard`로 보여 준다. — 근거: src/main/window/close-policy.test.ts, src/main/tray/tray-service.test.ts, src/main/session/auto-resume.test.ts, src/renderer/src/shell/ResumeCard.tsx, [[2026-12-18]]
+- [x] 역할별 스킬·확장·MCP 허용 목록을 앱 설정에서 켜고 끌 수 있고 변경은 다음 세션부터 적용되며, 고정 리소스는 끌 수 없다. — 근거: src/main/roles/resources.test.ts, src/renderer/src/dialogs/RoleResourcesPanel.tsx, packages/launcher/src/main.test.mjs, [[2026-12-18]]
+- [x] 리뷰어·감사자는 프로젝트별 검증 명령 허용 목록에 있는 명령만 실행할 수 있고, 봇은 `register_verify`로 허용 목록에 명령을 추가할 수 있다. — 근거: packages/harness/src/verify/allowlist.test.ts, packages/harness/src/tools/verify.ts, [[2026-12-18]]
 
 ## 관련 문서
 
@@ -263,6 +299,13 @@ Pi 세션이 어디서 돌고 무엇을 했는지 한 화면에서 파악하고,
 - [[20-decisions/ADR-0023-runtime-config-isolation-and-login]]
 - [[20-decisions/ADR-0024-tray-residency-and-auto-resume]]
 - [[20-decisions/ADR-0025-first-run-reset-marker]]
+- [[20-decisions/ADR-0026-auto-resume-two-paths]]
+- [[20-decisions/ADR-0027-role-ask-scope-and-planning-route]]
+- [[20-decisions/ADR-0028-worktree-less-planner-architect]]
+- [[20-decisions/ADR-0029-verify-command-allowlist]]
+- [[10-architecture/role-sessions-and-launcher]]
+- [[40-guides/upgrade-pi-runtime]]
+- [[90-reference/pi-runtime-sdk]]
 - [[10-architecture/embedded-terminal]]
 - [[90-reference/embedded-terminal-libraries]]
 - [[orca-cli-and-pi-sessions]]

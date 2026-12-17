@@ -1,7 +1,7 @@
 ---
 type: meta
 status: active
-updated: 2026-12-17
+updated: 2026-12-18
 tags: []
 ---
 
@@ -96,6 +96,16 @@ tags: []
 | 지식 요청(KR) | 위키에 없는 지식을 요청하는 기록. 모든 역할이 `wiki request` 로 남기고 `.meta/requests.jsonl` 에 append-only 로 쌓이며 `KR-001` 형식 번호를 쓴다. 지식 관리자가 조사한 뒤 `wiki resolve` 로 페이지를 연결해 닫는다. | [[SPEC-llm-wiki]] |
 | stale | `verified` 페이지의 `source_files` 가 `verified_commit` 이후 바뀐 상태. 파일에 저장하지 않고 읽을 때 `git diff --name-only <verified_commit> HEAD -- <source_files>` 로 계산하며, `wiki read` 는 `status: stale` 과 바뀐 파일을, `wiki sync` 는 stale 페이지 목록을 보여 준다. | [[SPEC-llm-wiki]], [[10-architecture/llm-wiki]] |
 | verified_commit | `verified` 페이지가 근거로 삼은 저장소 커밋(40자 16진수). `wiki write --status verified` 는 `--repo`·`--source` 와 함께 이를 요구하고, `--commit` 을 빼면 그 저장소의 현재 HEAD 를 쓴다. stale 판정의 기준점이다. | [[SPEC-llm-wiki]] |
+| 세션 런처 | 앱이 세션을 띄울 때 시스템 `node` 로 실행하는 런처(`packages/launcher/src/main.mjs`). 에이전트 런타임 세션을 만들고 PTY 안에서 대화형 모드로 돌리며, 격리된 설정·세션 폴더를 쓴다. | [[10-architecture/role-sessions-and-launcher]], [[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]] |
+| 격리된 런타임 폴더 | 앱이 세션 실행에만 쓰는 `<dataDir>/pi/agent`(설정·스킬·확장·MCP·인증)와 `<dataDir>/pi/sessions`(세션 기록). 개인 `~/.pi` 와 프로젝트 `.pi/` 는 읽지 않는다. | [[20-decisions/ADR-0023-runtime-config-isolation-and-login]], [[10-architecture/role-sessions-and-launcher]] |
+| 역할 자원 허용 목록 | 역할별로 로드할 스킬·확장·MCP를 적어 두는 `<dataDir>/role-resources.json`. 기본값은 모두 꺼짐이고 변경은 다음 세션부터 적용된다. | [[SPEC-bots]], [[10-architecture/role-sessions-and-launcher]] |
+| 고정 리소스 | 그 역할에 꼭 필요해 역할 자원 허용 목록과 무관하게 항상 포함되는 리소스(하네스 도구·역할에 맞는 확장 등). 앱 설정에서 끌 수 없고 `역할 고정(끌 수 없음)`으로 표시한다. | [[SPEC-bots]], [[10-architecture/role-sessions-and-launcher]] |
+| 실행 중 세션 기록 | 앱이 시작한 세션을 기록해 두는 `<dataDir>/running-sessions.json`. 정상 종료되면 빠지고 앱 종료에서는 남아 다음 시작 때 자동 이어하기의 입력이 된다. | [[20-decisions/ADR-0024-tray-residency-and-auto-resume]], [[10-architecture/role-sessions-and-launcher]] |
+| 자동 이어하기 | 앱 시작 시 실행 중 세션 기록을 보고 세션을 하나씩 다시 이어 띄우는 것. 결과를 `ResumeCard`에 진행·완료·실패로 표시하고 실패 항목은 `다시 시도`로 재시도한다. | [[20-decisions/ADR-0024-tray-residency-and-auto-resume]], [[20-decisions/ADR-0026-auto-resume-two-paths]] |
+| 계획 세션 | 기획자·설계자처럼 워크트리 없이 그룹 허브 폴더에서 시작해 산출물 폴더에 문서를 남기는 세션. | [[20-decisions/ADR-0028-worktree-less-planner-architect]] |
+| 검증 명령 허용 목록 | 프로젝트별로 리뷰어·감사자가 실행할 수 있는 명령을 적어 두는 `<dataDir>/projects/<projectId>/verify-allowlist.json`. 사용자가 앱 설정에서 추가·삭제하고 봇은 `register_verify`로 추가한다. | [[20-decisions/ADR-0029-verify-command-allowlist]], [[SPEC-bots]] |
+| 역할 질문 | 봇·허브·기획자·설계자가 `ask` 도구로 남기는 사용자 질문. 질문 카드 머리글은 `? 역할 질문 · 제목`이며 역할은 세션 id로 찾는다. | [[20-decisions/ADR-0027-role-ask-scope-and-planning-route]], [[SPEC-hub-orchestration]] |
+| 역할 카드 | 보드·사이드바에서 역할 세션(기획자·설계자·구현자·시니어 구현자·리뷰어·지식 관리자·질의자·병합자)을 나타내는 카드·행. | [[SPEC-bots]] |
 
 확인된 정의만 쓰고 추측으로 채우지 않는다.
 

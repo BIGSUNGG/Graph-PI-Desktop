@@ -1,8 +1,8 @@
 ---
 type: spec
 status: active
-updated: 2026-12-17
-tags: [bots, project, hub, room, role-models]
+updated: 2026-12-18
+tags: [bots, project, hub, room, role-models, auth, verify]
 ---
 
 # SPEC-bots
@@ -10,6 +10,8 @@ tags: [bots, project, hub, room, role-models]
 한 줄 요약: 사용자가 프로젝트(여러 git 저장소의 묶음)를 만들고 프로젝트의 봇에게만 채팅하면, 봇이 그룹·허브를 만들고 허브가 워크트리와 기획자·구현자·리뷰어 세션을 만들어 일하는 구조와, 그 대화를 보여 주는 `전체` 방(옛 Bots 방)·프로젝트 관리·역할별 모델 설정을 확정한다. 병합은 Merge 프리셋 그룹이 병합자로 처리하고, 프로젝트를 만들 때 만든 프로젝트 전용 지식 관리자 세션이 Root Wiki 반영을 맡는다.
 
 관련 문서: [[30-specs/SPEC-hub-orchestration]], [[30-specs/SPEC-graph-pi-ade]], [[30-specs/SPEC-mvp-acceptance]], [[30-specs/SPEC-llm-wiki]], [[10-architecture/llm-wiki-v2-design]], [[10-architecture/embedded-terminal]], [[20-decisions/ADR-0019-llm-wiki-v2]], [[10-architecture/projects-and-bots]], [[20-decisions/ADR-0011-project-and-bot-coordinator]], [[20-decisions/ADR-0012-role-session-launch-via-terminal-create]], [[20-decisions/ADR-0013-project-scope-harness-channel]], [[20-decisions/ADR-0014-groups-require-project]], [[00-meta/glossary]], [[20-decisions/ADR-0008-mock-first-design]]
+
+**2026-12-18 갱신**: S2·S3에서 세션 런처·격리·로그인·역할별 자원·검증 명령 허용 목록·트레이·자동 이어하기가 들어왔다([[10-architecture/role-sessions-and-launcher]]). `ask` 질문 도구는 봇·허브·기획자·설계자만 쓰고([[20-decisions/ADR-0027-role-ask-scope-and-planning-route]]), 기획자·설계자는 워크트리 없이 시작한다([[20-decisions/ADR-0028-worktree-less-planner-architect]]). 현행 정책은 아래 `2026-12-18 현행` 절과 이 문단이 우선한다.
 
 > **2026-12-17 갱신**: 봇·허브·역할 세션은 앱 내장 터미널에서 띄우고, 워크트리는 네이티브 `git worktree` 로 만들고 지운다([[10-architecture/embedded-terminal]], [[20-decisions/ADR-0020-external-terminal-manager-removal]], [[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]]). 화면은 왼쪽 레일의 `보드` 버튼 하나와 기본 대화 화면(`chat`)으로 바꿔었고, 세션은 `터미널로 보기` 로 터미널 도크 탭이 되며, 첫 실행 초기화가 `layout-v3` 표식과 함께 앱 기록을 한 번 지우며([[20-decisions/ADR-0025-first-run-reset-marker]]), 삭제 대화상자 문구에서 외부 도구 정리 안내가 사라졌다. 현행 정책은 아래 두 `2026-12-17 현행` 콜아웃과 [[30-specs/SPEC-graph-pi-ade]] 의 `### 8. 터미널 도크` 가 기준이고, 외부 도구·옛 화면 이름이 남은 아래 문단은 S4 정리 전까지 당시 기록으로 본다.
 
@@ -145,6 +147,16 @@ tags: [bots, project, hub, room, role-models]
 - 목록을 읽는 동안 목록 자리에 `모델 목록을 읽는 중입니다…`를 보이고 대화상자는 막지 않는다. 앱에서는 처음 열 때 Electron 경로로 약 21초가 걸렸다([[10-architecture/projects-and-bots]] 실측 7.C 7번). 이 시간은 메시지 로딩의 `empty` 문구 패턴(`MessageStream.tsx` `phase === 'loading'`)을 쓰는 것으로 흡수하고, 결과는 한 번만 읽어 캐시한다.
 - 목록을 못 불러오면 모델 목록은 `pi 기본값`만 남기고 `모델 목록을 불러오지 못했습니다: <사유>`를 보인다(`role="alert"`). 이미 저장한 값은 지우지 않는다.
 
+### 앱 설정: 탭과 공통 동작 (2026-12-18 현행)
+
+- `앱 설정` 대화상자는 `역할별 모델`·`로그인`·`역할별 스킬·확장·MCP`·`검증 명령` 네 탭을 가진다. 역할별 모델 탭의 표·저장 동작은 위 절을 따른다.
+- 대화상자 아래에 `창 닫기 동작: <현재 값>`(값: `매번 묻기`·`트레이로 숨기기 (다시 묻지 않음)`·`종료 (다시 묻지 않음)`)과 설정을 되돌리는 버튼이 있다. `매번 묻기`가 아닐 때만 되돌리기 버튼이 켜진다.
+- `로그인` 탭은 로그인된 제공자 목록·로그아웃·`searchProviders` 검색·API 키/OAuth 로그인을 제공한다. 자격 증명 값은 렌더러에 보이지 않으며, OAuth 진행 중에는 `auth_url` 링크와 `manual_code` 입력칸을 함께 보여 주고 취소할 수 있다. 로그인된 제공자가 0개이면 상단 배너에 `로그인된 제공자가 없습니다 — 설정에서 로그인`과 버튼 `설정에서 로그인`이 보인다.
+- 미로그인 제공자(또는 로그인하지 않은 기본 모델)로 세션·워크트리를 시작하려 하면 `UnloggedModelConfirm` 대화상자가 확인을 받는다.
+- `역할별 스킬·확장·MCP` 탭(`RoleResourcesPanel.tsx`)은 역할별로 설치된 스킬·확장·MCP를 체크박스로 허용한다. 변경은 다음 세션부터 적용되고 실행 중인 세션에는 적용되지 않는다. 역할 고정으로 꼭 필요한 리소스는 체크박스를 끌 수 없고 `역할 고정(끌 수 없음)`으로 표시한다. MCP 설정을 일부 읽지 못하면 `MCP 설정을 일부 읽지 못했습니다: …`처럼 알리되 나머지 목록은 보인다. 저장에 성공하면 `저장했습니다. 다음 세션부터 적용됩니다.`, 실패하면 `저장하지 못했습니다: <사유>`를 보인다.
+- `검증 명령` 탭(`VerifyCommandsPanel.tsx`)은 프로젝트별 검증 명령 허용 목록을 보여 주고 명령 추가·일치 방식(`정확히 일치`/`접두어`)·삭제를 제공한다. 새 항목은 `사용자`가 추가한 것으로 기록된다. 목록이 비면 `등록된 검증 명령이 없습니다.`를 보이고, 프로젝트가 없으면 `프로젝트를 먼저 만들어 주세요. 검증 명령은 프로젝트별로 등록합니다.`를 보인다.
+- 사이드바·보드는 역할 세션을 역할 카드로 그리고, 허브에서 시작한 기획자·설계자 카드도 같은 보드에 보인다. 사이드바의 역할 세션 행은 `역할 · 제목` 한 줄로 보인다. 질문 카드 머리글은 `? 역할 질문 · 제목`이며, 역할은 질문 레코드의 세션 id로 판정하고 못 찾으면 `에이전트`를 쓴다([[10-architecture/role-sessions-and-launcher#질문·역할 카드 연결]]).
+
 ## 데이터
 
 | 대상 | 내용 | 저장 |
@@ -158,6 +170,12 @@ tags: [bots, project, hub, room, role-models]
 | 폴더 배치 표식 | 새 버전 첫 실행 때 앱 기록을 한 번 지우는 표식 | `<dataDir>/layout-v3` |
 | 터미널 도크 레이아웃 | 열린 터미널 탭·pane 분할·비율·도크 크기 | `<dataDir>/terminal-layout.json` |
 | 역할별 모델 | 역할 슬롯 11개 각각 `model`, `thinking`(없으면 `null`) | `<dataDir>/app-settings.json` |
+| 창 닫기 동작·트레이 알림 표시 | `closeAction`(`ask`·`tray`·`quit`, 기본 `ask`), `trayNoticeShown` | `<dataDir>/app-settings.json` |
+| 런타임 에이전트 폴더 | `auth.json`·`models.json`·`settings.json`·`mcp.json`·`skills/`·`extensions/` (개인 `~/.pi`·프로젝트 `.pi/`는 읽지 않는다) | `<dataDir>/pi/agent/` |
+| 런타임 세션 기록 | Pi 세션 JSONL | `<dataDir>/pi/sessions/` |
+| 역할 자원 허용 목록 | `{version:1, roles:{<role>:{skills,extensions,mcp}}}`. 고정 리소스는 별도로 항상 포함 | `<dataDir>/role-resources.json` |
+| 실행 중 세션 기록 | `{version:1, sessions:[{sessionId, role, modelSlot, title, cwd, scope, startedAt, model, thinking}]}`. 시작 시 기록·정상 종료 시 제거, 앱 종료에서는 남긴다 | `<dataDir>/running-sessions.json` |
+| 검증 명령 허용 목록 | 프로젝트별 `{command, kind(exact·prefix), addedBy(bot·user), reason}` 배열 | `<dataDir>/projects/<projectId>/verify-allowlist.json` |
 | 선택된 프로젝트 | 마지막으로 고른 프로젝트 id | `<dataDir>/app-settings.json` |
 
 방의 내용은 별도 저장하지 않고 위 하네스 상태(프로젝트·그룹)의 기록에서 시간순으로 합쳐 만든다. 자세한 구조는 [[10-architecture/projects-and-bots]].
@@ -453,6 +471,8 @@ tags: [bots, project, hub, room, role-models]
 | 프로젝트 지식 관리자 | Root Wiki 반영 순서([[10-architecture/llm-wiki-v2-design]] §4.5.4)를 따라 `wiki status --pending` 의 가장 오래된 그룹부터 읽고 Root 페이지를 쓰거나 고친 뒤 `wiki reflected` 하고 Merge 허브에 `say --to <id> "반영 완료: <G>"` 한다. `wiki requests --status open` 의 KR 도 처리한다. Root Wiki 만 쓴다. |
 | 질의자 | 읽기 전용. 파일을 바꾸지 않는다(bash 로도). 저장소 경로로 읽고 근거 경로를 붙여 짧게 답한다. 만든 허브(허브 질의자) 또는 `Bot`(봇 질의자)에 `say`, 사용자에게는 `say --to 사용자`. 같은 세션에서 후속 질문을 받는다. 위키는 읽기만 한다. |
 | 기획자·구현자·리뷰어 | 허브가 보낸 지시를 수행한다. 사용자에게 답할 때는 `say --to 사용자`. 결과는 허브에 `say`로 보고한다. 그룹 상태는 `show --group <그룹 id>`로 보고 `--type`·`--status`·`--id`로 필요한 레코드만 좁힌다. 막히면 `help` 로 하네스 사용법을 찾는다. |
+| 기획자·설계자 (2026-12-18) | 워크트리 없이 그룹 허브 폴더에서 시작한다. 기획자는 `PRD.md`, 설계자는 `DESIGN.md`·`TASKS.md`를 산출물 폴더에 쓰고 경로를 허브에 `say`로 보고한다. 사용자에게 받을 제품·기술 결정은 `ask`로 직접 묻고, 같은 질문이 이미 `pending`인지 `show`로 확인한다. |
+| 구현자·시니어 구현자·리뷰어·지식 관리자·질의자 (2026-12-18) | 질문 도구(`ask`)가 없다. 사용자 결정·승인이 필요하면 허브에 `say`로 초안을 보내고, 사용자에게 묻는 문장을 직접 쓰지 않는다. |
 
 ## 완료 조건
 
@@ -490,6 +510,12 @@ tags: [bots, project, hub, room, role-models]
 - [x] [시나리오] 실제 pi로 봇이 새 기능 요청을 받아 그룹·허브를 만들고, 허브가 프로젝트 저장소 안에서 역할 세션을 만든다. 도구 제한으로 `read`·`edit`·`write`·확장·MCP 호출은 0건이다.
 - [x] [시나리오] 실제 실행기가 `create-session`을 실행해 실제 워크트리와 그 안의 역할 세션을 만들고, 그 세션의 `say --to 사용자` 응답이 `전체` 방에 `<그룹>/<이름> : @사용자 …`로 보인다(판정은 `buildRoom` 결과). 단계·관측값·시간 제한은 [[10-architecture/projects-and-bots#시나리오]]에 둔다.
 - [x] [단위] 봇 지시문과 허브 지시문이 [[SPEC-bots#지시문 요건]]을 모두 포함한다. 프로젝트 그룹의 허브 지시문에는 `orca worktree create`가 없다.
+- [x] [e2e·단위] 앱 설정 대화상자에 `역할별 모델`·`로그인`·`역할별 스킬·확장·MCP`·`검증 명령` 네 탭이 있고, 역할별 자원을 저장하면 다음 세션부터 적용된다. — 근거: src/renderer/src/dialogs/SettingsDialog.tsx, src/main/roles/resources.test.ts, [[2026-12-18]]
+- [x] [단위·e2e] 로그인된 제공자가 없으면 `no-login` 배너가 보이고, 설정 > 로그인 탭에서 API 키/OAuth 로그인·취소·로그아웃을 할 수 있으며 자격 증명 값은 렌더러로 돌아가지 않는다. — 근거: src/main/auth/auth-service.test.ts, src/main/state/banner.test.ts, [[2026-12-18]]
+- [x] [단위] 시스템 `node`가 없으면 세션을 시작하지 않고 `세션을 시작하지 못했습니다 — Node.js를 찾을 수 없습니다. Node.js를 설치한 뒤 앱을 다시 시작하세요.`를 보인다. — 근거: src/main/pi/launch.test.ts, src/main/ipc.ts, [[2026-12-18]]
+- [x] [단위·e2e] 창을 닫으면 설정(묻기·트레이로 숨기기·종료)에 따라 동작하고, 트레이 메뉴에서 `창 열기`·`실행 중 세션 N개`·`종료`를 고를 수 있다. — 근거: src/main/window/close-policy.test.ts, src/main/tray/tray-service.test.ts, [[2026-12-18]]
+- [x] [단위] 앱을 다시 시작하면 실행 중 세션 기록을 바탕으로 세션을 이어하고, 결과를 `ResumeCard`에 진행/완료/실패로 보여 주며 실패 항목은 `다시 시도`로 재시도한다. — 근거: src/main/session/auto-resume.test.ts, src/main/session/running-store.test.ts, src/renderer/src/shell/ResumeCard.tsx, [[2026-12-18]]
+- [x] [단위·e2e] 역할별 스킬·확장·MCP 허용 목록과 검증 명령 허용 목록이 저장·복원되고, 고정 리소스는 끌 수 없으며, 봇이 등록한 검증 명령을 리뷰어·감사자가 실행할 수 있다. — 근거: src/main/roles/resources.test.ts, packages/harness/src/verify/allowlist.test.ts, src/renderer/src/views/VerifyCommandsPanel.test.tsx, [[2026-12-18]]
 - [ ] [단위·e2e·시나리오] 앱 시작 시 프로젝트에 속하지 않은 그룹이 [[SPEC-bots#시작 시 자동 삭제]]대로 지워지고, 배너가 보이며, 실제 모델 시나리오가 프로젝트 그룹으로 통과한다.
 
 ### 판정 결과 (단위 21, 2026-12-06)

@@ -1,7 +1,7 @@
 ---
 type: guide
 status: active
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [guide, build, verification]
 ---
 
@@ -17,7 +17,7 @@ tags: [guide, build, verification]
 npm install          # 루트에서 1회. npm workspaces(packages/*) 를 함께 설치한다
 ```
 
-요구: Node 26 이상, Windows, Visual Studio 는 필요 없다(Electron 사전 빌드 사용). E2E 는 외부 IDE CLI 나 별도 Orca 런타임을 띄우지 않고 앱 내장 터미널과 `e2e/fake-terminal-pi.cjs` 를 사용한다.
+요구: Node 26 이상, Windows, Visual Studio 는 필요 없다(Electron 사전 빌드 사용). E2E 는 외부 IDE CLI 나 별도 에이전트 런타임을 띄우지 않고 앱 내장 터미널과 `e2e/fake-terminal-pi.cjs` 를 사용한다.
 
 ## 검증 순서
 
@@ -42,6 +42,25 @@ npx playwright test e2e/terminal-dock.spec.ts e2e/s1-full-flow.spec.ts e2e/live-
 - `e2e/first-run.spec.ts`: 첫 실행에서 이전 기록·레이아웃을 한 번 비우고 두 번째 실행에서는 보존하는지 확인한다.
 - `e2e/keyboard-tabs.spec.ts`: 외부 IDE용 채팅 탭이 없고 기본 채팅 화면·보드 탭 전환이 동작하는지 확인한다.
 
+### 런처 `--print` 시나리오와 가짜 런처
+
+실제 모델로 도는 시나리오는 앱과 같은 런처(`packages/launcher/src/main.mjs`)를 `--print`(한 번 실행)로 돌린다. 하네스 도구·가드·역할 도구 제한은 앱과 같은 런처가 건다. 실제 모델·네트워크가 필요하므로 `npm test`·`npm run e2e` 에 넣지 않는다.
+
+```bash
+npm run scenario:router -- --model <id> [--timeout-sec 600]
+npm run scenario:wiki -- --model <id> [--thinking <수준>] [--timeout-sec 600]
+node scripts/scenario-bots.mjs   # SCENARIO_MODEL·SCENARIO_THINKING 으로 모델을 바꾼다(기본 deepseek-v4.1-flash·max, 60분 상한)
+```
+
+- 런처는 `--config <launch.json>` 과 `--print` 를 함께 받아 첫 프롬프트를 한 번 처리하고 끝난다. `--print` 는 `resume` 설정을 받지 않는다.
+- `seedScenarioAuth` 가 임시 데이터 폴더에 자격 증명 복사본을 만든다(`SCENARIO_AUTH_FILE` 또는 사용자 기본 인증 파일).
+
+E2E 는 `e2e/global-setup.ts` 가 `GP_LAUNCHER_ENTRY` 를 `e2e/fake-launcher.cjs` 로 바꿔 실제 런처 대신 가짜 런처를 쓴다. 가짜 런처는 `launch.json` 을 읽어 대화형 TTY 처럼 살아 있으며 입력을 세션 JSONL 에 남긴다. 세션 모델이 `fake/` 로 시작하면 실제 런처로 넘겨 `e2e/fake-model-server.ts` 로 자동 이어하기를 검증한다.
+
+```bash
+npx playwright test e2e/auto-resume.spec.ts e2e/role-resources.spec.ts e2e/verify-commands.spec.ts
+```
+
 ### 외부 의존 문자열 점검
 
 ```bash
@@ -61,7 +80,7 @@ npm run typecheck && npm run build && npm test && npm run e2e
 | 변수 | 쓰임 | 기본값 |
 | --- | --- | --- |
 | `GRAPH_PI_DATA_DIR` | 앱·하네스 데이터 루트(프로젝트·그룹 기록/설정과 기본 프로젝트 폴더의 부모) | `~/.graph-pi/data` |
-| `PI_SESSIONS_DIR` | Pi 세션 JSONL 루트(앱이 읽는 경로) | `~/.pi/agent/sessions` |
+| `PI_SESSIONS_DIR` | 에이전트 런타임 세션 JSONL 루트(앱이 읽는 경로) | `~/.pi/agent/sessions` |
 | `GRAPH_PI_E2E_PICK_FOLDER`·`GRAPH_PI_E2E_PICK_FOLDERS` | E2E 에서 OS 폴더 선택 창 대신 돌려줄 경로. 앞은 매번 같은 경로, 뒤는 JSON 배열을 호출마다 하나씩 소비한다 | 없음(실제 창을 연다) |
 | `GRAPH_PI_HEADLESS` | `1` 이면 앱 창을 화면에 띄우지 않고 오프스크린으로 그린다. E2E 는 `e2e/global-setup.ts` 가 기본으로 켠다 | E2E 에서 `1` |
 | `GRAPH_PI_ENABLE_GPU` | `1` 이면 하드웨어 GPU 가속 사용. 기본은 소프트웨어 렌더링 | 없음 |
@@ -88,6 +107,8 @@ node packages/harness/src/cli.ts todo --group demo --text "확인"
 ## 관련 문서
 
 - [[10-architecture/mvp-app-and-harness]]
+- [[10-architecture/role-sessions-and-launcher]]
 - [[20-decisions/ADR-0007-electron-mock-parity-app]]
 - [[30-specs/SPEC-mvp-acceptance]]
+- [[40-guides/upgrade-pi-runtime]]
 - [[50-worklog/2026-12/2026-12-17]]

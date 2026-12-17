@@ -1,7 +1,7 @@
 ---
 type: spec
 status: active
-updated: 2026-12-14
+updated: 2026-12-18
 tags: [hub, preset, harness, chat, goal, list, loop, audit]
 ---
 
@@ -9,7 +9,9 @@ tags: [hub, preset, harness, chat, goal, list, loop, audit]
 
 한 줄 요약: 허브 세션이 그룹의 워크트리·세션을 자율 관리하고, Feature·Loop·Manual·Merge 프리셋과 Pi 하네스의 Goal·List·Loop·Audit·TODO·에이전트 대화·에이전트 질문, 채팅 @참조가 어떻게 동작하는지 확정한다.
 
-관련 문서: [[30-specs/SPEC-graph-pi-ade]], [[30-specs/SPEC-bots]], [[orca-cli-and-pi-sessions]], [[00-meta/glossary]]
+관련 문서: [[30-specs/SPEC-graph-pi-ade]], [[30-specs/SPEC-bots]], [[orca-cli-and-pi-sessions]], [[00-meta/glossary]], [[10-architecture/role-sessions-and-launcher]]
+
+> **2026-12-18 현행**: Feature 프리셋은 기획자·설계자가 워크트리 없이 그룹 폴더에서 PRD·설계 산출물을 만든 뒤 구현 워크트리를 만든다([[20-decisions/ADR-0028-worktree-less-planner-architect]]). `ask` 질문 도구는 봇·허브·기획자·설계자만 쓰고 나머지 역할은 허브에 초안을 보낸다([[20-decisions/ADR-0027-role-ask-scope-and-planning-route]]). 질문 카드 머리는 `? 역할 질문 · 제목` 이고, 검증 명령은 허용 목록에 있는 것만 리뷰어·감사자가 실행한다([[20-decisions/ADR-0029-verify-command-allowlist]]). 아래 §2·§8 문단 중 옛 흐름과 질문 규칙은 이 콜아웃과 아래 `2026-12-18 현행` 문단이 우선한다.
 
 ## 목적
 
@@ -71,17 +73,15 @@ tags: [hub, preset, harness, chat, goal, list, loop, audit]
 
 Feature는 레포지토리별 기능 구현과 디자인·API 중계가 섞인 요청을 허브가 순서대로 푸는 흐름이다. 아래는 두 레포지토리 예시이며, 허브는 요청에 필요한 레포지토리·워크트리만 만든다.
 
-1. 사용자가 Feature 그룹을 만들고 첫 프롬프트로 "로그인·회원가입과 채팅 로직은 백엔드에서 구현하고, 프론트엔드는 여러 목업 시안을 만든 뒤 나에게 선택을 요청하고, 선택한 목업을 적용해"를 보낸다.
-2. 허브는 요청을 레포지토리별 작업과 선행 결정으로 나눈다. 백엔드에서 구현할 범위, 인증 방식, 데이터 필드, API 계약처럼 사용자만 정할 수 있는 제품 결정이 요청에 없으면 에이전트 질문으로 사용자에게 묻고 답을 기다린다. API 계약의 구현 수준 세부(엔드포인트·필드명·오류 코드)는 백엔드 세션이 정하고, 허브가 프론트엔드에 중계한다.
-3. 답을 반영해 백엔드 레포지토리에 워크트리를 만들고, 그 워크트리에 세션을 만든 뒤 확정된 명세와 구현 프롬프트를 **그 세션의 Goal로** 보낸다.
-4. 프론트엔드 레포지토리에 워크트리를 만들고 세션을 만든 뒤, 여러 목업 시안을 만들고 사용자에게 선택을 요청하라는 프롬프트를 **그 세션의 Goal로** 보낸다.
-5. 프론트엔드 세션의 질문이 앱에 뜨고 그 세션이 `질문 대기`로 강조된다. 사용자가 시안을 고르면 답이 프론트엔드 세션으로 전달되고 세션이 선택대로 작업을 이어간다.
-6. 프론트엔드가 백엔드 API를 알아야 하면 프론트엔드 세션이 허브에 에이전트 메시지로 묻는다. 허브는 백엔드 세션이 확정한 API 계약(엔드포인트·요청·응답·오류)을 프론트엔드 세션에 전달하고, 그 대화는 프론트엔드와 허브 채팅에 남는다.
-7. 허브는 진행 상황을 그룹 TODO와 세션 TODO로 관리하고, 각 Goal 완료는 Audit으로 검증한 뒤 통합 결과를 사용자에게 보고한다.
+1. 사용자가 Feature 그룹을 만들고 첫 프롬프트로 "로그인·회원가입과 채팅 로직은 백엔드에서 구현하고, 프론트엔드는 여러 목업 시안을 만든 뒤 나에게 선택을 요청하고, 선택한 목업을 적용해"를 보낸다. 허브는 이 요청을 List 항목으로 남기고 경로를 판정한다. 사용자에게 보이는 새 기능 추가(API 추가·CRUD 포함)는 `complex`(`core-feature`)로 보내고, `complex` 경로의 역할은 기획자·설계자·구현자·리뷰어다.
+2. 허브는 기획자 세션을 만든다. 기획자 세션은 워크트리를 만들지 않고 그룹 허브 폴더에서 시작한다(저장소는 읽기만 한다). 기획자는 사용자만 정할 수 있는 제품 결정(사용 범위·인증 방식·데이터 필드 등)을 `ask` 질문 도구로 직접 사용자에게 묻고, 답을 반영해 산출물 폴더(`<그룹 폴더>/.graph-pi/artifacts/<항목 id>/`)에 `PRD.md`를 쓴 뒤 경로를 허브에 `say`로 보고한다.
+3. 허브는 설계자 세션을 만든다. 설계자 세션도 워크트리 없이 그룹 허브 폴더에서 시작한다. 설계자는 `PRD.md`를 읽고 기술 선택처럼 구현 전에 정해야 할 것을 `ask`로 사용자에게 물은 뒤 `DESIGN.md`·`TASKS.md`를 같은 산출물 폴더에 쓰고 경로를 허브에 `say`로 보고한다. API 계약의 구현 수준 세부(엔드포인트·필드명·오류 코드)와 워크트리 분할은 설계 산출물과 허브가 정한다.
+4. 허브는 설계 산출물을 바탕으로 저장소별 구현자 세션을 워크트리에 만들고 구현을 맡긴다. 구현자·시니어 구현자·리뷰어 세션에는 질문 도구가 없으므로, 결정이 필요하면 허브에 초안을 `say`로 보내고 허브가 `ask`로 사용자에게 묻는다.
+5. 목업 선택이 필요한 경우 구현자 세션이 목업 시안을 만들어 허브에 전달하고, 허브가 기획자에게 다시 넘겨 기획자가 `ask`로 사용자에게 선택을 묻는다. 답은 PRD를 갱신하고 프론트엔드 구현자에게 전달된다.
+6. 프론트엔드가 백엔드 API를 알아야 하면 구현자 세션이 허브에 에이전트 메시지로 묻는다. 허브는 백엔드 구현 세션이 확정한 API 계약(엔드포인트·요청·응답·오류)을 프론트엔드 세션에 전달하고, 그 대화는 프론트엔드와 허브 채팅에 남는다. 허브가 설계 산출물과 API 계약을 확정한 뒤 연동 작업을 시작한다.
+7. 허브는 진행 상황을 그룹 TODO와 세션 TODO로 관리하고, 각 Goal 완료는 Audit으로 검증한 뒤 통합 결과를 사용자에게 보고한다. 리뷰어는 Feature 흐름의 세션 생성 단계에 포함되지 않고, Audit·리뷰가 필요할 때 별도로 쓰인다.
 
-이 흐름의 각 작업 단위는 하위 세션의 Goal이며, 허브는 하위 Goal이 Audit 승인을 받아야 다음 List 항목을 배정한다. 허브 자신도 Goal을 갖고, 그 Goal은 하위 세션의 작업을 오케스트레이션해 완료한다. 자세한 규칙은 §10에서 정한다.
-
-허브는 API 계약이 필요한 연동 작업을 시작하기 전에 그 계약을 확정한다. 목업·디자인처럼 API와 독립적인 작업은 먼저 시작할 수 있다. 워크트리 이름과 브랜치는 허브가 요청에서 정하며, 정확한 작명 규칙은 미정이다.
+이 흐름의 각 작업 단위는 하위 세션의 Goal이며, 허브는 하위 Goal이 Audit 승인을 받아야 다음 List 항목을 배정한다. 허브 자신도 Goal을 갖고, 그 Goal은 하위 세션의 작업을 오케스트레이션해 완료한다. 자세한 규칙은 §10에서 정한다. 기획자·설계자가 워크트리 없이 시작하는 이유와 세션 생성 인자는 [[20-decisions/ADR-0028-worktree-less-planner-architect]]가 정한다.
 
 ### 3. Loop 프리셋
 
@@ -187,7 +187,9 @@ TODO는 Goal과 별개다. Goal은 완료 조건을 가진 결과 단위이고, 
 
 - Pi의 `ask_user_question`과 같은 형식을 따른다. 한 번에 질문 1~4개, 각 질문에 선택지 2~4개와 자유 입력을 둘 수 있고, 다중 선택이 필요한 질문은 다중 선택으로 표시한다.
 - 하네스 CLI `ask` 는 `--option` 이 하나도 없으면(공백뿐인 값 포함) 종료 코드 2 로 거부하고 아무것도 기록하지 않는다. 답할 버튼이 없는 질문은 사용자가 답할 수 없어 질문한 세션이 계속 기다리기 때문이다. 최소는 1개이고 2~4개 권장은 그대로다. 선택지 설명이 비었거나 공백뿐이면 카드 버튼에는 라벨만 보이고 ` — ` 꼬리를 그리지 않는다(CLI 는 선택지 설명을 받지 않아 CLI 로 남긴 질문의 버튼은 라벨만 보인다).
-- 허브 세션에는 `ask_user_question` 같은 질문 도구가 없다. 허브 지시문에 한 줄로 못 박아, 허브는 사용자에게 받을 결정·승인을 `ask`로 남기고 최종 답변이나 터미널 글로 묻지 않는다(2026-12-08 사용자 결정). 봇·역할 세션 지시문에는 넣지 않는다.
+- 허브 세션에는 `ask_user_question` 같은 질문 도구가 없다. 허브 지시문에 한 줄로 못 박아, 허브는 사용자에게 받을 결정·승인을 `ask`로 남기고 최종 답변이나 터미널 글로 묻지 않는다(2026-12-08 사용자 결정).
+- **2026-12-18 현행 — 질문 도구 역할 범위**: 하네스 `ask` 도구는 `bot`·`hub`·`planner`·`architect`만 호출할 수 있다. 봇의 질문은 프로젝트 상태 파일에, 허브·기획자·설계자의 질문은 그룹 상태 파일에 남는다. 구현자·시니어 구현자·리뷰어·지식 관리자·질의자에게는 질문 도구가 없고, 결정·승인이 필요하면 허브에 `say`로 초안을 보내 허브가 `ask`로 사용자에게 묻는다. 질문을 남긴 세션은 같은 내용이 이미 `pending`인지 `show`로 확인해 중복 질문을 피한다. 근거: [[20-decisions/ADR-0027-role-ask-scope-and-planning-route]], [[10-architecture/role-sessions-and-launcher]].
+- **2026-12-18 현행 — 질문 카드 역할 라벨**: 질문 카드 머리글은 `? <역할> 질문 · <제목>` 형식이다. 앱은 질문 레코드의 `sessionId`로 역할을 찾는다: 프로젝트 봇 세션이면 `봇`, 그룹 허브 세션이면 `허브`, 그룹의 `sessionRoles[sessionId]`에 있으면 그 역할 라벨(기획자·설계자·구현자·시니어 구현자·리뷰어·지식 관리자·질의자·병합자), 못 찾으면 `에이전트`다. 채팅·인스펙터·`전체` 방이 같은 카드 머리글을 쓴다.
 - 질문이 오면 세션은 `질문 대기` 상태가 되고 답변 전까지 다음 작업을 진행하지 않는다. `질문 대기`는 Pi 세션의 저장 상태가 아니라 앱이 표시하는 대기 플래그다.
 - 앱은 인스펙터 상단에 질문 카드를 띄우고, 같은 질문을 그 세션의 채팅에도 인라인으로 표시한다.
 - 보드의 세션 카드와 사이드바의 세션 행에는 `질문 대기` 배지를 붙이고 강조한다. 정확한 색·테두리·애니메이션은 미정이다.
@@ -679,6 +681,9 @@ CLI `show` 는 필터 없이 부르면 그룹(`--group`)·프로젝트(`--projec
 - [x] [보장] 허브 List 항목마다 `route` 레코드가 남고, List 탭이 최신 경로·시도·사유를 한 줄로 보여준다. 경로 밖 역할의 `create-session --item` 은 거부된다. — 근거: packages/harness/src/cli.ts:1359(`routeCommand`)·:1383(`route` 레코드), src/renderer/src/inspector/ListTab.tsx:183-184(경로 줄), src/main/harness/create-commands.ts:167-172(`--item` 최신 경로 역할 검사), 테스트 packages/harness/src/cli-route.test.ts:51·src/main/harness/create-commands.test.ts:838·e2e/inspector.spec.ts:146-152, [[2026-12-12]]
 - [x] [보장] `goal submit` 은 감사 레코드를 만들지 않고 Goal 을 `auditing` 으로 옮기며, 앱이 검증 명령을 먼저 실행해 실패하면 `rejected`·원인 `impl` 로 재라우팅한다. — 근거: packages/harness/src/cli.ts:1400-1417(`goalSubmit` 은 상태 전이만 append), src/main/harness/audit-run.ts:175(감사 전 `deps.verify`)·:120-147(`verifierAudit` rejected·cause impl), 테스트 packages/harness/src/cli-route.test.ts:97·src/main/harness/audit-run.test.ts(자동 검증이 실패하면 감사 세션 없이 거부·재라우팅·허브 보고를 남긴다), [[2026-12-12]]
 - [x] [보장] 감사는 대상 워크트리에서 경로별 슬롯 모델로 실행되고, 거부 시 원인에 따라 재시도·승격·차단 route 가 남는다. — 근거: src/main/harness/audit-run.ts:63-67(`auditCwdFor` 세션→워크트리)·:173-174(경로→슬롯), packages/harness/src/policy/route-policy.ts:42(`auditSlotFor`)·:158-235(`nextRoute` 재시도·승격·차단), packages/harness/src/policy/settle.ts:84-85(정산이 경로 생성), 테스트 src/main/harness/audit-run.test.ts(세션→워크트리 매핑이 있으면 감사 cwd·변경 검사가 과업 워크트리다 / complex 경로의 Goal 은 auditor 슬롯 모델로 감사한다)·packages/harness/src/policy/route-policy.test.ts:128-184, [[2026-12-12]]
+- [x] [보장] Feature 프리셋의 기획자·설계자 세션은 워크트리 없이 그룹 허브 폴더에서 시작하고, 산출물(`PRD.md`·`DESIGN.md`·`TASKS.md`)을 `<그룹 폴더>/.graph-pi/artifacts/<항목 id>/` 에 남긴다. — 근거: src/main/preset.ts, src/main/pi/launch.ts(worktree=none 경로), [[2026-12-18]]
+- [x] [보장] 하네스 `ask` 도구는 봇·허브·기획자·설계자 역할에만 있고 나머지 역할에는 없다. 질문 카드 머리글은 `? 역할 질문 · 제목` 이며, 역할을 찾지 못하면 `에이전트`를 쓴다. — 근거: packages/harness/src/tools/ask.ts, src/renderer/src/chat/asker-role.test.ts, [[2026-12-18]]
+- [x] [보장] 리뷰어·감사자는 프로젝트별 검증 명령 허용 목록에 있는 명령만 실행하고, 봇은 `register_verify` 로 허용 목록에 명령을 추가할 수 있다. — 근거: packages/harness/src/verify/allowlist.ts, packages/harness/src/tools/verify.ts, [[2026-12-18]]
 - [ ] [보장] Merge 그룹에서 `create-session` 은 병합자만 허용되고 질의자는 `create-query` 로 만들 수 있으며, 다른 역할·다른 그룹의 병합자 생성은 오류 문구로 거부된다.
 - [ ] [보장] Merge 허브가 `reflect` 를 요청하면 대상 그룹에 `merged` 사건이 남고, 병합·검증이 끝난 메인 브랜치 갱신은 `--ff-only` 로만 한다.
 - [ ] [보장] Merge 그룹에는 Group Wiki·지식 관리자·`STATUS.md` 행이 생기지 않는다.

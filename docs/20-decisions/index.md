@@ -1,7 +1,7 @@
 ---
 type: index
 status: active
-updated: 2026-12-16
+updated: 2026-12-18
 tags: []
 ---
 
@@ -38,6 +38,10 @@ tags: []
 | [[20-decisions/ADR-0023-runtime-config-isolation-and-login]] | active | 런타임 설정은 `dataDir` 아래 격리하고 로그인은 앱 설정 화면에서 한다 |
 | [[20-decisions/ADR-0024-tray-residency-and-auto-resume]] | active | 트레이에 상주하고, 중지된 세션은 앱 시작 때 자동으로 이어간다 |
 | [[20-decisions/ADR-0025-first-run-reset-marker]] | active | 새 버전 첫 실행 때 앱 기록을 한 번 초기화한다(표식 파일 방식) |
+| [[20-decisions/ADR-0026-auto-resume-two-paths]] | active | 자동 이어하기는 역할 세션과 직접 세션을 두 경로로 나눠 이어간다 |
+| [[20-decisions/ADR-0027-role-ask-scope-and-planning-route]] | active | `ask` 질문 도구는 봇·허브·기획자·설계자만 쓰고, 나머지 역할은 허브에 초안을 보낸다 |
+| [[20-decisions/ADR-0028-worktree-less-planner-architect]] | active | 기획자·설계자 세션은 워크트리 없이 그룹 허브 폴더에서 시작해 산출물 폴더에 문서를 쓴다 |
+| [[20-decisions/ADR-0029-verify-command-allowlist]] | active | 리뷰어·감사자는 프로젝트별 검증 명령 허용 목록에 있는 명령만 실행한다 |
 
 ## 작성 규칙
 
