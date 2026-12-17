@@ -73,7 +73,7 @@ export type ResumeReport = { items: ResumeItem[] };
 export type CloseChoiceRequest = { action: CloseAction; remember: boolean };
 
 /**
- * 대화 화면이 보내는 방식(SPEC-graph-pi-ade §3 채팅 5항). 없으면 `send` 다.
+ * 대화 화면이 보내는 방식(SPEC-ade §3 채팅 5항). 없으면 `send` 다.
  * - `send`: 세션이 실행 중이면 지금처럼 보내고, 아니면 화면을 읽어 pi 입력창인지 본다.
  * - `deliver`: 사용자가 `터미널에 그대로 보내기` 를 골랐다 — 상태와 상관없이 기록된 터미널로 보낸다.
  * - `resume`: 사용자가 `재개하고 보내기` 를 골랐다 — 기록된 터미널이 pi 입력창이면 거기로, 아니면 새로 띄워 재개한 뒤 보낸다.

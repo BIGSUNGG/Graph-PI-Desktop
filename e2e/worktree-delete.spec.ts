@@ -1,9 +1,9 @@
 /**
- * 수용기준 19(SPEC-graph-pi-ade 198): 워크트리 삭제는 확인 대화상자 없이 실행되지 않는다.
+ * 수용기준 19(SPEC-ade 198): 워크트리 삭제는 확인 대화상자 없이 실행되지 않는다.
  * 취소/Esc 는 아무것도 지우지 않고, `삭제` 는 worktree:remove 를 실제로 호출한다.
  * 픽스처 워크트리는 실제 git 워크트리가 아니므로 호출 결과는 실패 문구로 나타난다(호출 자체의 증거).
  *
- * UX-12(SPEC-graph-pi-ade §6 8번): 확인 대화상자는 열릴 때 main 이 그 워크트리 폴더의 `git status` 를 읽어
+ * UX-12(SPEC-ade §6 8번): 확인 대화상자는 열릴 때 main 이 그 워크트리 폴더의 `git status` 를 읽어
  * 미커밋 변경을 보인다. 실제 임시 git 저장소로 확인하고, 확인 중·거부 같은 시간 의존 경로는 main 의 IPC 핸들러를 바꿔 확정한다.
  */
 import { execFileSync } from 'node:child_process'

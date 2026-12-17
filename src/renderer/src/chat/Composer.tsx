@@ -418,7 +418,7 @@ export function Composer(props: {
       }
 
       let result = await client.invoke('pi:send', { sessionId, text: body });
-      // 세션이 실행 중이 아니면 보내지 않고 확인한다(SPEC-graph-pi-ade §3 채팅 5항, 목업 `confirmSendIfEnded`).
+      // 세션이 실행 중이 아니면 보내지 않고 확인한다(SPEC-ade §3 채팅 5항, 목업 `confirmSendIfEnded`).
       let chosen: 'deliver' | 'resume' | null = null;
       if (!result.ok && result.needsResume !== undefined) {
         const choice = await openSendEndedDialog(result.needsResume);

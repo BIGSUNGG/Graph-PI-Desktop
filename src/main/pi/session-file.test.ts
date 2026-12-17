@@ -1,5 +1,5 @@
 /**
- * Pi JSONL v3 파서 회귀 테스트(수용기준 10, SPEC-graph-pi-ade 200):
+ * Pi JSONL v3 파서 회귀 테스트(수용기준 10, SPEC-ade 200):
  * 모르는 레코드 타입은 경고 1건으로 모으고 나머지 줄은 계속 읽는다.
  */
 import assert from 'node:assert/strict';

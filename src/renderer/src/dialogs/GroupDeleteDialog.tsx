@@ -1,5 +1,5 @@
 /**
- * 그룹 삭제 확인 대화상자(목업 `groupDeleteDialog`, 기존 그룹 삭제 기획 = SPEC-graph-pi-ade §6 8번, UX-10).
+ * 그룹 삭제 확인 대화상자(목업 `groupDeleteDialog`, 기존 그룹 삭제 기획 = SPEC-ade §6 8번, UX-10).
  * `삭제` 를 명시적으로 눌렀을 때만 그룹의 워크트리를 하나씩 `worktree:remove` 로 지우고 `group:delete` 로 그룹을 지운다.
  * 배경 클릭·Esc·취소로 닫히면 아무것도 지우지 않는다. 세션 기록(JSONL)·하네스 상태는 로컬에 남는다.
  * 열릴 때 행 목록을 고정하고(지운 행이 사라지지 않게), 행마다 미커밋 변경(`worktree:changes`)을 확인하고, 그룹의 실행 중 세션 수는 사용자 상태를 바꾸지 않는

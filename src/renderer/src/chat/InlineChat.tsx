@@ -77,7 +77,7 @@ export function InlineChat(props: InlineChatProps): ReactElement {
     setBusy(true);
     setError(null);
     let result = await client.invoke('pi:send', { sessionId: props.session.id, text: body });
-    // 세션이 실행 중이 아니면 보내지 않고 확인한다(SPEC-graph-pi-ade §3 채팅 5항) — 채팅 화면과 같은 규칙이다.
+    // 세션이 실행 중이 아니면 보내지 않고 확인한다(SPEC-ade §3 채팅 5항) — 채팅 화면과 같은 규칙이다.
     let chosen: 'deliver' | 'resume' | null = null;
     if (!result.ok && result.needsResume !== undefined) {
       const choice = await openSendEndedDialog(result.needsResume);

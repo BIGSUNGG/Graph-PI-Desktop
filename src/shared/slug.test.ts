@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { slugify } from './slug.ts';
 
-// SPEC-graph-pi-ade §6 의 예와 mock/_check.js 의 기준 사례. 기준 구현은 mock/mock-data.js 의 M.slug.
+// SPEC-ade §6 의 예와 mock/_check.js 의 기준 사례. 기준 구현은 mock/mock-data.js 의 M.slug.
 const CASES: ReadonlyArray<readonly [string, string]> = [
   ['고객 온보딩', 'gogaek-onboding'],
   ['구독 결제', 'gudok-gyeolje'],

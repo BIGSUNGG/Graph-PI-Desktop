@@ -1,7 +1,7 @@
 /**
  * 세션 계보 계산. 워크트리(그룹 루트) 기준 묶음 → 부모/자식 트리 → PTY 실행 영수증 매칭.
  *
- * 근거: `docs/30-specs/SPEC-graph-pi-ade.md` §3 채팅 1·4·5·7항, `docs/10-architecture/projects-and-bots.md` §결정 내역(32·35)
+ * 근거: `docs/30-specs/SPEC-ade.md` §3 채팅 1·4·5·7항, `docs/10-architecture/projects-and-bots.md` §결정 내역(32·35)
  * - 세션 파일만으로는 그룹을 알 수 없다. 그룹 루트(워크트리 경로) 하위 cwd 세션만 그 그룹으로 본다.
  * - 허브 세션은 그룹이 기록한 세션 id(`primarySessionId`)로만 판정한다(결정 32·35). 그룹 폴더나 상위 폴더의 다른 세션을 허브로 잡지 않는다.
  * - 감사 세션 표식은 하네스 Audit 레코드의 `auditSessionId`(A8)가 1순위, 없으면 파일명 `audit` 토큰.

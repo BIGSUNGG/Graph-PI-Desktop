@@ -1,5 +1,5 @@
 /**
- * 세션이 실행 중이 아닐 때의 전송 확인(SPEC-graph-pi-ade §3 채팅 5항, 목업 `confirmSendIfEnded`).
+ * 세션이 실행 중이 아닐 때의 전송 확인(SPEC-ade §3 채팅 5항, 목업 `confirmSendIfEnded`).
  *
  * 끝난 세션에 글을 그대로 보내면 pi 입력창이 아니라 셸에 들어가 셸 명령으로 실행된다. 그래서 보내지 않고
  * 세 가지 중 하나를 고르게 한다: 취소 · 터미널에 그대로 보내기(`canDeliver`) · 재개하고 보내기(`canResume`).

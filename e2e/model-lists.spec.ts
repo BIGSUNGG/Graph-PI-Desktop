@@ -1,6 +1,6 @@
 /**
  * UX-15 모델 목록 출처 통일: 앱 설정·새 세션·워크트리 추가 대화상자가 모두 `pi --list-models`(`models:pi`)를 쓴다.
- * 규칙은 docs/30-specs/SPEC-graph-pi-ade.md 결정표 `모델 목록` 행에 있다.
+ * 규칙은 docs/30-specs/SPEC-ade.md 결정표 `모델 목록` 행에 있다.
  *
  * pi 를 부르지 않는다: `GP_PI_BIN` 이 가짜 `cli.js`(e2e/project-fixture.ts `writeFakePiCli`)를 가리켜 `--list-models` 표를 흉내 낸다.
  *  - `held`: 신호 파일이 생길 때까지 표를 내지 않는다 → 테스트가 읽는 중 상태를 본 다음 `release()` 로 신호 파일을 만든다(시간에 기대지 않는다).

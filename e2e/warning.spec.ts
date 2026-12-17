@@ -1,5 +1,5 @@
 /**
- * 수용기준 21(SPEC-graph-pi-ade 200): 모르는 레코드 타입이 섞인 세션 파일도 열람되고,
+ * 수용기준 21(SPEC-ade 200): 모르는 레코드 타입이 섞인 세션 파일도 열람되고,
  * 경고는 화면에 1건만 표시된다.
  */
 import { execFileSync } from 'node:child_process'
