@@ -223,9 +223,9 @@ test('만들기: 봇은 role bot, 프로젝트 폴더 cwd, 같은 세션 id 로 
     const system = typeof request.systemPrompt === 'function' ? request.systemPrompt('bot-session-1') : request.systemPrompt;
     const stored = h.projects.list()[0];
     assert.ok(stored !== undefined && stored.repos[0] !== undefined);
-    assert.ok(typeof system === 'string' && system.includes('bot-session-1') && system.includes('Nimbus 웹') && system.includes(stored.repos[0].path));
+    assert.ok(typeof system === 'string' && system.includes('Nimbus 웹') && system.includes(stored.repos[0].path));
     assert.equal(request.cwd, join(stored.folder, 'root'));
-    assert.ok(typeof system === 'string' && system.includes('C:/app/cli.ts'));
+    assert.ok(typeof system === 'string' && !system.includes('C:/app/cli.ts'));
   } finally {
     h.cleanup();
   }

@@ -38,8 +38,11 @@ import type {
 } from '../../../src/shared/contract/harness.ts';
 import type { PresetKind } from '../../../src/shared/contract/app.ts';
 import type { SessionRole } from '../../../src/shared/contract/bots.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { COMMAND_HELP, COMMON_FLAGS, COMMANDS, SUBCOMMANDS, invocationFor, renderHelp, suggest } from './cli-help.ts';
 import {
   FAILURE_CAUSES as CONTRACT_FAILURE_CAUSES,
@@ -678,6 +681,22 @@ function one(args: Args, name: string): string | null {
   return values === undefined || values.length === 0 ? null : (values[0] ?? null);
 }
 
+/** CLI 로직을 프로세스 밖(하네스 도구)에서도 부를 수 있게 출력·환경·cwd 를 주입한다. */
+type CliIo = { out: (text: string) => void; err: (text: string) => void; env: Record<string, string | undefined>; cwd: string; argv1: string };
+const defaultIo = (): CliIo => ({
+  out: (text) => process.stdout.write(text),
+  err: (text) => process.stderr.write(text),
+  env: process.env,
+  cwd: process.cwd(),
+  argv1: process.argv[1] ?? 'packages/harness/src/cli.ts',
+});
+const ioStore = new AsyncLocalStorage<CliIo>();
+const io = (): CliIo => ioStore.getStore() ?? defaultIo();
+const out = (text: string): void => io().out(text);
+const err = (text: string): void => io().err(text);
+const envNow = (): Record<string, string | undefined> => io().env;
+const cwdNow = (): string => io().cwd;
+
 /**
  * 기록자 세션 id — `--writer` 명시값 ?? PI_SESSION_ID(앞뒤 공백 제거 후 비어 있으면 없는 것) ?? 'cli'.
  * Pi 는 bash 도구 환경에 PI_SESSION_ID 를 넣으므로 허브·자식 세션이 매번 `--writer`·`--session` 을 붙이지 않아도
@@ -687,7 +706,7 @@ function one(args: Args, name: string): string | null {
 function writerFor(args: Args): string {
   const explicit = one(args, 'writer');
   if (explicit !== null) return explicit;
-  const fromEnv = (process.env['PI_SESSION_ID'] ?? '').trim();
+  const fromEnv = (envNow()['PI_SESSION_ID'] ?? '').trim();
   return fromEnv === '' ? 'cli' : fromEnv;
 }
 
@@ -983,7 +1002,7 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
         commitHash: stamp.commitHash,
         worktreeState:
           stamp.state === 'running'
-            ? worktreeSnapshot(one(args, 'cwd') ?? process.cwd())
+            ? worktreeSnapshot(one(args, 'cwd') ?? cwdNow())
             : null,
         criteriaResults: [],
         evidenceSummary: one(args, 'summary'),
@@ -1010,7 +1029,7 @@ function build(args: Args, envelope: { groupId: string; seq: number; writer: str
 
 /** 거부는 stderr 한 줄 + exitCode 1 로 알린다 — Pi 세션이 문구를 그대로 사용자에게 보여준다. */
 function fail(message: string): number {
-  process.stderr.write(`${message}\n`);
+  err(`${message}\n`);
   return 1;
 }
 
@@ -1054,19 +1073,19 @@ function printFiltered(snapshot: HarnessSnapshot, filter: ShowFilter): number {
   if (snapshot.availability === 'version-mismatch') {
     return fail(`상태 파일의 스키마 버전이 달라 필터링할 수 없습니다: ${snapshot.warnings.join('; ')}`);
   }
-  for (const warning of snapshot.warnings) process.stderr.write(`경고: ${warning}\n`);
-  process.stdout.write(`${JSON.stringify(filterSnapshot(snapshot, filter), null, 2)}\n`);
+  for (const warning of snapshot.warnings) err(`경고: ${warning}\n`);
+  out(`${JSON.stringify(filterSnapshot(snapshot, filter), null, 2)}\n`);
   return 0;
 }
 
 /** 사용법 오류의 마지막 줄 — 세션이 바로 도움말을 찾아가게 실행 경로를 그대로 알려준다. */
 function helpLine(command: string): string {
-  return `도움말: ${invocation} ${command} --help`;
+  return `도움말: ${invocationNow()} ${command} --help`;
 }
 
 /** 입력·사용법 오류는 stderr 여러 줄 + exit 2. 상태 파일은 건드리지 않는다(검증이 먼저다). */
 function usageFail(lines: readonly string[]): number {
-  process.stderr.write(`${lines.join('\n')}\n`);
+  err(`${lines.join('\n')}\n`);
   return 2;
 }
 
@@ -1103,7 +1122,7 @@ async function appendProjectBuilt(store: HarnessStore, projectId: string, args: 
     id: one(args, 'id') ?? `${args.command}-${Date.now().toString(36)}`,
   });
   await store.append(projectId, record);
-  process.stdout.write(`ok ${record.type} ${record.id} seq=${record.seq}
+  out(`ok ${record.type} ${record.id} seq=${record.seq}
 `);
   return 0;
 }
@@ -1118,7 +1137,7 @@ async function appendBuilt(ctx: Ctx): Promise<number> {
     id: one(ctx.args, 'id') ?? `${ctx.args.command}-${Date.now().toString(36)}`,
   });
   await ctx.store.append(ctx.groupId, record);
-  process.stdout.write(`ok ${record.type} ${record.id} seq=${record.seq}\n`);
+  out(`ok ${record.type} ${record.id} seq=${record.seq}\n`);
   return 0;
 }
 
@@ -1156,7 +1175,7 @@ async function goalComplete(ctx: Ctx): Promise<number> {
     });
   }
   if (completed.blocked !== null) {
-    process.stdout.write(`blocked list ${completed.blocked.itemId} reason=${completed.blocked.reason}\n`);
+    out(`blocked list ${completed.blocked.itemId} reason=${completed.blocked.reason}\n`);
   }
   return 0;
 }
@@ -1209,7 +1228,7 @@ async function goalAbort(ctx: Ctx): Promise<number> {
 
   const at = new Date().toISOString();
   const seq = await appendNext(ctx.store, ctx.groupId, { ...canceled.record, archivedAt: at });
-  process.stdout.write(
+  out(
     `ok goal ${goal.id} seq=${seq} status=aborted reason=${one(ctx.args, 'reason') ?? ''}\n`,
   );
   return 0;
@@ -1221,11 +1240,11 @@ async function archiveReport(ctx: Ctx): Promise<number> {
   const archived = snapshot.goals.filter((goal) => goal.archivedAt !== null);
   for (const goal of archived) {
     const audits = snapshot.audits.filter((audit) => audit.goalId === goal.id).length;
-    process.stdout.write(
+    out(
       `archived ${goal.id} status=${goal.status} archivedAt=${goal.archivedAt ?? ''} audits=${audits}\n`,
     );
   }
-  process.stdout.write(`ok archive count=${archived.length}\n`);
+  out(`ok archive count=${archived.length}\n`);
   return 0;
 }
 
@@ -1240,7 +1259,7 @@ async function goalRevisionBump(ctx: Ctx): Promise<number> {
 
   const bumped = bumpGoalRevision(goal, one(ctx.args, 'revision-bump') ?? '');
   const seq = await appendNext(ctx.store, ctx.groupId, bumped);
-  process.stdout.write(`ok goal ${bumped.id} seq=${seq} revision=${bumped.revision}\n`);
+  out(`ok goal ${bumped.id} seq=${seq} revision=${bumped.revision}\n`);
   return 0;
 }
 
@@ -1260,11 +1279,11 @@ async function listFreeze(ctx: Ctx): Promise<number> {
       ctx.groupId,
       freezeChildGoals(item, goalIds, at),
     );
-    process.stdout.write(`ok list_item ${item.id} seq=${seq} frozen=${goalIds.length}\n`);
+    out(`ok list_item ${item.id} seq=${seq} frozen=${goalIds.length}\n`);
     frozen += 1;
   }
 
-  process.stdout.write(`ok list_item frozen=${frozen}\n`);
+  out(`ok list_item frozen=${frozen}\n`);
   return 0;
 }
 
@@ -1298,7 +1317,7 @@ async function goalBeginAuditing(ctx: Ctx): Promise<number> {
   if (goal === undefined || goal.status === 'auditing') return 0;
 
   const seq = await appendNext(ctx.store, ctx.groupId, { ...goal, status: 'auditing' });
-  process.stdout.write(`ok goal ${goal.id} seq=${seq} status=auditing
+  out(`ok goal ${goal.id} seq=${seq} status=auditing
 `);
   return 0;
 }
@@ -1339,7 +1358,7 @@ async function auditFinish(ctx: Ctx): Promise<number> {
   }
 
   // 감사 중 워크트리가 바뀌면 승인 근거가 무효다 — verdict 를 error 로 고정한다(§10.4).
-  const actual = worktreeSnapshot(one(ctx.args, 'cwd') ?? process.cwd());
+  const actual = worktreeSnapshot(one(ctx.args, 'cwd') ?? cwdNow());
   const drifted =
     running.worktreeState !== null && actual !== null && running.worktreeState !== actual;
   const verdict: AuditVerdict = drifted ? 'error' : requested;
@@ -1357,7 +1376,7 @@ async function auditFinish(ctx: Ctx): Promise<number> {
   if (!finished.ok) return fail(finished.error);
 
   const seq = await appendNext(ctx.store, ctx.groupId, finished.record);
-  process.stdout.write(
+  out(
     `ok audit ${finished.record.id} seq=${seq} state=${finished.record.state} verdict=${verdict}${drifted ? ' drift=1' : ''}\n`,
   );
   return await applyAuditVerdictToGoal(ctx, finished.record);
@@ -1398,7 +1417,7 @@ async function routeCommand(ctx: Ctx): Promise<number> {
     krId: one(ctx.args, 'kr'),
   };
   await ctx.store.append(ctx.groupId, record);
-  process.stdout.write(
+  out(
     `ok route ${record.id} seq=${seq} item=${itemId} path=${record.path} roles=${record.roles.join(',')} trigger=${record.trigger} attempt=${record.attempt}${record.krId === null ? '' : ` kr=${record.krId}`}\n`,
   );
   return 0;
@@ -1422,7 +1441,7 @@ async function goalSubmit(ctx: Ctx): Promise<number> {
     status: 'auditing',
     updatedAt: new Date().toISOString(),
   });
-  process.stdout.write(`ok goal ${goal.id} seq=${seq} status=auditing submit=1\n`);
+  out(`ok goal ${goal.id} seq=${seq} status=auditing submit=1\n`);
   return 0;
 }
 
@@ -1440,11 +1459,11 @@ function printRecord(
   tail: { goal?: string; list?: string },
 ): void {
   if (record.type === 'goal') {
-    process.stdout.write(`ok goal ${record.id} seq=${seq} status=${record.status} ${tail.goal ?? ''}\n`);
+    out(`ok goal ${record.id} seq=${seq} status=${record.status} ${tail.goal ?? ''}\n`);
   } else if (record.type === 'list_item') {
-    process.stdout.write(`ok list ${record.id} seq=${seq} state=${record.state} ${tail.list ?? ''}\n`);
+    out(`ok list ${record.id} seq=${seq} state=${record.state} ${tail.list ?? ''}\n`);
   } else if (record.type === 'loop') {
-    process.stdout.write(`ok loop ${record.id} seq=${seq} status=${record.status}\n`);
+    out(`ok loop ${record.id} seq=${seq} status=${record.status}\n`);
   }
 }
 
@@ -1476,7 +1495,7 @@ async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<nu
     const projectId = await projectIdOfGroup(ctx.dataDir, ctx.groupId);
     const projectFolder = projectId === null ? null : await projectFolderOfGroup(ctx.dataDir, ctx.groupId);
     if (projectId === null || projectFolder === null) {
-      process.stderr.write(`경고: 그룹의 프로젝트를 찾을 수 없어 KR 을 만들지 않았습니다: ${ctx.groupId}
+      err(`경고: 그룹의 프로젝트를 찾을 수 없어 KR 을 만들지 않았습니다: ${ctx.groupId}
 `);
     } else {
       const request = await addRequest(projectFolder, {
@@ -1486,7 +1505,7 @@ async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<nu
         scope: [],
       });
       krId = request.id;
-      process.stdout.write(`ok request ${request.id}
+      out(`ok request ${request.id}
 `);
     }
   }
@@ -1504,14 +1523,14 @@ async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<nu
       list: record.type === 'list_item' ? listTail(record, owner?.id ?? '') : '',
     });
     if (record.type === 'route') {
-      process.stdout.write(
+      out(
         `ok route ${record.id} seq=${seq} item=${record.listItemId} path=${record.path} roles=${record.roles.join(',')} trigger=${record.trigger}${record.krId === null ? '' : ` kr=${record.krId}`}
 `,
       );
     }
   }
   if (settled.completion.reason !== null) {
-    process.stdout.write(`incomplete goal ${audit.goalId} reason=${settled.completion.reason}
+    out(`incomplete goal ${audit.goalId} reason=${settled.completion.reason}
 `);
   }
   return 0;
@@ -1529,7 +1548,7 @@ async function auditDirect(ctx: Ctx): Promise<number> {
   if (record.type !== 'audit') return fail('audit 명령이 Audit 레코드를 만들지 못했습니다.');
 
   await ctx.store.append(ctx.groupId, record);
-  process.stdout.write(
+  out(
     `ok audit ${record.id} seq=${record.seq} verdict=${record.verdict ?? 'none'}\n`,
   );
   return await applyAuditVerdictToGoal(ctx, record);
@@ -1595,14 +1614,14 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
   if (goal !== null && !settled && (outcome === 'goal' || outcome === 'bounds')) {
     const transition = onLoopOutcome(measured.record, outcome, goal);
     const loopSeq = await appendNext(ctx.store, ctx.groupId, transition.loop);
-    process.stdout.write(
+    out(
       `ok loop ${transition.loop.id} seq=${loopSeq} status=${transition.loop.status} outcome=${outcome}\n`,
     );
 
     // 완료·중단된 Goal 은 전이시키지 않으므로 바뀐 경우에만 덧붙인다.
     if (transition.goal !== goal) {
       const goalSeq = await appendNext(ctx.store, ctx.groupId, transition.goal);
-      process.stdout.write(
+      out(
         `ok goal ${transition.goal.id} seq=${goalSeq} status=${transition.goal.status} pause=${transition.goal.pauseReason ?? 'none'}\n`,
       );
     }
@@ -1613,12 +1632,12 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
   if (bound.reached && goal !== null) {
     const transition = onLoopOutcome(measured.record, 'bounds', goal);
     const loopSeq = await appendNext(ctx.store, ctx.groupId, transition.loop);
-    process.stdout.write(
+    out(
       `ok loop ${transition.loop.id} seq=${loopSeq} status=${transition.loop.status} outcome=bounds\n`,
     );
     if (transition.goal !== goal) {
       const goalSeq = await appendNext(ctx.store, ctx.groupId, transition.goal);
-      process.stdout.write(
+      out(
         `ok goal ${transition.goal.id} seq=${goalSeq} status=${transition.goal.status} pause=${transition.goal.pauseReason ?? 'none'}\n`,
       );
     }
@@ -1631,7 +1650,7 @@ async function loopMeasure(ctx: Ctx): Promise<number> {
   if (!finished.ok) return fail(finished.error);
 
   const seq = await appendNext(ctx.store, ctx.groupId, finished.record);
-  process.stdout.write(
+  out(
     `ok loop ${finished.record.id} seq=${seq} status=${finished.record.status} bound=${bound.code ?? 'none'}
 `,
   );
@@ -1654,11 +1673,11 @@ async function wikiCommand(projectFolder: string, args: Args, writer: string): P
     case 'search': {
       const hits = await searchPages(projectFolder, required(args, 'query'), num(args, 'limit', 10));
       if (hits.length === 0) {
-        process.stdout.write('ok search hits=0\n');
+        out('ok search hits=0\n');
         return 0;
       }
       for (const hit of hits) {
-        process.stdout.write(`${hit.path}\t${hit.status}\t${hit.title}\t${hit.snippet}\n`);
+        out(`${hit.path}\t${hit.status}\t${hit.title}\t${hit.snippet}\n`);
       }
       return 0;
     }
@@ -1668,7 +1687,7 @@ async function wikiCommand(projectFolder: string, args: Args, writer: string): P
       const lines = [`page: ${page}`, `status: ${result.status}`];
       if (result.staleReason !== null) lines.push(`reason: ${result.staleReason}`);
       lines.push('---', result.page.body, '');
-      process.stdout.write(lines.join('\n'));
+      out(lines.join('\n'));
       return 0;
     }
     case 'write': {
@@ -1691,7 +1710,7 @@ async function wikiCommand(projectFolder: string, args: Args, writer: string): P
         body,
       );
       if (!result.ok) return result.code === 2 ? usageFail([result.error, helpLine(sub)]) : fail(result.error);
-      process.stdout.write(`ok wiki ${result.path}\n`);
+      out(`ok wiki ${result.path}\n`);
       return 0;
     }
     case 'request': {
@@ -1701,7 +1720,7 @@ async function wikiCommand(projectFolder: string, args: Args, writer: string): P
         reason: required(args, 'reason'),
         scope: args.flags.get('scope') ?? [],
       });
-      process.stdout.write(`ok request ${request.id}\n`);
+      out(`ok request ${request.id}\n`);
       return 0;
     }
     case 'requests': {
@@ -1711,7 +1730,7 @@ async function wikiCommand(projectFolder: string, args: Args, writer: string): P
         (request) => (status === null || request.status === status) && (id === null || request.id === id),
       );
       for (const request of listed) {
-        process.stdout.write(
+        out(
           `${request.id}\t${request.status}\t${request.page ?? '-'}\t${request.requestedBy}\t${request.question}\n`,
         );
       }
@@ -1726,16 +1745,16 @@ async function wikiCommand(projectFolder: string, args: Args, writer: string): P
         args.flags.get('unknown') ?? [],
       );
       if (!result.ok) return fail(result.error);
-      process.stdout.write(`ok resolve ${required(args, 'id')} page=${result.path}\n`);
+      out(`ok resolve ${required(args, 'id')} page=${result.path}\n`);
       return 0;
     }
     case 'sync': {
       const stale = await stalePages(projectFolder);
       if (stale.length === 0) {
-        process.stdout.write('ok sync stale=0\n');
+        out('ok sync stale=0\n');
         return 0;
       }
-      for (const entry of stale) process.stdout.write(`${entry.path}\t${entry.reason}\n`);
+      for (const entry of stale) out(`${entry.path}\t${entry.reason}\n`);
       return 0;
     }
     default:
@@ -1763,14 +1782,14 @@ function isCommand(name: string): name is (typeof COMMANDS)[number] {
   return (COMMANDS as readonly string[]).includes(name);
 }
 
-const invocation = invocationFor(process.argv[1] ?? 'packages/harness/src/cli.ts');
+const invocationNow = (): string => invocationFor(io().argv1);
 
 /** 모르는 명령은 오타일 수 있다 — 제안과 도움말 경로를 알려 세션이 스스로 고치게 한다(종료 코드 2 는 유지). */
 function unknownCommand(command: string): number {
-  process.stderr.write(`알 수 없는 명령: ${command}\n`);
+  err(`알 수 없는 명령: ${command}\n`);
   const hint = suggest(command, COMMANDS);
-  if (hint !== null) process.stderr.write(`혹시 '${hint}' 인가요?\n`);
-  process.stderr.write(`도움말: ${invocation} help\n`);
+  if (hint !== null) err(`혹시 '${hint}' 인가요?\n`);
+  err(`도움말: ${invocationNow()} help\n`);
   return 2;
 }
 
@@ -1786,18 +1805,18 @@ async function run(argv: string[]): Promise<number> {
     // `help -h`·`help --help` 는 대상 이름이 아니라 도움말 플래그라 개요를 보여준다.
     const target = args.positionals.find((token) => token !== '-h' && token !== '--help');
     if (target === undefined) {
-      process.stdout.write(renderHelp(undefined, invocation));
+      out(renderHelp(undefined, invocationNow()));
       return 0;
     }
     // `help <모르는명령>` 은 모르는 명령 호출과 같게 다룬다.
     if (!isCommand(target)) return unknownCommand(target);
-    process.stdout.write(renderHelp(target, invocation));
+    out(renderHelp(target, invocationNow()));
     return 0;
   }
   // 도움말은 기록을 남기지 않는다 — --group 이 없어도 여기서 끝난다.
   if (helpRequested(args)) {
     if (!isCommand(args.command)) return unknownCommand(args.command);
-    process.stdout.write(renderHelp(args.command, invocation));
+    out(renderHelp(args.command, invocationNow()));
     return 0;
   }
   if (!isCommand(args.command)) return unknownCommand(args.command);
@@ -1809,7 +1828,7 @@ async function run(argv: string[]): Promise<number> {
 
   const sub = args.positionals[0] ?? null;
 
-  const dir = process.env['GRAPH_PI_DATA_DIR'] ?? dataDir();
+  const dir = envNow()['GRAPH_PI_DATA_DIR'] ?? dataDir();
   const scope = scopeOf(args);
 
   if (scope.kind === 'project') {
@@ -1822,7 +1841,7 @@ async function run(argv: string[]): Promise<number> {
       if (!view.ok) return fail(view.error);
       const filter = showFilterOf(args);
       if (filter !== null) return printFiltered(view.view.snapshot, filter);
-      process.stdout.write(`${JSON.stringify(view.view, null, 2)}
+      out(`${JSON.stringify(view.view, null, 2)}
 `);
       return 0;
     }
@@ -1838,7 +1857,7 @@ async function run(argv: string[]): Promise<number> {
     const snapshot = await store.snapshot(groupId);
     const filter = showFilterOf(args);
     if (filter !== null) return printFiltered(snapshot, filter);
-    process.stdout.write(`${JSON.stringify(snapshot, null, 2)}\n`);
+    out(`${JSON.stringify(snapshot, null, 2)}\n`);
     return 0;
   }
 
@@ -1877,16 +1896,56 @@ async function run(argv: string[]): Promise<number> {
   return await appendBuilt(ctx);
 }
 
-run(process.argv.slice(2))
-  .then((code) => {
-    process.exitCode = code;
-  })
-  .catch((error: unknown) => {
-    // 입력·사용법 오류(필수 인자·숫자 형식)는 validateUsage 가 먼저 걸러지만, 남아 있으면 여기서도 1 이 아니라 2 로 끝낸다.
-    if (error instanceof UsageError) {
-      process.exitCode = usageFail([error.message, helpLine(error.command)]);
-      return;
+export type CliOptions = {
+  dataDir?: string;
+  env?: Record<string, string | undefined>;
+  cwd?: string;
+  argv1?: string;
+};
+
+/** 도구에서 CLI 로직을 그대로 호출한다. process 출력·종료 코드를 건드리지 않고 결과만 돌려준다. */
+export async function runCli(argv: string[], options: CliOptions = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+  let stdout = '';
+  let stderr = '';
+  const base = defaultIo();
+  const captured: CliIo = {
+    out: (text) => {
+      stdout += text;
+    },
+    err: (text) => {
+      stderr += text;
+    },
+    env: { ...base.env, ...(options.env ?? {}) },
+    cwd: options.cwd ?? base.cwd,
+    argv1: options.argv1 ?? base.argv1,
+  };
+  if (options.dataDir !== undefined) captured.env['GRAPH_PI_DATA_DIR'] = options.dataDir;
+  const code = await ioStore.run(captured, async () => {
+    try {
+      return await run(argv);
+    } catch (error: unknown) {
+      // 입력·사용법 오류(필수 인자·숫자 형식)는 validateUsage 가 먼저 걸러지만, 남아 있으면 여기서도 1 이 아니라 2 로 끝낸다.
+      if (error instanceof UsageError) return usageFail([error.message, helpLine(error.command)]);
+      captured.err(`${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
     }
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 1;
   });
+  return { code, stdout, stderr };
+}
+
+/** `main` 진입점. 기존 CLI 프로세스 동작(종료 코드·출력)을 유지한다. */
+export function runMain(argv: string[]): void {
+  runCli(argv)
+    .then(({ code, stdout, stderr }) => {
+      if (stdout !== '') process.stdout.write(stdout);
+      if (stderr !== '') process.stderr.write(stderr);
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    });
+}
+
+const direct = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (direct) runMain(process.argv.slice(2));

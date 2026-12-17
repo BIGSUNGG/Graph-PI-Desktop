@@ -967,7 +967,7 @@ test('executeCreateQuery: 워크트리 없이 허브 폴더에서 querier 역할
     const text = typeof prompt === 'function' ? prompt('sess-1') : '';
     assert.match(text, /읽기 전용/u);
     assert.ok(text.includes(REPO_WEB), text);
-    assert.match(text, /--to 사용자/u);
+    assert.match(text, /say\(\{text: "<내용>", to: "사용자"\}\)/u);
     assert.match(text, /hub-1/u);
     const group = h.store.get(stored.id);
     assert.equal(group?.sessionRoles['sess-1'], 'querier');

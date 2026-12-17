@@ -8,3 +8,5 @@ export * from './state/index.ts';
 export * from './policy/index.ts';
 export * from './wiki/page.ts';
 export * from './wiki/store.ts';
+export * from './tools/index.ts';
+export * from './verify/allowlist.ts';

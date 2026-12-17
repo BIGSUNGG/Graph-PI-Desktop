@@ -92,8 +92,10 @@ test('결정 43: 세션 파일이 있으면 기록된 허브 세션 id 로 이�
   assert.equal(req?.sessionId, 'hub-1');
   assert.equal(req?.cwd, 'C:/ws/nimbus/gyeolje');
   assert.equal(req?.resume?.prompt, HUB_RESUME_PROMPT);
-  // 시스템 지시는 프로젝트 허브용이고 --writer 는 기록된 세션 id 다.
-  assert.ok(text(req?.systemPrompt, 'hub-1').includes('hub-1'));
+  // 시스템 지시는 프로젝트 허브용이고 그룹 정보가 들어 있다.
+  const hubPrompt = text(req?.systemPrompt, 'hub-1');
+  assert.ok(hubPrompt.includes('결제'));
+  assert.ok(!hubPrompt.includes('C:/app/cli.ts'));
   assert.deepEqual(f.closed, ['old-term']);
   assert.deepEqual(f.hubTerminals, ['new-term']);
   assert.deepEqual(f.hubSessions, []);

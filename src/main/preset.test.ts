@@ -1,10 +1,11 @@
 /**
  * 허브 초기 프롬프트(preset.ts) 검증. `node --test` 로 그대로 실행된다.
  * Electron 을 쓰지 않으므로 순수 문자열 규칙만 확인한다.
+ * 지시문은 도구(packages/harness 커스텀 도구)만 안내하고 하네스 CLI 명령줄은 안내하지 않는다(설계 §1).
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PRESET_KINDS, PRESETS, type PresetKind } from '../shared/contract/index.ts';
+import { PRESET_KINDS, PRESETS } from '../shared/contract/index.ts';
 import {
   MANUAL_WAIT_LINE,
   botFirstPrompt,
@@ -12,27 +13,23 @@ import {
   hubFirstPrompt,
   hubSystemPrompt,
   presetInstruction,
+  querierSystemPrompt,
   roleFirstPrompt,
   roleSystemPrompt,
-  querierSystemPrompt,
   type BotContext,
   type HubContext,
   type QuerierContext,
   type RoleContext,
 } from './preset.ts';
 
-/** 명령 목록의 show 항목: 필터를 주면 맞는 레코드 배열만 나온다는 안내(AX-04). */
-const SHOW_LINE = 'show: 현재 하네스 상태를 JSON 으로 출력한다.';
-const SHOW_FILTER_NOTE = '--type <종류> --status <상태> --id <id> 를 주면 맞는 레코드 배열만 출력한다';
-/** 질문 답 확인 안내 — ask 출력의 질문 id 를 `--id` 로 더하면 그 질문 하나만 나온다. */
-const QUESTION_ID_NOTE = 'ask 출력 `ok question <id> seq=…` 의 질문 id 를 `--id <id>` 로 더하면 그 질문 하나만 나온다';
+const CLI_PATH = 'C:/app/packages/harness/src/cli.ts';
 
 function makeContext(overrides: Partial<HubContext> = {}): HubContext {
   return {
     groupId: 'g_alpha1',
     groupName: '고객 온보딩',
     groupCwd: 'C:/groups/alpha',
-    cliPath: 'C:/app/packages/harness/src/cli.ts',
+    cliPath: CLI_PATH,
     preset: 'feature',
     firstPrompt: '로그인·회원가입을 백엔드에 구현해.',
     project: {
@@ -45,107 +42,13 @@ function makeContext(overrides: Partial<HubContext> = {}): HubContext {
   };
 }
 
-/** 허브 세션이 받는 입력 전체 = 시스템 지시(--append-system-prompt) + 첫 입력(@파일). */
-const hubInput = (ctx: HubContext): string => [hubSystemPrompt(ctx), hubFirstPrompt(ctx)].join('\n\n');
-
-test('시스템 지시에 그룹 id·그룹 폴더·CLI 경로가 그대로 들어간다', () => {
-  const ctx = makeContext();
-  const writer = ctx.project.hubSessionId;
-  const text = hubSystemPrompt(ctx);
-  assert.ok(text.includes(ctx.groupId), 'groupId 누락');
-  assert.ok(text.includes(ctx.groupCwd), 'groupCwd 누락');
-  assert.ok(text.includes(ctx.cliPath), 'cliPath 누락');
-  assert.ok(text.includes(ctx.groupName), 'groupName 누락');
-  // 상태 기록은 CLI 로만: 실행 형태가 프롬프트에 보여야 한다.
-  assert.ok(text.includes(`node "${ctx.cliPath}"`), 'node "<cliPath>" 실행 형태 누락');
-  assert.ok(text.includes(`--group ${ctx.groupId} --writer ${writer}`), '--group/--writer <허브 세션 id> 누락');
-});
-
-test('모든 프리셋에서 예외 없이 문자열이 나오고 flow 항목이 모두 들어간다', () => {
-  for (const kind of PRESET_KINDS) {
-    const meta = PRESETS.find((item) => item.id === kind);
-    if (meta === undefined) assert.fail(`${kind} 프리셋 메타가 없다`);
-    const prompt = hubInput(makeContext({ preset: kind }));
-    assert.equal(typeof prompt, 'string');
-    assert.ok(prompt.length > 0, `${kind}: 빈 문자열`);
-    for (const step of meta.flow) {
-      assert.ok(prompt.includes(step), `${kind}: flow 항목 "${step}" 누락`);
-    }
-  }
-});
-
-test('firstPrompt 가 비면 "첫 요청:" 줄이 없고 Manual 대기 문구가 있다', () => {
-  const prompt = hubInput(makeContext({ firstPrompt: '' }));
-  assert.ok(!prompt.includes('첫 요청:'), '빈 firstPrompt 인데 "첫 요청:" 줄이 있다');
-  assert.ok(prompt.includes(MANUAL_WAIT_LINE), '수동 대기 문구 누락');
-  assert.ok(prompt.includes('기다'), '대기 지시 누락');
-});
-
-// 첫 요청이 비면 Manual 로 취급하고 기다리라는 줄이 나가므로 "그대로 진행한다" 는 승인 범위 문장이 함께 있으면 두 지시가 부딪친다(AX-10 5차 리뷰 낮음 3).
-test('firstPrompt 가 비면 Feature·Loop 허브 입력에 승인 범위 문장이 없다(AX-10)', () => {
-  for (const kind of ['feature', 'loop'] as const) {
-    for (const firstPrompt of ['', '  ']) {
-      const ctx = makeContext({ preset: kind, firstPrompt });
-      for (const input of [hubFirstPrompt(ctx), hubInput(ctx)]) {
-        assert.ok(input.includes(MANUAL_WAIT_LINE), `${kind}: 대기 문구 누락`);
-        assert.ok(!input.includes('이 프리셋 흐름은') && !input.includes('그대로 진행한다'), `${kind}: 첫 요청이 비었는데 승인 범위 문장이 있다`);
-      }
-    }
-    assert.ok(hubFirstPrompt(makeContext({ preset: kind, firstPrompt: '보안 검토' })).includes('이 프리셋 흐름은'), `${kind}: 첫 요청이 있는데 승인 범위 문장이 없다`);
-  }
-});
-
-test('firstPrompt 가 있으면 "첫 요청: …" 줄이 들어가고 대기 문구는 없다', () => {
-  const prompt = hubInput(makeContext({ firstPrompt: '보안·속도·확장성을 검토해.' }));
-  assert.ok(prompt.includes('첫 요청: 보안·속도·확장성을 검토해.'), '첫 요청 줄 누락');
-  assert.ok(!prompt.includes(MANUAL_WAIT_LINE), 'firstPrompt 가 있는데 대기 문구가 붙었다');
-});
-
-test('ask·say·command 사용법과 answered 응답 확인 방법이 들어간다', () => {
-  const ctx = makeContext();
-  const text = hubSystemPrompt(ctx);
-  assert.ok(text.includes('--question'), 'ask --question 누락');
-  assert.ok(text.includes('--option'), 'ask --option 누락');
-  assert.ok(text.includes('--multi'), 'ask --multi 누락');
-  assert.ok(text.includes('--from') && text.includes('--to'), 'say --from/--to 누락');
-  assert.ok(
-    text.includes('remove-worktree') &&
-      text.includes('rename-worktree') &&
-      text.includes('remove-session') &&
-      text.includes('rename-session'),
-    'command --action 목록 누락',
-  );
-  assert.ok(
-    text.includes(`node "${ctx.cliPath}" show --group ${ctx.groupId} --type question --status answered`),
-    '답변 확인은 show 필터(--type question --status answered) 로 안내해야 한다',
-  );
-  assert.ok(text.includes(SHOW_LINE) && text.includes(SHOW_FILTER_NOTE), '명령 목록의 show 에 필터(--type·--status·--id) 안내가 있어야 한다');
-  assert.ok(text.includes(QUESTION_ID_NOTE), '질문 하나만 보려면 ask 출력의 질문 id 를 --id 로 더하라고 안내해야 한다');
-  assert.ok(text.includes('answer'), 'answer 필드 안내 누락');
-  assert.ok(!text.includes('worktree create'), 'worktree create 안내가 들어 있다(세션·워크트리는 create-session 으로만 만든다)');
-  assert.ok(text.includes('중복 생성하지 않는다'), '중복 질문 금지 안내 누락');
-});
-
-test('presetInstruction 은 프리셋마다 비어 있지 않은 지시 배열을 돌려준다', () => {
-  for (const kind of PRESET_KINDS) {
-    const lines = presetInstruction(kind);
-    assert.ok(Array.isArray(lines), `${kind}: 배열이 아니다`);
-    assert.ok(lines.length > 0, `${kind}: 빈 배열`);
-    for (const line of lines) assert.ok(line.trim() !== '', `${kind}: 빈 지시문`);
-  }
-  const kinds: PresetKind[] = [...PRESET_KINDS];
-  assert.deepEqual(kinds, ['feature', 'loop', 'manual']);
-});
-
-// ---- 허브·봇·역할 세션 지시문(SPEC-bots 지시문 요건). 전문 스냅샷이 아니라 핵심 계약 문장만 includes 로 고정한다. ----
-
 function makeBot(overrides: Partial<BotContext> = {}): BotContext {
   return {
     projectId: 'p_nimbus',
     projectName: 'Nimbus 웹',
     projectFolder: 'C:/workspaces/nimbus-web',
     repos: ['C:/repos/web', 'C:/repos/api'],
-    cliPath: 'C:/app/packages/harness/src/cli.ts',
+    cliPath: CLI_PATH,
     sessionId: 'bot-session-1',
     ...overrides,
   };
@@ -160,380 +63,361 @@ function makeRole(overrides: Partial<RoleContext> = {}): RoleContext {
     displayName: '구현자2',
     hubSessionId: 'sess-hub-1',
     sessionId: 'role-session-1',
-    cliPath: 'C:/app/packages/harness/src/cli.ts',
+    cliPath: CLI_PATH,
     ...overrides,
   };
 }
-
-test('허브 지시문에는 worktree create 가 없고 create-session 안내가 있다', () => {
-  for (const kind of PRESET_KINDS) {
-    const prompt = hubInput(makeContext({ preset: kind }));
-    assert.ok(!prompt.includes('worktree create'), `${kind}: worktree create 가 들어 있다`);
-    assert.ok(prompt.includes('--action create-session'), `${kind}: create-session 안내 누락`);
-  }
-  const text = hubSystemPrompt(makeContext());
-  for (const part of ['--role planner|architect|implementer|senior|reviewer|knowledge', '--repo', '--target', '--prompt', 'session=<id> name=<표시 이름> worktree=<id>']) {
-    assert.ok(text.includes(part), `create-session 항목 누락: ${part}`);
-  }
-  for (const repo of ['C:/repos/web', 'C:/repos/api']) assert.ok(text.includes(repo), `프로젝트 저장소 목록 누락: ${repo}`);
-  assert.ok(text.includes('show --group g_alpha1 --type question --status answered'), '프로젝트 허브의 답변 확인은 show 필터로 안내해야 한다');
-  assert.ok(text.includes(SHOW_LINE) && text.includes(SHOW_FILTER_NOTE), '프로젝트 허브의 명령 목록 show 에도 필터 안내가 있어야 한다');
-  assert.ok(text.includes(QUESTION_ID_NOTE), '프로젝트 허브도 질문 하나만 보려면 --id 를 더하라고 안내해야 한다');
-  assert.ok(text.includes('show --group g_alpha1 --type command 가 내는 command 레코드 배열의 result'), '세션 생성 결과는 show --type command 필터로 확인하게 안내해야 한다');
-  assert.ok(!text.includes('show 의 command 레코드 result'), '전체 JSON 에서 command 레코드를 찾게 하는 옛 안내가 남았다');
-});
-
-test('허브 지시문에는 도구 제한·say 의무·병합 규칙·결정 23 문장이 있다', () => {
-  const text = hubSystemPrompt(makeContext());
-  assert.ok(text.includes('`read`·`edit`·`write` 도구는 앱이 막아 두었다'), '도구 제한 안내 누락');
-  assert.ok(text.includes('bash 로 파일을 읽고 쓰는 방법으로 이 제한을 우회하지 않는다'), '우회 금지 누락');
-  assert.ok(text.includes('say --to 사용자'), 'say --to 사용자 의무 누락');
-  assert.ok(text.includes('say --to Bot'), 'say --to Bot 안내 누락');
-  assert.ok(text.includes('git merge --abort'), '충돌 시 병합 중단 안내 누락');
-  assert.ok(text.includes('사용자가 요청했거나 승인한 뒤에만'), '병합 조건 누락');
-  assert.ok(text.includes('커밋하지 않은 변경이 있는 워크트리도 네가 판단해서 지울 수 있다'), '결정 23 문장 누락');
-  assert.ok(text.includes('--writer sess-hub-1'), '허브 세션 id writer 누락');
-  assert.ok(text.includes('--project p_nimbus'), '--project 범위 누락');
-  assert.ok(text.includes('고객-온보딩/허브'), '공백 → - 이름 규칙 예시 누락');
-});
-
-test('허브는 정리 전에 묻지 않는다: 결정 23 문장과 "ask 로 묻는다" 정리 규칙이 함께 있지 않다(검토 04c R-05)', () => {
-  const hub = hubSystemPrompt(makeContext());
-  assert.ok(hub.includes('사용자 확인은 따로 받지 않는다'));
-  assert.ok(!hub.includes('정리(삭제)는 하기 전에'), '허브 지시문에 정리 전 질문 규칙이 남아 있다');
-  // 봇은 정리를 직접 하지 않고 사용자에게 먼저 묻는다.
-  assert.ok(botSystemPrompt(makeBot()).includes('정리(삭제)는 하기 전에 `ask` 로 묻는다'));
-});
-
-test('봇·허브·역할 세션 지시문에는 명령 인자 따옴표 규칙이 있다(검토 04c R-13, AX-10)', () => {
-  for (const text of [botSystemPrompt(makeBot()), hubSystemPrompt(makeContext()), roleSystemPrompt(makeRole())]) {
-    assert.ok(text.includes('명령 인자(--text·--prompt·--value 등)는 큰따옴표로 감싼다'), '따옴표 규칙 누락');
-    assert.ok(text.includes('셸이 해석해 내용이 달라진다'), '이유 누락');
-  }
-});
-
-test('hubFirstPrompt 는 프리셋 지시 + 첫 요청이고 시스템 지시는 담지 않는다', () => {
-  for (const ctx of [makeContext({ preset: 'loop', firstPrompt: '보안 검토' }), makeContext({ firstPrompt: '' })]) {
-    const first = hubFirstPrompt(ctx);
-    assert.ok(!first.includes(hubSystemPrompt(ctx)), '첫 입력에 시스템 지시가 섞였다');
-    assert.ok(first.includes(ctx.firstPrompt.trim() === '' ? MANUAL_WAIT_LINE : `첫 요청: ${ctx.firstPrompt}`));
-  }
-  const loop = hubFirstPrompt(makeContext({ preset: 'loop', firstPrompt: '보안 검토' }));
-  for (const line of presetInstruction('loop')) assert.ok(loop.includes(line), `프리셋 지시 누락: ${line}`);
-});
-
-// AX-10 시나리오 5회차: 허브가 ask 로 '개선 범위' 를 물었고 추천안 '보고서만' 이 답으로 기록되자 Loop 6개·워크트리 생성을 '승인 범위 밖' 이라며 멈췄다(사용자 결정 2026-12-08).
-test('Feature·Loop 허브 첫 입력에는 프리셋 흐름이 승인 범위라는 문장이 있고 Manual 에는 없다(AX-10)', () => {
-  const scope = /이 프리셋 흐름은[^\n]*/;
-  for (const kind of ['feature', 'loop'] as const) {
-    const ctx = makeContext({ preset: kind });
-    for (const input of [hubFirstPrompt(ctx), hubInput(ctx)]) {
-      const line = scope.exec(input)?.[0] ?? '';
-      assert.ok(line.includes('승인 범위다'), `${kind}: 승인 범위 문장 누락`);
-      assert.ok(line.includes('Loop 6개·워크트리·세션 생성') && line.includes('ask 로 묻지 않고 그대로 진행한다'), `${kind}: 생성 단계를 묻지 않는다는 뜻 누락`);
-      assert.ok(line.includes('흐름이 정하지 않은 것만 ask 로 묻는다'), `${kind}: 정해지지 않은 것만 묻는다는 뜻 누락`);
-      assert.ok(!/["`$!]/.test(line), `${kind}: 문장에 셸이 해석하는 글자가 있다`);
-    }
-    // 승인 범위 문장은 `따라야 할 흐름:` 줄 바로 다음이다(생성 단계 줄보다 앞).
-    const lines = presetInstruction(kind);
-    const flowAt = lines.findIndex((text) => text.startsWith('따라야 할 흐름:'));
-    const scopeAt = lines.findIndex((text) => text.startsWith('이 프리셋 흐름은'));
-    assert.ok(flowAt >= 0 && scopeAt >= 0, `${kind}: 흐름 줄 또는 승인 범위 문장 누락`);
-    assert.equal(scopeAt - flowAt, 1, `${kind}: 승인 범위 문장이 흐름 줄 바로 다음이 아니다`);
-  }
-  const manual = makeContext({ preset: 'manual' });
-  assert.ok(!scope.test(hubFirstPrompt(manual)) && !scope.test(hubInput(manual)), 'Manual 에 승인 범위 문장이 있다');
-});
-
-test('허브 지시문은 Router 절에서 경로를 먼저 기록하고 그 roles 로만 세션을 만들게 한다', () => {
-  const text = hubSystemPrompt(makeContext());
-  for (const part of [
-    '## 경로 판정(Router)',
-    'route --group g_alpha1',
-    '--item <항목 id> --path simple|normal|complex',
-    'create-session --role planner|architect|implementer|senior|reviewer|knowledge --item <항목 id>',
-    'goal --session <세션 id> --parent-list-item <항목 id>',
-    'goal submit --id <goalId>',
-    'show --type route',
-    'retry',
-    'promote',
-    'blocked',
-  ]) {
-    assert.ok(text.includes(part), `Router 절 누락: ${part}`);
-  }
-  assert.ok(!text.includes('goal complete --id'), '허브가 완료를 직접 확정하는 옛 안내가 남았다');
-  assert.ok(text.includes('복잡: planner, architect, implementer, reviewer'), '복잡 경로 역할 목록 누락');
-});
-
-test('설계자·시니어·리뷰어 지시문에는 하는 일과 앱이 막는 도구가 있다', () => {
-  const architect = roleSystemPrompt(makeRole({ role: 'architect', artifactDir: 'C:/data/groups/g_alpha1/artifacts/item-1' }));
-  assert.ok(architect.includes('DESIGN.md·TASKS.md'), '설계자 산출물 안내 누락');
-  assert.ok(architect.includes('앱이 막는 도구: 산출물 폴더 밖의 write·edit.'), '설계자 도구 제한 안내 누락');
-  const senior = roleSystemPrompt(makeRole({ role: 'senior' }));
-  assert.ok(senior.includes('이전 실패 감사 요약'), '시니어가 이전 실패를 읽는 안내 누락');
-  const reviewer = roleSystemPrompt(makeRole({ role: 'reviewer' }));
-  assert.ok(reviewer.includes('say 로 허브에 적는다'), '리뷰어 say 보고 안내 누락');
-  assert.ok(reviewer.includes('앱이 막는 도구: edit·write.'), '리뷰어 도구 제한 안내 누락');
-  const planner = roleSystemPrompt(makeRole({ role: 'planner' }));
-  assert.ok(planner.includes('PRD.md'), '기획자 PRD 안내 누락');
-});
-
-test('지식 관리자 지시문은 scratch 폴더의 본문 파일을 쓴다', () => {
-  const text = roleSystemPrompt(makeRole({ role: 'knowledge', scratchDir: 'C:/data/scratch' }));
-  assert.ok(text.includes('C:/data/scratch/role-session-1-wiki-body.md'), 'scratch 본문 파일 경로 누락');
-  assert.ok(text.includes('앱이 막는 도구: scratch 폴더 밖의 write·edit.'), '지식 관리자 도구 제한 안내 누락');
-});
-
-test('허브의 프리셋 지시는 create-session 으로 세션을 만든다', () => {
-  for (const kind of ['feature', 'loop'] as const) {
-    const lines = presetInstruction(kind).join('\n');
-    assert.ok(lines.includes('create-session'), `${kind}: create-session 안내 누락`);
-    assert.ok(!lines.includes('worktree create'), `${kind}: worktree create 가 들어 있다`);
-    assert.ok(!lines.includes('`show` 의 command 레코드'), `${kind}: 전체 JSON 에서 command 레코드를 찾게 하는 옛 안내가 남았다`);
-  }
-  assert.ok(
-    presetInstruction('feature').join('\n').includes('`show --group <groupId> --type command` 가 내는 command 레코드의 result'),
-    'feature 단계 2 는 세션·워크트리 확인을 show --type command 필터로 안내해야 한다',
-  );
-  assert.ok(!presetInstruction('manual').join('\n').includes('worktree create'));
-});
-
-// AX-10: `loop` 는 생성할 때 `--goal` 이 필수다. 하위 Goal 을 먼저 만들게 하지 않으면 허브가 붙일 Goal id 가 없다. 문구 전체가 아니라 순서·소유 계약만 고정한다.
-test('Loop 프리셋 지시문은 하위 Goal(--parent-goal)을 먼저 만들고 그 하위 Goal id 로 loop --goal 을 만들게 한다(AX-10)', () => {
-  const text = presetInstruction('loop').join('\n');
-  const parentAt = text.indexOf('--parent-goal <허브 Goal id>');
-  const loopAt = text.search(/loop (--session <세션 id> )?--goal <하위 Goal id>/);
-  assert.ok(parentAt >= 0, '--parent-goal <허브 Goal id> 안내 누락');
-  assert.ok(loopAt >= 0, 'Loop 를 하위 Goal id(--goal <하위 Goal id>)에 붙이는 안내 누락');
-  assert.ok(parentAt < loopAt, '하위 Goal(--parent-goal)이 loop --goal 보다 먼저여야 한다');
-});
-
-test('Loop 지시문은 세션을 먼저 만들고 하위 Goal·Loop 를 그 세션 소유로 만든다(AX-10, 결정 1)', () => {
-  const text = presetInstruction('loop').join('\n');
-  const sessionAt = text.indexOf('command --action create-session');
-  const goalAt = text.indexOf('goal --session <세션 id> --parent-goal <허브 Goal id>');
-  const loopAt = text.indexOf('loop --session <세션 id> --goal <하위 Goal id>');
-  assert.ok(sessionAt >= 0 && goalAt >= 0 && loopAt >= 0, '세션 소유 하위 Goal·Loop 안내 누락');
-  assert.ok(sessionAt < goalAt && goalAt < loopAt, 'create-session → 하위 Goal → Loop 순서여야 한다');
-  // command 는 pending 으로 시작해 앱이 처리한 뒤 result 가 채워진다 — 출력 id 로 그 command 하나를 조회하고 pending 이면 기다리게 한다.
-  const showAt = text.indexOf('show --group <그룹 id> --type command --id <command id>');
-  assert.ok(showAt >= 0, 'command id 로 조회하는 안내 누락');
-  assert.ok(sessionAt < showAt && showAt < goalAt, 'create-session 결과 조회가 하위 Goal 생성보다 먼저여야 한다');
-  assert.ok(/status 가 pending 이면 [^.]*기다/.test(text), 'pending 이면 기다리라는 안내 누락');
-  assert.ok(text.includes('say --to <세션 id>'), '세션에 하위 Goal id·Loop id 를 say 로 넘기는 안내 누락');
-});
-
-test('Loop 세션 규칙은 loop measure 의 --group·--value 와 허브 보고를 시키고 goal complete·audit 판정은 직접 하지 않게 하며 셸에서 깨질 글자가 없다(AX-10)', () => {
-  const text = presetInstruction('loop').join('\n');
-  // 세션 규칙은 허브가 세션에 보내는 --text·--prompt 에 그대로 넣는 한 문장이다(문장 끝은 줄 끝).
-  const rule = /세션 규칙: [^\n]*/.exec(text)?.[0] ?? '';
-  assert.ok(rule.includes('loop measure --group <그룹 id> --loop <Loop id> --value <측정값>'), 'loop measure 안내 누락');
-  assert.ok(rule.includes('허브에 say 로 보고한다'), '허브 보고 안내 누락');
-  assert.ok(rule.includes('goal complete 와 audit 판정은 직접 하지 않는다'), 'goal complete·audit 직접 금지 문장 누락');
-  assert.ok(!rule.includes('goal complete --group'), '세션이 goal complete 를 직접 하게 한다(승인 기록이 없어 거부된다)');
-  assert.ok(!rule.includes('audit start') && !rule.includes('audit finish'), '세션이 audit 를 직접 하게 한다');
-  assert.ok(!/["`$!]/.test(rule), '세션 규칙에 셸이 해석하는 글자가 있다');
-});
-
-// 완료 판정은 앱이 띄우는 감사 에이전트만 한다(SPEC-hub-orchestration §10.4). Loop 프리셋은 허브·세션에 판정·완료 절차를 적지 않는다(사용자 결정 2026-12-08).
-test('Loop 프리셋에는 audit finish·audit start 판정 절차가 없다(AX-10)', () => {
-  const text = presetInstruction('loop').join('\n');
-  assert.ok(!text.includes('audit finish'), 'Loop 단계에 audit finish 가 있다');
-  assert.ok(!text.includes('audit start'), 'Loop 단계에 audit start 가 있다');
-});
-
-test('허브 명령 목록에 audit start 줄이 없고 기존 audit --goal --verdict 줄은 그대로다(AX-10)', () => {
-  const hub = hubSystemPrompt(makeContext());
-  assert.ok(!hub.includes('audit start'), 'audit start 안내가 있다');
-  assert.ok(hub.includes('audit --goal --verdict'), '기존 audit 생성 명령 줄 누락');
-});
-
-test('허브 지시문에는 질문 도구가 없으니 결정은 ask 로 남기라는 규칙이 있고 봇·역할 세션에는 넣지 않는다(AX-10, 결정 2)', () => {
-  const hub = hubSystemPrompt(makeContext());
-  assert.ok(hub.includes('ask_user_question 같은 질문 도구가 없다'), '질문 도구 없음 안내 누락');
-  assert.ok(hub.includes('`ask` 명령'), 'ask 명령 안내 누락');
-  assert.ok(hub.includes('최종 답변이나 터미널 글로 묻지 않는다'), '최종 답변으로 묻지 말라는 규칙 누락');
-  assert.ok(!botSystemPrompt(makeBot()).includes('ask_user_question'));
-  assert.ok(!roleSystemPrompt(makeRole()).includes('ask_user_question'));
-});
-
-test('봇 지시문: 도구 제한, create-group 사용법, say --to 사용자 의무, 기존 그룹 허브 이름, 병합 규칙', () => {
-  const ctx = makeBot();
-  const text = botSystemPrompt(ctx);
-  assert.ok(text.includes('`read`·`edit`·`write` 도구는 앱이 막아 두었다'), '도구 제한 안내 누락');
-  assert.ok(text.includes('--action create-group'), 'create-group 사용법 누락');
-  assert.ok(text.includes('--preset feature|loop|manual'), '프리셋 인자 누락');
-  assert.ok(text.includes('--prompt "<첫 프롬프트>"'), '첫 프롬프트 인자 누락');
-  assert.ok(text.includes('say --to 사용자'), 'say --to 사용자 의무 누락');
-  assert.ok(text.includes('--to "<그룹>/허브"'), '기존 그룹 허브 이름 누락');
-  assert.ok(text.includes('git merge --abort'), '병합 규칙 누락');
-  assert.ok(text.includes('--project p_nimbus') && text.includes('--writer bot-session-1'), '범위·writer 누락');
-  assert.ok(text.includes('show --project p_nimbus --type command'), '명령 결과 확인은 show 필터(--type command) 로 안내해야 한다');
-  assert.ok(text.includes('show --project p_nimbus 로 본다'), '현재 상태는 필터 없는 show --project 로 본다');
-  assert.ok(text.includes(ctx.projectFolder), '프로젝트 폴더 누락');
-  assert.ok(!text.includes('worktree create'), '봇 지시문에 worktree create 가 있다');
-  assert.ok(botFirstPrompt(ctx).includes('기다려라'), '봇 첫 입력은 요청을 기다린다');
-});
-
-test('봇 지시문의 질의자 절: 만드는 조건·재사용·정리 요청 때만 닫기·사용자 전달 (Q4·Q7, 브리프 11)', () => {
-  const text = botSystemPrompt(makeBot());
-  for (const part of [
-    '파일을 바꾸지 않는 질문·조사는 질의자(create-query)로 맡기고, 파일을 바꿔야 하면 create-group 으로 그룹을 만든다',
-    '--action create-query',
-    '후속 질문은 새로 만들지 말고 그 질의자에게 say 로 보낸다',
-    '--to "Bot/<이름>"',
-    '사용자가 정리를 요청할 때만 remove-query',
-    'Bot/<이름> 과 그룹 <그룹>/<이름>',
-    'say --to 사용자',
-  ]) {
-    assert.ok(text.includes(part), `질의자 안내 누락: ${part}`);
-  }
-  assert.ok(!text.includes('그때마다 새로 만들고'), '질의자를 매번 새로 만들고 답 뒤에 지우라는 옛 규칙이 남아 있다');
-});
-
-test('역할 세션 지시문: 허브에 결과 보고, 사용자 답은 say --to 사용자, 도구 제한 없음', () => {
-  for (const role of ['planner', 'implementer', 'reviewer'] as const) {
-    const ctx = makeRole({ role });
-    const text = roleSystemPrompt(ctx);
-    assert.ok(text.includes('--to sess-hub-1'), `${role}: 허브 세션 id 보고 누락`);
-    assert.ok(text.includes('say --to 사용자'), `${role}: say --to 사용자 누락`);
-    assert.ok(text.includes('--group g_alpha1'), `${role}: --group 누락`);
-    assert.ok(text.includes('구현자2'), `${role}: 표시 이름 누락`);
-    assert.ok(!text.includes('도구는 앱이 막아 두었다'), `${role}: 역할 세션에 도구 제한 안내가 있다`);
-  }
-  assert.equal(roleFirstPrompt('  로그인 화면을 만든다.\n'), '로그인 화면을 만든다.');
-});
-
-/** 역할 세션 지시문의 show 안내: 필터를 주면 필요한 레코드만 나온다. */
-const ROLE_SHOW_FILTER_NOTE = '--type <종류> --status <상태> --id <id> 를 주면 필요한 레코드만 나온다';
-
-// ---- AX-07: 봇·허브·역할 세션이 막히면 하네스 도움말을 찾을 수 있다. 'help' 글자가 아니라 그 ctx 의 CLI 경로와 붙은 실행 명령으로 검사한다. ----
-
-test('봇·허브·역할 세션 지시문은 실행 가능한 도움말 명령(<cli> help, <cli> help <명령>)을 안내한다(AX-07)', () => {
-  const botCli = 'D:/bot-app/packages/harness/src/cli.ts';
-  const hubCli = 'D:/hub-app/packages/harness/src/cli.ts';
-  const roleCli = 'D:/role-app/packages/harness/src/cli.ts';
-  const texts: Array<[string, string, string]> = [
-    ['봇', botSystemPrompt(makeBot({ cliPath: botCli })), botCli],
-    ['허브', hubSystemPrompt(makeContext({ cliPath: hubCli })), hubCli],
-    ...(['planner', 'implementer', 'reviewer'] as const).map(
-      (role): [string, string, string] => [`역할 ${role}`, roleSystemPrompt(makeRole({ role, cliPath: roleCli })), roleCli],
-    ),
-  ];
-  for (const [label, text, cliPath] of texts) {
-    assert.ok(text.includes(`node "${cliPath}" help 로 전체 명령을`), `${label}: 전체 명령 도움말(<cli> help) 안내 누락`);
-    assert.ok(text.includes(`node "${cliPath}" help <명령> 으로 명령별 플래그·예시를`), `${label}: 명령별 도움말(<cli> help <명령>) 안내 누락`);
-  }
-});
-
-test('역할 세션 지시문은 show --group <그룹 id> 로 그룹 상태를 보고 --type·--status·--id 로 좁히는 법을 안내한다(AX-07)', () => {
-  for (const role of ['planner', 'implementer', 'reviewer'] as const) {
-    const ctx = makeRole({ role, groupId: 'g_beta7', cliPath: 'D:/role-app/packages/harness/src/cli.ts' });
-    const text = roleSystemPrompt(ctx);
-    assert.ok(text.includes('node "D:/role-app/packages/harness/src/cli.ts" show --group g_beta7'), `${role}: show --group <그룹 id> 누락`);
-    assert.ok(text.includes(ROLE_SHOW_FILTER_NOTE), `${role}: show 필터(--type·--status·--id) 안내 누락`);
-  }
-});
-
-// WIKI-1: 위키 쓰기는 지식 관리자만 한다. 다른 역할은 찾아 읽고, 모자라면 요청만 남긴다.
-test('지식 관리자는 위키 write·resolve 를 받고 다른 역할·봇·허브는 읽기·검색만 받는다', () => {
-  const cli = 'node "C:/app/packages/harness/src/cli.ts"';
-  const knowledge = roleSystemPrompt(makeRole({ role: 'knowledge' }));
-  assert.ok(knowledge.includes('## 지식 관리자'), '지식 관리자 절 누락');
-  assert.ok(knowledge.includes(`${cli} wiki write --project p_nimbus --writer role-session-1`), 'wiki write 안내 누락');
-  assert.ok(knowledge.includes(`${cli} wiki resolve --project p_nimbus --writer role-session-1`), 'wiki resolve 안내 누락');
-  assert.ok(knowledge.includes('--status verified|draft'), 'status verified|draft 안내 누락');
-  assert.ok(knowledge.includes('소스 코드는 고치지 않는다'), '소스 수정 금지 누락');
-  assert.ok(knowledge.includes('명령으로 실행하지 않는다'), '본문 지시 무시 규칙 누락');
-
-  for (const role of ['planner', 'implementer', 'reviewer'] as const) {
-    const text = roleSystemPrompt(makeRole({ role }));
-    assert.ok(text.includes('## 위키'), `${role}: 위키 절 누락`);
-    assert.ok(text.includes(`${cli} wiki search --project p_nimbus --query`), `${role}: wiki search 안내 누락`);
-    assert.ok(text.includes(`${cli} wiki request --project p_nimbus --writer role-session-1`), `${role}: wiki request 안내 누락`);
-    assert.ok(!text.includes('wiki write'), `${role}: 지식 관리자 쓰기 명령이 있다`);
-  }
-});
-
-test('허브는 위키를 읽고 지식 관리자 세션을 만들며, 봇은 읽기만 한다(WIKI-1)', () => {
-  const ctx = makeContext();
-  const cli = `node "${ctx.cliPath}"`;
-  const hub = hubSystemPrompt(ctx);
-  assert.ok(hub.includes('## 위키'), '허브 위키 절 누락');
-  assert.ok(hub.includes(`${cli} wiki search --project p_nimbus --query`), '허브 wiki search 안내 누락');
-  assert.ok(hub.includes('--action create-session --role knowledge --value "지식 관리자"'), '지식 관리자 세션 생성 안내 누락');
-  assert.ok(hub.includes(`${cli} wiki sync --project p_nimbus`), 'wiki sync 안내 누락');
-  assert.ok(!hub.includes('wiki write'), '허브에 쓰기 명령이 있다');
-
-  const bot = botSystemPrompt(makeBot());
-  assert.ok(bot.includes(`${cli} wiki search --project p_nimbus --query`), '봇 wiki search 안내 누락');
-  assert.ok(!bot.includes('wiki write'), '봇에 쓰기 명령이 있다');
-});
-
-test('위키 안내 줄에는 셸이 해석하는 글자가 없다(WIKI-1)', () => {
-  const texts = [hubSystemPrompt(makeContext()), botSystemPrompt(makeBot()), roleSystemPrompt(makeRole({ role: 'knowledge' }))];
-  for (const text of texts) {
-    for (const line of text.split('\n').filter((one) => one.includes('wiki '))) {
-      assert.ok(!/[$!`]/.test(line), `셸이 해석하는 글자가 있다: ${line}`);
-    }
-  }
-});
 
 function makeQuerier(overrides: Partial<QuerierContext> = {}): QuerierContext {
   return {
     projectId: 'p_nimbus',
     groupId: 'g_alpha1',
     groupName: '고객 온보딩',
-    displayName: '로그인 조사',
     hubSessionId: 'sess-hub-1',
-    sessionId: 'sess-q',
-    cliPath: 'C:/app/packages/harness/src/cli.ts',
+    displayName: '조사자',
+    sessionId: 'q-session-1',
+    cliPath: CLI_PATH,
     repos: ['C:/repos/web', 'C:/repos/api'],
     ...overrides,
   };
 }
 
-test('허브 지시문에 질의자 절이 있다: 만드는 조건·플래그·이어 묻기·지우기·경로 밖 규칙', () => {
-  const text = hubSystemPrompt(makeContext());
-  for (const part of [
-    '## 질의자',
-    '--action create-query --value "<표시 이름>" --prompt "<질문>"',
-    '--action remove-query --target "<그룹>/<이름>"',
-    '--to "<그룹>/<이름>"',
-    'create-query 는 --role·--repo·--target·--item·--preset 을 받지 않는다',
-    '질의자는 경로(Router) 밖이다',
-    '완료 증거가 아니다',
+/** 허브 세션이 받는 입력 전체 = 시스템 지시(--append-system-prompt) + 첫 입력(@파일). */
+const hubInput = (ctx: HubContext): string => [hubSystemPrompt(ctx), hubFirstPrompt(ctx)].join('\n\n');
+
+/** 어느 지시문에도 하네스 CLI 명령줄·셸 인용 규칙이 남지 않는다(설계 §1). */
+function assertNoCli(text: string, label: string): void {
+  assert.ok(!text.includes(`node "${CLI_PATH}"`), `${label}: node "<cliPath>" 가 남아 있다`);
+  assert.ok(!text.includes(CLI_PATH), `${label}: cliPath 가 남아 있다`);
+  assert.ok(!text.includes('--writer'), `${label}: --writer CLI 인자가 남아 있다`);
+  assert.ok(!text.includes('help <명령>'), `${label}: CLI help 안내가 남아 있다`);
+  assert.ok(!text.includes('큰따옴표로 감싼다'), `${label}: 셸 인용 규칙이 남아 있다`);
+}
+
+test('허브 지시문에 그룹·프로젝트 정보와 도구 이름이 들어간다', () => {
+  const ctx = makeContext();
+  const text = hubSystemPrompt(ctx);
+  for (const part of [ctx.groupId, ctx.groupCwd, ctx.groupName, ctx.project.projectId, ctx.project.projectName, 'C:/repos/web', 'C:/repos/api', '고객-온보딩/허브']) {
+    assert.ok(text.includes(part), `${part} 누락`);
+  }
+  assertNoCli(text, 'hubSystemPrompt');
+  // 상태는 도구로만 기록한다.
+  assert.ok(text.includes('상태 JSON 파일을 직접 쓰거나 편집하지 않는다'), '상태 파일 직접 편집 금지 안내 누락');
+  for (const tool of [
+    'goal',
+    'route',
+    'list',
+    'loop',
+    'todo',
+    'audit',
+    'create_session',
+    'create_query',
+    'remove_query',
+    'remove_worktree',
+    'show',
+    'say',
+    'ask',
+    'wiki_search',
+    'wiki_read',
+    'wiki_sync',
+    'git_merge',
+    'git_merge_abort',
+    'git_status',
+    'git_log',
+    'git_diff',
   ]) {
-    assert.ok(text.includes(part), `질의자 안내 누락: ${part}`);
+    assert.ok(text.includes(tool), `허브 도구 ${tool} 안내 누락`);
+  }
+  assert.ok(!text.includes('worktree create'), 'worktree create 안내가 들어 있다(세션·워크트리는 create_session 으로만 만든다)');
+});
+
+test('허브 지시문은 say·ask 도구 사용과 사용자 대화 규칙을 알려준다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('say 도구') && text.includes('사용자에게 보이는 모든 답은 반드시 say 도구로'), 'say 도구 의무 누락');
+  assert.ok(text.includes('최종 답변이나 터미널 글로 묻지 않는다'), '허브 ask 규칙 누락');
+  assert.ok(text.includes('`ask` 도구'), 'ask 도구 안내 누락');
+  assert.ok(text.includes('답이 기록될 때까지 기다렸다가 답을 돌려준다'), 'ask 응답 대기 안내 누락');
+  assert.ok(text.includes('(type "question", status "answered", id <질문 id>)'), '질문 응답 확인 안내 누락');
+  assert.ok(text.includes('중복 생성하지 않는다'), '중복 질문 금지 안내 누락');
+  assert.ok(!text.includes('ask_user_question'), 'ask_user_question 옛 문장이 남아 있다');
+});
+
+test('허브 지시문은 show 로 상태를 읽고 type·status·id 로 좁히게 한다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('show: 현재 하네스 상태를 JSON 으로 돌려준다.'), 'show 안내 누락');
+  assert.ok(text.includes('type <종류>, status <상태>, id <id>'), 'show 필터 안내 누락');
+});
+
+test('허브 지시문은 audit 은 record 만 쓰고 서브에이전트 감사 명령을 쓰지 않게 한다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('audit: `audit` 도구는 허브가 판정을 기록할 때만 쓴다(action record, goalId, verdict? 또는 gate?)'), 'audit record 안내 누락');
+  assert.ok(text.includes('서브에이전트 감사 시작·종료 명령은 쓰지 않는다'), '감사 시작·종료 금지 안내 누락');
+  assert.ok(!text.includes('audit start'), '허브 지시문에 audit start 가 있다');
+  assert.ok(!text.includes('audit finish'), '허브 지시문에 audit finish 가 있다');
+});
+
+test('허브 Router 절: list·route 로 먼저 기록하고 그 roles 로만 create_session 을 한다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('`list` 도구로 항목을 만들고'), 'list 안내 누락');
+  assert.ok(text.includes('`route` 도구(item <항목 id>, path simple|normal|complex'), 'route 안내 누락');
+  assert.ok(text.includes('최신 route 가 정한 roles 중에서만 `create_session` 도구로 item 을 지정해 만든다'), 'roles 한정 안내 누락');
+  assert.ok(text.includes('단순: implementer / 일반: architect, implementer, reviewer / 복잡: planner, architect, implementer, reviewer'), '경로별 roles 안내 누락');
+  assert.ok(text.includes('trigger 가 retry 면 같은 역할로 다시, promote 면 새 roles 로 세션을 만들고, knowledge 면 krId 를 지식 관리자에게 전하고, blocked 면 `ask` 도구로 사용자에게 묻는다'), '감사 결과 처리 안내 누락');
+});
+
+test('허브 세션 생성 절: create_session 인자·저장소·결과 형식을 알려준다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('create_session({role, name, repo, prompt, item?, target?})'), 'create_session 시그니처 누락');
+  assert.ok(text.includes('planner(기획자)·architect(설계자)·implementer(구현자)·senior(시니어 구현자)·reviewer(리뷰어)·knowledge(지식 관리자)'), '역할 목록 누락');
+  assert.ok(text.includes('repo 는 이 프로젝트의 저장소 중 하나다: "C:/repos/web", "C:/repos/api"'), '저장소 목록 누락');
+  assert.ok(text.includes('메인 체크아웃은 쓸 수 없다'), '메인 체크아웃 금지 안내 누락');
+  assert.ok(text.includes('session=<id> name=<표시 이름> worktree=<id>'), '결과 형식 안내 누락');
+  assert.ok(text.includes('실패하면 오류 사유를 고쳐 다시 요청한다'), '실패 처리 안내 누락');
+});
+
+test('허브 지시문은 위키 검색·읽기와 지식 관리자 세션 생성을 안내하고 직접 쓰지 않는다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('wiki_search({query: "<검색어>"})'), 'wiki_search 안내 누락');
+  assert.ok(text.includes('wiki_read({page: "<폴더>/<이름>.md"})'), 'wiki_read 안내 누락');
+  assert.ok(text.includes('create_session({role: "knowledge"'), '지식 관리자 생성 안내 누락');
+  assert.ok(text.includes('너는 검색·읽기만 한다'), '쓰기 금지 안내 누락');
+  assert.ok(text.includes('wiki_sync'), 'wiki_sync 안내 누락');
+});
+
+test('허브 지시문은 질의자 절에서 create_query·say·remove_query 사용법을 알려준다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('create_query({name: "<표시 이름>", prompt: "<질문>"})'), 'create_query 안내 누락');
+  assert.ok(text.includes('say({to: "<그룹>/<이름>", text: "<질문>"})'), '이어 묻기 say 안내 누락');
+  assert.ok(text.includes('remove_query({target: "<그룹>/<이름>"})'), 'remove_query 안내 누락');
+  assert.ok(text.includes('질의자는 경로(Router) 밖이다'), '경로 밖 규칙 누락');
+  assert.ok(text.includes('질의자의 답은 완료 증거가 아니다'), '완료 증거 아님 안내 누락');
+});
+
+test('허브는 정리 전에 묻지 않는다: remove_worktree 와 사용자 확인 없음 규칙이 함께 있다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('remove_worktree({target: <워크트리 id>})'), 'remove_worktree 안내 누락');
+  assert.ok(text.includes('사용자 확인은 따로 받지 않는다'), '결정 23 문장 누락');
+});
+
+test('허브 지시문 병합 규칙은 git_merge·git_merge_abort 도구를 쓴다', () => {
+  const text = hubSystemPrompt(makeContext());
+  assert.ok(text.includes('`git_merge` 도구로 병합하고, 충돌이 나면 `git_merge_abort` 도구로 되돌리고 사용자에게 알린다'), '병합 규칙 누락');
+  assert.ok(!text.includes('git merge --abort'), 'CLI git merge 안내가 남아 있다');
+});
+
+test('presetInstruction 은 프리셋마다 비어 있지 않은 지시 배열을 돌려주고 flow 항목을 모두 담는다', () => {
+  for (const kind of PRESET_KINDS) {
+    const lines = presetInstruction(kind);
+    assert.ok(Array.isArray(lines), `${kind}: 배열이 아니다`);
+    assert.ok(lines.length > 0, `${kind}: 빈 배열`);
+    for (const line of lines) assert.ok(line.trim() !== '', `${kind}: 빈 지시문`);
+    const text = lines.join('\n');
+    const meta = PRESETS.find((item) => item.id === kind);
+    assert.ok(meta !== undefined);
+    assert.ok(text.includes(meta.desc), `${kind}: 프리셋 설명 누락`);
+    assert.ok(text.includes('따라야 할 흐름:'), `${kind}: 흐름 줄 누락`);
+    assertNoCli(text, `presetInstruction(${kind})`);
+  }
+  assert.deepEqual([...PRESET_KINDS], ['feature', 'loop', 'manual']);
+});
+
+test('firstPrompt 가 비면 "첫 요청:" 줄이 없고 Manual 대기 문구가 있다', () => {
+  const ctx = makeContext({ firstPrompt: '' });
+  assert.ok(!hubFirstPrompt(ctx).includes('첫 요청:'));
+  assert.ok(hubFirstPrompt(ctx).includes(MANUAL_WAIT_LINE));
+});
+
+test('firstPrompt 가 있으면 "첫 요청: …" 줄이 들어가고 대기 문구는 없다', () => {
+  const ctx = makeContext({ firstPrompt: '로그인을 만들어.' });
+  const text = hubFirstPrompt(ctx);
+  assert.ok(text.includes('첫 요청: 로그인을 만들어.'));
+  assert.ok(!text.includes(MANUAL_WAIT_LINE));
+});
+
+test('허브 첫 입력에는 프리셋 지시 + 첫 요청만 담고 시스템 지시는 담지 않는다', () => {
+  const ctx = makeContext();
+  const first = hubFirstPrompt(ctx);
+  assert.ok(first.includes('로그인·회원가입을 백엔드에 구현해.'));
+  assert.ok(!first.includes('## 사용 가능한 도구'), '시스템 지시가 첫 입력에 들어 있다');
+  assert.ok(!hubSystemPrompt(ctx).includes('첫 요청:'), '시스템 지시에 첫 요청이 들어 있다');
+});
+
+test('승인 범위 문장은 Feature·Loop 허브 첫 입력에만 있고 Manual 에는 없다(AX-10)', () => {
+  const scope = /이 프리셋 흐름은 그룹을 만들 때 정해진 승인 범위다[^\n]*/;
+  for (const kind of ['feature', 'loop'] as const) {
+    const ctx = makeContext({ preset: kind });
+    for (const input of [hubFirstPrompt(ctx), hubInput(ctx), presetInstruction(kind).join('\n')]) {
+      const line = scope.exec(input)?.[0] ?? '';
+      assert.ok(line !== '', `${kind}: 승인 범위 문장 누락`);
+      assert.ok(line.includes('Loop 6개·워크트리·세션 생성') && line.includes('ask 로 묻지 않고 그대로 진행한다'), `${kind}: 생성 단계를 묻지 않는다는 뜻 누락`);
+      assert.ok(line.includes('흐름이 정하지 않은 것만 ask 로 묻는다'), `${kind}: 정해지지 않은 것만 묻는다는 뜻 누락`);
+    }
+    const lines = presetInstruction(kind);
+    const flowAt = lines.findIndex((text) => text.startsWith('따라야 할 흐름:'));
+    const scopeAt = lines.findIndex((text) => text.startsWith('이 프리셋 흐름은'));
+    assert.ok(flowAt >= 0 && scopeAt >= 0, `${kind}: 흐름 줄 또는 승인 범위 문장 누락`);
+    assert.equal(scopeAt - flowAt, 1, `${kind}: 승인 범위 문장이 흐름 줄 바로 다음이 아니다`);
+  }
+  for (const input of [hubFirstPrompt(makeContext({ preset: 'manual' })), hubInput(makeContext({ preset: 'manual' }))]) {
+    assert.ok(!scope.test(input), 'Manual 에 승인 범위 문장이 있다');
+  }
+  const noFirst = makeContext({ firstPrompt: '' });
+  assert.ok(!scope.test(hubFirstPrompt(noFirst)), '첫 요청이 없는데 승인 범위 문장이 있다');
+});
+
+test('Feature 프리셋: 결정마다 ask 도구로 묻고 모든 답 전에는 세션을 만들지 않는다', () => {
+  const text = presetInstruction('feature').join('\n');
+  assert.ok(text.includes('`ask` 도구를 하나씩 모두 남긴다'), '명세 질문 ask 안내 누락');
+  assert.ok(text.includes('모든 답이 기록되기 전에는 워크트리·세션을 만들지 않는다'), '세션 생성 보류 안내 누락');
+  assert.ok(text.includes('`create_session` 도구로 저장소마다 필요한 세션을 만든다'), '세션 생성 안내 누락');
+  assert.ok(text.includes('`show` 도구(type "session")로 확인한다'), '세션 확인 안내 누락');
+});
+
+test('Feature 목업 선택: 프론트엔드가 say 로 초안을 보내면 허브가 ask 도구로 묻는다', () => {
+  const text = presetInstruction('feature').join('\n');
+  assert.ok(text.includes('프론트엔드 세션이 `say` 도구로 허브에 질문 초안을 보내면 허브가 `ask` 도구로 사용자에게 묻는다'), '목업 질문 흐름 안내 누락');
+  assert.ok(text.includes('답이 기록되기 전에는 적용하지 않는다'), '적용 보류 안내 누락');
+  assert.ok(!text.includes('--session'), 'CLI ask --session 안내가 남아 있다');
+});
+
+test('Feature API 중계: 같은 세션에 두 번 보내지 않고 say 를 두 번 다른 세션으로 한다', () => {
+  const text = presetInstruction('feature').join('\n');
+  assert.ok(text.includes('`say` 도구를 두 번 호출한다'), 'say 두 번 안내 누락');
+  assert.ok(text.includes('첫 호출은 to 를 프론트엔드 세션 id 로, 두 번째 호출은 to 를 백엔드 세션 id 로 지정한다'), 'say to 대상 안내 누락');
+  assert.ok(text.includes('같은 세션에 두 번 보내지 않는다'), '중복 전송 금지 안내 누락');
+});
+
+test('Loop 프리셋: 허브 Goal → 세션 → 하위 Goal → Loop 순서와 도구 인자를 지시한다', () => {
+  const text = presetInstruction('loop').join('\n');
+  const hubGoal = text.indexOf('`goal` 도구 action create, objective');
+  const session = text.indexOf('(a) 세션을 먼저 만든다(`create_session` 도구)');
+  const childGoal = text.indexOf('parentGoalId <허브 Goal id>');
+  const loop = text.indexOf('`loop` 도구 action create, session <세션 id>, goalId <하위 Goal id>');
+  assert.ok(hubGoal >= 0, '허브 Goal 안내 누락');
+  assert.ok(session > hubGoal, '허브 Goal 뒤에 세션을 만들라고 안내해야 한다');
+  assert.ok(childGoal > session, '세션 뒤에 하위 Goal 을 만들라고 안내해야 한다');
+  assert.ok(loop > childGoal, '하위 Goal 뒤에 Loop 를 만들라고 안내해야 한다');
+  assert.ok(text.includes('session=<세션 id> 와 worktree=<id>'), '세션 결과 읽기 안내 누락');
+  assert.ok(text.includes('`say` 도구(to <세션 id>, text "<내용>")'), '세션 say 안내 누락');
+});
+
+test('Loop 세션 규칙: loop_measure·허브 say 보고, goal complete·audit record 금지', () => {
+  const text = presetInstruction('loop').join('\n');
+  assert.ok(text.includes('loop_measure 도구로 loopId <Loop id>, value <측정값> 을 기록한다'), 'loop_measure 규칙 누락');
+  assert.ok(text.includes('say 도구로 to 를 허브 세션 id 로 해 보고한다'), '허브 보고 규칙 누락');
+  assert.ok(text.includes('goal complete 와 audit record 는 직접 하지 않는다'), '직접 완료·판정 금지 규칙 누락');
+  assert.ok(text.includes('완료는 Audit 으로 검증된다'), 'Audit 검증 문장 누락');
+});
+
+test('Loop 프리셋에는 허브용 audit record 외에 audit 시작·종료 절차가 없다', () => {
+  const text = presetInstruction('loop').join('\n');
+  assert.ok(!text.includes('audit start'), 'loop 지시문에 audit start 가 있다');
+  assert.ok(!text.includes('audit finish'), 'loop 지시문에 audit finish 가 있다');
+  assert.ok(text.includes('`loop` 도구로 상태와 요약을 남긴다'), '종료 통합 loop 안내 누락');
+});
+
+test('봇 지시문: 도구 제한·create_group·ask·기존 그룹 허브 say·병합 규칙', () => {
+  const ctx = makeBot();
+  const text = botSystemPrompt(ctx);
+  assertNoCli(text, 'botSystemPrompt');
+  for (const part of [ctx.projectId, ctx.projectName, ctx.projectFolder, 'C:/repos/web', 'Bot']) assert.ok(text.includes(part), `${part} 누락`);
+  assert.ok(text.includes('`read`·`edit`·`write` 도구는 앱이 막아 두었다'), '도구 제한 안내 누락');
+  assert.ok(text.includes('create_group({name: "<그룹 이름>", folder: "<폴더 이름>", preset: "feature|loop|manual", prompt: "<첫 프롬프트>"})'), 'create_group 안내 누락');
+  assert.ok(text.includes('그룹 폴더는 프로젝트 폴더 아래 group_<folder> 다'), '그룹 폴더 규칙 누락');
+  assert.ok(text.includes('say({text: "<내용>", to: "사용자"})'), '사용자 say 안내 누락');
+  assert.ok(text.includes('ask({question: "<질문>", options: ["<선택지>" ...]})'), 'ask 도구 안내 누락');
+  assert.ok(text.includes('say({to: "<그룹>/허브", text: "<내용>"})'), '기존 그룹 허브 say 안내 누락');
+  assert.ok(text.includes('`git_merge` 도구로 병합하고, 충돌이 나면 `git_merge_abort` 도구로 되돌리고 사용자에게 알린다'), '병합 규칙 누락');
+  assert.ok(text.includes('워크트리·브랜치 정리(삭제)는 하기 전에 `ask` 도구로 묻는다'), '정리 전 ask 규칙 누락');
+  assert.ok(text.includes('register_verify({projectId, command, kind: "exact|prefix", reason})'), 'register_verify 안내 누락');
+  assert.ok(botFirstPrompt(ctx).includes('Bot'));
+});
+
+test('봇 지시문 질의자 절: 만드는 조건·이어 묻기·정리 때만 닫기·사용자 전달', () => {
+  const text = botSystemPrompt(makeBot());
+  assert.ok(text.includes('create_query({name: "<이름>", prompt: "<질문>"})'), 'create_query 안내 누락');
+  assert.ok(text.includes('`create_query` 는 role·repo·target·item·preset 을 받지 않는다'), '질의자 인자 제한 안내 누락');
+  assert.ok(text.includes('say({to: "Bot/<이름>", text: "<질문>"})'), '이어 묻기 안내 누락');
+  assert.ok(text.includes('사용자가 정리를 요청할 때만 remove_query 도구로 닫는다'), '정리 조건 안내 누락');
+  assert.ok(text.includes('질의자의 답은 사용자에게 say 도구로 전한다'), '사용자 전달 안내 누락');
+});
+
+test('역할 세션 지시문: 허브 보고 say·사용자 답 say·위키 읽기·역할별 도구', () => {
+  const ctx = makeRole();
+  const text = roleSystemPrompt(ctx);
+  assertNoCli(text, 'roleSystemPrompt');
+  assert.ok(text.includes('say({text: "<내용>", to: "sess-hub-1"})'), '허브 보고 say 누락');
+  assert.ok(text.includes('say({text: "<내용>", to: "사용자"})'), '사용자 say 누락');
+  assert.ok(text.includes('wiki_search({query: "<검색어>"})') && text.includes('wiki_read({page: "<폴더>/<이름>.md"})'), '위키 읽기 안내 누락');
+  assert.ok(text.includes('wiki_request({question: "<질문>", reason: "<왜 필요한지>", scope: "<저장소 기준 경로>"})'), 'wiki_request 안내 누락');
+  assert.ok(text.includes('loop_measure({loopId: "<Loop id>", value: "<측정값>"})'), '구현자 loop_measure 안내 누락');
+  assert.ok(!text.includes('wiki_write'), '구현자 지시문에 위키 쓰기가 있다');
+});
+
+test('역할별 도구 안내: 리뷰어 verify·request_verify, 지식 관리자 wiki_write·wiki_resolve, 기획자·설계자 위키 읽기만', () => {
+  const reviewer = roleSystemPrompt(makeRole({ role: 'reviewer' }));
+  assert.ok(reviewer.includes('verify({command})') && reviewer.includes('request_verify({command, reason})'), '리뷰어 verify 안내 누락');
+  assert.ok(!reviewer.includes('loop_measure'), '리뷰어 지시문에 loop_measure 가 있다');
+  const knowledge = roleSystemPrompt(makeRole({ role: 'knowledge', scratchDir: 'C:/tmp/scratch' }));
+  assert.ok(knowledge.includes('wiki_write({page: "<폴더>/<이름>.md"'), '지식 관리자 wiki_write 안내 누락');
+  assert.ok(knowledge.includes('wiki_resolve({id: "<KR id>", page: "<페이지 경로>", unknown: "<모르는 점>"})'), 'wiki_resolve 안내 누락');
+  assert.ok(knowledge.includes('C:/tmp/scratch'), 'scratch 폴더 안내 누락');
+  const planner = roleSystemPrompt(makeRole({ role: 'planner', artifactDir: 'C:/artifacts' }));
+  assert.ok(planner.includes('산출물 폴더: C:/artifacts'), '산출물 폴더 안내 누락');
+  assert.ok(planner.includes('위키 파일을 직접 열거나 고치지 않는다'), '위키 파일 금지 안내 누락');
+  assert.ok(planner.includes('wiki_request('), '기획자 wiki_request 안내 누락');
+  assert.ok(!planner.includes('wiki_write'), '기획자 지시문에 위키 쓰기가 있다');
+  const senior = roleSystemPrompt(makeRole({ role: 'senior' }));
+  assert.ok(senior.includes('loop_measure('), '시니어 loop_measure 안내 누락');
+  assert.ok(planner.includes('앱이 막는 도구: 산출물 폴더 밖의 write·edit.'), '기획자 도구 제한 안내 누락');
+  assert.ok(reviewer.includes('앱이 막는 도구: edit·write.'), '리뷰어 도구 제한 안내 누락');
+  assert.ok(knowledge.includes('앱이 막는 도구: scratch 폴더 밖의 write·edit.'), '지식 관리자 도구 제한 안내 누락');
+});
+
+test('지식 관리자는 위키 write·resolve 를 받고 다른 역할·봇·허브는 읽기·검색만 받는다', () => {
+  const knowledge = roleSystemPrompt(makeRole({ role: 'knowledge' }));
+  assert.ok(knowledge.includes('wiki_write(') && knowledge.includes('wiki_resolve('));
+  for (const text of [roleSystemPrompt(makeRole()), botSystemPrompt(makeBot()), hubSystemPrompt(makeContext())]) {
+    assert.ok(!text.includes('wiki_write({'), '위키 쓰기 도구 안내가 지식 관리자 밖에 있다');
   }
 });
 
-test('querierSystemPrompt: 읽기 전용·허브 보고·사용자 답·저장소·위키 읽기만 안내한다', () => {
-  const text = querierSystemPrompt(makeQuerier());
-  assert.match(text, /질의자/u);
-  assert.match(text, /읽기 전용/u);
-  assert.match(text, /edit·write 도구를 막는다/u);
-  assert.ok(text.includes('say --group g_alpha1 --writer sess-q --from sess-q --to sess-hub-1'));
-  assert.ok(text.includes('say --group g_alpha1 --writer sess-q --from sess-q --to 사용자'));
-  assert.ok(text.includes('C:/repos/web') && text.includes('C:/repos/api'));
-  assert.ok(text.includes('wiki search --project p_nimbus --query'));
-  assert.ok(!text.includes('wiki write'), '질의자에게 쓰기 명령이 있다');
-  assert.ok(!text.includes('worktree create'), '질의자에게 워크트리 안내가 있다');
+test('roleFirstPrompt 는 지시를 trim 해 돌려준다', () => {
+  assert.equal(roleFirstPrompt('  일을 하자 \n'), '일을 하자');
 });
 
-test('querierSystemPrompt 도 명령 인자 따옴표 규칙과 CLI 경로를 따른다', () => {
-  const text = querierSystemPrompt(makeQuerier());
-  assert.ok(text.includes('"C:/app/packages/harness/src/cli.ts"'));
-  assert.ok(text.includes('큰따옴표로 감싼다'));
-  for (const line of text.split('\n').filter((one) => one.includes('wiki '))) {
-    assert.ok(!/[$!`]/.test(line), `셸이 해석하는 글자가 있다: ${line}`);
+test('querierSystemPrompt 그룹: 허브 id 로 say·사용자 say·읽기 전용·위키·git 도구만 안내한다', () => {
+  const ctx = makeQuerier();
+  const text = querierSystemPrompt(ctx);
+  assertNoCli(text, 'querierSystemPrompt(group)');
+  assert.ok(text.includes(ctx.projectId) && text.includes('C:/repos/web'), '프로젝트 정보 누락');
+  assert.ok(text.includes('읽기 전용이다'), '읽기 전용 안내 누락');
+  assert.ok(text.includes('say({text: "<내용>", to: "sess-hub-1"})'), '그룹 허브 say 안내 누락');
+  assert.ok(text.includes(`say({text: "<내용>", to: "사용자"})`), '사용자 say 안내 누락');
+  assert.ok(text.includes('wiki_search({query: "<검색어>"})') && text.includes('wiki_read({page: "<폴더>/<이름>.md"})'), '위키 읽기 안내 누락');
+  assert.ok(text.includes('git_log({limit?, path?})') && text.includes('git_diff({ref?, path?})'), 'git 읽기 도구 안내 누락');
+  assert.ok(text.includes('`show` 도구'), 'show 안내 누락');
+  assert.ok(!text.includes('create_session') && !text.includes('remove_worktree'), '질의자 지시문에 세션·워크트리 도구가 있다');
+});
+
+test('querierSystemPrompt 프로젝트: Bot 에게 보고하고 그룹 정보가 없다', () => {
+  const ctx = makeQuerier({ groupId: undefined, groupName: undefined, hubSessionId: undefined });
+  const text = querierSystemPrompt(ctx);
+  assertNoCli(text, 'querierSystemPrompt(project)');
+  assert.ok(text.includes('say({text: "<내용>", to: "Bot"})'), '프로젝트 봇 보고 안내 누락');
+  assert.ok(text.includes('프로젝트(프로젝트 id: p_nimbus)'), '프로젝트 문맥 누락');
+  assert.ok(!text.includes('허브('), '그룹이 없는데 허브 안내가 있다');
+});
+
+test('모든 프리셋·문맥의 지시문에 CLI 명령줄과 셸 인용 규칙이 없다', () => {
+  for (const kind of PRESET_KINDS) {
+    const ctx = makeContext({ preset: kind });
+    assertNoCli(hubInput(ctx), `hub(${kind})`);
+    assertNoCli(presetInstruction(kind).join('\n'), `preset(${kind})`);
   }
-});
-
-test('feature 단계 1 은 결정마다 ask 를 하나씩 남기고 모든 답 전에는 세션을 만들지 않게 한다(AX-11)', () => {
-  const step = presetInstruction('feature').find((line) => line.startsWith('1) ')) ?? '';
-  assert.ok(step.includes('1) 명세 질문:'), `단계 표지가 바뀌었다: ${step}`);
-  assert.ok(step.includes('결정마다 `ask` 를 하나씩 모두 남긴다'), `한 번에 묶어 보내라는 옛 문구가 남았다: ${step}`);
-  assert.equal(step.includes('한 번에 보낸다'), false);
-  assert.ok(step.includes('모든 답이 기록되기 전에는 워크트리·세션을 만들지 않는다'));
+  assertNoCli(botSystemPrompt(makeBot()), 'bot');
+  for (const role of ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'] as const) {
+    assertNoCli(roleSystemPrompt(makeRole({ role })), `role(${role})`);
+  }
+  assertNoCli(querierSystemPrompt(makeQuerier()), 'querier');
 });
