@@ -92,6 +92,7 @@ export function Titlebar() {
       <div className="tb-right">
         <Btn label={ui.bg ? '보드 배경 끔' : '보드 배경'} variant="ghost" size="sm" onClick={() => { ui.bg = !ui.bg; emit(); }} />
         <Btn label="앱 설정" size="sm" onClick={() => openDialog({ kind: 'settings' })} />
+        <button className="ibtn" aria-label="창 닫기" data-act="close-window" onClick={() => openDialog({ kind: 'close' })}>×</button>
       </div>
     </header>
   );
@@ -103,6 +104,7 @@ const NAV: { view: string; label: string; count?: () => number }[] = [
   { view: 'history', label: '히스토리', count: () => M.history.length },
   { view: 'wiki-v2', label: '위키 v2' },
   { view: 'copy', label: '문구 변경' },
+  { view: 's2s3', label: 'S2·S3 목업' },
 ];
 
 export function Sidebar() {

@@ -9,11 +9,12 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Btn } from './ui';
 import { LAUNCH_ERR, LaunchError } from './LaunchError';
+import { LoginPanel, RoleResourcesPanel, applyCloseChoice } from './S2S3';
 import {
   M, ui, emit, closeDialog, openDialog, projOf, groupsOf, grp, wtsOf, wtOf, sessOfGroup, hubOf,
   selectGroup, hubRecreate, sendEnded, sess, now, modelsFail, dockPrune,
 } from './store';
-import type { Dialog as DialogState } from './store';
+import type { Dialog as DialogState, SettingsTab } from './store';
 
 // Selector 는 빈 문자열을 값으로 받지 않으므로 빈 선택지는 이 표식으로 옮긴다.
 const NONE = '__none__';
@@ -578,7 +579,8 @@ function SessionNew() {
 }
 
 // ---------- 앱 설정 ----------
-function Settings() {
+function Settings({ initialTab = 'models' }: { initialTab?: SettingsTab }) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [loaded, setLoaded] = useState(false);
   const failed = modelsFail();
   const models = failed ? ['pi 기본값'] : M.models;
@@ -591,39 +593,76 @@ function Settings() {
     closeDialog();
   };
   const dflt = (s: string) => (s === '' || s === '기본값' ? NONE : s);
+  const TABS: { id: SettingsTab; label: string }[] = [
+    { id: 'models', label: '역할별 모델' },
+    { id: 'login', label: '로그인' },
+    { id: 'resources', label: '역할별 스킬·확장·MCP' },
+  ];
   return (
-    <Shell title="앱 설정" width={560} foot={<><Cancel /><Btn label="저장" variant="primary" disabled={!loaded} onClick={ok} /></>}>
-      <div className="dim" style={{ fontSize: 12 }}>역할별 모델</div>
-      <div className="dim" style={{ fontSize: 12 }}>비워 두면 pi 기본 모델을 씁니다. 변경은 새로 시작하는 세션부터 적용됩니다.</div>
-      {!loaded && <div className="warn-txt">모델 목록을 읽는 중입니다…</div>}
-      {failed && loaded && <div className="err-txt" role="alert">모델 목록을 불러오지 못했습니다: pi 실행 실패</div>}
-      {loaded && (
-        <table className="roles">
-          <thead><tr><th>역할</th><th>모델</th><th>사고 수준</th></tr></thead>
-          <tbody>
-            {M.roles.map((r) => (
-              <tr key={r}>
-                <td>{r}</td>
-                <td>
-                  <Selector label={`${r} 모델`} isLabelHidden size="sm" placeholder="pi 기본값"
-                    options={models.map((m) => ({ value: m === 'pi 기본값' ? NONE : m, label: m }))}
-                    value={dflt(val(r, 0))} onChange={(v) => set(r, 0, v === NONE ? '' : (v ?? ''))} />
-                </td>
-                <td>
-                  <Selector label={`${r} 사고 수준`} isLabelHidden size="sm"
-                    options={M.thinking.map((t) => ({ value: t === '기본값' ? NONE : t, label: t }))}
-                    value={dflt(val(r, 1))} onChange={(v) => set(r, 1, v === NONE ? '' : (v ?? ''))} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <Shell title="앱 설정" width={tab === 'models' ? 560 : 760}
+      foot={tab === 'models'
+        ? <><Cancel /><Btn label="저장" variant="primary" disabled={!loaded} onClick={ok} /></>
+        : <Btn label="닫기" onClick={() => closeDialog()} />}>
+      <div className="copy-tabs" role="tablist" aria-label="앱 설정 탭">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-settings-tab={t.id}
+            className={`copy-tab${tab === t.id ? ' is-active' : ''}`} onClick={() => setTab(t.id)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === 'models' && (
+        <>
+          <div className="dim" style={{ fontSize: 12 }}>역할별 모델</div>
+          <div className="dim" style={{ fontSize: 12 }}>비워 두면 pi 기본 모델을 씁니다. 변경은 새로 시작하는 세션부터 적용됩니다.</div>
+          {!loaded && <div className="warn-txt">모델 목록을 읽는 중입니다…</div>}
+          {failed && loaded && <div className="err-txt" role="alert">모델 목록을 불러오지 못했습니다: pi 실행 실패</div>}
+          {loaded && (
+            <table className="roles">
+              <thead><tr><th>역할</th><th>모델</th><th>사고 수준</th></tr></thead>
+              <tbody>
+                {M.roles.map((r) => (
+                  <tr key={r}>
+                    <td>{r}</td>
+                    <td>
+                      <Selector label={`${r} 모델`} isLabelHidden size="sm" placeholder="pi 기본값"
+                        options={models.map((m) => ({ value: m === 'pi 기본값' ? NONE : m, label: m }))}
+                        value={dflt(val(r, 0))} onChange={(v) => set(r, 0, v === NONE ? '' : (v ?? ''))} />
+                    </td>
+                    <td>
+                      <Selector label={`${r} 사고 수준`} isLabelHidden size="sm"
+                        options={M.thinking.map((t) => ({ value: t === '기본값' ? NONE : t, label: t }))}
+                        value={dflt(val(r, 1))} onChange={(v) => set(r, 1, v === NONE ? '' : (v ?? ''))} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
       )}
+      {tab === 'login' && <LoginPanel />}
+      {tab === 'resources' && <RoleResourcesPanel />}
     </Shell>
   );
 }
 
-// ---------- 전송 막힘·허브 ----------
+function CloseWindow() {
+  const [dontAsk, setDontAsk] = useState(false);
+  return (
+    <Shell title="창을 닫을까요?"
+      foot={<>
+        <Btn label="취소" onClick={() => closeDialog()} />
+        <Btn label="종료" variant="destructive" onClick={() => applyCloseChoice('quit', dontAsk, closeDialog)} />
+        <Btn label="트레이로 숨기기" variant="primary" onClick={() => applyCloseChoice('tray', dontAsk, closeDialog)} />
+      </>}>
+      <div className="dim" style={{ fontSize: 12 }}>트레이로 숨기면 실행 중인 세션이 백그라운드에서 계속됩니다.</div>
+      <label className="s2-chk"><input type="checkbox" checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} /> 다시 묻지 않기</label>
+      <div className="dim" style={{ fontSize: 11 }}>다시 묻지 않기를 고르면 설정에 저장되고, 설정에서 다시 묻도록 되돌릴 수 있습니다.</div>
+    </Shell>
+  );
+}
+
 function SendEnded({ dkey }: { dkey: string }) {
   const s = sess(dkey.slice(5));
   return (
@@ -656,7 +695,8 @@ function body(d: DialogState): ReactNode {
     case 'worktree': return <WorktreeCreate />;
     case 'worktree-delete': return <WorktreeDelete id={d.id} />;
     case 'session': return <SessionNew />;
-    case 'settings': return <Settings />;
+    case 'settings': return <Settings initialTab={d.tab} />;
+    case 'close': return <CloseWindow />;
     case 'send-ended': return <SendEnded dkey={d.key} />;
     case 'hub-recreate': return <HubRecreate />;
   }

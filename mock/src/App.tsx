@@ -7,10 +7,11 @@ import { Orchestration, History } from './Views';
 import { Dialogs } from './Dialogs';
 import { WikiV2 } from './WikiV2';
 import { CopyTable } from './CopyTable';
+import { S2S3Mock } from './S2S3';
 import { RestoreDemo } from './RestoreDemo';
 import { LaunchFailToggle } from './LaunchError';
 import { Btn } from './ui';
-import { M, ui, useStore, emit, setView, openDialog, setPlacement, setDockPos } from './store';
+import { M, ui, useStore, emit, setView, openDialog, setPlacement, setDockPos, toggleNoLogin } from './store';
 import type { View } from './store';
 
 const META: Record<View, [string, string]> = {
@@ -20,6 +21,7 @@ const META: Record<View, [string, string]> = {
   history: ['히스토리', '로컬 세션 본문 검색 · 인덱싱 진행'],
   'wiki-v2': ['LLM 위키 v2', '모델 배너 · 삭제 경고 · Merge 흐름 · 역할별 모델 병합자'],
   copy: ['문구 변경(M14)', '외부 도구 정리 문구를 뺀 삭제·세션 대화상자 문구'],
+  s2s3: ['설정·로그인·트레이·이어하기 목업', 'M7~M13 화면과 상태를 탭으로 점검'],
 };
 
 // 히스토리 검색창으로 포커스를 옮긴다. 화면이 그려진 뒤에 실행한다.
@@ -63,6 +65,12 @@ function Banners() {
           실행 파일 없음 · 새 세션 시작만 실패합니다. 대화 창은 읽기 전용이 아닙니다 — 입력과 전송은 그대로 됩니다.
         </div>
       )}
+      {ui.noLogin && (
+        <div className="banner warn" role="status" data-banner="no-login">
+          <span>로그인된 provider가 없습니다 — 설정에서 로그인</span>
+          <button className="btn sm primary" onClick={() => openDialog({ kind: 'settings', tab: 'login' })}>설정에서 로그인</button>
+        </div>
+      )}
     </>
   );
 }
@@ -81,6 +89,7 @@ function MockStateBar() {
       <button className={'btn sm' + (ui.dockPos === 'bottom' ? ' primary' : '')} aria-pressed={ui.dockPos === 'bottom'} onClick={() => setDockPos('bottom')}>아래</button>
       <span className="sep" aria-hidden="true" />
       <LaunchFailToggle />
+      <button className={'btn sm' + (ui.noLogin ? ' primary' : '')} aria-pressed={ui.noLogin} data-act="toggle-no-login" onClick={toggleNoLogin}>로그인 없음</button>
       <RestoreDemo />
     </div>
   );
@@ -147,6 +156,9 @@ export function App() {
             )}
             {view === 'copy' && (
               <section className="view" id="view-copy"><CopyTable /></section>
+            )}
+            {view === 's2s3' && (
+              <section className="view" id="view-s2s3"><S2S3Mock /></section>
             )}
           </div>
         </main>

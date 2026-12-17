@@ -11,10 +11,12 @@ import type { DockLayout, DropEdge } from './layout-tree';
 
 export const M: Data = initialData();
 
-export type View = 'board' | 'chat' | 'orchestration' | 'history' | 'wiki-v2' | 'copy';
+export type View = 'board' | 'chat' | 'orchestration' | 'history' | 'wiki-v2' | 'copy' | 's2s3';
 export type InspTab = 'detail' | 'goal' | 'list' | 'loop' | 'audit';
 export type Sel = { kind: 'hub' | 'session' | 'wt'; id: string };
 export type ChatSel = { kind: 'room' | 'session'; id: string };
+export type SettingsTab = 'models' | 'login' | 'resources';
+export type CloseAction = 'ask' | 'tray' | 'quit';
 export type Dialog =
   | { kind: 'project-create' }
   | { kind: 'project-edit'; id: string }
@@ -24,7 +26,8 @@ export type Dialog =
   | { kind: 'worktree' }
   | { kind: 'worktree-delete'; id: string }
   | { kind: 'session' }
-  | { kind: 'settings' }
+  | { kind: 'settings'; tab?: SettingsTab }
+  | { kind: 'close' }
   | { kind: 'send-ended'; key: string }
   | { kind: 'hub-recreate' };
 
@@ -53,6 +56,8 @@ export const ui = {
   dock: EMPTY_DOCK_LAYOUT as DockLayout,
   restoring: false,
   launchFail: false,
+  noLogin: false,
+  closeAction: 'ask' as CloseAction,
 };
 
 // 테스트 훅: 해시로 모델 목록 실패를 흉내 낸다.
@@ -306,6 +311,14 @@ export function setDockPos(p: 'right' | 'bottom') {
 }
 export function toggleLaunchFail() {
   ui.launchFail = !ui.launchFail;
+  emit();
+}
+export function toggleNoLogin() {
+  ui.noLogin = !ui.noLogin;
+  emit();
+}
+export function setCloseAction(a: CloseAction) {
+  ui.closeAction = a;
   emit();
 }
 
