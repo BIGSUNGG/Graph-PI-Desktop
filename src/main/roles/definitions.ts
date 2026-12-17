@@ -148,14 +148,14 @@ export const ROLE_DEFINITIONS: Readonly<Record<Role, RoleDefinition>> = {
   planner: {
     role: 'planner',
     baseTools: ['read', 'grep', 'find', 'ls', 'write', 'edit', 'bash'],
-    harnessTools: ['say', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
+    harnessTools: ['say', 'ask', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
     guard: true,
     fixedResources: NO_FIXED_RESOURCES,
   },
   architect: {
     role: 'architect',
     baseTools: ['read', 'grep', 'find', 'ls', 'write', 'edit', 'bash'],
-    harnessTools: ['say', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
+    harnessTools: ['say', 'ask', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
     guard: true,
     fixedResources: NO_FIXED_RESOURCES,
   },

@@ -1,4 +1,4 @@
-/** `ask` — 사용자 질문을 남기고 답이 기록될 때까지 기다린다(설계 §1-2). 봇·허브. */
+/** `ask` — 사용자 질문을 남기고 답이 기록될 때까지 기다린다(설계 §1-2). 봇·허브·기획자·설계자. */
 import { rootDir, stateFile } from '../paths.ts';
 import { createHarnessStore } from '../store.ts';
 import { callCli, defineTool, fail, failFromCli, parseOkId, requireGroupId, requireProjectId, schema, textResult } from './define-tool.ts';
@@ -18,7 +18,7 @@ export function createAskTool(ctx: HarnessToolContext): ToolDefinition<AskParams
   return defineTool<AskParams>({
     name: 'ask',
     label: '사용자 질문',
-    description: '사용자에게 질문을 남기고 답을 기다린다. options 는 선택지 목록이며 하나 이상 필요하다.',
+    description: '사용자에게 질문을 남기고 답을 기다린다(허브·봇·기획자·설계자). options 는 선택지 목록이며 하나 이상 필요하다.',
     promptSnippet: 'ask(question, options)로 사용자에게 묻고 답을 받는다.',
     parameters: schema(
       {
@@ -28,7 +28,9 @@ export function createAskTool(ctx: HarnessToolContext): ToolDefinition<AskParams
       ['question', 'options'],
     ),
     async execute(_toolCallId, params, signal) {
-      if (ctx.role !== 'bot' && ctx.role !== 'hub') fail('guard_denied', `역할 ${ctx.role} 에서는 ask 를 쓸 수 없습니다`);
+      if (ctx.role !== 'bot' && ctx.role !== 'hub' && ctx.role !== 'planner' && ctx.role !== 'architect') {
+        fail('guard_denied', `역할 ${ctx.role} 에서는 ask 를 쓸 수 없습니다`);
+      }
       const question = typeof params.question === 'string' ? params.question.trim() : '';
       const options = (Array.isArray(params.options) ? params.options : []).filter((item): item is string => typeof item === 'string' && item.trim() !== '');
       if (question === '') fail('usage', 'question 이 필요합니다');

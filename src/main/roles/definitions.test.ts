@@ -59,11 +59,11 @@ test('역할 정의가 plan §5 표와 일치한다', () => {
     },
     planner: {
       base: ['read', 'grep', 'find', 'ls', 'write', 'edit', 'bash'],
-      harness: ['say', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
+      harness: ['say', 'ask', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
     },
     architect: {
       base: ['read', 'grep', 'find', 'ls', 'write', 'edit', 'bash'],
-      harness: ['say', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
+      harness: ['say', 'ask', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
     },
     implementer: {
       base: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'],

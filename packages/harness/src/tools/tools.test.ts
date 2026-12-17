@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { HARNESS_TOOL_NAMES, activeToolNames } from '../../../../src/main/roles/definitions.ts';
 import { createHarnessStore } from '../store.ts';
-import { stateFile } from '../paths.ts';
+import { rootDir, stateFile } from '../paths.ts';
 import type { HarnessSnapshot } from '../../../../src/shared/contract/index.ts';
 import { createHarnessTools, HarnessToolError } from './index.ts';
 import { runVerifyCommand } from './verify.ts';
@@ -112,6 +112,42 @@ test('say 는 허브가 Bot 에게 보낼 때 프로젝트 범위를 쓴다', as
   // 허브에서 사용자에게 보내는 말은 그룹 범위다.
   const user = await hub.call('say', { to: '사용자', text: '안내' });
   assert.match(user, /^전달됨: say-\S+/);
+});
+
+test('ask: 허브·봇·기획자·설계자만 쓸 수 있고 planner·architect 질문은 그룹 범위로 기록된다', async () => {
+  const aborted = new AbortController();
+  aborted.abort();
+  const askWith = async (role: 'hub' | 'planner' | 'architect'): Promise<void> => {
+    const { tools, snapshot } = fixture(role);
+    await assert.rejects(tools.get('ask')!.execute('c', { question: '범위?', options: ['포함', '제외'] }, aborted.signal), (error: unknown) => {
+      assert.ok(error instanceof HarnessToolError);
+      assert.equal(error.code, 'ask_cancelled');
+      return true;
+    });
+    const questions = (await snapshot()).questions;
+    assert.equal(questions.length, 1, role);
+    assert.equal(questions[0]?.sessionId, `${role}-1`);
+    assert.equal(questions[0]?.groupId, 'g1');
+  };
+  for (const role of ['hub', 'planner', 'architect'] as const) await askWith(role);
+
+  // 봇 질문은 프로젝트 범위다.
+  const bot = fixture('bot');
+  await assert.rejects(bot.tools.get('ask')!.execute('c', { question: '그룹?', options: ['새 그룹', '기존'] }, aborted.signal), (error: unknown) => {
+    assert.ok(error instanceof HarnessToolError);
+    assert.equal(error.code, 'ask_cancelled');
+    return true;
+  });
+  const project = await createHarnessStore({ stateFile: stateFile(rootDir(bot.ctx.projectDir)), scope: 'project' }).snapshot('p1');
+  assert.equal(project.questions[0]?.sessionId, 'bot-1');
+  assert.equal(project.questions[0]?.projectId, 'p1');
+
+  // 질문할 수 없는 역할은 기록 없이 거부된다.
+  for (const role of ['implementer', 'senior', 'reviewer', 'auditor', 'querier', 'knowledge'] as const) {
+    const denied = fixture(role);
+    await rejects(denied.tools.get('ask')!.execute('c', { question: '범위?', options: ['포함'] }), 'guard_denied');
+    assert.equal((await denied.snapshot()).questions.length, 0, role);
+  }
 });
 
 test('허브가 아닌 역할은 git_merge·create_session 을 쓸 수 없다', async () => {
