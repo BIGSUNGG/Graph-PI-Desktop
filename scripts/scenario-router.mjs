@@ -278,7 +278,7 @@ async function main() {
     project: { projectId: PROJECT, projectName: '라우터 시나리오', hubSessionId: HUB, repos: [REPO] },
   }
   // 이 시나리오에는 create_session 명령을 실행할 앱이 없다. 라우팅 기록만 확인하도록 범위를 좁힌다.
-  const hubSystem = `${hubSystemPrompt(hubCtx)}\n\n## 이 시나리오의 범위\n이 시나리오는 경로 판정 기록만 확인한다. create_session 으로 세션을 만들지 말고, 항목마다 list 와 route 를 기록한 뒤 끝내라. 도구는 한 번에 하나씩 순서대로 호출해라(같은 턴에 여러 도구를 동시에 부르면 CLI 기록이 겹칠 수 있다).`
+  const hubSystem = `${hubSystemPrompt(hubCtx)}\n\n## 이 시나리오의 범위\n이 시나리오는 경로 판정 기록만 확인한다. create_session 으로 세션을 만들지 말고, 항목마다 list 와 route 를 기록한 뒤 끝내라.`
 
   emit(`scenario:router model=${opts.model} timeout-sec=${opts.timeoutSec}`)
   emit(`data=${DATA} repo=${REPO} head=${head.slice(0, 8)}`)

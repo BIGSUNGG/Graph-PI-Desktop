@@ -1,5 +1,5 @@
-import { appendFile, mkdir, readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { appendStateRecord } from '../../../packages/harness/src/store.ts';
 import type {
   HarnessRecord,
   HarnessSnapshot,
@@ -114,8 +114,7 @@ export async function appendProjectRecord(
 
 async function appendTo(file: string, record: HarnessRecord): Promise<{ ok: boolean; error: string | null }> {
   try {
-    await mkdir(dirname(file), { recursive: true });
-    await appendFile(file, `${JSON.stringify(record)}\n`, 'utf8');
+    await appendStateRecord(file, record);
     return { ok: true, error: null };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };

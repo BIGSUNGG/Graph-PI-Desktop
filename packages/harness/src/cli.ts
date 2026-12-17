@@ -39,6 +39,7 @@ import type {
 import type { PresetKind } from '../../../src/shared/contract/app.ts';
 import type { SessionRole } from '../../../src/shared/contract/bots.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -1118,6 +1119,11 @@ async function appendNext(
   return seq;
 }
 
+/** 기본 레코드 id — 병렬 호출이 같은 ms 에 id 를 만들어도 겹치지 않게 무작위 접미사를 붙인다. */
+function newRecordId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
+}
+
 /** 프로젝트 범위 경로(ADR-0013) — ask·command·say 레코드 하나를 `projects/<id>/state.jsonl` 에 append 한다. */
 async function appendProjectBuilt(store: HarnessStore, projectId: string, args: Args, writer: string): Promise<number> {
   const seq = await store.nextSeqFor(projectId);
@@ -1125,7 +1131,7 @@ async function appendProjectBuilt(store: HarnessStore, projectId: string, args: 
     projectId,
     seq,
     writer,
-    id: one(args, 'id') ?? `${args.command}-${Date.now().toString(36)}`,
+    id: one(args, 'id') ?? newRecordId(args.command),
   });
   await store.append(projectId, record);
   out(`ok ${record.type} ${record.id} seq=${record.seq}
@@ -1140,7 +1146,7 @@ async function appendBuilt(ctx: Ctx): Promise<number> {
     groupId: ctx.groupId,
     seq,
     writer: ctx.writer,
-    id: one(ctx.args, 'id') ?? `${ctx.args.command}-${Date.now().toString(36)}`,
+    id: one(ctx.args, 'id') ?? newRecordId(ctx.args.command),
   });
   await ctx.store.append(ctx.groupId, record);
   out(`ok ${record.type} ${record.id} seq=${record.seq}\n`);
@@ -1416,7 +1422,7 @@ async function routeCommand(ctx: Ctx): Promise<number> {
       type: 'route',
       at: new Date().toISOString(),
       writer: ctx.writer,
-      id: one(ctx.args, 'id') ?? `route-${Date.now().toString(36)}`,
+      id: one(ctx.args, 'id') ?? newRecordId('route'),
     }),
     listItemId: itemId,
     ...draft,
@@ -1490,8 +1496,8 @@ async function applyAuditVerdictToGoal(ctx: Ctx, audit: AuditRecord): Promise<nu
 
   const at = new Date().toISOString();
   const settled = settleAudit(snapshot, audit, at, {
-    routeId: `route-${Date.now().toString(36)}`,
-    complementItemId: `item-${Date.now().toString(36)}`,
+    routeId: newRecordId('route'),
+    complementItemId: newRecordId('item'),
   });
   if (settled.records.length === 0) return 0;
 
@@ -1549,7 +1555,7 @@ async function auditDirect(ctx: Ctx): Promise<number> {
     groupId: ctx.groupId,
     seq,
     writer: ctx.writer,
-    id: one(ctx.args, 'id') ?? `audit-${Date.now().toString(36)}`,
+    id: one(ctx.args, 'id') ?? newRecordId('audit'),
   });
   if (record.type !== 'audit') return fail('audit 명령이 Audit 레코드를 만들지 못했습니다.');
 
@@ -1851,7 +1857,9 @@ async function run(argv: string[]): Promise<number> {
 `);
       return 0;
     }
-    return await appendProjectBuilt(projectStore, scope.id, args, writerFor(args));
+    return await projectStore.transaction(scope.id, async () =>
+      appendProjectBuilt(projectStore, scope.id, args, writerFor(args)),
+    );
   }
 
   const resolvedGroup = await groupFolderOf(dir, scope.id);
@@ -1869,37 +1877,40 @@ async function run(argv: string[]): Promise<number> {
 
   const ctx: Ctx = { args, store, dataDir: dir, groupId, writer: writerFor(args) };
 
-  // 감사 중에는 소유 세션의 쓰기를 거부한다(§10.4 읽기 전용 감사).
-  const refusal = await refuseWritesWhileAuditing(ctx);
-  if (refusal !== null) return fail(refusal);
-  if (args.command === 'goal' && sub === 'abort') return await goalAbort(ctx);
-  if (args.command === 'archive') return await archiveReport(ctx);
-  if (args.command === 'goal' && sub === 'complete') return await goalComplete(ctx);
-  // 완료 주장은 감사 전 단계다 — active Goal 만 auditing 으로 넘기고 감사 레코드는 만들지 않는다(ADR-0017).
-  if (args.command === 'goal' && sub === 'submit') return await goalSubmit(ctx);
-  // 경로 판정은 List 항목 단위 기록이다(ADR-0017 D1). 위험 태그·허용 경로 검사는 routeCommand 가 한다.
-  if (args.command === 'route') return await routeCommand(ctx);
-  if (args.command === 'goal' && args.flags.has('revision-bump')) return await goalRevisionBump(ctx);
-  if (args.command === 'list' && sub === 'freeze') return await listFreeze(ctx);
-  if (args.command === 'audit' && sub === 'finish') return await auditFinish(ctx);
-  if (args.command === 'audit' && sub === 'start') {
-    const gate = await auditStartGate(ctx);
-    if (!gate.ok) return fail(gate.reason);
-    const started = await appendBuilt(ctx);
-    if (started !== 0) return started;
-    // 감사가 시작되면 대상 Goal 은 읽기 전용 `auditing` 이 된다(SPEC-hub §51, §10.4).
-    return await goalBeginAuditing(ctx);
-  }
-  // 생략된 감사도 사유와 생략 주체를 남긴다(§48, §611) — 사유 필수 검사는 validateUsage 의 필수 플래그 표가 한다.
-  if (args.command === 'audit' && sub === 'skip') return await appendBuilt(ctx);
-  // verdict 를 바로 받는 한 번짜리 `audit` 기록도 Goal 전이까지 연결한다(§52, §53).
-  if (args.command === 'audit' && sub === null) return await auditDirect(ctx);
-  if (args.command === 'loop' && sub === 'measure') return await loopMeasure(ctx);
+  // 명령 하나의 읽기→판단→append 전체를 같은 프로세스·다른 프로세스에 대해 직렬화한다.
+  return await store.transaction(groupId, async () => {
+    // 감사 중에는 소유 세션의 쓰기를 거부한다(§10.4 읽기 전용 감사).
+    const refusal = await refuseWritesWhileAuditing(ctx);
+    if (refusal !== null) return fail(refusal);
+    if (args.command === 'goal' && sub === 'abort') return await goalAbort(ctx);
+    if (args.command === 'archive') return await archiveReport(ctx);
+    if (args.command === 'goal' && sub === 'complete') return await goalComplete(ctx);
+    // 완료 주장은 감사 전 단계다 — active Goal 만 auditing 으로 넘기고 감사 레코드는 만들지 않는다(ADR-0017).
+    if (args.command === 'goal' && sub === 'submit') return await goalSubmit(ctx);
+    // 경로 판정은 List 항목 단위 기록이다(ADR-0017 D1). 위험 태그·허용 경로 검사는 routeCommand 가 한다.
+    if (args.command === 'route') return await routeCommand(ctx);
+    if (args.command === 'goal' && args.flags.has('revision-bump')) return await goalRevisionBump(ctx);
+    if (args.command === 'list' && sub === 'freeze') return await listFreeze(ctx);
+    if (args.command === 'audit' && sub === 'finish') return await auditFinish(ctx);
+    if (args.command === 'audit' && sub === 'start') {
+      const gate = await auditStartGate(ctx);
+      if (!gate.ok) return fail(gate.reason);
+      const started = await appendBuilt(ctx);
+      if (started !== 0) return started;
+      // 감사가 시작되면 대상 Goal 은 읽기 전용 `auditing` 이 된다(SPEC-hub §51, §10.4).
+      return await goalBeginAuditing(ctx);
+    }
+    // 생략된 감사도 사유와 생략 주체를 남긴다(§48, §611) — 사유 필수 검사는 validateUsage 의 필수 플래그 표가 한다.
+    if (args.command === 'audit' && sub === 'skip') return await appendBuilt(ctx);
+    // verdict 를 바로 받는 한 번짜리 `audit` 기록도 Goal 전이까지 연결한다(§52, §53).
+    if (args.command === 'audit' && sub === null) return await auditDirect(ctx);
+    if (args.command === 'loop' && sub === 'measure') return await loopMeasure(ctx);
 
-  // 완료 조건 없는 Goal 은 감사가 판정할 근거가 없다(SPEC §10.1) — 요구 자체는 validateUsage 의 필수 플래그 표가
-  // 저장소를 열기 전에(exit 2) 한다. `goal --revision-bump` 는 생성이 아니라 개정이라 --check 없이 통과한다.
+    // 완료 조건 없는 Goal 은 감사가 판정할 근거가 없다(SPEC §10.1) — 요구 자체는 validateUsage 의 필수 플래그 표가
+    // 저장소를 열기 전에(exit 2) 한다. `goal --revision-bump` 는 생성이 아니라 개정이라 --check 없이 통과한다.
 
-  return await appendBuilt(ctx);
+    return await appendBuilt(ctx);
+  });
 }
 
 export type CliOptions = {
