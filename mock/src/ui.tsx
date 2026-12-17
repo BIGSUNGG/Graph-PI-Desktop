@@ -2,7 +2,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
-import { STATUS_LABEL, ui, pendingQ, answerQ } from './store';
+import { M, STATUS_LABEL, ui, pendingQ, answerQ } from './store';
 import type { Question, Status } from './types';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'destructive';
@@ -28,13 +28,26 @@ export function Tag({ variant, children }: { variant: 'error' | 'neutral' | 'pur
   return <Badge label={children} variant={variant} />;
 }
 
+// 질문한 세션의 역할. 프로젝트 봇·그룹 허브·역할 세션 순으로 찾고, 모르면 null(에이전트).
+export function askerRoleLabel(q: Question): string | null {
+  if (q.scope === 'room') return '봇';
+  if (!q.sessionId) return null;
+  const s = M.sessions.find((x) => x.id === q.sessionId);
+  if (!s || s.role === '사용자') return null;
+  if (M.projects.some((p) => p.bot === s.id)) return '봇';
+  if (M.groups.some((g) => g.hub === s.id)) return '허브';
+  return s.role;
+}
+
 // 답을 기다리는 질문 카드. 선택지를 누르면 응답이 기록된다.
-export function QCard({ q }: { q: Question }) {
+export function QCard({ q, askerLabel, onPick }: { q: Question; askerLabel?: string | null; onPick?: (option: string) => void }) {
+  const role = askerLabel === undefined ? askerRoleLabel(q) : askerLabel;
   return (
     <div className="q-card">
-      <div><b>{q.from}</b> · {q.text}</div>
+      <div className="q-head">{`? ${role ?? '에이전트'} 질문 · ${q.header}`}</div>
+      <div className="q-sub"><b>{q.from}</b> · {q.text}</div>
       <div className="opts">
-        {q.options.map((o) => <Btn key={o} label={o} size="sm" onClick={() => answerQ(q, o)} />)}
+        {q.options.map((o) => <Btn key={o} label={o} size="sm" onClick={() => (onPick ? onPick(o) : answerQ(q, o))} />)}
       </div>
     </div>
   );

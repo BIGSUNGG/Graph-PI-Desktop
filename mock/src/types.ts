@@ -84,6 +84,7 @@ export interface Question {
   id: string;
   scope: 'room' | 'group';
   sessionId: string | null;
+  header: string;
   from: string;
   text: string;
   options: string[];

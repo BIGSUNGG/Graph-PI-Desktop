@@ -8,6 +8,7 @@ import { Dialogs } from './Dialogs';
 import { WikiV2 } from './WikiV2';
 import { CopyTable } from './CopyTable';
 import { S2S3Mock } from './S2S3';
+import { AskRole } from './AskRole';
 import { RestoreDemo } from './RestoreDemo';
 import { LaunchFailToggle } from './LaunchError';
 import { Btn } from './ui';
@@ -21,6 +22,7 @@ const META: Record<View, [string, string]> = {
   history: ['히스토리', '로컬 세션 본문 검색 · 인덱싱 진행'],
   'wiki-v2': ['LLM 위키 v2', '모델 배너 · 삭제 경고 · Merge 흐름 · 역할별 모델 병합자'],
   copy: ['문구 변경(M14)', '외부 도구 정리 문구를 뺀 삭제·세션 대화상자 문구'],
+  'ask-role': ['질문 카드 목업(D8)', '질문 카드 역할 헤더 · 작업공간 없음 표시 · 삭제 문구 검토'],
   s2s3: ['설정·로그인·트레이·이어하기 목업', 'M7~M13 화면과 상태를 탭으로 점검'],
 };
 
@@ -156,6 +158,9 @@ export function App() {
             )}
             {view === 'copy' && (
               <section className="view" id="view-copy"><CopyTable /></section>
+            )}
+            {view === 'ask-role' && (
+              <section className="view" id="view-ask-role"><AskRole /></section>
             )}
             {view === 's2s3' && (
               <section className="view" id="view-s2s3"><S2S3Mock /></section>

@@ -104,6 +104,7 @@ const NAV: { view: string; label: string; count?: () => number }[] = [
   { view: 'history', label: '히스토리', count: () => M.history.length },
   { view: 'wiki-v2', label: '위키 v2' },
   { view: 'copy', label: '문구 변경' },
+  { view: 'ask-role', label: '질문 카드 목업' },
   { view: 's2s3', label: 'S2·S3 목업' },
 ];
 

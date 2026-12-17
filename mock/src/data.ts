@@ -89,9 +89,9 @@ export const initialData = (): Data => ({
 
   // 답을 기다리는 질문. scope: room(프로젝트 범위, 방에서만) | group(그룹 범위, 인스펙터·인라인 카드에도)
   questions: [
-    { id: 'q-hub-1', scope: 'group', sessionId: 's-hub-onboard', from: '고객-온보딩/허브', text: '온보딩 화면의 마지막 이동 경로를 확인해야 합니다.', options: ['프로젝트 생성', '대시보드'] },
-    { id: 'q-impl-web', scope: 'group', sessionId: 's-impl-web', from: '온보딩 화면', text: '가입 완료 뒤 어디로 보낼지 정해 주세요.', options: ['프로젝트 생성', '대시보드'] },
-    { id: 'q-room-1', scope: 'room', sessionId: null, from: 'Bot', text: '결제-개선 그룹도 같은 모델로 만들까요?', options: ['같은 모델', '다른 모델'] },
+    { id: 'q-hub-1', scope: 'group', sessionId: 's-hub-onboard', header: '온보딩 마지막 이동 경로', from: '고객-온보딩/허브', text: '온보딩 화면의 마지막 이동 경로를 확인해야 합니다.', options: ['프로젝트 생성', '대시보드'] },
+    { id: 'q-impl-web', scope: 'group', sessionId: 's-impl-web', header: '가입 완료 뒤 이동', from: '온보딩 화면', text: '가입 완료 뒤 어디로 보낼지 정해 주세요.', options: ['프로젝트 생성', '대시보드'] },
+    { id: 'q-room-1', scope: 'room', sessionId: null, header: '결제-개선 그룹 모델', from: 'Bot', text: '결제-개선 그룹도 같은 모델로 만들까요?', options: ['같은 모델', '다른 모델'] },
   ],
 
   // 오케스트레이션(run). 읽기 전용 화면이다.

@@ -11,7 +11,7 @@ import type { DockLayout, DropEdge } from './layout-tree';
 
 export const M: Data = initialData();
 
-export type View = 'board' | 'chat' | 'orchestration' | 'history' | 'wiki-v2' | 'copy' | 's2s3';
+export type View = 'board' | 'chat' | 'orchestration' | 'history' | 'wiki-v2' | 'copy' | 'ask-role' | 's2s3';
 export type InspTab = 'detail' | 'goal' | 'list' | 'loop' | 'audit';
 export type Sel = { kind: 'hub' | 'session' | 'wt'; id: string };
 export type ChatSel = { kind: 'room' | 'session'; id: string };
