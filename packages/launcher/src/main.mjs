@@ -58,10 +58,11 @@ function readTextFile(file, label) {
   }
 }
 
-/** @param {string[]} argv @returns {{configPath: string, dumpSystemPrompt: boolean}} */
+/** @param {string[]} argv @returns {{configPath: string, dumpSystemPrompt: boolean, print: boolean}} */
 function parseArgs(argv) {
   let configPath = null;
   let dumpSystemPrompt = false;
+  let print = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? '';
     if (arg === '--config') {
@@ -71,12 +72,14 @@ function parseArgs(argv) {
       configPath = arg.slice('--config='.length);
     } else if (arg === '--dump-system-prompt') {
       dumpSystemPrompt = true;
+    } else if (arg === '--print') {
+      print = true;
     } else {
       fail(`알 수 없는 인자입니다: ${arg}`);
     }
   }
   if (configPath === null || configPath.trim() === '') fail('--config 경로가 필요합니다');
-  return { configPath, dumpSystemPrompt };
+  return { configPath, dumpSystemPrompt, print };
 }
 
 /** @typedef {{role: string, cwd: string, agentDir: string, sessionId: string | null, sessionFile: string | null, systemPromptPath: string | null, firstPromptPath: string | null, model: string | null, thinking: string, resume: {mode: string, message: string | null} | null, ctx: {dataDir: string, projectDir: string, groupDir: string, stateDir: string}, resources: {skills: string[], extensions: string[], mcp: string[]}, userDirect: boolean}} LaunchConfig */
@@ -152,7 +155,7 @@ function isolateEnv(agentDir, sessionDir) {
 }
 
 async function main() {
-  const { configPath, dumpSystemPrompt } = parseArgs(process.argv.slice(2));
+  const { configPath, dumpSystemPrompt, print } = parseArgs(process.argv.slice(2));
   const parsed = parseConfig(readJson(configPath));
   /** @type {LaunchConfig} */
   const cfg = parsed;
@@ -169,6 +172,7 @@ async function main() {
     createAgentSessionFromServices,
     createAgentSessionRuntime,
     createMcpExtension,
+    runPrintMode,
   } = RT;
   const { createHarnessTools } = await import('../../harness/src/tools/index.ts');
   const { resolveLauncherResources } = await import('./resources.ts');
@@ -301,6 +305,15 @@ async function main() {
 
     if (dumpSystemPrompt) {
       process.stdout.write(`${runtime.session.systemPrompt}\n`);
+      return;
+    }
+
+    if (print) {
+      if (cfg.resume !== null) fail('--print 모드는 resume 설정을 지원하지 않습니다');
+      process.exitCode = await runPrintMode(runtime, {
+        mode: 'text',
+        ...(firstPrompt === null ? {} : { initialMessage: firstPrompt }),
+      });
       return;
     }
 

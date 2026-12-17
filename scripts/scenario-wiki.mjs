@@ -1,19 +1,19 @@
 // W6: 실제 모델로 위키 쓰기(지식 관리자) → 읽기(구현자) → stale 판정을 확인하는 시나리오.
 //
-// 앱과 같은 경로를 쓴다 — `launchRoleSession` 이 만든 pi 인자와 프롬프트 파일을 그대로 받아, 내장 터미널 대신
-// 자식 프로세스(`pi -p`)로 실행한다. 다른 점은 그 하나뿐이다. 실제 모델·네트워크가 필요하므로
+// 앱과 같은 경로를 쓴다 — `launchRoleSession` 이 만든 `launch.json` 과 프롬프트 파일을 그대로 받아, 내장 터미널 대신
+// 같은 런처를 `--print`(한 번 실행)로 돌린다. 하네스 도구·가드는 런처가 건다. 실제 모델·네트워크가 필요하므로
 // `npm test`·`npm run e2e` 에 넣지 않는다.
 //
 // 사용: npm run scenario:wiki -- --model <id> [--thinking <수준>] [--timeout-sec 600]
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { groupScope } from '../src/main/pi/launch.ts'
 import { join } from 'node:path'
-import { parseArgs } from './scenario-roles.mjs'
+import { launchConfigOf, runLauncherPrint, seedScenarioAuth } from './scenario-roles.mjs'
 
-const { THINKING_LEVELS } = await import('../src/shared/contract/bots.ts')
+const { THINKING_LEVELS, ROLE_SLOTS, emptyRoleModels } = await import('../src/shared/contract/bots.ts')
 
 const PROJECT = 'p_scnwiki'
 const PAGE = 'architecture/auth.md'
@@ -112,71 +112,22 @@ const git = (args) =>
 const cliRun = (args) =>
   spawnSync(process.execPath, [CLI, ...args], { cwd: REPO_ROOT, env: cliEnv, encoding: 'utf8' })
 
-const killTree = (pid) => {
-  try {
-    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
-    else process.kill(pid, 'SIGKILL')
-  } catch {
-    // 이미 끝난 프로세스다.
-  }
-}
-
-/** pi 를 `-p` 로 돌리고 끝까지 기다린다. 시간 초과면 프로세스 트리를 죽인다. */
-function runPi(piCli, args, cwd, timeoutSec) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [piCli, '-p', ...args], {
-      cwd,
-      env: { ...process.env, GRAPH_PI_DATA_DIR: DATA, PI_CODING_AGENT_SESSION_DIR: join(ROOT, 'sessions') },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-    child.stdout.on('data', (chunk) => {
-      stdout = `${stdout}${chunk}`.slice(-200_000)
-    })
-    child.stderr.on('data', (chunk) => {
-      stderr = `${stderr}${chunk}`.slice(-200_000)
-    })
-    const timer = setTimeout(() => {
-      timedOut = true
-      killTree(child.pid)
-    }, timeoutSec * 1000)
-    child.on('error', (error) => {
-      clearTimeout(timer)
-      resolve({ status: null, stdout, stderr: `${stderr}${String(error)}`, timedOut })
-    })
-    child.on('close', (status) => {
-      clearTimeout(timer)
-      resolve({ status, stdout, stderr, timedOut })
-    })
-  })
-}
-
 /**
- * 앱과 같은 `launchRoleSession` 으로 명령줄을 만들고(터미널만 가짜), 그 인자로 pi 를 `-p` 실행한다.
- * 프롬프트 파일·`--session-id`·`--append-system-prompt`·모델·가드 `-e` 는 모두 launch 가 만든 그대로다.
+ * 앱과 같은 `launchRoleSession` 으로 `launch.json` 을 만들고(터미널만 가짜), 같은 런처를 `--print` 로 실행한다.
+ * 프롬프트 파일·역할 도구·가드·모델은 모두 launch 가 만든 그대로다.
  */
 async function runAgent({ role, sessionId, cwd, model, thinking, systemPrompt, firstPrompt, timeoutSec }) {
   const { launchRoleSession } = await import('../src/main/pi/launch.ts')
-  const { findPiCli } = await import('../src/main/pi/models.ts')
-  const piCli = findPiCli()
-  if (piCli === null) throw new Error('pi 실행 파일을 찾지 못했습니다(GP_PI_BIN 또는 전역 npm 설치 확인)')
 
-  const unset = { model: null, thinking: null }
+  const roleModels = emptyRoleModels()
+  for (const slot of ROLE_SLOTS) roleModels[slot] = { model: null, thinking: null }
+  roleModels.knowledge = { model, thinking }
+  roleModels.implementer = { model, thinking }
   let captured = null
   const launched = await launchRoleSession(
     {
       dataDir: DATA,
-      roleModels: {
-        bot: unset,
-        hub: unset,
-        planner: unset,
-        implementer: { model, thinking },
-        reviewer: unset,
-        knowledge: { model, thinking },
-      },
+      roleModels,
       guardExtension: GUARD,
       createTerminal: async (req) => {
         captured = req
@@ -186,14 +137,15 @@ async function runAgent({ role, sessionId, cwd, model, thinking, systemPrompt, f
     { role, cwd, title: `scenario ${role}`, sessionId, systemPrompt, firstPrompt, scope: groupScope(PROJECT_FOLDER, GROUP_FOLDER) },
   )
   if (!launched.ok) throw new Error(`세션 실행 실패: ${launched.error}`)
+  const configPath = launchConfigOf(captured.command)
+  if (configPath === null) throw new Error('런처 설정 경로를 찾지 못했습니다')
 
-  const args = parseArgs(captured.command)
-  const result = await runPi(piCli, args, cwd, timeoutSec)
+  const result = await runLauncherPrint({ configPath, cwd, timeoutSec })
   const logFile = join(ROOT, `agent-${role}.log`)
   writeFileSync(
     logFile,
     [
-      `command: ${process.execPath} ${piCli} -p ${args.join(' ')}`,
+      `command: launcher --config ${configPath} --print`,
       '',
       'stdout (마지막 20줄):',
       result.stdout.replace(/\s+$/, '').split(/\r?\n/).slice(-20).join('\n'),
@@ -218,24 +170,76 @@ function requireAgentOk(result, timeoutSec) {
 async function main() {
   const opts = parseScenarioArgs(process.argv.slice(2))
   mkdirSync(DATA, { recursive: true })
+  seedScenarioAuth(DATA)
   mkdirSync(PROJECT_FOLDER, { recursive: true })
   mkdirSync(GROUP_FOLDER, { recursive: true })
   mkdirSync(join(REPO, 'src'), { recursive: true })
   mkdirSync(EMPTY, { recursive: true })
   writeFileSync(LOG, '')
+  // 하네스 도구가 폴더로 프로젝트·그룹 id 를 찾는다.
+  const now = new Date().toISOString()
+  writeFileSync(
+    join(DATA, 'projects.json'),
+    JSON.stringify({
+      version: 1,
+      projects: [
+        {
+          id: PROJECT,
+          name: 'Wiki 시나리오',
+          slug: 'wiki-scenario',
+          folder: PROJECT_FOLDER,
+          folderRepoId: null,
+          repos: [{ path: REPO }],
+          botSessionId: null,
+          botTerminalId: null,
+          deleting: null,
+          createdAt: now,
+        },
+      ],
+    }),
+  )
+  writeFileSync(
+    join(DATA, 'groups.json'),
+    JSON.stringify({
+      version: 1,
+      groups: [
+        {
+          id: 'group_scn',
+          name: 'Wiki 시나리오',
+          note: '',
+          hubSessionId: HUB,
+          preset: 'manual',
+          firstPrompt: '',
+          createdAt: now,
+          worktreeIds: [],
+          worktreePaths: {},
+          hubTerminalId: null,
+          worktreeTerminals: {},
+          hubCwd: GROUP_FOLDER,
+          worktreeNames: {},
+          sessionNames: {},
+          projectId: PROJECT,
+          sessionRoles: { [KM]: 'knowledge', [IMPL]: 'implementer' },
+          sessionTerminals: {},
+          sessionWorktrees: {},
+          hubRepoId: null,
+        },
+      ],
+    }),
+  )
 
   writeFileSync(
     join(REPO, 'src/auth.ts'),
     [
-      "export const AUTH_MARKER = 'zebra-" + randomBytes(3).toString('hex') + "';",
+      `export const MODULE_TAG = 'zebra-${randomBytes(3).toString('hex')}';`,
       '',
-      'export function verifyToken(token: string): boolean {',
-      '  return token.startsWith(AUTH_MARKER);',
+      'export function labelOf(name: string): string {',
+      '  return `${MODULE_TAG}:${name}`;',
       '}',
       '',
     ].join('\n'),
   )
-  const marker = readFileSync(join(REPO, 'src/auth.ts'), 'utf8').match(/AUTH_MARKER = '([^']+)'/)[1]
+  const marker = readFileSync(join(REPO, 'src/auth.ts'), 'utf8').match(/MODULE_TAG = '([^']+)'/)[1]
   git(['init', '-q', '-b', 'main'])
   git(['add', '-A'])
   git(['-c', 'user.name=scenario', '-c', 'user.email=scenario@example.com', 'commit', '-q', '-m', 'init'])
@@ -279,8 +283,8 @@ async function main() {
         firstPrompt: [
           `저장소 경로는 ${REPO} 이다. src/auth.ts 를 조사해 ${PAGE} 페이지를 verified 로 써라.`,
           '- 제목은 "인증 모듈", module 은 auth 로 한다.',
-          '- 본문에 AUTH_MARKER 값을 그대로 적어라.',
-          '- 시스템 프롬프트의 wiki write 명령을 그대로 쓰고, --repo 와 --source src/auth.ts 를 넣어라.',
+          '- 본문에 MODULE_TAG 값을 그대로 적어라.',
+          '- 시스템 프롬프트의 wiki_write 도구를 그대로 쓰고, repo 와 source 인자에 이 저장소와 src/auth.ts 를 넣어라.',
         ].join('\n'),
       })
       requireAgentOk(res, opts.timeoutSec)
@@ -293,7 +297,7 @@ async function main() {
       if (meta.verifiedCommit !== head) throw new Error(`verified_commit=${meta.verifiedCommit} head=${head}`)
       if (!meta.sourceFiles.includes('src/auth.ts')) throw new Error(`source_files=${JSON.stringify(meta.sourceFiles)}`)
       if (meta.updatedBy !== KM) throw new Error(`updated_by=${meta.updatedBy} (${KM} 기대)`)
-      if (!body.includes(marker)) throw new Error('본문에 AUTH_MARKER 값이 없다')
+      if (!body.includes(marker)) throw new Error('본문에 MODULE_TAG 값이 없다')
       const logText = readFileSync(join(wikiDir(PROJECT_FOLDER), 'log.md'), 'utf8')
       if (!logText.includes(PAGE)) throw new Error('log.md 에 페이지 기록이 없다')
       pass('knowledge', `page=${PAGE} commit=${head.slice(0, 8)} marker=${marker}`)
@@ -347,9 +351,9 @@ async function main() {
         }),
         firstPrompt: [
           '빈 폴더에서 시작한다. 이 프로젝트의 위키에서 인증 페이지를 찾아라.',
-          '1. 시스템 프롬프트의 wiki search 명령으로 "인증" 을 검색한다.',
-          '2. 찾은 페이지를 wiki read 로 읽는다.',
-          '답의 마지막 줄에 MARKER=<AUTH_MARKER 값> 을 적는다.',
+          '1. wiki_search 도구로 "인증" 을 검색한다.',
+          '2. 찾은 페이지를 wiki_read 도구로 읽는다.',
+          '답의 마지막 줄에 MARKER=<MODULE_TAG 값> 을 적는다.',
         ].join('\n'),
       })
       requireAgentOk(res, opts.timeoutSec)

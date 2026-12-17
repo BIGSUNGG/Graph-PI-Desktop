@@ -1,15 +1,15 @@
 // R6: 실제 모델로 경로 판정(Router) → 자동 검증 실패 → 재라우팅 → 단순/복잡 감사 실행을 확인하는 시나리오.
 //
-// 앱과 같은 함수를 쓴다 — `launchRoleSession` 이 만든 pi 인자, `runPendingAudits`·`runVerify`·`git` 은 실제 함수다.
-// 내장 터미널 대신 자식 프로세스(`pi -p`)로 실행하는 것만 다르다. 실제 모델·네트워크가 필요하므로
+// 앱과 같은 함수를 쓴다 — `launchRoleSession` 이 만든 `launch.json`, `runPendingAudits`·`runVerify`·`git` 은 실제 함수다.
+// 내장 터미널 대신 같은 런처를 `--print`(한 번 실행)로 돌리는 것만 다르다. 실제 모델·네트워크가 필요하므로
 // `npm test`·`npm run e2e` 에 넣지 않는다.
 //
 // 사용: npm run scenario:router -- --model <id> [--timeout-sec 600]
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseArgs } from './scenario-roles.mjs'
+import { launchConfigOf, runLauncherPrint, seedScenarioAuth } from './scenario-roles.mjs'
 import { groupScope } from '../src/main/pi/launch.ts'
 
 const REPO_ROOT = process.cwd()
@@ -23,7 +23,7 @@ const PROJECT_FOLDER = join(ROOT, 'project')
 const HUB_DIR = join(PROJECT_FOLDER, 'group_router')
 const WT_SIMPLE = join(ROOT, 'wt-simple')
 const WT_COMPLEX = join(ROOT, 'wt-complex')
-const SESSIONS = join(ROOT, 'sessions')
+const SESSIONS = join(DATA, 'pi', 'sessions')
 const LOG = join(ROOT, 'scenario.log')
 
 const PROJECT = 'p_router'
@@ -114,61 +114,12 @@ const gitCommit = (cwd, message) => {
   return git(['rev-parse', 'HEAD'], cwd)
 }
 
-const killTree = (pid) => {
-  try {
-    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
-    else process.kill(pid, 'SIGKILL')
-  } catch {
-    // 이미 끝난 프로세스다.
-  }
-}
-
-/** pi 를 `-p` 로 실행하고 stdout·stderr·종료 상태를 돌려준다. 시간 초과면 프로세스 트리를 죽인다. */
-function runPi(piCli, args, cwd, timeoutSec, role) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [piCli, '-p', ...args], {
-      cwd,
-      env: {
-        ...process.env,
-        GRAPH_PI_DATA_DIR: DATA,
-        GRAPH_PI_PROJECT_DIR: PROJECT_FOLDER,
-        GRAPH_PI_GROUP_DIR: HUB_DIR,
-        GRAPH_PI_ROLE: role,
-        PI_CODING_AGENT_SESSION_DIR: SESSIONS,
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-    child.stdout.on('data', (chunk) => {
-      stdout = `${stdout}${chunk}`.slice(-200_000)
-    })
-    child.stderr.on('data', (chunk) => {
-      stderr = `${stderr}${chunk}`.slice(-200_000)
-    })
-    const timer = setTimeout(() => {
-      timedOut = true
-      killTree(child.pid)
-    }, timeoutSec * 1000)
-    child.on('error', (error) => {
-      clearTimeout(timer)
-      resolve({ status: null, stdout, stderr: `${stderr}${String(error)}`, timedOut, child })
-    })
-    child.on('close', (status) => {
-      clearTimeout(timer)
-      resolve({ status, stdout, stderr, timedOut, child })
-    })
-  })
-}
-
-function writeAgentLog(role, piCli, args, result) {
+function writeAgentLog(role, configPath, result) {
   const logFile = join(ROOT, `agent-${role}.log`)
   writeFileSync(
     logFile,
     [
-      `command: ${process.execPath} ${piCli} -p ${args.join(' ')}`,
+      `command: launcher --config ${configPath} --print`,
       '',
       'stdout (마지막 20줄):',
       result.stdout.replace(/\s+$/, '').split(/\r?\n/).slice(-20).join('\n'),
@@ -182,13 +133,9 @@ function writeAgentLog(role, piCli, args, result) {
   return logFile
 }
 
-/** launchRoleSession 으로 명령을 만들고(터미널만 가짜) 그 인자로 pi 를 실행한다. */
+/** launchRoleSession 으로 `launch.json` 을 만들고(터미널만 가짜) 같은 런처를 `--print` 로 돌린다. */
 async function launchAndRun({ role, modelSlot, cwd, title, sessionId, systemPrompt, firstPrompt, roleModels }) {
   const { launchRoleSession } = await import('../src/main/pi/launch.ts')
-  const { findPiCli } = await import('../src/main/pi/models.ts')
-  const piCli = findPiCli()
-  if (piCli === null) throw new Error('pi 실행 파일을 찾지 못했습니다(GP_PI_BIN 또는 전역 npm 설치 확인)')
-
   let captured = null
   const launched = await launchRoleSession(
     {
@@ -212,12 +159,13 @@ async function launchAndRun({ role, modelSlot, cwd, title, sessionId, systemProm
     },
   )
   if (!launched.ok) throw new Error(`세션 실행 실패: ${launched.error}`)
-  const args = parseArgs(captured.command)
-  return { piCli, args, cwd, role }
+  const configPath = launchConfigOf(captured.command)
+  if (configPath === null) throw new Error('런처 설정 경로를 찾지 못했습니다')
+  return { configPath, cwd, role }
 }
 
-function requireAgentOk(role, piCli, args, result, timeoutSec) {
-  const logFile = writeAgentLog(role, piCli, args, result)
+function requireAgentOk(role, configPath, result, timeoutSec) {
+  const logFile = writeAgentLog(role, configPath, result)
   if (result.timedOut) throw new Error(`timeout ${timeoutSec}s (${logFile})`)
   if (result.status !== 0) {
     const tail = oneLine(result.stderr.trim() === '' ? result.stdout : result.stderr)
@@ -232,6 +180,7 @@ async function main() {
   const opts = parseScenarioArgs(process.argv.slice(2))
   process.env.GRAPH_PI_DATA_DIR = DATA
   for (const dir of [DATA, REPO, PROJECT_FOLDER, HUB_DIR, SESSIONS]) mkdirSync(dir, { recursive: true })
+  seedScenarioAuth(DATA)
   writeFileSync(LOG, '')
 
   writeFileSync(join(REPO, 'package.json'), JSON.stringify({ name: 'scenario-router', private: true, scripts: { test: 'node --test' } }, null, 2))
@@ -289,7 +238,7 @@ async function main() {
           slug: 'router-scenario',
           folder: PROJECT_FOLDER,
           folderRepoId: null,
-          repos: [],
+          repos: [{ path: REPO }],
           botSessionId: null,
           botTerminalId: null,
           deleting: null,
@@ -326,9 +275,10 @@ async function main() {
     cliPath: CLI,
     preset: 'manual',
     firstPrompt: '',
-    project: { projectId: PROJECT, projectName: '라우터 시나리오', hubSessionId: HUB, repos: [] },
+    project: { projectId: PROJECT, projectName: '라우터 시나리오', hubSessionId: HUB, repos: [REPO] },
   }
-  const hubSystem = hubSystemPrompt(hubCtx)
+  // 이 시나리오에는 create_session 명령을 실행할 앱이 없다. 라우팅 기록만 확인하도록 범위를 좁힌다.
+  const hubSystem = `${hubSystemPrompt(hubCtx)}\n\n## 이 시나리오의 범위\n이 시나리오는 경로 판정 기록만 확인한다. create_session 으로 세션을 만들지 말고, 항목마다 list 와 route 를 기록한 뒤 끝내라. 도구는 한 번에 하나씩 순서대로 호출해라(같은 턴에 여러 도구를 동시에 부르면 CLI 기록이 겹칠 수 있다).`
 
   emit(`scenario:router model=${opts.model} timeout-sec=${opts.timeoutSec}`)
   emit(`data=${DATA} repo=${REPO} head=${head.slice(0, 8)}`)
@@ -347,7 +297,7 @@ async function main() {
   /** 감사 실행기는 앱처럼 곧바로 돌아가고(세션 id 만), 에이전트 프로세스는 뒤에서 돈다. */
   const auditAgents = []
   let launchCount = 0
-  let lastAuditArgv = null
+  let lastAuditLaunch = null
   const auditDeps = {
     headCommit: async (cwd) => {
       try {
@@ -367,9 +317,6 @@ async function main() {
     launch: async ({ cwd, slot, systemPrompt, firstPrompt, title }) => {
       launchCount += 1
       const sessionId = randomUUID()
-      const { findPiCli } = await import('../src/main/pi/models.ts')
-      const piCli = findPiCli()
-      if (piCli === null) return { ok: false, error: 'pi 실행 파일을 찾지 못했습니다' }
       const { launchRoleSession } = await import('../src/main/pi/launch.ts')
       let captured = null
       const launched = await launchRoleSession(
@@ -385,10 +332,12 @@ async function main() {
         { role: 'auditor', modelSlot: slot, cwd, title, sessionId, systemPrompt: systemPrompt(sessionId), scope: groupScope(PROJECT_FOLDER, HUB_DIR), ...(firstPrompt === undefined ? {} : { firstPrompt }) },
       )
       if (!launched.ok) return { ok: false, error: launched.error }
-      const args = parseArgs(captured.command)
-      lastAuditArgv = { slot, args, cwd }
-      const running = runPi(piCli, args, cwd, opts.timeoutSec, 'auditor').then((result) => {
-        writeAgentLog(`auditor-${slot}`, piCli, args, result)
+      const configPath = launchConfigOf(captured.command)
+      if (configPath === null) return { ok: false, error: '런처 설정 경로를 찾지 못했습니다' }
+      const config = JSON.parse(readFileSync(configPath, 'utf8'))
+      lastAuditLaunch = { slot, configPath, config, cwd }
+      const running = runLauncherPrint({ configPath, cwd, timeoutSec: opts.timeoutSec }).then((result) => {
+        writeAgentLog(`auditor-${slot}`, configPath, result)
         return result
       })
       auditAgents.push(running)
@@ -421,8 +370,8 @@ async function main() {
         roleModels,
         timeoutSec: opts.timeoutSec,
       })
-      const result = await runPi(run.piCli, run.args, run.cwd, opts.timeoutSec, 'hub')
-      requireAgentOk('hub', run.piCli, run.args, result, opts.timeoutSec)
+      const result = await runLauncherPrint({ configPath: run.configPath, cwd: run.cwd, timeoutSec: opts.timeoutSec })
+      requireAgentOk('hub', run.configPath, result, opts.timeoutSec)
 
       const state = await snapshot()
       if (state.routes.length < 2) throw new Error(`route 레코드 ${String(state.routes.length)}개 (2개 이상 기대)`)
@@ -486,11 +435,11 @@ async function main() {
       const failed = results.find((result) => result.timedOut || result.status !== 0)
       if (failed !== undefined) throw new Error(`감사 pi 실패 exit=${String(failed.status)} timeout=${String(failed.timedOut)}`)
 
-      const argv = lastAuditArgv?.args ?? []
-      for (const part of ['--tools', 'read,grep,find,ls,bash', '--model', opts.model, '--thinking', 'low']) {
-        if (!argv.includes(part)) throw new Error(`감사 인자에 ${part} 가 없다: ${argv.join(' ')}`)
-      }
-      if (lastAuditArgv?.cwd !== WT_SIMPLE) throw new Error(`감사 cwd=${String(lastAuditArgv?.cwd)} (wt-simple 기대)`)
+      const simpleConfig = lastAuditLaunch?.config
+      if (simpleConfig?.role !== 'auditor') throw new Error(`감사 role=${String(simpleConfig?.role)} (auditor 기대)`)
+      if (simpleConfig?.model !== opts.model) throw new Error(`감사 model=${String(simpleConfig?.model)} (${opts.model} 기대)`)
+      if (simpleConfig?.thinking !== 'low') throw new Error(`감사 thinking=${String(simpleConfig?.thinking)} (low 기대)`)
+      if (lastAuditLaunch?.cwd !== WT_SIMPLE) throw new Error(`감사 cwd=${String(lastAuditLaunch?.cwd)} (wt-simple 기대)`) 
 
       let audit = null
       const deadline = Date.now() + opts.timeoutSec * 1000
@@ -548,9 +497,11 @@ async function main() {
       const failed = results.find((result) => result.timedOut || result.status !== 0)
       if (failed !== undefined) throw new Error(`감사 pi 실패 exit=${String(failed.status)} timeout=${String(failed.timedOut)}`)
 
-      const argv = lastAuditArgv?.args ?? []
-      if (!argv.includes('high')) throw new Error(`복잡 감사 인자에 high 가 없다: ${argv.join(' ')}`)
-      if (lastAuditArgv?.cwd !== WT_COMPLEX) throw new Error(`감사 cwd=${String(lastAuditArgv?.cwd)} (wt-complex 기대)`)
+      const complexConfig = lastAuditLaunch?.config
+      if (complexConfig?.role !== 'auditor') throw new Error(`감사 role=${String(complexConfig?.role)} (auditor 기대)`)
+      if (complexConfig?.model !== opts.model) throw new Error(`감사 model=${String(complexConfig?.model)} (${opts.model} 기대)`)
+      if (complexConfig?.thinking !== 'high') throw new Error(`감사 thinking=${String(complexConfig?.thinking)} (high 기대)`)
+      if (lastAuditLaunch?.cwd !== WT_COMPLEX) throw new Error(`감사 cwd=${String(lastAuditLaunch?.cwd)} (wt-complex 기대)`) 
 
       let audit = null
       const deadline = Date.now() + opts.timeoutSec * 1000

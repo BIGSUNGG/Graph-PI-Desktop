@@ -5,9 +5,10 @@
 // 모드
 //   real  내장 터미널에 실제 pi 를 띄운다(앱과 같은 `launchRoleSession`). 세션 목록은 pi 세션 파일에서 읽는다.
 //   fake  가짜 pi(`scripts/fake-pi.mjs`)를 자식 프로세스로 띄운다. `check:scenario-project --live` 가 쓴다. 세션 파일이 없어 세션 목록을 시나리오가 만든다.
-import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { execFileSync, spawn } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 
 /** 겹따옴표로 감싼 명령줄 인자를 꺼낸다(PowerShell 호출 연산자 `&` 형식). */
 const quotedArgs = (command) => [...command.matchAll(/'((?:[^']|'')*)'/gu)].map((match) => match[1].replaceAll("''", "'"))
@@ -35,6 +36,71 @@ export const parseArgs = (command) => {
 }
 /** 이어 실행: 첫 프롬프트 파일(`@…`)만 빼고 나머지(--session-id·--append-system-prompt·모델)는 그대로 둔다. */
 export const withoutFirstPrompt = (args) => args.filter((arg) => !arg.startsWith('@'))
+
+/**
+ * 임시 데이터 폴더의 런처가 실제 모델을 부를 수 있게, 사용자의 pi 로그인(`~/.pi/agent/auth.json`)을 복사한다.
+ * 예전 시나리오의 pi CLI 가 쓰던 자격 증명과 같고, 복사본은 프로세스가 끝날 때 지운다.
+ */
+export function seedScenarioAuth(dataDir) {
+  const source = process.env['SCENARIO_AUTH_FILE']?.trim() || join(homedir(), '.pi', 'agent', 'auth.json')
+  if (!existsSync(source)) return false
+  const dest = join(dataDir, 'pi', 'auth.json')
+  if (existsSync(dest)) return true
+  mkdirSync(dirname(dest), { recursive: true })
+  copyFileSync(source, dest)
+  process.once('exit', () => {
+    try {
+      rmSync(dest, { force: true })
+    } catch {
+      // 이미 없다.
+    }
+  })
+  return true
+}
+
+/**
+ * 앱 런처를 `--print`(한 번 돌고 종료)로 실행한다. 하네스 도구·가드·역할 도구 제한은 앱과 같은 런처가 건다.
+ * `timeoutMs` 가 없으면 `timeoutSec` 을 쓴다.
+ */
+export async function runLauncherPrint({ configPath, cwd, timeoutSec, timeoutMs, env = process.env }) {
+  const { launcherEntryPath } = await import('../src/main/pi/launch.ts')
+  const entry = launcherEntryPath()
+  const limitMs = timeoutMs ?? timeoutSec * 1000
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [entry, '--config', configPath, '--print'], {
+      cwd,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    let stdout = ''
+    let stderr = ''
+    let timedOut = false
+    const keep = (field) => (chunk) => {
+      if (field === 'stdout') stdout = `${stdout}${chunk}`.slice(-200_000)
+      else stderr = `${stderr}${chunk}`.slice(-200_000)
+    }
+    child.stdout.on('data', keep('stdout'))
+    child.stderr.on('data', keep('stderr'))
+    const timer = setTimeout(() => {
+      timedOut = true
+      try {
+        if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+        else process.kill(child.pid, 'SIGKILL')
+      } catch {
+        // 이미 끝난 프로세스다.
+      }
+    }, limitMs)
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      resolve({ status: null, stdout, stderr: `${stderr}${String(error)}`, timedOut })
+    })
+    child.on('close', (status) => {
+      clearTimeout(timer)
+      resolve({ status, stdout, stderr, timedOut })
+    })
+  })
+}
 
 /**
  * 내장 터미널이 '이미 없는 터미널'에 돌려주는 오류 코드(`terminal_not_found`). 닫으려던 터미널이 이미 없는 것이라 정리 실패가 아니다.

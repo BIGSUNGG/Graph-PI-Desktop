@@ -1,15 +1,14 @@
 // Bots 전체 흐름(봇 → 그룹 → 허브 → 세션 → 응답 → 방 → 삭제)을 실제 pi·내장 터미널·워크트리 서비스로 증명한다(SPEC-bots 완료 조건 [시나리오]).
 // 설계: docs/10-architecture/projects-and-bots.md '### 시나리오'. 실행: node scripts/scenario-bots.mjs (저장소 루트에서).
 // 판정은 앱 함수(runCommands·launchRoleSession·BotsService·buildRoom·deleteProject)가 만든 레코드·파일·워크트리·터미널 상태·git 출력으로만 한다. 모델 문장은 쓰지 않는다.
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { launchConfigOf, runLauncherPrint, seedScenarioAuth } from './scenario-roles.mjs'
 
 const NL = String.fromCharCode(10)
 const cwd = process.cwd()
-// pi 번들 위치는 이 PC 기준 기본값이다. 다른 PC 는 SCENARIO_PI_CLI 로 바꾼다.
-const PI_ENTRY = process.env['SCENARIO_PI_CLI'] ?? 'C:/Users/DAESUNG/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
 // 설계는 deepseek 이다. 쿼터·장애로 못 쓸 때만 환경 변수로 바꾼다(실행 로그 첫 줄에 쓴 값이 찍힌다).
 const MODEL = process.env['SCENARIO_MODEL'] ?? 'opencode-go/deepseek-v4.1-flash'
 const THINKING = process.env['SCENARIO_THINKING'] ?? 'max'
@@ -21,16 +20,18 @@ const deadline = startedAt + TOTAL_LIMIT_MS
 const root = mkdtempSync(join(tmpdir(), 'gpd-bots-scn-'))
 const dataRoot = join(root, 'data')
 const workspaces = join(root, 'workspaces')
-const sessionsDir = join(root, 'sessions')
+const sessionsDir = join(dataRoot, 'pi', 'sessions')
 // 워크트리·임시 폴더 이름을 실행마다 다르게 해 사용자의 폴더와 겹치지 않게 한다(검토 04f R-02).
 const REPO_NAME = `gpd-scn-repo-${Date.now().toString(36)}`
 const repoDir = join(root, REPO_NAME)
 for (const dir of [dataRoot, workspaces, sessionsDir, repoDir]) mkdirSync(dir, { recursive: true })
+seedScenarioAuth(dataRoot)
 process.env['GRAPH_PI_DATA_DIR'] = dataRoot
 process.env['PI_SESSIONS_DIR'] = sessionsDir // 앱이 세션 파일을 찾는 폴더
 process.env['PI_CODING_AGENT_SESSION_DIR'] = sessionsDir // pi 가 세션 파일을 쓰는 폴더(앱 변수와 이름이 다르다)
 
 const cliPath = join(cwd, 'packages/harness/src/cli.ts').replaceAll('\\', '/')
+const { activeToolNames } = await import('../src/main/roles/definitions.ts')
 
 const { runCommands, ownedWorktreeName, hubWorktreeRemover } = await import('../src/main/harness/commands.ts')
 const { createCommandDeps } = await import('../src/main/harness/create-wire.ts')
@@ -77,9 +78,12 @@ const need = (condition, message) => {
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 
-/** 앱이 만든 명령줄(`$env:…; pi '<인자>' …`)에서 pi 인자 목록을 되살린다. */
-const parseArgs = (command) =>
-  [...command.slice(command.indexOf('; pi ') + 5).matchAll(/'((?:[^']|'')*)'/gu)].map((match) => match[1].replaceAll("''", "'"))
+/** 앱이 만든 런처 명령줄에서 launch.json 경로와 내용을 읽는다. */
+const readLaunchConfig = (command) => {
+  const path = launchConfigOf(command)
+  if (path === null) throw new Error(`런처 설정 경로를 찾지 못했습니다: ${command}`)
+  return { path, config: JSON.parse(readFileSync(path, 'utf8')) }
+}
 
 const MODEL_SETTING = { model: MODEL, thinking: THINKING }
 const settings = createSettingsStore(appSettingsFile())
@@ -111,6 +115,7 @@ const recordedLaunch = (req) =>
     {
       dataDir: dataDir(),
       roleModels: settings.get().roleModels,
+      guardExtension: null,
       createTerminal: async (terminal) => {
         launches.push({ role: req.role, sessionId: req.sessionId, cwd: terminal.cwd, command: terminal.command })
         return { ok: true, result: { terminalId: `stub-${req.role}-${launches.length}` } }
@@ -124,12 +129,28 @@ const realLaunch = (req) =>
     {
       dataDir: dataDir(),
       roleModels: settings.get().roleModels,
+      guardExtension: null,
       createTerminal: (terminal) => terminals.create(terminal),
     },
     req,
   )
+// 앱의 명령 실행기가 만드는 허브는 시나리오가 `--print` 로 돌릴 수 있게 인자만 기록하고, 나머지 역할 세션은 실제 터미널에서 띄운다.
+const commandTerminals = {
+  create: async (terminal) => {
+    const path = launchConfigOf(terminal.command)
+    if (path !== null) {
+      const config = JSON.parse(readFileSync(path, 'utf8'))
+      if (config.role === 'hub') {
+        launches.push({ role: config.role, sessionId: config.sessionId, cwd: terminal.cwd, command: terminal.command })
+        return { ok: true, result: { terminalId: `stub-${config.role}-${launches.length}` } }
+      }
+    }
+    return terminals.create(terminal)
+  },
+  close: (id) => terminals.close(id),
+}
 
-const wireInput = { projects, groups, settings, worktrees, terminals, cliPath: () => cliPath, readSnapshot: (folder, groupId) => readGroupSnapshot(folder, groupId) }
+const wireInput = { projects, groups, settings, worktrees, terminals: commandTerminals, cliPath: () => cliPath, readSnapshot: (folder, groupId) => readGroupSnapshot(folder, groupId) }
 const createCommands = createCommandDeps(wireInput)
 
 const projectService = createProjectService({
@@ -172,22 +193,25 @@ const bots = createBotsService(
   }),
 )
 
-// ── pi 실행(`-p`): 앱이 만든 인자 그대로 + 사용자 메시지 하나
-const runPi = ({ args, dir, text, timeoutMs }) => {
+// ── 런처 `--print`: 앱이 만든 launch.json 을 복사해 입력 하나를 넣고 같은 런처로 돌린다.
+let turnCounter = 0
+const runLauncherTurn = async ({ base, dir, text, resumeText, sessionFile, timeoutMs }) => {
   const limit = Math.max(10_000, Math.min(timeoutMs, remaining()))
-  const result = spawnSync(process.execPath, [PI_ENTRY, '-p', ...args, text], {
-    cwd: dir,
-    env: process.env,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: limit,
-    maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
-  })
-  const timedOut = result.error?.code === 'ETIMEDOUT'
-  return { status: result.status, timedOut, tail: oneLine(`${result.stdout ?? ''} ${result.stderr ?? ''}`.trim().slice(-400)) }
+  const config = { ...base }
+  delete config.resume
+  delete config.sessionFile
+  const first = base.firstPromptPath ? readFileSync(base.firstPromptPath, 'utf8').trim() : ''
+  const input = resumeText === undefined ? [first, text].filter((part) => part !== '').join('\n\n') : resumeText
+  turnCounter += 1
+  const promptPath = join(root, `turn-${turnCounter}.md`)
+  writeFileSync(promptPath, input, 'utf8')
+  config.firstPromptPath = promptPath
+  if (sessionFile !== undefined) config.sessionFile = sessionFile
+  const configPath = join(root, `turn-${turnCounter}.json`)
+  writeFileSync(configPath, JSON.stringify(config), 'utf8')
+  const result = await runLauncherPrint({ configPath, cwd: dir, timeoutMs: limit })
+  return { status: result.status, timedOut: result.timedOut, tail: oneLine(`${result.stdout ?? ''} ${result.stderr ?? ''}`.trim().slice(-400)) }
 }
-const withoutFirstPrompt = (args) => args.filter((arg) => !arg.startsWith('@'))
 
 /** 질문에 사용자가 답한 것과 같은 방식으로 같은 id 레코드를 append 한다. */
 const answerPending = async ({ read, append, file, since }) => {
@@ -242,19 +266,56 @@ const checked = (label, sessionId, found) => {
  * 모델이 정하는 단계: 시도마다 상태 파일의 마지막 seq 를 기록해 이전 시도의 레코드를 판정에서 뺀다.
  * 질문(`ask`)만 오면 고정 답을 append 하고 같은 세션을 이어서 한 번 더 돌린다(1b·3b).
  */
-const modelPhase = async ({ label, attempts, scope, sessionId, argsFirst, argsResume, dir, text, followText, timeoutMs, followMs, judge }) => {
+/** 모델 도구가 남긴 명령을 앱처럼 처리하는 실행기를 턴 동안 함께 돌린다(도구는 명령이 done 이 될 때까지 기다린다). */
+const startCommandExecutor = ({ read, append, context, removeWorktree, closeTerminal, renameWorktree, renameSession }) => {
+  let stopped = false
+  const run = async () => {
+    const drain = async () => {
+      const pending = (await read()).commands.filter((record) => record.status === 'pending')
+      for (const record of pending) {
+        await runCommands([record], context(), { create: createCommands, append, removeWorktree, closeTerminal, renameWorktree, renameSession })
+      }
+      return pending.length
+    }
+    while (!stopped) {
+      if ((await drain()) === 0) await sleep(300)
+    }
+    await drain()
+  }
+  const promise = run().catch((error) => log(`명령 실행기 오류: ${oneLine(error instanceof Error ? error.message : String(error))}`))
+  return async () => {
+    stopped = true
+    await promise
+  }
+}
+
+const modelPhase = async ({ label, attempts, scope, executor, sessionId, base, dir, text, followText, timeoutMs, followMs, judge }) => {
   const trail = []
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     need(remaining() > 30_000, `전체 시간 제한(60분)에 도달했습니다. ${trail.join(' | ')}`)
     const since = maxSeqOf(scope.file)
-    const run = runPi({ args: attempt === 1 ? argsFirst : argsResume, dir, text, timeoutMs })
+    const stop = executor === undefined ? null : executor()
+    let run
+    try {
+      run = await runLauncherTurn({ base, dir, text, timeoutMs })
+    } finally {
+      if (stop !== null) await stop()
+    }
     trail.push(`${label} 시도${attempt}: exit=${run.status}${run.timedOut ? ' 시간초과' : ''} ${run.tail}`)
     log(trail[trail.length - 1])
     let found = judge(await scope.read(), since)
     if (found !== null) return checked(label, sessionId, found)
     const answered = await answerPending({ ...scope, since })
     if (answered > 0) {
-      const follow = runPi({ args: argsResume, dir, text: followText, timeoutMs: followMs })
+      const sessionFile = sessionFileOf(sessionId)
+      if (sessionFile === null) throw new Error(`${label}: 이어갈 세션 파일이 없습니다: ${sessionId}`)
+      const followStop = executor === undefined ? null : executor()
+      let follow
+      try {
+        follow = await runLauncherTurn({ base, dir, resumeText: followText, sessionFile, timeoutMs: followMs })
+      } finally {
+        if (followStop !== null) await followStop()
+      }
       trail.push(`${label}b 이어서: exit=${follow.status}${follow.timedOut ? ' 시간초과' : ''} ${follow.tail}`)
       log(trail[trail.length - 1])
       found = judge(await scope.read(), since)
@@ -359,18 +420,29 @@ try {
     requirePhases(0)
     const project = state.project
     const file = projectStateFile(project.id)
-    const args = parseArgs(state.botLaunch.command)
+    const base = readLaunchConfig(state.botLaunch.command).config
     const found = await modelPhase({
       label: '봇',
       attempts: 2,
       sessionId: project.botSessionId,
       scope: { file, read: () => readProjectSnapshot(project.id), append: (record) => appendProjectRecord(project.id, record) },
-      argsFirst: args,
-      argsResume: withoutFirstPrompt(args),
+      executor: () =>
+        startCommandExecutor({
+          read: () => readProjectSnapshot(project.id),
+          append: async (record) => {
+            await appendProjectRecord(project.id, record)
+          },
+          context: () => ({ worktreeName: () => null, terminalForSession: () => null }),
+          removeWorktree: async (id) => ({ ok: false, error: `프로젝트 범위에서는 create-group 만 쓸 수 있습니다: ${id}` }),
+          closeTerminal: async (id) => ({ ok: false, error: `프로젝트 범위에서는 create-group 만 쓸 수 있습니다: ${id}` }),
+          renameWorktree: async () => undefined,
+          renameSession: async () => undefined,
+        }),
+      base,
       dir: rootDir(project.folder),
       text:
-        '새 기능: 로그인 화면 추가. (시나리오 실행 중이라 명령은 앱이 나중에 처리한다. 명령을 기록한 뒤 결과를 기다리지 말고 한 줄로 알리고 끝낸다.)',
-      followText: '질문에 사용자의 답이 기록됐다. show --project 로 확인하고 요청을 이어서 처리해라. 명령을 기록한 뒤 결과를 기다리지 말고 끝낸다.',
+        '새 기능: 로그인 화면 추가. create_group 도구로 feature 프리셋 그룹을 하나 만들어라(폴더 이름은 영문·숫자·-·_). 도구가 끝나면 결과를 한 줄로 사용자에게 알리고 끝낸다.',
+      followText: '질문에 사용자의 답이 기록됐다. show 도구로 확인하고 create_group 도구로 그룹을 만들어라. 도구가 끝나면 결과를 한 줄로 알리고 끝낸다.',
       timeoutMs: 300_000,
       followMs: 300_000,
       judge: (snapshot, since) =>
@@ -397,23 +469,8 @@ try {
     requirePhases(1)
     const project = projects.get(state.projectId)
     await worktrees.refresh()
-    const pending = (await readProjectSnapshot(project.id)).commands.find((command) => command.id === state.createGroup.id)
-    need(pending?.status === 'pending', 'create-group 명령이 대기 상태가 아닙니다')
-    await runCommands(
-      [pending],
-      { worktreeName: () => null, terminalForSession: () => null },
-      {
-        removeWorktree: async (id) => ({ ok: false, error: `프로젝트 범위에서는 create-group 만 쓸 수 있습니다: ${id}` }),
-        closeTerminal: async (id) => ({ ok: false, error: `프로젝트 범위에서는 create-group 만 쓸 수 있습니다: ${id}` }),
-        renameWorktree: async () => undefined,
-        renameSession: async () => undefined,
-        append: async (record) => {
-          await appendProjectRecord(project.id, record)
-        },
-        create: createCommands,
-      },
-    )
-    const done = (await readProjectSnapshot(project.id)).commands.find((command) => command.id === pending.id)
+    const done = (await readProjectSnapshot(project.id)).commands.find((command) => command.id === state.createGroup.id)
+    need(done !== undefined, 'create-group 명령을 찾지 못했습니다')
     need(done?.status === 'done', `create-group 이 done 이 아닙니다: status=${done?.status} result=${done?.result}`)
     const match = /^group=(\S+) hub=(\S+) name=([\s\S]*)$/u.exec(done.result ?? '')
     need(match !== null, `create-group 결과 모양이 다릅니다: ${done.result}`)
@@ -425,6 +482,8 @@ try {
     state.hubSessionId = group.hubSessionId
     state.hubLaunch = launches.find((launch) => launch.role === 'hub' && launch.sessionId === group.hubSessionId)
     need(state.hubLaunch !== undefined, '허브 시작 인자가 기록되지 않았습니다')
+    await worktrees.refresh()
+    state.beforeSessionWorktrees = [...worktreeIds()]
     return `group=${group.id} hub=${group.hubSessionId}`
   })
 
@@ -433,22 +492,37 @@ try {
     requirePhases(2)
     const group = groups.get(state.groupId)
     const file = groupStateFile(group.id)
-    const args = parseArgs(state.hubLaunch.command)
+    const base = readLaunchConfig(state.hubLaunch.command).config
     const repoKeys = new Set(projects.get(state.projectId).repos.map((repo) => repoPathKey(normalizeRepoPath(repo.path))))
-    await worktrees.refresh()
-    const before = worktreeIds()
     const found = await modelPhase({
       label: '허브',
       attempts: 2,
       sessionId: group.hubSessionId,
       scope: { file, read: () => readSnapshot(group.id), append: (record) => appendAnswer(group.id, record) },
-      argsFirst: args,
-      argsResume: withoutFirstPrompt(args),
+      executor: () =>
+        startCommandExecutor({
+          read: () => readSnapshot(group.id),
+          append: async (record) => {
+            await appendAnswer(group.id, record)
+          },
+          context: () => {
+            const current = groups.get(group.id)
+            return {
+              worktreeName: ownedWorktreeName(current.worktreeIds, worktrees.get().worktrees),
+              terminalForSession: () => null,
+            }
+          },
+          removeWorktree: hubWorktreeRemover(worktrees, groups),
+          closeTerminal: async (terminalId) => terminals.close(terminalId),
+          renameWorktree: (id, name) => groups.setAlias('worktree', id, name),
+          renameSession: (id, name) => groups.setAlias('session', id, name),
+        }),
+      base,
       dir: group.hubCwd,
       text:
-        '지시를 시작해라. (시나리오 실행 중이라 create-session 명령은 앱이 나중에 처리한다. 구현자 세션 하나만 기록하고 결과를 기다리지 말고 끝낸다.)',
+        '지시를 시작해라. 이 시나리오는 기획자·설계자 흐름이 아니라 세션 응답 흐름을 확인한다. create_session 도구로 role="implementer" 세션 하나만 만들어라(planner·architect 금지, repo 인자에 프로젝트 저장소 경로, prompt 에 구현 지시). 도구가 끝나면 결과를 한 줄로 알리고 끝낸다.',
       followText:
-        '질문에 사용자의 답이 기록됐다. show 로 확인하고 이어서 진행해라. 구현자 세션 create-session 명령 하나만 기록하고 결과를 기다리지 말고 끝낸다.',
+        '질문에 사용자의 답이 기록됐다. show 도구로 확인하고 create_session 도구로 role="implementer" 세션 하나만 만들어라. 도구가 끝나면 결과를 한 줄로 알리고 끝낸다.',
       timeoutMs: 600_000,
       followMs: 600_000,
       judge: (snapshot, since) =>
@@ -457,6 +531,7 @@ try {
             command.seq > since &&
             command.action === 'create-session' &&
             command.fromSessionId === state.hubSessionId &&
+            command.args?.role === 'implementer' &&
             ROLES.includes(command.args?.role) &&
             repoKeys.has(repoPathKey(normalizeRepoPath(String(command.args?.repo ?? '')))) &&
             typeof command.value === 'string' &&
@@ -465,8 +540,6 @@ try {
             command.args.prompt.trim() !== '',
         ) ?? null,
     })
-    const created = [...worktreeIds()].filter((id) => !before.has(id))
-    need(created.length === 0, `허브가 워크트리를 직접 만들었습니다: ${created.join(', ')}`)
     state.createSession = found
     return `session="${found.value}" role=${found.args.role}`
   })
@@ -476,27 +549,9 @@ try {
     requirePhases(3)
     const group = groups.get(state.groupId)
     await worktrees.refresh()
-    const before = worktreeIds()
-    const pending = (await readSnapshot(group.id)).commands.find((command) => command.id === state.createSession.id)
-    need(pending?.status === 'pending', 'create-session 명령이 대기 상태가 아닙니다')
-    await runCommands(
-      [pending],
-      {
-        worktreeName: ownedWorktreeName(group.worktreeIds, worktrees.get().worktrees),
-        terminalForSession: () => null,
-      },
-      {
-        removeWorktree: hubWorktreeRemover(worktrees, groups),
-        closeTerminal: async (terminalId) => terminals.close(terminalId),
-        renameWorktree: (id, name) => groups.setAlias('worktree', id, name),
-        renameSession: (id, name) => groups.setAlias('session', id, name),
-        append: async (record) => {
-          await appendAnswer(group.id, record)
-        },
-        create: createCommands,
-      },
-    )
-    const done = (await readSnapshot(group.id)).commands.find((command) => command.id === pending.id)
+    const before = new Set(state.beforeSessionWorktrees ?? [])
+    const done = (await readSnapshot(group.id)).commands.find((command) => command.id === state.createSession.id)
+    need(done !== undefined, 'create-session 명령을 찾지 못했습니다')
     need(done?.status === 'done', `create-session 이 done 이 아닙니다: status=${done?.status} result=${done?.result}`)
     const match = /^session=(\S+) name=([\s\S]*) worktree=(\S+)$/u.exec(done.result ?? '')
     need(match !== null, `create-session 결과 모양이 다릅니다: ${done.result}`)
@@ -597,18 +652,16 @@ try {
   // ── 7 제한
   await phase(7, '제한', async () => {
     requirePhases(0, 2)
-    const RESTRICTED = ['read', 'edit', 'write']
-    const BUILTIN = ['bash', 'grep', 'find', 'ls']
-    const sequence = ['--exclude-tools', 'read,edit,write', '--no-extensions', '--no-mcp']
-    for (const launch of [state.botLaunch, state.hubLaunch]) {
-      const args = parseArgs(launch.command)
-      const start = args.indexOf(sequence[0])
-      need(start >= 0 && sequence.every((arg, offset) => args[start + offset] === arg), `${launch.role} 시작 인자에 제한 인자가 없습니다: ${args.join(' ')}`)
-    }
     const summary = []
+    for (const [label, launch] of [['bot', state.botLaunch], ['hub', state.hubLaunch]]) {
+      const { config } = readLaunchConfig(launch.command)
+      need(config.role === label && config.userDirect !== true, `${label} 런처 config role 이 ${String(config.role)} 입니다`)
+      need((config.resources?.extensions ?? []).length === 0 && (config.resources?.mcp ?? []).length === 0, `${label} 런처 config 에 확장·MCP 가 있습니다`)
+    }
     for (const [label, sessionId] of [['bot', projects.get(state.projectId).botSessionId], ['hub', state.hubSessionId]]) {
       const file = sessionFileOf(sessionId)
       need(file !== null, `${label} 세션 파일이 없습니다`)
+      const expected = activeToolNames(label)
       const records = readJsonl(file).filter((record) => record.type === 'message')
       const listed = new Set()
       const via = new Set()
@@ -627,13 +680,12 @@ try {
         }
       }
       need(listed.size > 0, `${label} 세션 파일에서 도구 목록을 읽지 못했습니다`)
-      const restricted = [...listed].filter((name) => RESTRICTED.includes(name))
-      need(restricted.length === 0, `${label} 도구 목록에 제한 도구가 있습니다: ${restricted.join(', ')}`)
-      const foreign = [...listed].filter((name) => !BUILTIN.includes(name))
-      need(foreign.length === 0, `${label} 도구 목록에 확장·MCP 도구가 있습니다: ${foreign.join(', ')}`)
+      const foreign = [...listed].filter((name) => !expected.includes(name))
+      need(foreign.length === 0, `${label} 도구 목록에 허용되지 않은 도구가 있습니다: ${foreign.join(', ')} (허용 ${expected.join(', ')})`)
+      need(listed.has('say'), `${label} 도구 목록에 say 가 없습니다`)
       const calls = records.flatMap((record) => (Array.isArray(record.message?.content) ? record.message.content : [])).filter((block) => block?.type === 'toolCall')
-      const bad = calls.filter((block) => RESTRICTED.includes(block.name))
-      need(bad.length === 0, `${label} 가 제한 도구를 호출했습니다: ${bad.map((block) => block.name).join(', ')}`)
+      const bad = calls.filter((block) => !expected.includes(block.name))
+      need(bad.length === 0, `${label} 가 허용되지 않은 도구를 호출했습니다: ${bad.map((block) => block.name).join(', ')}`)
       summary.push(`${label}:tools=[${[...listed].join(',')}] via=${[...via].join('+')} calls=${calls.length}`)
     }
     return summary.join(' ')

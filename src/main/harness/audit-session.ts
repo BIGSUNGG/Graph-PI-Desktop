@@ -17,7 +17,19 @@ import type {
 } from '../../shared/contract/harness.ts';
 
 /** 감사 세션이 쓸 수 있는 도구. 쓰기·수정 도구는 넣지 않는다(§10.4 읽기 전용 규칙). */
-export const AUDIT_TOOLS = ['read', 'grep', 'find', 'ls', 'bash'] as const;
+export const AUDIT_TOOLS = [
+  'read',
+  'grep',
+  'find',
+  'ls',
+  'say',
+  'show',
+  'wiki_search',
+  'wiki_read',
+  'audit',
+  'verify',
+  'request_verify',
+] as const;
 
 /** 감사 대상 Goal 과 그 기록 위치. `hubSessionId` 는 감사 세션을 붙일 부모 세션(그룹 감사면 허브). */
 export type AuditTarget = {
@@ -99,7 +111,7 @@ export function auditSystemPrompt(input: AuditPromptInput): string {
     '## 읽기 전용 규칙',
     '- 파일 쓰기·수정·삭제·이름 변경은 금지한다. 소스·설정·의존성을 바꾸는 명령도 금지한다.',
     '- 파일 생성, 커밋, 스태시, 브랜치 생성도 금지한다. 감사 산출물은 판정문 하나뿐이다.',
-    '- 테스트·측정 명령 실행은 허용한다. 그 출력은 증거로만 쓰고, 명령이 만든 산출물은 커밋하지 않는다.',
+    '- 테스트·측정 명령은 verify 도구로만 실행한다. 그 출력은 증거로만 쓰고, 명령이 만든 산출물은 커밋하지 않는다.',
     `- 사용할 수 있는 도구는 ${AUDIT_TOOLS.join(', ')} 뿐이다. 목록에 없는 도구를 쓰지 않는다.`,
     `- 감사 기준 커밋(${commit}) 이후 워크트리가 바뀌었으면 verdict 를 쓰지 않고 error 로 끝낸다.`,
     '',
@@ -140,22 +152,22 @@ function promptVerifyLines(verify: VerifyEvidence | null): string[] {
 }
 
 function promptFinishLines(input: AuditPromptInput): string[] {
-  const { cliPath, groupId, cwd } = input;
-  if (cliPath === undefined || groupId === undefined || cwd === undefined) return [];
+  const { groupId, cwd } = input;
+  if (groupId === undefined || cwd === undefined) return [];
   const report =
     input.hubSessionId === null || input.hubSessionId === undefined
       ? []
       : [
-          `판정을 기록한 뒤 허브 세션(${input.hubSessionId})에 한 줄로 보고한다:`,
-          `  node "${cliPath}" say --group ${groupId} --from <네 세션 id> --to ${input.hubSessionId} "<판정 한 줄>"`,
+          `판정을 기록한 뒤 허브 세션(${input.hubSessionId})에 say 도구로 한 줄로 보고한다:`,
+          `  say({text: "<판정 한 줄>", to: "${input.hubSessionId}"})`,
         ];
   return [
     '',
     '## 판정 기록',
-    '판정 블록만 쓰고 끝내지 않는다. 아래 명령으로 하네스에 판정을 기록한다(이것이 공식 판정이다).',
-    `  node "${cliPath}" audit finish --group ${groupId} --goal ${input.goal.id} --verdict approved|rejected|impossible|error --summary "<근거>" --cwd ${cwd}`,
-    '- rejected 는 원인을 --cause 로 남긴다. 생략하면 impl 이다.',
-    `  node "${cliPath}" audit finish --group ${groupId} --goal ${input.goal.id} --verdict rejected --cause impl --summary "<근거>" --cwd ${cwd}`,
+    '판정 블록만 쓰고 끝내지 않는다. 아래 audit 도구로 하네스에 판정을 기록한다(이것이 공식 판정이다).',
+    `  audit({action: "finish", goalId: "${input.goal.id}", verdict: "approved|rejected|impossible|error", summary: "<근거>"})`,
+    '- rejected 는 원인을 cause 로 남긴다. 생략하면 impl 이다.',
+    `  audit({action: "finish", goalId: "${input.goal.id}", verdict: "rejected", cause: "impl", summary: "<근거>"})`,
     '- cause 뜻: impl = 구현 결함, design = 설계 결함, requirement = 요구사항 자체가 틀림, wiki = 위키 지식이 틀림, env = 환경·도구 문제.',
     ...report,
   ];

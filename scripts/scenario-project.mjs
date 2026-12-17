@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { newWorktrees as newWorktreesOf } from './scenario-judge.mjs'
-import { createRoleRunner, parseArgs, withoutFirstPrompt } from './scenario-roles.mjs'
+import { createRoleRunner, parseArgs, seedScenarioAuth, withoutFirstPrompt } from './scenario-roles.mjs'
 
 export { parseArgs, withoutFirstPrompt }
 
@@ -370,6 +370,7 @@ export async function runProjectScenario(opts) {
   })
   const repoDir = repoSpecs[0].dir
   for (const dir of [dataRoot, workspaces, sessionsDir, ...repoSpecs.map((spec) => spec.dir)]) mkdirSync(dir, { recursive: true })
+  seedScenarioAuth(dataRoot)
   process.env['GRAPH_PI_DATA_DIR'] = dataRoot
   process.env['PI_SESSIONS_DIR'] = sessionsDir // 앱이 세션 파일을 찾는 폴더
   process.env['PI_CODING_AGENT_SESSION_DIR'] = sessionsDir // pi 가 세션 파일을 쓰는 폴더(앱 변수와 이름이 다르다)

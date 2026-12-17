@@ -99,7 +99,7 @@ test('감사 프롬프트는 읽기 전용 규칙과 테스트 실행 허용을 
 
   assert.match(prompt, /읽기 전용/u);
   assert.match(prompt, /파일 쓰기·수정·삭제/u);
-  assert.match(prompt, /테스트·측정 명령 실행은 허용/u);
+  assert.match(prompt, /테스트·측정 명령은 verify 도구로만 실행/u);
   // 도구 목록은 상수에서 만든다 — 프롬프트와 실행기가 같은 목록을 본다.
   assert.ok(prompt.includes(AUDIT_TOOLS.join(', ')), '허용 도구 목록 누락');
   const tools: readonly string[] = AUDIT_TOOLS;
@@ -116,8 +116,8 @@ test('감사 프롬프트는 커밋이 고정되지 않았으면 그 사실을 �
   assert.equal(prompt.includes('null'), false);
 });
 
-// (4) 프롬프트 — 자동 검증 증거와 판정 기록 명령
-test('감사 프롬프트는 자동 검증 결과와 판정 기록 CLI 명령을 알려준다', () => {
+// (4) 프롬프트 — 자동 검증 증거와 판정 기록 도구
+test('감사 프롬프트는 자동 검증 결과와 판정 기록 도구를 알려준다', () => {
   const prompt = auditSystemPrompt({
     goal: GOAL,
     commit: 'abc123',
@@ -133,10 +133,10 @@ test('감사 프롬프트는 자동 검증 결과와 판정 기록 CLI 명령을
   assert.match(prompt, /npm test/u);
   assert.match(prompt, /all pass/u);
   assert.match(prompt, /## 판정 기록/u);
-  assert.match(prompt, /audit finish/u);
-  assert.match(prompt, /audit finish --group g_1 --goal goal_1/u);
-  assert.match(prompt, /--cause impl --summary/u);
-  assert.match(prompt, /--to hub-1/u);
+  assert.match(prompt, /audit\(\{action: "finish"/u);
+  assert.match(prompt, /audit\(\{action: "finish", goalId: "goal_1"/u);
+  assert.match(prompt, /cause: "impl"/u);
+  assert.match(prompt, /say\(\{text: "<판정 한 줄>", to: "hub-1"\}\)/u);
 });
 
 // (5) 파서 — 정상 보고
