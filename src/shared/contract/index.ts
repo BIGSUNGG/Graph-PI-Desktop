@@ -292,10 +292,10 @@ export const PRESETS: readonly PresetMeta[] = [
   {
     id: 'feature',
     name: 'Feature',
-    desc: '명세를 확인한 뒤 레포별 워크트리와 세션을 만들고, 목업 선택과 API 중계까지 진행합니다.',
+    desc: '기획자가 명세를, 설계자가 설계를 정리한 뒤 저장소별 구현 세션을 만들어 목업 선택과 API 중계까지 진행합니다.',
     required: true,
     placeholder: '예: 로그인·회원가입과 채팅 로직을 백엔드에 구현하고, 프론트는 목업 시안을 만든 뒤 선택한 안을 적용해.',
-    flow: ['명세 질문', '워크트리·세션', '목업 선택', 'API 중계'],
+    flow: ['기획', '설계', '구현 세션', '목업 선택', 'API 중계'],
   },
   {
     id: 'loop',
