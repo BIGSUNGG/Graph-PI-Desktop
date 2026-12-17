@@ -105,10 +105,13 @@ const LOOP_STEP = [
  */
 const PRESET_STEPS: Record<PresetKind, string[]> = {
   feature: [
-    '1) 명세 질문: 코드를 쓰기 전에 범위·데이터·권한·API 계약·UI 후보에 대한 결정을 모아, 결정마다 `ask` 도구를 하나씩 모두 남긴다. 모든 답이 기록되기 전에는 워크트리·세션을 만들지 않는다.',
-    '2) 세션: 답변이 오면 `create_session` 도구로 저장소마다 필요한 세션을 만든다(백엔드·프론트엔드 각각 하나씩). 저장소는 세션 생성 절의 목록에서 고르고, 만든 세션과 워크트리는 `show` 도구(type "session")로 확인한다.',
-    '3) 목업 선택: 프론트엔드 세션에 화면 목업 후보 3개를 만들게 하고, 어느 안을 적용할지 프론트엔드 세션이 `say` 도구로 허브에 질문 초안을 보내면 허브가 `ask` 도구로 사용자에게 묻는다. 답이 기록되기 전에는 적용하지 않는다.',
-    '4) API 중계: 프론트엔드가 API 정보를 요청하면 허브가 백엔드 계약을 정리해 `say` 도구를 두 번 호출한다. 첫 호출은 to 를 프론트엔드 세션 id 로, 두 번째 호출은 to 를 백엔드 세션 id 로 지정한다. 같은 세션에 두 번 보내지 않는다.',
+    '0) 항목·경로: 먼저 `list` 도구로 기능 항목을 만들고 `route` 도구로 path "complex", risk ["core-feature"] 를 기록한다. 이후 만드는 세션은 모두 item 에 그 항목 id 를 넣는다.',
+    '1) 기획자 세션: `create_session` 도구로 role "planner", item, prompt 에 첫 요청 원문과 "명세 질문은 네가 ask 로 직접 묻는다" 를 넣어 만든다. 기획자는 워크트리 없이 그룹 폴더에서 시작한다.',
+    '2) 명세 질문은 기획자가 한다. 허브는 명세 질문을 ask 로 하지 않는다. 기획자가 답을 모아 PRD.md 를 산출물 폴더에 쓰고 허브에 `say` 로 PRD 경로를 보고하면, 허브는 그 경로를 설계자 prompt 에 넣는다.',
+    '3) 설계자 세션: `create_session` 도구로 role "architect", item, prompt 에 PRD 경로를 넣어 만든다. 기술 선택은 설계자가 `ask` 도구로 묻고 DESIGN.md·TASKS.md 를 산출물 폴더에 쓴 뒤 경로를 허브에 `say` 로 보고한다.',
+    '4) 구현자 세션: 저장소마다 `create_session` 도구로 role "implementer", item, prompt 에 PRD·DESIGN·TASKS 경로와 맡을 TASKS 번호를 넣어 만든다. 구현 세션은 워크트리에서 일한다. 만든 세션과 워크트리는 `show` 도구(type "session")로 확인한다.',
+    '5) 목업 선택: 프론트엔드 구현 세션에 화면 목업 후보 3개를 만들게 하고 그 세션이 질문 초안과 목업 경로를 허브에 `say` 로 보내면, 허브가 기획자 세션에 `say` 로 넘기고 기획자가 `ask` 도구로 사용자에게 묻는다. 기획자가 답을 PRD 에 반영해 허브에 `say` 로 보고하면 허브가 프론트엔드 세션에 `say` 로 전한다. 답이 기록되기 전에는 적용하지 않는다.',
+    '6) API 중계: 프론트엔드가 API 정보를 요청하면 허브가 백엔드 계약을 정리해 `say` 도구를 두 번 호출한다. 첫 호출은 to 를 프론트엔드 세션 id 로, 두 번째 호출은 to 를 백엔드 세션 id 로 지정한다. 같은 세션에 두 번 보내지 않는다.',
   ],
   loop: [
     '1) 검토 축 분해: 첫 요청을 보안·속도·확장성·유지보수성 관점으로 나눈다.',
@@ -128,7 +131,7 @@ const PRESET_STEPS: Record<PresetKind, string[]> = {
  * Loop 6개·워크트리 생성을 "승인 범위 밖" 이라며 멈춘 시나리오 실패(AX-10, 사용자 결정 2026-12-08)에서 만들었다. Manual 은 구조를 허브가 정하므로 넣지 않는다(SPEC §4).
  */
 const PRESET_SCOPE_LINE =
-  '이 프리셋 흐름은 그룹을 만들 때 정해진 승인 범위다. 흐름이 정한 생성 단계(예: Loop 프리셋의 Loop 6개·워크트리·세션 생성)를 할지 말지는 ask 로 묻지 않고 그대로 진행한다. 측정 기준·세부 범위처럼 흐름이 정하지 않은 것만 ask 로 묻는다.';
+  '이 프리셋 흐름은 그룹을 만들 때 정해진 승인 범위다. 흐름이 정한 생성 단계(예: Loop 프리셋의 Loop 6개·워크트리·세션 생성, Feature 프리셋의 기획자·설계자·구현자 세션 생성)를 할지 말지는 "만들까요?" 라고 ask 로 묻지 않고 그대로 진행한다. 측정 기준·세부 범위처럼 흐름이 정하지 않은 것만 ask 로 묻는다.';
 
 /**
  * 프리셋(kind)의 flow 를 허브가 따를 지시문 배열로 바꾼다.
@@ -180,7 +183,20 @@ const BOT_CLEANUP_LINE = '워크트리·브랜치 정리(삭제)는 하기 전�
  * 실패가 시나리오에서 두 번 나와(AX-10 후속, 사용자 결정 2026-12-08) 한 줄로 못 박는다. 봇·역할 세션 지시는 이 규칙의 범위 밖이다.
  */
 const HUB_ASK_RULE =
-  '사용자에게 받아야 할 결정·승인은 모두 `ask` 도구로 묻는다. ask 는 답이 기록될 때까지 기다렸다가 답을 돌려준다. 최종 답변이나 터미널 글로 묻지 않는다(터미널 글은 사용자가 보지 않는다).';
+  '사용자에게 받아야 할 결정·승인은 모두 `ask` 도구로 묻는다. 단 기획자·설계자 영역의 결정은 해당 세션에 `say` 로 넘기고 그 세션이 ask 로 묻는다. ask 는 답이 기록될 때까지 기다렸다가 답을 돌려준다. 최종 답변이나 터미널 글로 묻지 않는다(터미널 글은 사용자가 보지 않는다).';
+
+/** 허브가 사용자에게 묻는 영역과 역할별 분류 규칙(사용자 확정 2026-12-17, D1·D2). */
+const HUB_ASK_SCOPE_LINES = [
+  '- 허브는 그룹 범위 결정만 묻는다: 작업 범위·우선순위·순서, 진행 승인(막힘·재시도), 병합·삭제 승인, 흐름이 정하지 않은 측정 기준, 목업·시안 선택(기획자 경유), 기획자·설계자가 없는 단순 작업의 명세 질문.',
+  '- 질문 초안이 기획 영역이고 기획자 세션이 있으면 그 세션에 `say` 로 넘긴다. 기술 선택이고 설계자가 있으면 설계자 세션에 `say` 로 넘긴다. 해당 세션이 없으면 허브가 `ask` 로 묻는다.',
+  '- 프로젝트 차원 결정(다른 그룹 생성·프리셋 선택)은 봇에 맡긴다.',
+];
+
+/** 사용자에게 프로즈로 결정을 묻지 않는다(D4·D5). ask 가 있는 역할은 ask, 없는 역할은 허브에 질문 초안을 보낸다. */
+const ASK_COMMON_LINE =
+  '사용자에게 묻는 글을 터미널·최종 답변·say(to 사용자)로 쓰지 않는다. ask 가 있는 역할은 ask 로 묻고, 없으면 허브에 질문 초안을 say 로 보낸다.';
+/** ask 전 중복 확인(T5). */
+const ASK_DUPLICATE_LINE = 'ask 전에 `show` 도구(type "question")로 같은 질문이 이미 있는지 확인한다.';
 
 /** 허브 세션의 시스템 지시(결정 5·6·14·23, SPEC-bots 지시문 요건). 그룹 폴더·허용 도구를 모두 여기서 알려준다. 워크트리 직접 생성 안내는 없다. */
 export function hubSystemPrompt(ctx: HubContext): string {
@@ -220,7 +236,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '1. 첫 요청과 새 일은 `list` 도구로 항목을 만들고, 세션을 만들기 전에 항목마다 경로를 판정해 기록한다.',
     '  list({title: "<항목 이름>"})',
     '  route({item: "<항목 id>", path: "simple|normal|complex", reason: "<사유>", risk: ["<위험>"]})',
-    '2. 판정 기준: 단순은 오타·작은 UI·명확한 단순 수정, 일반은 CRUD·API 추가·일반 버그·리팩터링, 복잡은 설계·다중 모듈·큰 변경이다. 위험 태그가 하나라도 있으면 복잡이다. 정보가 부족하거나 위키에 근거가 없으면 한 단계 위로 잡는다.',
+    '2. 판정 기준: 단순은 오타·작은 UI·명확한 단순 수정, 일반은 기존 기능 보강·버그 수정·리팩터링, 복잡은 설계·다중 모듈·큰 변경이다. 사용자에게 보이는 새 기능 추가(API 추가·CRUD 포함)는 복잡으로 보낸다. 위험 태그가 하나라도 있으면 복잡이다. 정보가 부족하거나 위키에 근거가 없으면 한 단계 위로 잡는다.',
     '3. 세션은 그 항목의 최신 route 가 정한 roles 중에서만 `create_session` 도구로 item 을 지정해 만든다. 산출물 폴더 경로를 prompt 에 적는다.',
     '- 단순: implementer / 일반: architect, implementer, reviewer / 복잡: planner, architect, implementer, reviewer. 지식 관리자는 경로와 무관하게 만들 수 있다.',
     '  create_session({role: "planner|architect|implementer|senior|reviewer|knowledge", name: "<표시 이름>", repo: "<저장소>", prompt: "<지시>", item: "<항목 id>"})',
@@ -232,6 +248,7 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '- role 은 planner(기획자)·architect(설계자)·implementer(구현자)·senior(시니어 구현자)·reviewer(리뷰어)·knowledge(지식 관리자) 중 하나다.',
     '- 표시 이름은 사용자가 알아볼 이름이다(예: 로그인 구현). 같은 이름이 있으면 앱이 번호를 붙인다(구현자2). Bot·사용자·허브와 / " 줄바꿈은 쓸 수 없다.',
     `- repo 는 이 프로젝트의 저장소 중 하나다: ${repos}`,
+    '- planner·architect 는 워크트리 없이 그룹 폴더에서 시작된다. repo 는 읽을 저장소를 알릴 때만 주고, planner·architect 에는 target 을 쓸 수 없다.',
     '- target 은 이 그룹의 기존 워크트리를 다시 쓸 때만 쓴다. 쓰지 않으면 새 워크트리를 만든다. 메인 체크아웃은 쓸 수 없다.',
     '- 결과에 session=<id> name=<표시 이름> worktree=<id> 가 돌아온다. 실패하면 오류 사유를 고쳐 다시 요청한다.',
     '- 세션에 일을 시킨 뒤에는 그 세션이 say 로 보고한다. 보고가 오면 결과를 모아 사용자에게 say 도구로 전한다.',
@@ -261,6 +278,9 @@ export function hubSystemPrompt(ctx: HubContext): string {
     '',
     '## 사용자 질문',
     HUB_ASK_RULE,
+    ...HUB_ASK_SCOPE_LINES,
+    ASK_COMMON_LINE,
+    ASK_DUPLICATE_LINE,
     '',
     '## 질문 응답 확인',
     'ask 도구는 답이 기록될 때까지 기다렸다가 답을 돌려준다. 답이 없는 질문은 `show` 도구(type "question", status "answered", id <질문 id>)로 확인한다.',
@@ -298,8 +318,14 @@ export function botSystemPrompt(ctx: BotContext): string {
     '  ask({question: "<질문>", options: ["<선택지>" ...]})',
     NAME_RULE_LINE,
     '',
+    '## 질문 영역',
+    '사용자에게는 프로젝트 범위 결정만 `ask` 도구로 묻는다: 어느 그룹·프리셋으로 맡길지, 의도가 모호한 요청, 병합 요청, 워크트리·브랜치 정리 확인. 기능 세부 명세·기술 선택은 묻지 않고 그룹 허브에 맡긴다.',
+    ASK_COMMON_LINE,
+    ASK_DUPLICATE_LINE,
+    '',
     '## 새 기능 요청',
     '새 기능이 필요하면 그룹을 만든다. 그룹 하나가 허브 하나다. 프리셋 하나로 위임한다: feature(명세 확인 뒤 저장소별 세션), loop(검토 축별 Loop), manual(허브가 구조를 정함).',
+    '프리셋 선택 기준: 사용자에게 보이는 새 기능 추가(API 추가·CRUD 포함)는 feature, 개선·버그 수정·리팩터링은 manual/loop 중 요청에 맞게 고른다.',
     '  create_group({name: "<그룹 이름>", folder: "<폴더 이름>", preset: "feature|loop|manual", prompt: "<첫 프롬프트>"})',
     '- folder 는 그룹 폴더 이름이다. 영문·숫자·-·_ 만 쓸 수 있고, 그룹 폴더는 프로젝트 폴더 아래 group_<folder> 다.',
     '- name 은 그룹 이름이다. 이 프로젝트 안에서 겹치면 안 되고 Bot·사용자·/·"·줄바꿈은 쓸 수 없다.',
@@ -334,7 +360,7 @@ export function botSystemPrompt(ctx: BotContext): string {
     '',
     ...MERGE_RULE_LINES,
     BOT_CLEANUP_LINE,
-    '결정할 수 없는 것은 추측하지 말고 ask 도구로 묻는다.',
+    '결정할 수 없는 것은 추측하지 말고 질문 영역에 맞게 ask 도구로 묻거나 그룹 허브에 맡긴다.',
   ].join(LF);
 }
 
@@ -407,6 +433,21 @@ const ROLE_TOOL_LIMIT: Partial<Record<SessionRole, string>> = {
   knowledge: '앱이 막는 도구: scratch 폴더 밖의 write·edit.',
 };
 
+/** ask 도구가 없는 역할(구현자·시니어)이 결정이 필요할 때 허브에 보내는 질문 초안 규칙(D4·D5). */
+const NO_ASK_DRAFT_RULE =
+  '너는 `ask` 도구가 없다. 사용자 결정이 필요하면 스스로 정하지 말고 그 부분을 보류하고, 결정 한 줄 + 선택지 2~4개와 장단점 + 추천 + 막힌 작업을 질문 초안으로 만들어 허브에 `say` 로 보낸다.';
+
+/** 역할별 사용자 질문 영역과 넘길 곳(사용자 확정 2026-12-17, D1·D2·D4·D5). */
+const ROLE_ASK_RULE: Partial<Record<SessionRole, string>> = {
+  planner: '사용자에게는 제품 요구 — 범위 포함·제외, 사용자 흐름, 화면 동작, 데이터, 권한, 오류 정책, 수용 기준 — 만 `ask` 도구로 묻고 질문마다 하나씩 남긴다. 구현·기술·API 세부는 묻지 않고 설계자에게, 진행·병합·삭제 승인은 허브에, 프로젝트 범위는 봇에 맡긴다. 답이 모이면 PRD.md 에 반영하고 경로를 허브에 `say` 로 보고한다.',
+  architect: '사용자 결정이 필요한 기술 선택 — 의존성 추가, 스키마·마이그레이션, 모듈 대안, 되돌리기 어려운 API 계약 모양, 호환 깨짐 — 만 `ask` 도구로 묻는다. 무엇을 만들지는 묻지 않고 기획자·허브에 맡기며, 진행·병합 승인은 허브에 맡긴다. 결정을 DESIGN.md·TASKS.md 에 반영하고 경로를 허브에 `say` 로 보고한다.',
+  implementer: NO_ASK_DRAFT_RULE,
+  senior: NO_ASK_DRAFT_RULE,
+  reviewer: '사용자 결정이 필요한 발견 사항은 허브에 `say` 보고에 "사용자 결정 필요" 머리말을 붙여 보낸다.',
+  knowledge: '사용자만 답할 수 있는 점은 `wiki_resolve` 의 unknown 으로 남기거나 허브에 `say` 로 보낸다.',
+  querier: '사용자 결정이 필요한 항목은 보고에 "결정 필요" 를 붙여 적는다.',
+};
+
 /** 역할별 추가 도구 안내(검증·측정). */
 function roleToolLines(role: SessionRole): string[] {
   if (role === 'reviewer') {
@@ -428,6 +469,8 @@ function roleToolLines(role: SessionRole): string[] {
 export function roleSystemPrompt(ctx: RoleContext): string {
   const hub = hubName(ctx.groupName);
   const extraTools = roleToolLines(ctx.role);
+  const askRule = ROLE_ASK_RULE[ctx.role];
+  const hasAsk = ctx.role === 'planner' || ctx.role === 'architect';
   return [
     `너는 그룹 "${ctx.groupName}"(id: ${ctx.groupId}, 프로젝트 id: ${ctx.projectId})의 ${ROLE_LABEL[ctx.role]} "${ctx.displayName}" 다. 허브(${hub})의 지시를 수행한다.`,
     ...(ctx.artifactDir === undefined
@@ -435,6 +478,7 @@ export function roleSystemPrompt(ctx: RoleContext): string {
       : [`산출물 폴더: ${ctx.artifactDir}. PRD·DESIGN·TASKS 같은 문서는 이 폴더에 파일로 쓰고, 다음 역할에는 경로만 넘긴다.`]),
     ...(ROLE_DUTY[ctx.role] === undefined ? [] : [ROLE_DUTY[ctx.role]]),
     ...(ROLE_TOOL_LIMIT[ctx.role] === undefined ? [] : [ROLE_TOOL_LIMIT[ctx.role]]),
+    ...(askRule === undefined ? [] : ['', '## 질문 영역', askRule, ...(hasAsk ? [ASK_DUPLICATE_LINE] : [])]),
     '',
     ...(ctx.role === 'knowledge' ? knowledgeWikiLines(ctx) : memberWikiLines(ctx)),
     ...(extraTools.length === 0 ? [] : ['', ...extraTools]),
@@ -447,6 +491,7 @@ export function roleSystemPrompt(ctx: RoleContext): string {
     `사용자가 이 세션에 직접 말을 걸면 사용자에게 보이는 답은 반드시 say 도구로 to 를 ${ROOM_USER} 로 해서 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
     `  say({text: "<내용>", to: "${ROOM_USER}"})`,
     NAME_RULE_LINE,
+    ASK_COMMON_LINE,
     '',
     '## 상태 기록 규칙',
     '하네스 상태는 반드시 도구로만 기록한다. 상태 JSON 파일을 직접 쓰거나 편집하지 않는다.',
@@ -501,11 +546,13 @@ export function querierSystemPrompt(ctx: QuerierContext): string {
           `  say({text: "<내용>", to: "${ROOM_BOT}"})`,
         ]),
     '답은 짧게 쓰고, 근거가 된 파일 경로를 붙인다. 같은 세션에 후속 질문이 올 수 있으니 앞의 맥락을 이어서 답한다.',
+    '사용자 결정이 필요한 항목은 보고에 "결정 필요" 를 붙여 적는다.',
     '',
     '## 사용자와 대화',
     `사용자가 이 세션에 직접 말을 걸면 사용자에게 보이는 답은 반드시 say 도구로 to 를 ${ROOM_USER} 로 해서 보낸다. 터미널에 쓴 글은 사용자가 보지 않는다.`,
     `  say({text: "<내용>", to: "${ROOM_USER}"})`,
     NAME_RULE_LINE,
+    ASK_COMMON_LINE,
     '',
     '## 위키',
     '프로젝트 지식은 위키에 있다. 답하기 전에 먼저 찾는다. 위키 파일을 직접 열거나 고치지 않는다.',
