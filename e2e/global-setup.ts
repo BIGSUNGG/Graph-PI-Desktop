@@ -22,6 +22,8 @@ export default function globalSetup(): () => void {
 exec "${process.execPath}" "${script}" "$@"
 `)
   process.env['PATH'] = `${dir}${delimiter}${process.env['PATH'] ?? ''}`
+  // 역할 세션은 node 런처를 거친다 — 가짜 런처로 바꿔 터미널 흐름을 그대로 본다.
+  process.env['GP_LAUNCHER_ENTRY'] = join(process.cwd(), 'e2e', 'fake-launcher.cjs')
   // 앱 창을 띄우지 않는다: 테스트가 사용자의 창을 가리거나 포커스를 빼앗지 않게. 창을 보며 디버깅할 때는 `GRAPH_PI_HEADLESS=0`.
   process.env['GRAPH_PI_HEADLESS'] ??= '1'
   return () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 })

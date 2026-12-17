@@ -269,17 +269,15 @@ test('3초 동기화가 세션 목록을 밀어 준 비선택 그룹도 지우�
     const stamp = new Date().toISOString()
     writeFileSync(
       join(slug, `${stamp.replace(/[:.]/g, '-')}_s-g2.jsonl`),
-      [
-        JSON.stringify({ type: 'session', version: 3, id: 's-g2', cwd: g2?.hubCwd, timestamp: stamp }),
-        JSON.stringify({ type: 'message', message: { role: 'user', at: stamp, content: '결제 정리' } }),
-      ].join('\n') + '\n',
+      `${JSON.stringify({ type: 'session', version: 3, id: 's-g2', cwd: g2?.hubCwd, timestamp: stamp })}\n${JSON.stringify({ type: 'message', message: { role: 'user', at: stamp, content: '결제 정리' } })}\n`,
     )
     await expect
       .poll(() => page.evaluate(() => ((window as unknown as { __pushes?: string[] }).__pushes ?? []).some((push) => /^g2:[1-9]/.test(push))), { timeout: 20_000 })
       .toBe(true)
     await page.getByRole('button', { name: '결제 그룹 편집' }).click()
     await page.locator('#dlg-gedit-delete').click()
-    await expect(page.locator('#dlg-gdel-stats')).toContainText('세션 1개') // 열 때 사용자 상태를 바꾸지 않고 센다.
+    // 3초 동기화가 띄운 허브 세션과 손으로 심은 세션, 둘을 센다. 여는 동작만으로 세션이 더 늘지는 않는다.
+    await expect(page.locator('#dlg-gdel-stats')).toContainText('세션 2개')
     await page.locator('#dlg-ok').click()
     await expect(page.locator('#dialog')).toBeHidden()
     await expect(page.locator('.grp[data-group="g2"]')).toHaveCount(0) // 푸시가 만든 키가 id 이름의 행으로 남지 않는다.

@@ -46,7 +46,8 @@ function seedGroup(data: string, cwd: string, hubId: string): void {
 function groupFixture(prefix: string): { base: string; repo: string; stateFile: string } {
   const base = mkdtempSync(join(tmpdir(), prefix))
   const repo = join(base, 'repo')
-  mkdirSync(join(base, 'data'), { recursive: true })
+  mkdirSync(join(base, 'data', 'pi'), { recursive: true })
+  writeFileSync(join(base, 'data', 'pi', 'auth.json'), JSON.stringify({ anthropic: { type: 'api_key', key: 'test-key' } }))
   mkdirSync(repo, { recursive: true })
   writeSession(join(base, 'sessions'), new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Live 관리')
   seedGroup(join(base, 'data'), repo, 'hub')
@@ -84,7 +85,8 @@ test('하네스 상태가 없으면 배너와 4탭 안내 문구가 보인다', 
 test('그룹이 하나도 없으면 하네스 배너가 뜨지 않는다', async () => {
   const base = mkdtempSync(join(tmpdir(), 'graph-pi-nogroup-'))
   mkdirSync(join(base, 'sessions'), { recursive: true })
-  mkdirSync(join(base, 'data'), { recursive: true })
+  mkdirSync(join(base, 'data', 'pi'), { recursive: true })
+  writeFileSync(join(base, 'data', 'pi', 'auth.json'), JSON.stringify({ anthropic: { type: 'api_key', key: 'test-key' } }))
   mkdirSync(join(base, 'repo'), { recursive: true })
   writeProjectGroups(join(base, 'data'), [])
   const { app, window } = await launch(base)

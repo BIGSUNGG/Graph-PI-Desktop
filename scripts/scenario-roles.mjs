@@ -6,11 +6,33 @@
 //   real  내장 터미널에 실제 pi 를 띄운다(앱과 같은 `launchRoleSession`). 세션 목록은 pi 세션 파일에서 읽는다.
 //   fake  가짜 pi(`scripts/fake-pi.mjs`)를 자식 프로세스로 띄운다. `check:scenario-project --live` 가 쓴다. 세션 파일이 없어 세션 목록을 시나리오가 만든다.
 import { spawn } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** 앱이 만든 명령줄(`$env:…; pi '<인자>' …`)에서 pi 인자 목록을 되살린다. */
-export const parseArgs = (command) =>
-  [...command.slice(command.indexOf('; pi ') + 5).matchAll(/'((?:[^']|'')*)'/gu)].map((match) => match[1].replaceAll("''", "'"))
+/** 겹따옴표로 감싼 명령줄 인자를 꺼낸다(PowerShell 호출 연산자 `&` 형식). */
+const quotedArgs = (command) => [...command.matchAll(/'((?:[^']|'')*)'/gu)].map((match) => match[1].replaceAll("''", "'"))
+/** 앱이 만든 명령줄(`& 'node' 'launcher' '--config' '<launch.json>'`)에서 launch.json 경로를 찾는다. */
+export const launchConfigOf = (command) => {
+  const args = quotedArgs(command)
+  const at = args.indexOf('--config')
+  const path = at >= 0 ? args[at + 1] : null
+  return typeof path === 'string' && existsSync(path) ? path : null
+}
+/**
+ * 앱의 런처 명령줄에서 pi 인자 목록을 되살린다. 런처는 launch.json 으로 실행하므로
+ * 시나리오의 `pi -p` 와 가짜 pi 가 읽는 모양(`--append-system-prompt`·`@첫프롬프트`·`--model`·`--thinking`)으로 옮긴다.
+ */
+export const parseArgs = (command) => {
+  const configPath = launchConfigOf(command)
+  if (configPath === null) return []
+  const config = JSON.parse(readFileSync(configPath, 'utf8'))
+  const args = ['--session-id', config.sessionId]
+  if (typeof config.model === 'string' && config.model !== '') args.push('--model', config.model)
+  if (typeof config.thinking === 'string' && config.thinking !== '') args.push('--thinking', config.thinking)
+  if (typeof config.systemPromptPath === 'string' && existsSync(config.systemPromptPath)) args.push('--append-system-prompt', config.systemPromptPath)
+  if (typeof config.firstPromptPath === 'string' && existsSync(config.firstPromptPath)) args.push(`@${config.firstPromptPath}`)
+  return args
+}
 /** 이어 실행: 첫 프롬프트 파일(`@…`)만 빼고 나머지(--session-id·--append-system-prompt·모델)는 그대로 둔다. */
 export const withoutFirstPrompt = (args) => args.filter((arg) => !arg.startsWith('@'))
 
@@ -89,7 +111,8 @@ export async function createRoleRunner(ctx) {
   let fakeCounter = 0
 
   const runFake = (terminal, extra) => {
-    const child = spawn(process.execPath, [FAKE_PI, ...terminal.args, ...extra], { cwd: terminal.cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const env = { ...process.env, GRAPH_PI_DATA_DIR: dataDir(), ...(terminal.configPath === null ? {} : { FAKE_PI_LAUNCH_CONFIG: terminal.configPath }) }
+    const child = spawn(process.execPath, [FAKE_PI, ...terminal.args, ...extra], { cwd: terminal.cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     children.add(child)
     let out = ''
     const keep = (chunk) => {
@@ -116,9 +139,10 @@ export async function createRoleRunner(ctx) {
     fakeCounter += 1
     const terminalId = `fake-role-${fakeCounter}`
     const args = parseArgs(terminal.command)
-    fakeTerminals.set(terminalId, { cwd: terminal.cwd, args: withoutFirstPrompt(args) })
+    const fake = { cwd: terminal.cwd, args: withoutFirstPrompt(args), configPath: launchConfigOf(terminal.command) }
+    fakeTerminals.set(terminalId, fake)
     terminals.add(terminalId)
-    runFake({ cwd: terminal.cwd, args }, [])
+    runFake({ ...fake, args }, [])
     return { ok: true, result: { terminalId } }
   }
 

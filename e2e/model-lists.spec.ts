@@ -16,7 +16,7 @@
  * 모델·프롬프트 파일이 인자에 실리는지를 확인한다.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import {
   launchProjectApp,
@@ -56,6 +56,14 @@ type Ctx = { app: ElectronApplication; page: Page; fx: ProjectFixture; release: 
 
 async function withModelApp(pi: PiMode, run: (ctx: Ctx) => Promise<void>, launch: LaunchOptions = {}): Promise<void> {
   const fx = makeProjectFixture(SEED)
+  // 이 스펙은 모델 목록 읽기만 본다. 미로그인 경고(⚠)가 끼지 않게 목록의 제공자를 모두 로그인 상태로 둔다.
+  writeFileSync(
+    join(fx.data, 'pi', 'auth.json'),
+    JSON.stringify({
+      anthropic: { type: 'api_key', key: 'test-key' },
+      'opencode-go': { type: 'api_key', key: 'test-key' },
+    }),
+  )
   const signalFile = join(fx.base, 'pi-signal')
   const logFile = join(fx.base, 'pi-calls.log')
   const release = (): void => writeFileSync(signalFile, '')
@@ -134,7 +142,7 @@ test('새 세션: 읽는 중에는 시작을 막지 않고 상태 자리는 그�
     // 가짜 pi 가 표를 내기 전: 읽는 중 문구(role=status), 선택지는 pi 기본값 하나, 시작은 켜져 있다.
     await expect(status).toHaveText(LOADING_TEXT)
     await expect(status).toHaveAttribute('role', 'status')
-    await expect(select).toHaveAttribute('aria-describedby', 'dlg-s-models-status dlg-s-models-error')
+    await expect(select).toHaveAttribute('aria-describedby', 'dlg-s-models-status dlg-s-models-error dlg-s-models-unlogged')
     await expect(select).toHaveAccessibleDescription(LOADING_TEXT)
     await expect.poll(() => selectorOptions(page, select)).toEqual([DEFAULT_LABEL])
     await expect(start).toBeEnabled()
@@ -165,7 +173,7 @@ test('워크트리 추가: 읽는 중에는 추가를 막지 않고 상태 자�
 
     await expect(status).toHaveText(LOADING_TEXT)
     await expect(status).toHaveAttribute('role', 'status')
-    await expect(button).toHaveAttribute('aria-describedby', 'dlg-wt-models-status dlg-wt-models-error')
+    await expect(button).toHaveAttribute('aria-describedby', 'dlg-wt-models-status dlg-wt-models-error dlg-wt-models-unlogged')
     await expect(button).toHaveAccessibleDescription(LOADING_TEXT)
     await expect(combo.locator('.combo-val')).toHaveText(DEFAULT_LABEL)
     await expect(add).toBeEnabled()
@@ -267,21 +275,14 @@ test('워크트리 추가: 기본값으로 추가하면 요청 모델은 null �
   })
 })
 
-/** 가짜 터미널 pi 가 받은 실행 인자(새 세션 시작만 부른다). */
-function piLaunches(fx: ProjectFixture): { argv: string[]; cwd: string }[] {
-  return readFakePiCalls(fx)
-}
-
-/** 인자 목록의 `--model` 바로 다음 값(없으면 null). */
-function modelArg(args: string[]): string | null {
-  const at = args.indexOf('--model')
-  return at < 0 ? null : args[at + 1] ?? null
-}
-
-/** `@<파일>` 인자에서 첫 프롬프트 파일 경로를 꺼낸다. */
-function promptFileArg(args: string[]): string | null {
-  const arg = args.find((value) => value.startsWith('@'))
-  return arg === undefined ? null : arg.slice(1)
+/** 가짜 런처가 읽은 launch.json 의 모델·첫 프롬프트 파일. */
+function launchConfigs(fx: ProjectFixture): { cwd: string; model: string | null; firstPromptPath: string | null }[] {
+  return readFakePiCalls(fx).flatMap((call) => {
+    const arg = call.argv.find((value) => value.startsWith('@') && value.endsWith('launch.json'))
+    if (arg === undefined) return []
+    const config = JSON.parse(readFileSync(arg.slice(1), 'utf8')) as { model?: string | null; firstPromptPath?: string | null }
+    return [{ cwd: resolve(call.cwd), model: config.model ?? null, firstPromptPath: config.firstPromptPath ?? null }]
+  })
 }
 
 test('새 세션: 목록에서 고른 모델이 진짜 pi:start 처리기를 지나 터미널 pi 의 --model 값이 된다', async () => {
@@ -295,7 +296,7 @@ test('새 세션: 목록에서 고른 모델이 진짜 pi:start 처리기를 지
     // 시작이 성공하면 대화상자가 닫힌다(실패면 오류를 띄우고 열려 있다).
     await expect(page.locator('#dialog')).toHaveCount(0)
     await expect
-      .poll(() => piLaunches(fx).some((call) => modelArg(call.argv) === FREE_ID), { timeout: 20_000 })
+      .poll(() => launchConfigs(fx).some((config) => config.model === FREE_ID), { timeout: 20_000 })
       .toBe(true)
   })
 })
@@ -307,9 +308,9 @@ test('새 세션: pi 기본값으로 시작하면 터미널 pi 인자에 --model
 
     await page.locator('#dialog').getByRole('button', { name: '시작', exact: true }).click()
     await expect(page.locator('#dialog')).toHaveCount(0)
-    // 앱이 먼저 띄우는 허브 몫과 이번 새 세션 몫이 각각 한 번씩, 둘 다 --model 없이 뜬다.
-    await expect.poll(() => piLaunches(fx).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
-    expect(piLaunches(fx).every((call) => modelArg(call.argv) === null)).toBe(true)
+    // 앱이 먼저 띄우는 허브 몫과 이번 새 세션 몫이 각각 한 번씩, 둘 다 모델을 요청하지 않는다.
+    await expect.poll(() => launchConfigs(fx).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
+    expect(launchConfigs(fx).every((config) => config.model === null)).toBe(true)
   })
 })
 
@@ -347,12 +348,10 @@ test('워크트리 추가: 첫 프롬프트를 적으면 워크트리를 만든 
 
     const path = worktreePath(fx)
     expect(existsSync(path)).toBe(true)
-    await expect.poll(() => piLaunches(fx).filter((call) => call.cwd === path).length, { timeout: 20_000 }).toBe(1)
-    const launch = piLaunches(fx).find((call) => call.cwd === path)
-    expect(modelArg(launch?.argv ?? [])).toBe(FREE_ID)
-    const promptFile = promptFileArg(launch?.argv ?? [])
-    expect(promptFile).not.toBeNull()
-    expect(readFileSync(promptFile ?? '', 'utf8')).toBe('청구서 화면을 만들어 줘')
+    await expect.poll(() => launchConfigs(fx).filter((config) => config.cwd === resolve(path)).length, { timeout: 20_000 }).toBe(1)
+    const launch = launchConfigs(fx).find((config) => config.cwd === resolve(path))
+    expect(launch?.model).toBe(FREE_ID)
+    expect(readFileSync(launch?.firstPromptPath ?? '', 'utf8')).toBe('청구서 화면을 만들어 줘')
 
     // 화면 전환이나 추가 조작 없이, 대화상자가 닫힌 그 순간 그룹 목록에 새 워크트리가 있고 선택 표시(aria-current)가 붙는다.
     await expect(page.locator('.wt-row', { hasText: 'billing' })).toHaveAttribute('aria-current', 'true')
@@ -373,6 +372,6 @@ test('워크트리 추가: 첫 프롬프트를 비우면 워크트리만 만들�
     const row = page.locator('.wt-row', { hasText: 'no-prompt' })
     await expect(row).toBeVisible()
     await expect(row).not.toHaveAttribute('aria-current', 'true')
-    expect(piLaunches(fx).filter((call) => call.cwd === path)).toHaveLength(0)
+    expect(launchConfigs(fx).filter((config) => config.cwd === resolve(path))).toHaveLength(0)
   })
 })

@@ -1,8 +1,9 @@
 // 시나리오 기계 검증용 가짜 pi(`SCENARIO_PI_CLI=scripts/fake-pi.mjs`). 모델 없이 하네스 CLI 로 프리셋별 최소 기록만 남기고 끝난다.
 // `scripts/check-scenario-project.mjs --live` 가 쓴다. 판정 대상은 이 가짜가 아니라 시나리오 도우미(프로젝트·그룹 생성, 허브 인자, 미니 펌프, 이어 실행)다.
 //
-// 앱이 만든 pi 인자(`--append-system-prompt <파일> [@첫프롬프트] <메시지>`)를 그대로 받아 시스템 지시 파일에서 CLI 경로·그룹 id·세션 id·허용 저장소를 읽는다.
-// 시스템 지시에 `## 세션 생성` 이 있으면 허브, 없으면 역할 세션(`SCENARIO_ROLES=fake` 로 시나리오가 띄운 백엔드·프론트엔드 세션)이다.
+// 앱이 만든 pi 인자(`--append-system-prompt <파일> [@첫프롬프트] <메시지>`)를 그대로 받는다.
+// 그룹·세션·역할은 시나리오가 `FAKE_PI_LAUNCH_CONFIG` 로 넘긴 launch.json(systemPromptPath·role·sessionId)에서 읽는다.
+// 런처가 도구로 넘기는 것과 같은 하네스 CLI(`packages/harness/src/cli.ts`)를 자식 프로세스로 불러 기록만 남긴다.
 //   FAKE_PI_PRESET    feature | loop | manual (허브일 때)
 //   FAKE_PI_SESSIONS  loop 에서 만들 세션 수(기본 6)
 //
@@ -14,6 +15,8 @@
 // 허브(feature·터미널 모드): 세션이 보낸 보고(`[에이전트 메시지]`)를 받으면 만들어진 세션마다 'API 계약' 을 `say` 로 돌려보낸다(행 60 근거).
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const argv = process.argv.slice(2)
 const last = argv[argv.length - 1] ?? ''
@@ -26,17 +29,22 @@ const fail = (message) => {
   process.exit(2)
 }
 
-const systemFile = flag('--append-system-prompt')
-if (systemFile === null) fail('--append-system-prompt 가 없습니다')
+const configPath = process.env['FAKE_PI_LAUNCH_CONFIG'] ?? null
+const config = configPath !== null && existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : null
+const systemFile = flag('--append-system-prompt') ?? config?.systemPromptPath ?? null
+if (systemFile === null || !existsSync(systemFile)) fail('--append-system-prompt 가 없습니다')
 const system = readFileSync(systemFile, 'utf8')
 // 첫 프롬프트는 `@파일` 로 온다. 이어 실행·메시지 전달은 본문이 그대로 온다.
 const text = last.startsWith('@') && existsSync(last.slice(1)) ? readFileSync(last.slice(1), 'utf8') : last
 // 허브의 첫 프롬프트 파일(`@파일` 인자, 이어 실행에는 없다). 허브는 이것으로 첫 요청이 있는지 안다.
 const firstPromptFile = argv.find((arg) => arg.startsWith('@') && existsSync(arg.slice(1)))
 const firstPrompt = firstPromptFile === undefined ? '' : readFileSync(firstPromptFile.slice(1), 'utf8')
-const cliPath = /node "([^"]+cli\.ts)"/u.exec(system)?.[1]
-const [, group, writer] = /--group (\S+) --writer (\S+)/u.exec(system) ?? []
-if (cliPath === undefined || group === undefined || writer === undefined) fail('시스템 지시에서 CLI 경로·그룹·세션을 못 읽었습니다')
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const cliPath = resolve(repoRoot, 'packages/harness/src/cli.ts').replaceAll('\\', '/')
+const [, group] = /그룹 .*?\(id: ([^,)]+)/u.exec(system) ?? []
+const role = config?.role ?? (system.includes('## 세션 생성') ? 'hub' : 'role')
+const writer = config?.sessionId ?? null
+if (group === undefined || writer === null) fail(`launch.json 에서 그룹·세션을 못 읽었습니다 configPath=${configPath} role=${role} group=${group} writer=${writer}`)
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const cli = (...args) => execFileSync(process.execPath, [cliPath, ...args], { encoding: 'utf8', env: process.env, windowsHide: true })
@@ -45,19 +53,23 @@ const show = (type) => JSON.parse(cli('show', '--group', group, '--writer', writ
 /** `ok <종류> <id> seq=…` 출력에서 id 를 읽는다. */
 const idOf = (output) => /^ok \S+ (\S+)/u.exec(output.trim())?.[1] ?? fail(`id 를 못 읽었습니다: ${output}`)
 
-if (!system.includes('## 세션 생성')) {
+if (role !== 'hub' && role !== 'bot') {
   // ── 역할 세션
   let stage = 'idle'
   const received = /^\[에이전트 메시지\] 보낸 세션: .*?\((\S+?)\) — 답장/u.exec(text.trim())
   const target = /세션 id: (\S+)/u.exec(text)?.[1]
-  if (received !== null && text.includes('API 정보 요청')) {
+  if (role === 'planner' && firstPromptFile !== undefined && received === null) {
+    // 기획자는 워크트리 없이 시작해 첫 입력에서 직접 ask 로 명세 질문을 낸다.
+    idOf(scoped('ask', '--header', '범위', '--question', '범위를 어디까지로 할까요?', '--option', '전체', '--option', '일부'))
+    stage = 'asked'
+  } else if (received !== null && text.includes('API 정보 요청')) {
     scoped('say', '--from', writer, '--to', received[1], '--text', 'API 계약: POST /api/login')
     stage = 'replied'
   } else if (received === null && text.includes('API 정보') && target !== undefined) {
     scoped('say', '--from', writer, '--to', target, '--text', 'API 정보 요청')
     stage = 'requested'
   }
-  console.log(`fake-pi role stage=${stage}`)
+  console.log(`fake-pi role=${role} stage=${stage}`)
   process.exit(0)
 }
 
@@ -79,10 +91,34 @@ async function waitAnswered(id, ms) {
   }
 }
 
+/** 세션 id 가 남긴 질문이 답변 상태가 될 때까지 기다린다. */
+async function waitSessionAnswered(sessionId, ms) {
+  const until = Date.now() + ms
+  for (;;) {
+    if (show('question').find((record) => record.sessionId === sessionId)?.status === 'answered') return true
+    if (Date.now() > until) return false
+    await sleep(2000)
+  }
+}
+
 /** create-session 명령들을 요청하고 앱이 처리할 때까지 기다린 뒤 만들어진 세션 id 를 요청 순서대로 돌려준다. */
 async function createSessions(requests) {
-  const ids = requests.map(({ name, repo, prompt, item }) =>
-    idOf(scoped('command', '--action', 'create-session', '--role', 'implementer', '--value', name, '--repo', repo, ...(item === undefined ? [] : ['--item', item]), '--prompt', prompt)),
+  const ids = requests.map(({ name, repo, prompt, item, role = 'implementer' }) =>
+    idOf(
+      scoped(
+        'command',
+        '--action',
+        'create-session',
+        '--role',
+        role,
+        '--value',
+        name,
+        ...(repo === undefined ? [] : ['--repo', repo]),
+        ...(item === undefined ? [] : ['--item', item]),
+        '--prompt',
+        prompt,
+      ),
+    ),
   )
   const until = Date.now() + 5 * 60_000
   for (;;) {
@@ -138,12 +174,13 @@ if (preset === 'manual') {
     }
     stage = 'relayed'
   } else if (questions.length === 0) {
-    const id = ask()
-    stage = 'asked'
-    if (await waitAnswered(id, 5 * 60_000)) {
-      await afterAnswer()
-      stage = 'created'
-    }
+    // 새 흐름: 허브가 기획자(워크트리 없음)를 만들고 기획자가 ask 로 명세 질문을 묻는다. 답 뒤 설계자를 거쳐 구현 세션을 만든다.
+    const [planner] = await createSessions([{ role: 'planner', name: '가짜기획자', prompt: '로그인 API 와 화면 명세를 정리하고 명세 질문은 ask 로 직접 물어라' }])
+    const answered = await waitSessionAnswered(planner, 5 * 60_000)
+    if (!answered) fail('기획자 질문 답을 기다리다 시간이 지났습니다')
+    await createSessions([{ role: 'architect', name: '가짜설계자', prompt: '설계 계약을 정리해 허브에 say 로 보고해라' }])
+    await afterAnswer()
+    stage = 'created'
   } else if (questions.some((record) => record.status === 'pending')) {
     stage = 'waiting'
   } else if (created.length === 0) {

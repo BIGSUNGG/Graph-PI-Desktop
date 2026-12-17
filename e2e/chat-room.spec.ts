@@ -362,7 +362,7 @@ test('방의 질문 카드에서 선택지를 누르면 답이 기록되고 카�
   await withApp(async (page, fx) => {
     const card = page.locator('#room-log .room-q [data-question-id="q1"]')
     await expect(card).toBeVisible()
-    await expect(card).toContainText('? 에이전트 질문 · 저장소')
+    await expect(card).toContainText('? 봇 질문 · 저장소')
     await expect(card).toContainText('어느 저장소에 만들까요?')
     await expect(card.getByRole('button')).toHaveCount(2)
     const allBadge = page.locator('#chat-all .grp-q')
@@ -379,14 +379,18 @@ test('방의 질문 카드에서 선택지를 누르면 답이 기록되고 카�
   })
 })
 
-/** 봇 세션 재개로 쓰인 프롬프트 파일들(`resume-1.md`, `resume-2.md`, …)의 본문. */
+/** 봇 세션에 재개문으로 보낸 메시지들(가짜 런처가 기록한 `--message`). */
 function resumeTexts(fx: Fixture): string[] {
-  const dir = join(fx.data, 'projects', 'Nimbus', 'root', '.graph-pi', 'launch', 'bot-1')
-  if (!existsSync(dir)) return []
-  const files = readdirSync(dir).filter((name) => /^resume-\d+\.md$/u.test(name))
-  return files
-    .sort((a, b) => Number(a.match(/\d+/u)?.[0] ?? 0) - Number(b.match(/\d+/u)?.[0] ?? 0))
-    .map((name) => readFileSync(join(dir, name), 'utf8'))
+  const log = join(fx.base, 'fake-pi.log')
+  if (!existsSync(log)) return []
+  return readFileSync(log, 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .flatMap((line) => {
+      const argv = (JSON.parse(line) as { argv?: string[] }).argv ?? []
+      const at = argv.indexOf('--message')
+      return at >= 0 && argv[at + 1] !== undefined ? [argv[at + 1] as string] : []
+    })
 }
 
 test('답을 기록하면 재개문에 같은 세션의 남은 질문 수를 붙이고, 마지막 답에는 붙이지 않는다(AX-11)', async () => {

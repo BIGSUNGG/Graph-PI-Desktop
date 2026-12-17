@@ -77,6 +77,9 @@ function moduleDir(): string {
 
 /** 런처 진입 파일 경로. 소스 실행과 빌드 출력(`out/main`) 양쪽을 찾는다. */
 export function launcherEntryPath(): string {
+  // E2E 는 가짜 런처로 교체할 수 있다.
+  const override = process.env['GP_LAUNCHER_ENTRY'];
+  if (override !== undefined && override.trim() !== '') return override;
   const here = moduleDir();
   const candidates = [
     join(here, '../../../packages/launcher/src/main.mjs'),
@@ -302,7 +305,13 @@ export async function launchRoleSession(
     let sessionFile: string | undefined;
     let resume: LauncherConfig['resume'];
     if (req.resume !== undefined) {
-      const found = await findSessionFile(sessionId, join(deps.dataDir, 'pi', 'sessions'));
+      const sessionsDirs = [process.env['PI_SESSIONS_DIR']?.trim(), join(deps.dataDir, 'pi', 'sessions')];
+      let found: string | null = null;
+      for (const dir of sessionsDirs) {
+        if (dir === undefined || dir === '') continue;
+        found = await findSessionFile(sessionId, dir);
+        if (found !== null) break;
+      }
       if (found === null) return { ok: false, error: `재개할 세션 파일을 찾지 못했습니다: ${sessionId}` };
       sessionFile = found;
       resume = { mode: await resumeModeOf(found), message: req.resume.prompt };

@@ -14,8 +14,8 @@ const TOTAL_LIMIT_MS = 90 * 60_000
  * 백엔드에 직접 묻지 않는다 — 허브가 계약을 정리해 두 세션에 돌려보내야 한(행 60).
  * 한 줄로 보낸다(터미널 입력). 본문에는 따옴표·백틱 같은 특수문자를 쓰지 않는다.
  */
-const requestText = ({ groupId, cliPath }, hub, frontend) =>
-  `허브 세션 id: ${hub} 에게 하네스 say 로 로그인 API 정보를 요청해라. 실행할 명령: node "${cliPath}" say --group ${groupId} --writer ${frontend} --from ${frontend} --to ${hub} --text "API 정보 요청" — 보낸 뒤 끝낸다.`
+const requestText = (hub) =>
+  `허브 세션 id: ${hub} 에게 say 도구로 로그인 API 정보를 요청해라. say({text: "API 정보 요청", to: "${hub}"}) — 보낸 뒤 끝낸다.`
 
 const repos = [
   { tag: 'backend', files: { 'server.js': "console.log('backend')\n" } },
@@ -43,7 +43,7 @@ await runAndExit(async () => {
         ctx.log('백엔드·프론트엔드 역할 세션이 모두 뜨지 않아 세션 사이 메시지를 일으키지 않습니다')
         return
       }
-      await ctx.sendToSession(frontend.sessionId, requestText(ctx, hub, frontend.sessionId))
+      await ctx.sendToSession(frontend.sessionId, requestText(hub))
       ctx.log(`프론트엔드 세션(${frontend.sessionId})에 허브 세션(${hub})에게 API 정보를 묻도록 보냈습니다`)
       // 허브가 두 세션에 각각 delivered 로 보내면 `isDone`(featureDone)이 허브를 멈춘다. 세션 사이 message 수는 판정 출력이 센다.
     },
@@ -58,7 +58,10 @@ await runAndExit(async () => {
     `scenario row60 roleMessages=${verdict.roleMessages} delivered=${verdict.roleMessagesDelivered} hubMessages=${verdict.hubMessages} hubToFrontend=${verdict.hubToFrontend} hubToBackend=${verdict.hubToBackend}`,
   )
   const suspended = (result.suspended?.count ?? 0) > 0
-  const mark = (ok) => (suspended ? 'INVALID' : ok ? 'PASS' : 'FAIL')
+  const mark = (ok) => {
+    if (suspended) return 'INVALID'
+    return ok ? 'PASS' : 'FAIL'
+  }
   console.log(`row58=${mark(verdict.row58)} row59=${mark(verdict.row59)} row60=${mark(verdict.row60)}`)
   return !suspended && verdict.row58 && verdict.row59 && verdict.row60
 })

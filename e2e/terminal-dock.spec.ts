@@ -253,8 +253,8 @@ test('탭·본문 우클릭 분할과 탭 드래그 이동, 재시작 뒤 배치
     await expect.poll(async () => (await api<{ root: unknown }>(page, 'layout:get')).root).toEqual(beforeStored)
     await expect(page.locator('.dk-tab')).toHaveCount(3)
     await expect(page.locator('.dk-split')).toHaveCount(2)
-    // 세션 파일은 남아 있으나 이전 프로세스 터미널은 없다: 탭은 남고 재개 안내가 뜬다.
-    await expect(page.locator('.term[data-term-state="no-terminal"]').first()).toBeVisible({ timeout: 20_000 })
+    // 앱을 다시 켜면 실행 중이던 세션을 자동으로 이어하므로(ADR-0024) 탭의 터미널도 연결된다.
+    await expect(page.locator('.term[data-term-state="connected"]').first()).toBeVisible({ timeout: 20_000 })
   } finally {
     await app?.close()
     rmSync(fx.base, { recursive: true, force: true, maxRetries: 10 })

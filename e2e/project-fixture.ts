@@ -113,6 +113,9 @@ export function makeProjectFixture(options: SeedOptions): ProjectFixture {
     plain: join(base, 'repos', 'plain'),
   }
   mkdirSync(fx.data, { recursive: true })
+  // 로그인된 provider 가 있어야 no-login 배너가 뜨지 않는다.
+  mkdirSync(join(fx.data, 'pi'), { recursive: true })
+  writeFileSync(join(fx.data, 'pi', 'auth.json'), JSON.stringify({ anthropic: { type: 'api_key', key: 'test-key' } }))
   mkdirSync(fx.sessions, { recursive: true })
   mkdirSync(fx.workspaces, { recursive: true })
   mkdirSync(fx.plain, { recursive: true })

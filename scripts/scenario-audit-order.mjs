@@ -5,12 +5,18 @@
  * 순서가 지켜지지 않는 시도(자식 감사 전 상위 감사)는 거부되어야 한다 — 정책 테스트가 아니라 실행 기록으로 본다.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const CLI = join(process.cwd(), 'packages/harness/src/cli.ts')
 const data = mkdtempSync(join(tmpdir(), 'gp-audit-order-'))
+const GROUP_DIR = join(data, 'group-g1')
+mkdirSync(GROUP_DIR, { recursive: true })
+writeFileSync(
+  join(data, 'groups.json'),
+  JSON.stringify({ version: 1, groups: [{ id: 'g1', name: 'g1', preset: 'manual', projectId: null, hubCwd: GROUP_DIR, worktreePaths: {} }] }),
+)
 const results = []
 const step = (label, ok, detail) => {
   results.push(ok)
@@ -72,8 +78,8 @@ const approvedA = cli(['audit', 'start', '--group', 'g1', '--writer', 'audit', '
 void approvedA
 const finishedA = cli(['audit', 'finish', '--group', 'g1', '--writer', 'audit', '--goal', childA, '--verdict', 'approved', '--summary', 'A 통과'])
 step('child-a-approved', /verdict=approved/.test(finishedA), lastLine(finishedA))
-const completedA = cli(['goal', 'complete', '--group', 'g1', '--writer', 's1', '--id', childA, '--summary', 'A 완료'])
-step('child-a-completed', /status=complete/.test(completedA), lastLine(completedA))
+// 감사 승인 정산이 완료까지 한다.
+step('child-a-completed', /status=complete/.test(finishedA), lastLine(finishedA))
 
 // 3) 자식 B: 거부 → 재작업 → 승인 → 완료.
 cli(['audit', 'start', '--group', 'g1', '--writer', 'audit', '--goal', childB])
@@ -82,8 +88,7 @@ step('child-b-rejected', /status=active/.test(rejectedB), lastLine(rejectedB))
 cli(['audit', 'start', '--group', 'g1', '--writer', 'audit', '--goal', childB])
 const approvedB = cli(['audit', 'finish', '--group', 'g1', '--writer', 'audit', '--goal', childB, '--verdict', 'approved', '--summary', 'B 보완 완료'])
 step('child-b-approved-after-rework', /verdict=approved/.test(approvedB), lastLine(approvedB))
-const completedB = cli(['goal', 'complete', '--group', 'g1', '--writer', 's2', '--id', childB, '--summary', 'B 완료'])
-step('child-b-completed', /status=complete/.test(completedB), lastLine(completedB))
+step('child-b-completed', /status=complete/.test(approvedB), lastLine(approvedB))
 
 // 4) 자식이 모두 정산된 뒤에야 상위 감사가 진행된다.
 cli(['audit', 'start', '--group', 'g1', '--writer', 'audit', '--goal', groupGoal, '--scope', 'parent'])

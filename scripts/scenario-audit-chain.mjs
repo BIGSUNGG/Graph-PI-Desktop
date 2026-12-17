@@ -69,7 +69,8 @@ expectFail('complete-without-audit', ['goal', 'complete', '--id', 'g-1'], /승�
 // 3) 승인된 Audit 이 있으면 완료되고 다음 List 항목이 배정된다.
 expectOk('list-item-2', ['list', '--id', 'item-2', '--title', '항목 2', '--order', '2', '--child-goal', 'g-2'])
 expectOk('audit-approve', ['audit', '--goal', 'g-1', '--verdict', 'approved', '--summary', '조건 충족', '--scope', 'session'])
-expectOk('complete', ['goal', 'complete', '--id', 'g-1'])
+// 감사 승인 정산이 완료까지 한다 — 이미 완료된 Goal 을 다시 주장하면 거부된다.
+expectFail('complete-after-approval', ['goal', 'complete', '--id', 'g-1'], /이미 완료/)
 
 // 4) 거부된 Audit 은 Goal 을 active 로 되돌리고, 재주장은 새 증거 없이는 막힌다.
 expectOk('goal-2', ['goal', '--id', 'g-2', '--objective', '항목 2 목표', '--check', '명령 exit 0', '--parent-list-item', 'item-2', '--session', 'hub'])

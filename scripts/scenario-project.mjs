@@ -267,9 +267,9 @@ const killTree = (pid) => {
 }
 
 /** pi 를 `-p` 로 비동기 실행한다. 부모가 같은 시간에 펌프를 돌려야 해서 spawnSync 를 쓰지 않는다. */
-const runPi = ({ args, dir, text, timeoutMs }) =>
+const runPi = ({ args, dir, text, timeoutMs, env = process.env }) =>
   new Promise((done) => {
-    const child = spawn(process.execPath, [PI_ENTRY, '-p', ...args, text], { cwd: dir, env: process.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(process.execPath, [PI_ENTRY, '-p', ...args, text], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let out = ''
     let timedOut = false
     const keep = (chunk) => {
@@ -502,9 +502,11 @@ export async function runProjectScenario(opts) {
     const argsResume = withoutFirstPrompt(argsFirst)
     const readText = (path) => (typeof path === 'string' && existsSync(path) ? readFileSync(path, 'utf8') : '')
     const launchDir = launchDirOf(group0.hubCwd, group0.hubSessionId)
+    const hubConfigPath = join(launchDir, 'launch.json')
     const hub = {
       sessionId: group0.hubSessionId,
       cwd: group0.hubCwd,
+      configPath: existsSync(hubConfigPath) ? hubConfigPath : null,
       args: argsFirst,
       terminalId: group0.hubTerminalId ?? null,
       systemPrompt: readText(join(launchDir, 'system.md')),
@@ -569,7 +571,8 @@ export async function runProjectScenario(opts) {
         beforeFirstAnswer = {
           questions: snapshot.questions.length,
           pendingQuestions: pending.length,
-          createSessionCommands: snapshot.commands.filter((record) => record.action === 'create-session').length,
+          // 기획자·설계자 세션은 워크트리 없는 설계 단계라 구현 세션(워크트리 생성)만 센다.
+          createSessionCommands: snapshot.commands.filter((record) => record.action === 'create-session' && !['planner', 'architect'].includes(record.args?.role)).length,
           worktrees: groups.get(groupId).worktreeIds.length,
         }
         log(`${label} 첫 답 직전 questions=${beforeFirstAnswer.questions} create-session=${beforeFirstAnswer.createSessionCommands} worktrees=${beforeFirstAnswer.worktrees}`)
@@ -604,7 +607,8 @@ export async function runProjectScenario(opts) {
     /** 허브 한 번 실행(`pi -p` 모드): 도는 동안 3초마다 펌프를 돌리고, 끝난 뒤 남은 명령을 비운다. */
     const runHub = async ({ args, text, timeoutMs }) => {
       let finished = false
-      const run = runPi({ args, dir: hub.cwd, text, timeoutMs }).then((result) => {
+      const env = hub.configPath === null ? process.env : { ...process.env, FAKE_PI_LAUNCH_CONFIG: hub.configPath }
+      const run = runPi({ args, dir: hub.cwd, text, timeoutMs, env }).then((result) => {
         finished = true
         return result
       })
@@ -627,7 +631,7 @@ export async function runProjectScenario(opts) {
         tail: run.tail,
         questions: snap.questions.length,
         pendingQuestions: snap.questions.filter((record) => record.status === 'pending').length,
-        createSessionCommands: snap.commands.filter((record) => record.action === 'create-session').length,
+        createSessionCommands: snap.commands.filter((record) => record.action === 'create-session' && !['planner', 'architect'].includes(record.args?.role)).length,
         worktrees: groups.get(groupId).worktreeIds.length,
         answered,
       }
