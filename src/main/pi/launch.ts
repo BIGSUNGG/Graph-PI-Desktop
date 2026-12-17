@@ -77,6 +77,7 @@ function moduleDir(): string {
 
 /** 런처 진입 파일 경로. 소스 실행과 빌드 출력(`out/main`) 양쪽을 찾는다. */
 export function launcherEntryPath(): string {
+  // shortcut: 패키지 산출물 경로 탐색 없음, 패키징을 도입하면 런처·런타임 패키지를 asar 밖에 두고 unpacked 후보를 추가한다
   // E2E 는 가짜 런처로 교체할 수 있다.
   const override = process.env['GP_LAUNCHER_ENTRY'];
   if (override !== undefined && override.trim() !== '') return override;

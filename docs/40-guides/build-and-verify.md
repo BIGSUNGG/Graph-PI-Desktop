@@ -61,6 +61,12 @@ E2E 는 `e2e/global-setup.ts` 가 `GP_LAUNCHER_ENTRY` 를 `e2e/fake-launcher.cjs
 npx playwright test e2e/auto-resume.spec.ts e2e/role-resources.spec.ts e2e/verify-commands.spec.ts
 ```
 
+## 패키징 시 주의
+
+- 현재 저장소에는 설치용 앱 패키징 설정이 없다(`electron-vite build` 는 `out/` 번들만 만든다).
+- 앱을 패키징하게 되면 런처(`packages/launcher`)·하네스(`packages/harness`)·역할 정의(`src/main/roles`)와 런처가 import 하는 런타임 패키지(`node_modules`)를 asar 밖에 둬야 한다(`asarUnpack` 또는 `extraResources`). 런처는 앱과 별도의 시스템 `node` 프로세스로 실행되고, 시스템 `node` 는 asar 안 파일을 실행하지 못한다.
+- `src/main/pi/launch.ts` 의 `launcherEntryPath()` 는 지금 소스(`src/main/pi`)·빌드 출력(`out/main`)·cwd 기준 `packages/launcher/src/main.mjs` 후보만 찾는다. 패키지 앱의 런처 경로(예: `resources/app.asar.unpacked/packages/launcher/src/main.mjs`) 후보를 추가한 뒤, 패키지 산출물 안에서 시스템 `node <런처 경로> --config <launch.json> --dump-system-prompt` 로 실행을 확인한다.
+
 ## 단일 명령 요약
 
 ```bash
