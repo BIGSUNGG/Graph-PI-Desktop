@@ -14,6 +14,7 @@ import type { QuestionItem, QuestionRecord } from '../../../shared/contract/inde
 import { useApp } from '../state/hooks.ts';
 import { cx } from '../styles/cx.ts';
 import { readApi } from './MessageStream.tsx';
+import { askerRoleLabel } from './asker-role.ts';
 import { atoms } from '../styles/atoms.stylex.ts';
 
 /**
@@ -107,7 +108,7 @@ export type QuestionCardsProps = {
 };
 
 export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
-  const { harness } = useApp();
+  const { harness, status, sessionsByGroup, projectSessions } = useApp();
   const [answered, setAnswered] = useState<Record<string, true>>({});
   const variant = props.variant ?? 'inline';
 
@@ -143,11 +144,18 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
   if (pending.length === 0) return null;
 
   const panel = variant === 'panel';
+  const roleSources = { projects: status?.projects ?? [], sessionsByGroup, projectSessions };
 
   return (
     <>
       {pending.map((record) => (
-        <QuestionCardBody key={record.id} record={record} panel={panel} onAnswer={(item, labels) => answer(record, item, labels)} />
+        <QuestionCardBody
+          key={record.id}
+          record={record}
+          panel={panel}
+          askerRole={askerRoleLabel(record.sessionId, roleSources)}
+          onAnswer={(item, labels) => answer(record, item, labels)}
+        />
       ))}
     </>
   );
@@ -160,10 +168,12 @@ export function QuestionCards(props: QuestionCardsProps): ReactElement | null {
 export function QuestionCardBody(props: {
   record: QuestionRecord;
   panel: boolean;
+  /** 질문한 세션의 역할 라벨. 모르면 `null` 이고 머리에는 기존 '에이전트' 가 보인다. */
+  askerRole: string | null;
   /** 성공하면 `null`, 실패하면 카드에 보여 줄 오류 문구. */
   onAnswer: (item: QuestionItem, labels: string[]) => Promise<string | null>;
 }): ReactElement {
-  const { record, panel } = props;
+  const { record, panel, askerRole } = props;
   // 질문 index 별 고른 선택지·보내는 중 잠금은 레코드 기준 공유 저장소에 있다(레코드에 질문이 여럿이어도 섞이지 않는다).
   const state = useSyncExternalStore(subscribeCardState, () => cardStateOf(record.id));
   const focusAfterUnlock = useRef<number | null>(null);
@@ -246,7 +256,7 @@ export function QuestionCardBody(props: {
         const count = multi ? item.options.filter((_option, optionIndex) => isPicked(index, optionIndex)).length : 0;
         return (
           <div key={`${record.id}-${index}`}>
-            <div {...stylex.props(panel ? styles.headingPanel : styles.headingInline)}>? 에이전트 질문 · {item.header}</div>
+            <div {...stylex.props(panel ? styles.headingPanel : styles.headingInline)}>? {askerRole ?? '에이전트'} 질문 · {item.header}</div>
             <div {...stylex.props(panel ? styles.question : styles.questionInline)}>
               {item.question}
               {multi ? ' (여러 개 선택)' : null}

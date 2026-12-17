@@ -15,6 +15,7 @@ import { ROOM_USER } from '../../../shared/bots/names.ts';
 import type { QuestionItem, RoomEntry } from '../../../shared/contract/index.ts';
 import { clockOf } from '../board/layout.ts';
 import { AnswerError, QuestionCardBody } from './QuestionCards.tsx';
+import { askerRoleLabel } from './asker-role.ts';
 import { readApi } from './MessageStream.tsx';
 import { refMenuKeyAction } from './refMenuKeys.ts';
 import { roomDrafts, useDraft } from './drafts.ts';
@@ -141,13 +142,15 @@ const styles = stylex.create({
 });
 
 export function ProjectRoom(): ReactElement {
-  const { status, settings, rooms } = useApp();
+  const { status, settings, rooms, sessionsByGroup, projectSessions } = useApp();
   const projects = status?.projects ?? [];
   const projectId = selectedProjectId(projects, settings.lastProjectId);
   const project = projects.find((candidate) => candidate.id === projectId) ?? null;
   const room = projectId === null ? null : (rooms[projectId] ?? null);
   const groupCount = status === null || projectId === null ? 0 : status.groups.filter((group) => group.projectId === projectId).length;
   const deleting = project !== null && project.deleting !== null;
+  const roleOf = (sessionId: string): string | null =>
+    askerRoleLabel(sessionId, { projects: status?.projects ?? [], sessionsByGroup, projectSessions });
 
   const [text, setText] = useDraft(roomDrafts, projectId);
   /** 초안을 다시 여는 자리(화면 전환·프로젝트 전환)는 끝이다 — 커서가 없으면 @ 메뉴가 저절로 열린다(결정 D5). */
@@ -335,7 +338,7 @@ export function ProjectRoom(): ReactElement {
         ) : room === null || room.entries.length === 0 ? (
           <p className={cx('empty', atoms.empty)}>아직 대화가 없습니다. 봇에게 무엇을 만들지 알려 주세요.</p>
         ) : (
-          room.entries.map((entry) => <RoomLine key={entry.id} entry={entry} onAnswer={(item, labels) => answer(entry, item, labels)} />)
+          room.entries.map((entry) => <RoomLine key={entry.id} entry={entry} roleOf={roleOf} onAnswer={(item, labels) => answer(entry, item, labels)} />)
         )}
       </div>
       <div id="room-parts" role="group" aria-label="참가자" {...stylex.props(styles.parts)}>
@@ -488,7 +491,11 @@ export function ProjectRoom(): ReactElement {
 }
 
 /** 방의 줄 하나. 보낸이 : @받는이 본문 — 모든 층의 대화가 같은 모양이다(결정 14). 말풍선은 세션 대화와 같은 클래스를 쓴다(결정 7). */
-function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labels: string[]) => Promise<string | null> }): ReactElement {
+function RoomLine(props: {
+  entry: RoomEntry;
+  roleOf: (sessionId: string) => string | null;
+  onAnswer: (item: QuestionItem, labels: string[]) => Promise<string | null>;
+}): ReactElement {
   const { entry } = props;
   if (entry.kind === 'question') {
     const record = entry.question;
@@ -502,10 +509,10 @@ function RoomLine(props: { entry: RoomEntry; onAnswer: (item: QuestionItem, labe
           </span>
         </div>
         {record.status === 'pending' ? (
-          <QuestionCardBody record={record} panel={false} onAnswer={props.onAnswer} />
+          <QuestionCardBody record={record} panel={false} askerRole={props.roleOf(record.sessionId)} onAnswer={props.onAnswer} />
         ) : (
           <div className={cx('chat-question is-answered', styles.answered)}>
-            <div {...stylex.props(styles.answeredHeading)}>? 에이전트 질문 · {first === undefined ? '' : first.header} · 답변함</div>
+            <div {...stylex.props(styles.answeredHeading)}>? {props.roleOf(record.sessionId) ?? '에이전트'} 질문 · {first === undefined ? '' : first.header} · 답변함</div>
             <div {...stylex.props(styles.answeredQuestion)}>{first === undefined ? '' : first.question}</div>
             <div {...stylex.props(styles.answeredText)}>
               답: {answerText(record.answer)}
