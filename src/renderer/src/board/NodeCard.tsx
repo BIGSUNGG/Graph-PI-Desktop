@@ -11,6 +11,7 @@ import type { ReactElement } from 'react';
 import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import type { HarnessSnapshot, PiSession, SessionState } from '../../../shared/contract/index.ts';
 import type {
+  BoardChipNode,
   BoardGroupNode,
   BoardHubNode,
   BoardNode,
@@ -164,10 +165,44 @@ export function NodeCard(props: { node: BoardNode }): ReactElement {
   const node = props.node;
   if (node.kind === 'group') return <GroupBox node={node} />;
   if (node.kind === 'hub') return <HubCard node={node} />;
+  if (node.kind === 'chip') return <ChipCard node={node} />;
   if (node.kind === 'worktree') return <WorktreeCard node={node} />;
   if (node.kind === 'querier') return <QuerierColumn node={node} />;
   if (node.querier === true) return <QuerierCard node={node} />;
   return <SessionCard node={node} />;
+}
+
+/** 허브 카드 아래 칩: 워크트리 없이 그룹 폴더에서 일하는 기획자·설계자(D8 승인안 B). */
+function ChipCard(props: { node: BoardChipNode }): ReactElement {
+  const node = props.node;
+  const { harness, selection } = useApp();
+  const selected = selection.kind === 'session' && selection.sessionId === node.session.id;
+  const attention = readAttention(node.session, harness);
+  return (
+    <g
+      className={cx(selected ? 'node is-sel' : 'node', boardStyles.node)}
+      data-session={node.session.id}
+      data-chip="true"
+      data-attention={attention.attention ? 'true' : 'false'}
+      data-question={attention.waiting ? 'true' : 'false'}
+    >
+      <title>{attentionTitle(node.session, attention)}</title>
+      <rect
+        className={cx('hub-chip', boardStyles.hubChip, selected && boardStyles.hubChipSel)}
+        x={node.x}
+        y={node.y}
+        width={node.width}
+        height={node.height}
+        rx={node.height / 2}
+      />
+      <text className={cx('', boardStyles.hubChipText)} x={node.x + BOARD_METRICS.chipPadX} y={node.y + 12.5} fontSize={11}>
+        {node.text}
+      </text>
+      {attention.attention ? (
+        <circle cx={node.x + node.width - 7} cy={node.y + node.height / 2} r={2.3} style={{ fill: C.warning }} />
+      ) : null}
+    </g>
+  );
 }
 
 /** 질의자 열 배경. 목업 `boardQuerierSvg` 의 카드 틀 + 머리글만 옮겼다. */

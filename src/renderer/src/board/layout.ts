@@ -2,7 +2,7 @@
  * 보드 좌표 계산. 목업 `mock/index.html:1208-1490` 의 수식을 그대로 옮긴 순수 함수다.
  * DOM·store 에 의존하지 않으므로 단위 테스트에서 그대로 호출할 수 있다.
  */
-import type { PiSession, TokenUsage, WorktreeView } from '../../../shared/contract/index.ts';
+import { SESSION_ROLE_LABELS, type PiSession, type TokenUsage, type WorktreeView } from '../../../shared/contract/index.ts';
 
 /** 목업 `var G = {…}`(mock/index.html:1208). 값을 바꾸면 목업 좌표와 어긋난다. */
 export const BOARD_METRICS = {
@@ -19,6 +19,11 @@ export const BOARD_METRICS = {
   querierCardH: 30,
   querierRowGap: 6,
   querierGap: 10,
+  /** 허브 카드 아래 무워크트리 기획자·설계자 칩. */
+  chipPadX: 8,
+  chipGap: 6,
+  chipRowGap: 6,
+  chipOffsetY: 8,
 } as const;
 
 /** 계약 `Group`(shared/contract/app.ts:11) 과 구조가 같다. 보드는 허브 세션 id 만 있으면 그린다. */
@@ -75,6 +80,18 @@ export type BoardQuerierNode = {
   count: number;
 };
 
+/** 워크트리 없이 그룹 폴더에서 일하는 기획자·설계자 세션의 칩. 허브 카드 아래 줄에 붙는다. */
+export type BoardChipNode = {
+  kind: 'chip';
+  session: PiSession;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** 칩에 그리는 `역할 · 제목` 문자열. */
+  text: string;
+};
+
 /** 세션 노드의 `x`·`y` 는 원 중심(목업 :1320-1322). */
 export type BoardSessionNode = {
   kind: 'session';
@@ -89,7 +106,7 @@ export type BoardSessionNode = {
   querier?: boolean;
 };
 
-export type BoardNode = BoardGroupNode | BoardHubNode | BoardWorktreeNode | BoardQuerierNode | BoardSessionNode;
+export type BoardNode = BoardGroupNode | BoardHubNode | BoardChipNode | BoardWorktreeNode | BoardQuerierNode | BoardSessionNode;
 
 /** 목업이 그리는 5종 선. 색·점선은 EdgeLayer 가 종류별로 고른다. */
 export type BoardEdgeKind = 'group-worktree' | 'worktree-parent' | 'parent-session' | 'audit' | 'cross';
@@ -152,6 +169,54 @@ type Position = {
   cross: PiSession | null;
 };
 
+/** 워크트리 없이 그룹 폴더에서 일하는 기획자·설계자. 질의자는 별도 질의 열에 선다. */
+function worktreeLessRoleSessions(sessions: PiSession[], worktrees: WorktreeView[]): PiSession[] {
+  return sessions
+    .filter(
+      (session) =>
+        (session.role === 'planner' || session.role === 'architect') &&
+        !worktrees.some((worktree) => belongsToWorktree(session.worktreeId, worktree.path)),
+    )
+    .sort(byStarted);
+}
+
+function chipTextWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) width += (ch.codePointAt(0) ?? 0) >= 0x2e80 ? 11 : 6.3;
+  return width;
+}
+
+/** 허브 카드 아래 줄에 칩을 왼쪽부터 배치하고 폭을 넘으면 줄바꿈한다. */
+function placeChips(
+  sessions: PiSession[],
+  startX: number,
+  startY: number,
+  maxWidth: number,
+): { nodes: BoardChipNode[]; height: number } {
+  const { chipH, chipGap, chipRowGap, chipPadX } = BOARD_METRICS;
+  const nodes: BoardChipNode[] = [];
+  let x = startX;
+  let y = startY;
+  let rowUsed = 0;
+  let rowIndex = 0;
+  for (const session of sessions) {
+    const role = session.role === 'architect' ? 'architect' : 'planner';
+    const text = `${SESSION_ROLE_LABELS[role]} · ${clipText(session.title, 18)}`;
+    const width = Math.ceil(chipTextWidth(text)) + chipPadX * 2;
+    if (rowUsed > 0 && rowUsed + chipGap + width > maxWidth) {
+      x = startX;
+      y += chipH + chipRowGap;
+      rowUsed = 0;
+      rowIndex += 1;
+    }
+    nodes.push({ kind: 'chip', session, x, y, width, height: chipH, text });
+    x += width + chipGap;
+    rowUsed += (rowUsed > 0 ? chipGap : 0) + width;
+  }
+  if (nodes.length === 0) return { nodes, height: 0 };
+  return { nodes, height: (rowIndex + 1) * chipH + rowIndex * chipRowGap };
+}
+
 export type SessionTreeRow = {
   session: PiSession;
   depth: number;
@@ -177,9 +242,16 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
 
   if (worktrees.length === 0) {
     if (hub === null) return EMPTY_BOARD;
-    const { pad, querierW, querierGap, querierHead, querierCardH, querierRowGap } = BOARD_METRICS;
+    const { pad, querierW, querierGap, querierHead, querierCardH, querierRowGap, hubH, chipOffsetY } = BOARD_METRICS;
     const querierSpace = queriers.length > 0 ? querierW + querierGap : 0;
-    const querierX = pad + (900 - pad * 2 - querierSpace) + querierGap;
+    const hubWidth = 900 - pad * 2 - querierSpace;
+    const querierX = pad + hubWidth + querierGap;
+    const chips = placeChips(
+      worktreeLessRoleSessions(groupSessions, worktrees),
+      pad + 8,
+      pad + hubH + chipOffsetY,
+      hubWidth - 16,
+    );
     return {
       nodes: [
         {
@@ -187,10 +259,11 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
           session: hub,
           x: pad,
           y: pad,
-          width: 900 - pad * 2 - querierSpace,
-          height: BOARD_METRICS.hubH,
+          width: hubWidth,
+          height: hubH,
           repoCount: 0,
         },
+        ...chips.nodes,
         ...(queriers.length === 0
           ? []
           : [
@@ -229,6 +302,7 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
     querierY,
     querierWidth,
     querierHeight,
+    chips,
   } = placeColumns(worktrees, groupSessions, byId, hub, queriers);
 
   const positions = new Map<string, Position>();
@@ -390,6 +464,7 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
       repoCount: worktrees.length,
     });
   }
+  nodes.push(...chips);
   if (queriers.length > 0) {
     nodes.push({
       kind: 'querier',
@@ -475,6 +550,7 @@ type Placed = {
   querierY: number;
   querierWidth: number;
   querierHeight: number;
+  chips: BoardChipNode[];
 };
 
 /** 목업 `renderBoard` 의 컬럼 배치부(mock/index.html:1306-1322). */
@@ -485,16 +561,21 @@ function placeColumns(
   hub: PiSession | null,
   queriers: PiSession[],
 ): Placed {
-  const { pad, colW, gap, head, hubH, querierW, querierGap, querierHead, querierCardH, querierRowGap } = BOARD_METRICS;
+  const { pad, colW, gap, head, hubH, querierW, querierGap, querierHead, querierCardH, querierRowGap, chipOffsetY } = BOARD_METRICS;
   const rootWorktree =
     worktrees.find((worktree) =>
       worktrees.some((candidate) => candidate.parentWorktreeId === worktree.id),
     ) ?? null;
   const children = worktrees.filter((worktree) => rootWorktree === null || worktree.id !== rootWorktree.id);
   const totalWidth = children.length > 0 ? children.length * (colW + gap) - gap + pad * 2 : 320;
+  const querierSpace = queriers.length > 0 ? querierW + querierGap : 0;
+  const hubWidth = totalWidth - pad * 2 - querierSpace;
+  // 허브 카드 아래 칩이 들어가는 만큼 머리 높이를 늘려 컬럼이 칩과 겹치지 않게 한다.
+  const chipArea = placeChips(worktreeLessRoleSessions(sessions, worktrees), pad + 8, pad + hubH + chipOffsetY, hubWidth - 16);
+  const headerBottom = chipArea.height === 0 ? pad + hubH : pad + hubH + chipOffsetY + chipArea.height;
 
-  const rootTop = hub !== null ? pad + hubH + 48 : pad;
-  let childTop = hub !== null ? pad + hubH + 64 : pad;
+  const rootTop = hub !== null ? headerBottom + 48 : pad;
+  let childTop = hub !== null ? headerBottom + 64 : pad;
   let rootColumn: Column | null = null;
 
   if (rootWorktree !== null) {
@@ -526,8 +607,6 @@ function placeColumns(
   }
 
   const all: Column[] = rootColumn === null ? columns : [rootColumn, ...columns];
-  const querierSpace = queriers.length > 0 ? querierW + querierGap : 0;
-  const hubWidth = totalWidth - pad * 2 - querierSpace;
   return {
     all,
     columns,
@@ -536,16 +615,17 @@ function placeColumns(
     hubX: pad,
     hubY: pad,
     hubWidth,
-    hubBottom: pad + hubH,
+    hubBottom: hub !== null ? headerBottom : pad + hubH,
     hubCenterX: pad + hubWidth / 2,
     topBottom:
-      rootColumn !== null ? rootColumn.y + rootColumn.height : hub !== null ? pad + hubH : 0,
+      rootColumn !== null ? rootColumn.y + rootColumn.height : hub !== null ? headerBottom : 0,
     topCenter: rootColumn !== null ? rootColumn.x + rootColumn.width / 2 : pad + hubWidth / 2,
     childTop,
     querierX: pad + hubWidth + querierGap,
     querierY: pad,
     querierWidth: querierW,
     querierHeight: queriers.length === 0 ? 0 : querierHead + queriers.length * (querierCardH + querierRowGap),
+    chips: chipArea.nodes,
   };
 }
 

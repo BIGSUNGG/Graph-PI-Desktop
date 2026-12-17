@@ -95,6 +95,7 @@ export function GraphCanvas(): ReactElement {
 function keyOf(node: BoardNode): string {
   if (node.kind === 'group') return 'group-box';
   if (node.kind === 'hub') return `hub-${node.session.id}`;
+  if (node.kind === 'chip') return `chip-${node.session.id}`;
   if (node.kind === 'querier') return 'querier-column';
   if (node.kind === 'worktree') return `wt-${node.worktree.id}`;
   return `s-${node.session.id}`;

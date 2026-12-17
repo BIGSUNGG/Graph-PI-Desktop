@@ -68,6 +68,7 @@ export function Sidebar(): ReactElement {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [hoveredWt, setHoveredWt] = useState<string | null>(null);
   const [closedQueriers, setClosedQueriers] = useState<Record<string, boolean>>({});
+  const [closedGroupRoles, setClosedGroupRoles] = useState<Record<string, boolean>>({});
   const projectSessions = useApp().projectSessions;
   // 봇 세션이 없는 프로젝트는 질의자를 만들 수 없으니 읽지 않는다. id 문자열로 줄여 3초 푸시마다 다시 스캔하지 않게 한다.
   const botProjectKey = (useApp().status?.projects ?? [])
@@ -90,7 +91,14 @@ export function Sidebar(): ReactElement {
     const placed = new Set(
       list.flatMap((worktree) => sessionRows(sessions, worktree.path).map((row) => row.session.id)),
     );
-    return sessions.filter((session) => !session.isHub && session.role !== 'querier' && !placed.has(session.id));
+    return sessions.filter(
+      (session) =>
+        !session.isHub &&
+        session.role !== 'querier' &&
+        session.role !== 'planner' &&
+        session.role !== 'architect' &&
+        !placed.has(session.id),
+    );
   };
 
   const renderWorktree = (worktree: WorktreeView): ReactElement => {
@@ -234,6 +242,14 @@ export function Sidebar(): ReactElement {
     const isGroupSelection = selection.kind === 'group' && selection.groupId === group.id;
     const groupWorktrees = isActive ? worktrees : [];
     const groupAttention = isActive && aggregate.problemCount > 0;
+    /** 워크트리 없이 그룹 폴더에서 일하는 기획자·설계자. 보드의 허브 아래 칩과 같은 세션(결정 D8). */
+    const placedInWorktrees = new Set(
+      groupWorktrees.flatMap((worktree) => sessionRows(sessions, worktree.path).map((row) => row.session.id)),
+    );
+    const groupRoleSessions = sessions.filter(
+      (session) =>
+        (session.role === 'planner' || session.role === 'architect') && !placedInWorktrees.has(session.id),
+    );
     return (
       <div
         key={group.id}
@@ -292,6 +308,29 @@ export function Sidebar(): ReactElement {
           }}
         />
         <div className={cx('grp-body', s.groupBody, isClosed && s.hidden)}>
+          {groupRoleSessions.length === 0 ? null : (
+            <div className={cx('wt-item q-bundle', s.worktreeItem)} key="group-roles">
+              <button
+                className={cx('wt-row', s.worktreeRow)}
+                type="button"
+                aria-expanded={closedGroupRoles[group.id] !== true}
+                onClick={() => {
+                  setClosedGroupRoles((current) => ({ ...current, [group.id]: current[group.id] !== true }));
+                }}
+              >
+                <span className={cx('wt-chev', s.worktreeChevron)} aria-hidden="true">
+                  {closedGroupRoles[group.id] === true ? '▸' : '▾'}
+                </span>
+                <span className={cx('wt-name', s.worktreeName)}>그룹 폴더 (워크트리 없음)</span>
+                <b className={cx('', s.groupCount)}>{groupRoleSessions.length}</b>
+              </button>
+              {closedGroupRoles[group.id] === true ? null : (
+                <div className={cx('wt-sess', s.sessions)}>
+                  {groupRoleSessions.map((session) => renderSession(session, '', null))}
+                </div>
+              )}
+            </div>
+          )}
           {queriers.length === 0 ? null : (
             <div className={cx('wt-item q-bundle', s.worktreeItem)} key="queriers">
               <button
