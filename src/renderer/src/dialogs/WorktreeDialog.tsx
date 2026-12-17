@@ -16,6 +16,9 @@ import { ComboSelect } from './ComboSelect.tsx';
 // 순환 import 처럼 보이지만, 이 함수는 클릭 시점에만 쓰인다(모듈 평가 중에는 접근하지 않는다).
 import { openWorktreeDeleteDialog } from './DialogHost.tsx';
 import { usePiModels } from './use-pi-models.ts';
+import { useAuthProviders } from './auth-client.ts';
+import { hasUnloggedModels, isUnloggedModel, modelOptionLabel } from './auth-models.ts';
+import { UnloggedModelConfirm } from './UnloggedModelConfirm.tsx';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { pillClassName } from '../styles/pill.stylex.ts';
 import { atoms } from '../styles/atoms.stylex.ts';
@@ -59,6 +62,9 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
   const [model, setModel] = useState<string>('');
   // 모델 목록은 앱 설정·새 세션 다이얼로그와 같은 출처(`pi --list-models`)를 쓴다. 빈 값 = pi 기본값이라 목록을 읽는 중이거나 못 읽어도 만들기를 막지 않는다.
   const models = usePiModels();
+  const { state: authState } = useAuthProviders();
+  const providers = authState.kind === 'ready' ? authState.providers : [];
+  const [pendingModel, setPendingModel] = useState<string | null>(null);
   // 프롬프트가 있으면 main 이 워크트리를 만든 뒤 그 워크트리에서 pi 를 시작한다(빈 값이면 만들기만 한다).
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +127,14 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
   const baseOptions: SelectOption[] = [...new Set(['main', ...worktrees.map((entry) => entry.branch)])].map(
     (branch) => ({ value: branch, label: branch }),
   );
+
+  const requestCreate = (): void => {
+    if (isUnloggedModel(model, providers)) {
+      setPendingModel(model);
+      return;
+    }
+    void submit();
+  };
 
   return (
     <>
@@ -195,10 +209,14 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
               <ComboSelect
                 label="모델"
                 value={model}
-                options={models.kind === 'ready' ? models.ids.map((id) => ({ value: id, label: id })) : []}
+                options={
+                  models.kind === 'ready'
+                    ? models.ids.map((id) => ({ value: id, label: modelOptionLabel(id, providers) }))
+                    : []
+                }
                 placeholder="pi 기본값"
                 emptyLabel="pi 기본값"
-                describedBy="dlg-wt-models-status dlg-wt-models-error"
+                describedBy="dlg-wt-models-status dlg-wt-models-error dlg-wt-models-unlogged"
                 onChange={(next) => {
                   setModel(next);
                 }}
@@ -210,6 +228,11 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
               {models.kind === 'failed' ? (
                 <p {...stylex.props(dlg.moveErr)} id="dlg-wt-models-error" role="alert">
                   모델 목록을 불러오지 못했습니다: {models.error}
+                </p>
+              ) : null}
+              {models.kind === 'ready' && hasUnloggedModels(models.ids, providers) ? (
+                <p className="hintx" id="dlg-wt-models-unlogged">
+                  ⚠ 표시는 로그인되지 않은 제공자의 모델입니다. 선택하면 경고를 확인한 뒤 진행할 수 있습니다.
                 </p>
               ) : null}
             </div>
@@ -281,9 +304,7 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
               size="sm"
               label={busy ? '추가 중…' : '추가'}
               isDisabled={busy}
-              onClick={() => {
-                void submit();
-              }}
+              onClick={requestCreate}
             />
           </>
         ) : (
@@ -291,6 +312,16 @@ export function WorktreeDialog(props: { onClose: () => void }): ReactElement {
           <Button variant="primary" size="sm" label="닫기" onClick={props.onClose} />
         )}
       </div>
+      {pendingModel === null ? null : (
+        <UnloggedModelConfirm
+          modelId={pendingModel}
+          onCancel={() => setPendingModel(null)}
+          onProceed={() => {
+            setPendingModel(null);
+            void submit();
+          }}
+        />
+      )}
     </>
   );
 }

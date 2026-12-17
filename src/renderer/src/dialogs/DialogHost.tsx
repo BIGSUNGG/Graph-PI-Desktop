@@ -48,7 +48,7 @@ import { GroupEditDialog } from './GroupEditDialog.tsx';
 import { ProjectDeleteDialog } from './ProjectDeleteDialog.tsx';
 import { ProjectDialog } from './ProjectDialog.tsx';
 import { SessionDialog } from './SessionDialog.tsx';
-import { SettingsDialog } from './SettingsDialog.tsx';
+import { SettingsDialog, type SettingsTab } from './SettingsDialog.tsx';
 import { WorktreeDialog } from './WorktreeDialog.tsx';
 
 /** 추가 인자 없이 여는 다이얼로그 종류. */
@@ -68,7 +68,8 @@ export type DialogKind = PlainDialogKind | ProjectDialogKind | GroupDialogKind |
  * `send-ended` 는 결과를 돌려줄 콜백을 같은 객체로 넘긴다(같은 창 안이므로 직렬화하지 않는다).
  */
 export type DialogRequest =
-  | { kind: PlainDialogKind }
+  | { kind: Exclude<PlainDialogKind, 'settings'> }
+  | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'worktree-delete'; worktreeId: string }
   | { kind: ProjectDialogKind; projectId: string }
   | { kind: GroupDialogKind; groupId: string }
@@ -77,10 +78,11 @@ export type DialogRequest =
 /** 열림 이벤트 채널 이름. 호출부는 `openDialog()` 를 쓰면 문자열을 몰라도 된다. */
 export const DIALOG_EVENT = 'graph-pi:dialog';
 
-/** 어디서든 다이얼로그를 연다. 이벤트를 받는 곳은 `DialogHost` 하나다. */
-export function openDialog(kind: PlainDialogKind): void {
+/** 어디서든 다이얼로그를 연다. 이벤트를 받는 곳은 `DialogHost` 하나다. 설정은 열 탭을 고를 수 있다. */
+export function openDialog(kind: PlainDialogKind, options?: { tab?: SettingsTab }): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent<DialogRequest>(DIALOG_EVENT, { detail: { kind } }));
+  const detail: DialogRequest = kind === 'settings' ? { kind, tab: options?.tab } : { kind };
+  window.dispatchEvent(new CustomEvent<DialogRequest>(DIALOG_EVENT, { detail }));
 }
 
 /** 워크트리 삭제는 대상 id 가 필요하므로 별도 진입점을 둔다(확인 다이얼로그를 거친다). */
@@ -239,7 +241,7 @@ function watchReturnTarget(chain: readonly FocusNode[], target: FocusNode): () =
 /** 이벤트 detail 을 검증해 연다. 알 수 없는 값은 무시한다(다이얼로그를 열지 않는다). */
 function toDialogRequest(detail: unknown): DialogRequest | null {
   // 이전 호출부 호환: detail 이 종류 문자열이면 그대로 쓴다.
-  if (isPlainDialogKind(detail)) return { kind: detail };
+  if (isPlainDialogKind(detail)) return detail === 'settings' ? { kind: 'settings' } : { kind: detail };
   if (typeof detail !== 'object' || detail === null) return null;
   // SAFETY: 이벤트 detail 은 unknown 이다. 필드 존재를 런타임에 확인한 뒤에만 좁힌다.
   const record = detail as {
@@ -249,7 +251,12 @@ function toDialogRequest(detail: unknown): DialogRequest | null {
     groupId?: unknown;
     needs?: unknown;
     onChoice?: unknown;
+    tab?: unknown;
   };
+  if (record.kind === 'settings') {
+    const tab = record.tab === 'roles' || record.tab === 'login' ? record.tab : undefined;
+    return tab === undefined ? { kind: 'settings' } : { kind: 'settings', tab };
+  }
   // 세션 종료 확인: 콜백이 결과를 돌려주므로 존재까지 확인한다(없으면 열지 않는다).
   if (record.kind === 'send-ended' && typeof record.onChoice === 'function') {
     const needs = record.needs;
@@ -278,7 +285,7 @@ function toDialogRequest(detail: unknown): DialogRequest | null {
   if ((record.kind === 'group-edit' || record.kind === 'group-delete') && typeof record.groupId === 'string' && record.groupId !== '') {
     return { kind: record.kind, groupId: record.groupId };
   }
-  if (isPlainDialogKind(record.kind)) return { kind: record.kind };
+  if (isPlainDialogKind(record.kind)) return record.kind === 'settings' ? { kind: 'settings' } : { kind: record.kind };
   return null;
 }
 
@@ -465,7 +472,7 @@ export function DialogHost(): ReactElement {
         {open.kind === 'group-edit' ? <GroupEditDialog groupId={open.groupId} onClose={close} /> : null}
         {open.kind === 'group-delete' ? <GroupDeleteDialog groupId={open.groupId} onClose={close} /> : null}
         {open.kind === 'session' ? <SessionDialog onClose={close} /> : null}
-        {open.kind === 'settings' ? <SettingsDialog onClose={close} /> : null}
+        {open.kind === 'settings' ? <SettingsDialog onClose={close} initialTab={open.tab} /> : null}
         {open.kind === 'worktree-delete' ? (
           <DeleteWorktreeDialog key={open.worktreeId} worktreeId={open.worktreeId} onClose={close} />
         ) : null}

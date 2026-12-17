@@ -9,6 +9,7 @@ const input = (patch: Partial<BannerInput>): BannerInput => ({
   groupIds: GROUPS,
   harness: 'missing',
   looseRemoved: { groups: 0, kept: 0 },
+  loginRequired: false,
   ...patch,
 });
 
@@ -131,4 +132,19 @@ test('닫지 않은 자동 삭제 알림은 개수가 늘면 같은 배너의 �
 
 test('isDismissibleKind: 자동 삭제 알림은 닫을 수 있다', () => {
   assert.equal(isDismissibleKind('loose-groups-removed'), true);
+});
+
+test('로그인된 제공자가 없으면 no-login 배너가 뜨고, 닫은 뒤에는 다시 뜨지 않는다', () => {
+  const tracker = createBannerTracker();
+  const base = input({ harness: 'ok', loginRequired: true });
+  assert.equal(kindOf(tracker.pick(base)), 'no-login');
+  assert.equal(tracker.pick(base)?.actionLabel, '설정에서 로그인');
+  tracker.dismiss('no-login', null);
+  assert.equal(tracker.pick(base), null);
+  assert.equal(isDismissibleKind('no-login'), true);
+});
+
+test('로그인된 제공자가 있으면 no-login 배너는 뜨지 않는다', () => {
+  const tracker = createBannerTracker();
+  assert.equal(kindOf(tracker.pick(input({ harness: 'ok', loginRequired: false }))), null);
 });

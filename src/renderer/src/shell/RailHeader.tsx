@@ -8,7 +8,7 @@
  * 왼쪽 로고 블록이 좌측 레일 위에 놓여 레일 헤더처럼 보이게 한다.
  * 화면 전환 탭은 목업처럼 레일 내비(Sidebar 안 `nav.nav`)로 옮겼다 — 여기에는 두지 않는다.
  */
-import { Badge, Icon, IconButton } from '@astryxdesign/core';
+import { Badge, Button, Icon, IconButton } from '@astryxdesign/core';
 import {
   borderVars,
   colorVars,
@@ -157,6 +157,16 @@ export function AppBanner(): ReactElement {
         <div className={cx('banner', styles.banner)}>
           <span className={cx('dot', styles.bannerDot)} />
           <span>{banner.message}</span>
+          {banner.actionLabel === null ? null : (
+            <Button
+              variant="secondary"
+              size="sm"
+              label={banner.actionLabel}
+              onClick={() => {
+                openDialog('settings', { tab: 'login' });
+              }}
+            />
+          )}
           <IconButton
             className="btn ghost"
             variant="ghost"

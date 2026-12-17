@@ -302,6 +302,9 @@ function pushToAction(event: PushEvent): Action | null {
       return { type: 'bots', projectId: event.projectId };
     case 'worktree-changes':
       return { type: 'worktreeChanges', groupId: event.groupId, changes: event.changes };
+    case 'auth-event':
+      // 로그인 진행 이벤트는 설정 > 로그인 탭이 직접 구독해 다룬다.
+      return null;
   }
 }
 

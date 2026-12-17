@@ -9,6 +9,19 @@ import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
 import type { WorktreeSnapshot } from './worktrees.ts';
 import type { DockLayout } from './terminal-layout.ts';
 import type {
+  AuthCancelRequest,
+  AuthCancelResult,
+  AuthEventPayload,
+  AuthLoginApiKeyRequest,
+  AuthLoginOAuthRequest,
+  AuthLoginResult,
+  AuthLogoutRequest,
+  AuthPromptReplyRequest,
+  AuthPromptReplyResult,
+  AuthProvidersResult,
+  AuthSearchProvidersRequest,
+} from './auth.ts';
+import type {
   BotsRoomRequest,
   BotsRoomResult,
   BotsSendRequest,
@@ -160,6 +173,14 @@ export type IpcRequests = {
   'app:settings:set': { req: Partial<Settings>; res: Settings };
   'app:banner:dismiss': { req: { kind: BannerKind }; res: AppStatus };
 
+  'auth:providers': { req: void; res: AuthProvidersResult };
+  'auth:search-providers': { req: AuthSearchProvidersRequest; res: AuthProvidersResult };
+  'auth:login-api-key': { req: AuthLoginApiKeyRequest; res: AuthLoginResult };
+  'auth:login-oauth': { req: AuthLoginOAuthRequest; res: AuthLoginResult };
+  'auth:prompt-reply': { req: AuthPromptReplyRequest; res: AuthPromptReplyResult };
+  'auth:cancel': { req: AuthCancelRequest; res: AuthCancelResult };
+  'auth:logout': { req: AuthLogoutRequest; res: AuthLoginResult };
+
   'worktrees:snapshot': { req: void; res: WorktreeSnapshot };
   'worktrees:refresh': { req: void; res: WorktreeSnapshot };
 
@@ -236,6 +257,8 @@ export const EVT_CHANNEL = 'evt:push';
 
 export type PushEvent =
   | { type: 'status'; status: AppStatus }
+  /** OAuth 로그인 진행 중 질문·안내. 로그인 결과는 `auth:login-oauth` 응답으로 온다. */
+  | { type: 'auth-event'; providerId: string; event: AuthEventPayload }
   | { type: 'worktrees'; snapshot: WorktreeSnapshot }
   | { type: 'terminal-data'; terminalId: string; data: string; seq: number }
   | { type: 'terminal-exit'; terminalId: string; exitCode: number }
@@ -300,3 +323,4 @@ export * from './refs.ts';
 export * from './bots.ts';
 export * from './worktrees.ts';
 export * from './terminal-layout.ts';
+export * from './auth.ts';

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -33,6 +33,8 @@ import type { HarnessRecord, QuestionRecord } from '../shared/contract/harness.t
 import type { PiSession } from '../shared/contract/pi.ts';
 import type { WorktreeSnapshot } from '../shared/contract/worktrees.ts';
 import type { DockLayout } from '../shared/contract/terminal-layout.ts';
+import type { AuthEventPayload, AuthLoginResult, AuthProvidersResult } from '../shared/contract/auth.ts';
+import { createFileAuthService } from './auth/auth-service.ts';
 import { ownedWorktrees } from '../shared/owned-worktrees.ts';
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
 import { runPendingAudits } from './harness/audit-run.ts';
@@ -143,6 +145,20 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   /** 마지막으로 만든 상태의 하네스 판정. 고른 그룹의 판정이 달라지면 상태를 다시 민다(상태 파일이 생기거나 사라질 때). */
   const harnessWatch = createHarnessWatch();
   /** git 명령은 짧게 끊는다 — 감사 시작이 멈추면 pump 전체가 밀린다. */
+  /** 로그인 서비스. 앱 프로세스에서 ModelRuntime 을 하나 만들고 런처와 같은 auth.json 을 공유한다(설계 §3-2). */
+  let authFailure: string | null = null;
+  const authReady = createFileAuthService({
+    authPath: join(dataDir(), 'pi', 'auth.json'),
+    modelsPath: join(dataDir(), 'pi', 'models.json'),
+    openExternal: (url) => shell.openExternal(url),
+  }).then(
+    (service) => service,
+    (error: unknown) => {
+      authFailure = error instanceof Error ? error.message : String(error);
+      console.error('[auth]', error);
+      return null;
+    },
+  );
   const execFileGit = (args: readonly string[], cwd: string): Promise<{ stdout: string }> =>
     new Promise((resolve, reject) => {
       execFile('git', [...args], { cwd, timeout: 15_000, windowsHide: true }, (error, stdout) => {
@@ -402,6 +418,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const selectedGroupId = settings.get().lastGroupId;
     const harnessState = await availability(selectedGroupId);
     harnessWatch.record(selectedGroupId, harnessState);
+    const service = await authReady;
     return {
       groups: liveGroups().map((group) => ({
         id: group.id,
@@ -421,6 +438,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         groupIds: liveGroups().map((group) => group.id),
         harness: harnessState,
         looseRemoved: looseCleanup.summary(),
+        loginRequired: service !== null && !service.hasAnyLoggedIn(),
       }),
     };
   };
@@ -796,6 +814,63 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   handle('app:banner:dismiss', async (request?: { kind?: unknown }) => {
     banners.dismiss(request?.kind, settings.get().lastGroupId);
     return statusOf();
+  });
+
+  // ── 로그인(제공자 자격 증명) ──────────────────────────────────
+  const authUnavailable = (): { ok: false; error: string } => ({ ok: false, error: authFailure ?? '로그인 서비스를 시작하지 못했습니다.' });
+  const sentAuthEvent = (providerId: string) => (event: AuthEventPayload): void => {
+    push({ type: 'auth-event', providerId, event });
+  };
+  const pushStatusAfterAuth = async (): Promise<void> => {
+    push({ type: 'status', status: await statusOf() });
+  };
+
+  handle('auth:providers', async (): Promise<AuthProvidersResult> => {
+    const service = await authReady;
+    if (service === null) return authUnavailable();
+    return { ok: true, providers: service.listProviders() };
+  });
+  handle('auth:search-providers', async (request): Promise<AuthProvidersResult> => {
+    const service = await authReady;
+    if (service === null) return authUnavailable();
+    const query = typeof request?.query === 'string' ? request.query : '';
+    return { ok: true, providers: service.searchProviders(query) };
+  });
+  handle('auth:login-api-key', async (request): Promise<AuthLoginResult> => {
+    const service = await authReady;
+    if (service === null) return authUnavailable();
+    if (typeof request?.providerId !== 'string' || typeof request?.key !== 'string') return { ok: false, error: '잘못된 요청입니다.' };
+    const result = await service.loginApiKey(request.providerId, request.key);
+    if (result.ok) await pushStatusAfterAuth();
+    return result;
+  });
+  handle('auth:login-oauth', async (request): Promise<AuthLoginResult> => {
+    const service = await authReady;
+    if (service === null) return authUnavailable();
+    if (typeof request?.providerId !== 'string') return { ok: false, error: '잘못된 요청입니다.' };
+    const providerId = request.providerId;
+    const result = await service.loginOAuth(providerId, sentAuthEvent(providerId));
+    if (result.ok) await pushStatusAfterAuth();
+    return result;
+  });
+  handle('auth:prompt-reply', async (request) => {
+    const service = await authReady;
+    if (service === null) return authUnavailable();
+    if (typeof request?.promptId !== 'string' || typeof request?.value !== 'string') return { ok: false, error: '잘못된 요청입니다.' };
+    return service.reply(request.promptId, request.value);
+  });
+  handle('auth:cancel', async (request) => {
+    const service = await authReady;
+    if (service === null) return { ok: false };
+    return service.cancel(typeof request?.providerId === 'string' ? request.providerId : '');
+  });
+  handle('auth:logout', async (request): Promise<AuthLoginResult> => {
+    const service = await authReady;
+    if (service === null) return authUnavailable();
+    if (typeof request?.providerId !== 'string') return { ok: false, error: '잘못된 요청입니다.' };
+    const result = await service.logout(request.providerId);
+    if (result.ok) await pushStatusAfterAuth();
+    return result;
   });
 
   // ── 워크트리·터미널·배치 ─────────────────────────────────────
@@ -1394,6 +1469,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     dispose(): void {
       for (const off of unsubscribers) off();
       for (const channel of ipcChannels) ipcMain.removeHandler(channel);
+      // 앱을 끝내기 전에 자격 증명 쓰기를 마저 정리한다(SP-4). 동기 dispose 라 기다리지 못하고 최선껏 부른다.
+      void authReady.then((service) => service?.settle()).catch((error: unknown) => console.error('[auth] settle', error));
     },
   };
 }
@@ -1432,6 +1509,13 @@ const ipcChannels = [
   'app:settings:get',
   'app:settings:set',
   'app:banner:dismiss',
+  'auth:providers',
+  'auth:search-providers',
+  'auth:login-api-key',
+  'auth:login-oauth',
+  'auth:prompt-reply',
+  'auth:cancel',
+  'auth:logout',
   'worktrees:snapshot',
   'worktrees:refresh',
   'terminal:attach',

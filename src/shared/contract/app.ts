@@ -45,7 +45,7 @@ export type InspectorTab = 'goal' | 'list' | 'loop' | 'audit';
 
 export type ListFilter = 'all' | 'queued' | 'active' | 'blocked' | 'done';
 
-export type BannerKind = 'loose-groups-removed' | 'harness-missing' | 'harness-version' | 'error';
+export type BannerKind = 'loose-groups-removed' | 'no-login' | 'harness-missing' | 'harness-version' | 'error';
 
 export type Banner = {
   kind: BannerKind;

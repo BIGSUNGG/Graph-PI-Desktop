@@ -10,6 +10,9 @@ import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../sha
 import { useApp, useDispatch, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { usePiModels } from './use-pi-models.ts';
+import { useAuthProviders } from './auth-client.ts';
+import { hasUnloggedModels, isUnloggedModel, modelOptionLabel } from './auth-models.ts';
+import { UnloggedModelConfirm } from './UnloggedModelConfirm.tsx';
 import { atoms } from '../styles/atoms.stylex.ts';
 import { cx } from '../styles/cx.ts';
 
@@ -50,6 +53,9 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
   // 빈 값 = pi 기본값(`pi:start` 의 `model: null`). 모델 목록을 읽는 중이거나 못 읽어도 시작을 막지 않는다.
   const [model, setModel] = useState('');
   const models = usePiModels();
+  const { state: authState } = useAuthProviders();
+  const providers = authState.kind === 'ready' ? authState.providers : [];
+  const [pendingModel, setPendingModel] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,6 +96,14 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
     props.onClose();
   };
 
+  const requestStart = (): void => {
+    if (isUnloggedModel(model, providers)) {
+      setPendingModel(model);
+      return;
+    }
+    void submit();
+  };
+
   return (
     <>
       <div className={cx('dlg-body', dlg.body)}>
@@ -118,14 +132,16 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
               label="모델"
               size="sm"
               width="100%"
-              aria-describedby="dlg-s-models-status dlg-s-models-error"
+              aria-describedby="dlg-s-models-status dlg-s-models-error dlg-s-models-unlogged"
               value={model}
               onChange={(next) => {
                 setModel(next ?? '');
               }}
               options={[
                 { value: '', label: 'pi 기본값' },
-                ...(models.kind === 'ready' ? models.ids.map((id) => ({ value: id, label: id })) : []),
+                ...(models.kind === 'ready'
+                  ? models.ids.map((id) => ({ value: id, label: modelOptionLabel(id, providers) }))
+                  : []),
               ]}
             />
             {/* 읽는 중 안내(role="status")는 자리를 항상 두고 문구만 바꾼다 — 나중에 끼워 넣은 라이브 영역은 스크린리더가 놓칠 수 있다. */}
@@ -135,6 +151,11 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
             {models.kind === 'failed' ? (
               <p {...stylex.props(dlg.moveErr)} id="dlg-s-models-error" role="alert">
                 모델 목록을 불러오지 못했습니다: {models.error}
+              </p>
+            ) : null}
+            {models.kind === 'ready' && hasUnloggedModels(models.ids, providers) ? (
+              <p className="hintx" id="dlg-s-models-unlogged">
+                ⚠ 표시는 로그인되지 않은 제공자의 모델입니다. 선택하면 경고를 확인한 뒤 진행할 수 있습니다.
               </p>
             ) : null}
           </div>
@@ -170,11 +191,19 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
           size="sm"
           label={busy ? '시작 중…' : '시작'}
           isDisabled={busy}
-          onClick={() => {
+          onClick={requestStart}
+        />
+      </div>
+      {pendingModel === null ? null : (
+        <UnloggedModelConfirm
+          modelId={pendingModel}
+          onCancel={() => setPendingModel(null)}
+          onProceed={() => {
+            setPendingModel(null);
             void submit();
           }}
         />
-      </div>
+      )}
     </>
   );
 }

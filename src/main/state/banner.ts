@@ -22,6 +22,8 @@ export type BannerInput = {
   harness: HarnessAvailability;
   /** 이번 실행에서 시작 시 자동 삭제가 지운 그룹 수와 지우지 못한 워크트리 수. `groups` 가 0 이면 알림이 없다. */
   looseRemoved: { groups: number; kept: number };
+  /** 로그인된 제공자가 하나도 없다. auth 서비스를 만들지 못했으면 false(배너를 띄우지 않는다). */
+  loginRequired: boolean;
 };
 
 export type BannerTracker = {
@@ -40,6 +42,7 @@ export type BannerTracker = {
  */
 const DISMISSIBLE: Record<Exclude<BannerKind, 'error'>, true> = {
   'loose-groups-removed': true,
+  'no-login': true,
   'harness-missing': true,
   'harness-version': true,
 };
@@ -51,9 +54,10 @@ const HARNESS_KINDS: readonly BannerKind[] = ['harness-missing', 'harness-versio
 
 const HARNESS_MISSING: Banner = { kind: 'harness-missing', message: '이 그룹에 하네스 상태 파일이 없습니다', actionLabel: null };
 const HARNESS_VERSION: Banner = { kind: 'harness-version', message: '하네스 스키마 버전이 앱과 다릅니다', actionLabel: null };
+const NO_LOGIN: Banner = { kind: 'no-login', message: '로그인된 제공자가 없습니다 — 설정에서 로그인', actionLabel: '설정에서 로그인' };
 
-/** 고른 그룹과 무관한 배너(자동 삭제 알림)는 종류가 곧 키다. */
-const isGlobalKind = (kind: BannerKind): boolean => kind === 'loose-groups-removed';
+/** 고른 그룹과 무관한 배너(자동 삭제 알림·로그인 안내)는 종류가 곧 키다. */
+const isGlobalKind = (kind: BannerKind): boolean => kind === 'loose-groups-removed' || kind === 'no-login';
 
 const keyOf = (kind: BannerKind, groupId: string | null): string => (isGlobalKind(kind) ? kind : `${kind}:${groupId ?? ''}`);
 
@@ -81,6 +85,7 @@ export function createBannerTracker(): BannerTracker {
       const candidates: Banner[] = [];
       const loose = looseRemovedBanner(input.looseRemoved);
       if (loose !== null) candidates.push(loose);
+      if (input.loginRequired) candidates.push(NO_LOGIN);
       if (harness !== null) candidates.push(harness);
       return candidates.find((banner) => !dismissed.has(keyOf(banner.kind, groupId))) ?? null;
     },

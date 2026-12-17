@@ -21,6 +21,8 @@ import { useApp, useDispatch } from '../state/hooks.ts';
 import { usePiModels } from './use-pi-models.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { cx } from '../styles/cx.ts';
+import { LoginPanel } from './LoginPanel.tsx';
+import { login } from './login.stylex.ts';
 
 const ROLE_LABELS: Record<RoleSlot, string> = {
   bot: '봇',
@@ -46,7 +48,16 @@ function toThinking(value: string): ThinkingLevel | null {
   return THINKING_LEVELS.find((level) => level === value) ?? null;
 }
 
-export function SettingsDialog({ onClose }: { onClose: () => void }): ReactElement {
+export type SettingsTab = 'roles' | 'login';
+
+export function SettingsDialog({
+  onClose,
+  initialTab = 'roles',
+}: {
+  onClose: () => void;
+  initialTab?: SettingsTab;
+}): ReactElement {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const { settings } = useApp();
   const actions = useDispatch();
   const [draft, setDraft] = useState<RoleModels>(() => cloneRoleModels(settings.roleModels));
@@ -62,7 +73,32 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
 
   return (
     <>
-      <div>
+      <div role="tablist" aria-label="설정" {...stylex.props(login.tabs)}>
+        <button
+          type="button"
+          role="tab"
+          id="dlg-settings-tab-roles"
+          aria-selected={tab === 'roles'}
+          aria-controls="dlg-settings-panel-roles"
+          onClick={() => setTab('roles')}
+          {...stylex.props(login.tab, tab === 'roles' && login.tabActive)}
+        >
+          역할별 모델
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="dlg-settings-tab-login"
+          aria-selected={tab === 'login'}
+          aria-controls="dlg-settings-panel-login"
+          onClick={() => setTab('login')}
+          {...stylex.props(login.tab, tab === 'login' && login.tabActive)}
+        >
+          로그인
+        </button>
+      </div>
+      {tab === 'roles' ? (
+      <div role="tabpanel" id="dlg-settings-panel-roles" aria-labelledby="dlg-settings-tab-roles">
         <h2 className="card-h">역할별 모델</h2>
         <div {...stylex.props(dlg.roleGrid)}>
           <span {...stylex.props(dlg.roleHead)}>역할</span>
@@ -108,24 +144,35 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): ReactEleme
           </p>
         ) : null}
       </div>
+      ) : (
+        <div role="tabpanel" id="dlg-settings-panel-login" aria-labelledby="dlg-settings-tab-login">
+          <LoginPanel />
+        </div>
+      )}
 
       <div className={cx('dialog-actions', dlg.dialogActions)}>
-        <Button variant="ghost" size="sm" label="취소" onClick={onClose} />
-        <Button
-          variant="primary"
-          size="sm"
-          label="저장"
-          isDisabled={saving}
-          onClick={() => {
-            setSaving(true);
-            setSaveError(null);
-            void actions.setRoleModels(draft).then((error) => {
-              setSaving(false);
-              if (error === null) onClose();
-              else setSaveError(error);
-            });
-          }}
-        />
+        {tab === 'roles' ? (
+          <>
+            <Button variant="ghost" size="sm" label="취소" onClick={onClose} />
+            <Button
+              variant="primary"
+              size="sm"
+              label="저장"
+              isDisabled={saving}
+              onClick={() => {
+                setSaving(true);
+                setSaveError(null);
+                void actions.setRoleModels(draft).then((error) => {
+                  setSaving(false);
+                  if (error === null) onClose();
+                  else setSaveError(error);
+                });
+              }}
+            />
+          </>
+        ) : (
+          <Button variant="ghost" size="sm" label="닫기" onClick={onClose} />
+        )}
       </div>
     </>
   );
