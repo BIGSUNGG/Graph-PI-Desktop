@@ -7,6 +7,7 @@ const DEFAULT_RESUME =
   '앱이 다시 시작되어 세션이 이어갑니다. 세션 기록을 확인하고 하던 일을 이어서 진행하세요.';
 const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const RESUME_MODES = ['continue', 'custom-message'];
+const MCP_RESOURCE_TOOL_NAMES = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']);
 
 /** @param {string} message @returns {never} */
 function fail(message) {
@@ -167,13 +168,16 @@ async function main() {
     createAgentSessionServices,
     createAgentSessionFromServices,
     createAgentSessionRuntime,
+    createMcpExtension,
   } = RT;
   const { createHarnessTools } = await import('../../harness/src/tools/index.ts');
+  const { resolveLauncherResources } = await import('./resources.ts');
   const { activeToolNames, ROLE_DEFINITIONS } = await import('../../../src/main/roles/definitions.ts');
   const { guardDecision } = await import('../../harness/src/wiki/guard.ts');
 
   const isRole = !cfg.userDirect;
   if (isRole && !(cfg.role in ROLE_DEFINITIONS)) fail(`역할이 맞지 않습니다: ${cfg.role}`);
+  const roleResources = isRole ? await resolveLauncherResources(cfg.agentDir, cfg.resources) : null;
 
   const systemMd = cfg.systemPromptPath === null ? null : readTextFile(cfg.systemPromptPath, '시스템 프롬프트');
   const firstPrompt = cfg.firstPromptPath === null ? null : readTextFile(cfg.firstPromptPath, '첫 프롬프트');
@@ -201,6 +205,8 @@ async function main() {
 
   /** @type {string[] | null} */
   const expectedTools = isRole ? activeToolNames(/** @type {any} */ (cfg.role)) : null;
+  const allowedMcpPrefixes = isRole ? (cfg.resources?.mcp ?? []).map((name) => `mcp__${name}__`) : [];
+  const selectedTools = expectedTools === null ? null : [...expectedTools, ...allowedMcpPrefixes.map((prefix) => `${prefix}*`)];
   /** @param {any} pi */
   const guardFactory = (pi) => {
     pi.on('tool_call', (/** @type {{toolName: string, input: unknown}} */ event) =>
@@ -216,6 +222,11 @@ async function main() {
       ),
     );
   };
+  const extensionFactories = [guardFactory];
+  if (roleResources !== null && roleResources.mcp !== null) {
+    const mcpConfig = roleResources.mcp;
+    extensionFactories.push(createMcpExtension({ loadConfig: () => mcpConfig }));
+  }
   const resourceLoaderOptions = isRole
     ? {
         systemPromptOverride: () => systemMd ?? '',
@@ -223,7 +234,9 @@ async function main() {
         noContextFiles: true,
         noSkills: true,
         noExtensions: true,
-        extensionFactories: [guardFactory],
+        additionalSkillPaths: roleResources?.skillPaths ?? [],
+        additionalExtensionPaths: roleResources?.extensionPaths ?? [],
+        extensionFactories,
       }
     : systemMd === null
       ? {}
@@ -259,13 +272,17 @@ async function main() {
       thinkingLevel: cfg.thinking,
       customTools,
     };
-    if (isRole) sessionOptions['tools'] = expectedTools;
+    if (isRole) sessionOptions['tools'] = selectedTools;
     const created = await createAgentSessionFromServices(/** @type {any} */ (sessionOptions));
     if (expectedTools !== null) {
       const actual = created.session.getActiveToolNames();
-      const equal =
-        actual.length === expectedTools.length && actual.every((name, index) => name === expectedTools[index]);
-      if (!equal) {
+      const nonMcp = actual.filter((name) => !name.startsWith('mcp__') && !MCP_RESOURCE_TOOL_NAMES.has(name));
+      const baseEqual =
+        nonMcp.length === expectedTools.length && nonMcp.every((name, index) => name === expectedTools[index]);
+      const mcpAllowed = actual
+        .filter((name) => name.startsWith('mcp__'))
+        .every((name) => allowedMcpPrefixes.some((prefix) => name.startsWith(prefix)));
+      if (!baseEqual || !mcpAllowed) {
         fail(`active tools mismatch (expected ${expectedTools.join(', ')}, got ${actual.join(', ')})`);
       }
     }

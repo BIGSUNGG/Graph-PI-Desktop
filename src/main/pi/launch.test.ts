@@ -17,6 +17,7 @@ import {
   type LaunchDeps,
 } from './launch.ts';
 import { findSessionFile, resumeModeOf } from './session-file.ts';
+import { roleResourcesFile } from '../roles/resources.ts';
 
 const BLANK_MODELS: RoleModels = {
   bot: { model: null, thinking: null },
@@ -87,6 +88,27 @@ test('역할 시작은 launch.json·system.md·first.md 를 쓰고 node 런처 �
   assert.match(calls[0]?.command ?? '', /--config/);
   assert.ok(calls[0]?.command.includes(join(dir, 'launch.json')));
   assert.equal(existsSync(join(dir, 'resume-1.md')), false);
+});
+
+test('역할 시작은 저장된 역할 리소스 허용 목록을 다음 세션 launch.json 에 싣는다', async () => {
+  const { deps } = setup();
+  const saved = {
+    version: 1,
+    roles: { planner: { skills: ['skill-a'], extensions: ['ext-a'], mcp: ['mcp-a'] } },
+  };
+  writeFileSync(roleResourcesFile(deps.dataDir), JSON.stringify(saved), 'utf8');
+  const scope = projectScope(join(deps.dataDir, 'projects', 'p'));
+  const result = await launchRoleSession(deps, {
+    role: 'planner',
+    cwd: 'C:/p',
+    scope,
+    title: '계획',
+    sessionId: 'sess-resources',
+    systemPrompt: '시스템',
+  });
+  assert.equal(result.ok, true);
+  const config = JSON.parse(readFileSync(join(launchDirOf(scope.stateDir, 'sess-resources'), 'launch.json'), 'utf8'));
+  assert.deepEqual(config.resources, { skills: ['skill-a'], extensions: ['ext-a'], mcp: ['mcp-a'] });
 });
 
 test('재개는 마지막 메시지 role 로 continue/custom-message 를 고르고 message 를 설정에 넣는다', async () => {

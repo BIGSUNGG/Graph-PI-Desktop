@@ -5,7 +5,7 @@
  */
 
 import type { PresetKind } from './app.ts';
-import type { SessionRole } from './bots.ts';
+import type { RoleSlot, SessionRole } from './bots.ts';
 
 export const HARNESS_SCHEMA_VERSION = 1;
 
@@ -446,3 +446,33 @@ export type ListDisplayState = 'queued' | 'active' | 'blocked' | 'complete';
 
 /** 감사 gate 계산 결과(파생, 저장하지 않음) — §10.4. */
 export type AuditGate = 'passed' | 'pending' | 'none';
+
+/* ── 역할별 리소스 허용 목록(W-S3c) ─────────────────────────────── */
+
+/** 역할별 스킬·확장·MCP 허용 목록 UI 와 main 이 주고받는 형식(설계 W-S3c). */
+export const ROLE_RESOURCE_CATEGORIES = ['skills', 'extensions', 'mcp'] as const;
+export type RoleResourceCategory = (typeof ROLE_RESOURCE_CATEGORIES)[number];
+
+export type RoleResourceList = { skills: string[]; extensions: string[]; mcp: string[] };
+export type RoleResources = Record<RoleSlot, RoleResourceList>;
+export type InstalledResourceNames = { skills: string[]; extensions: string[]; mcp: string[] };
+
+export type RoleResourcesSnapshot = {
+  /** 사용자가 켠 허용 목록(`role-resources.json`). */
+  roles: RoleResources;
+  /** 이 컴퓨터의 에이전트 폴더에 설치된 이름. */
+  installed: InstalledResourceNames;
+  /** 역할 정의의 고정 목록. UI 는 체크된 채 끌 수 없게 보여 준다. */
+  fixed: RoleResources;
+  warnings: string[];
+};
+
+export type RoleResourcesSaveRequest = { roles: RoleResources };
+export type RoleResourcesSaveResult =
+  | { ok: true; roles: RoleResources }
+  | { ok: false; error: string };
+
+export const ROLE_RESOURCES_CHANNELS = {
+  get: 'role-resources:get',
+  set: 'role-resources:set',
+} as const;

@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 import type { RoleModels, RoleSlot, ThinkingLevel } from '../../shared/contract/bots.ts';
 import type { RunResult } from '../run-result.ts';
 import { rootDir } from '../paths.ts';
+import { listInstalledResources } from '../roles/installed.ts';
+import { loadRoleResources, resolveRoleResources } from '../roles/resources.ts';
+import type { Role } from '../roles/definitions.ts';
 import { findSessionFile, parseHeader, readFirstLine, resumeModeOf, type ResumeMode } from './session-file.ts';
 
 export type LaunchRole = RoleSlot | 'user-direct';
@@ -263,6 +266,22 @@ export async function launchRoleSession(
     if (req.resume !== undefined && req.sessionId === null) return { ok: false, error: '재개에는 세션 id 가 필요합니다' };
     const sessionId = req.sessionId ?? randomUUID();
     if (!SESSION_ID.test(sessionId)) return { ok: false, error: `세션 id 형식이 맞지 않습니다: ${sessionId}` };
+    const isUserDirect = req.role === 'user-direct';
+    let resources: LauncherConfig['resources'] = { skills: [], extensions: [], mcp: [] };
+    if (!isUserDirect) {
+      const role = req.role as Role;
+      const userAllow = await loadRoleResources(deps.dataDir);
+      const installed = await listInstalledResources(join(deps.dataDir, 'pi', 'agent'));
+      const resolved = resolveRoleResources(role, userAllow[role], installed);
+      if (resolved.missingFixed.length > 0) {
+        return { ok: false, error: `역할 고정 리소스를 찾지 못했습니다: ${resolved.missingFixed.join(', ')}` };
+      }
+      resources = {
+        skills: [...resolved.effective.skills],
+        extensions: [...resolved.effective.extensions],
+        mcp: [...resolved.effective.mcp],
+      };
+    }
     const dir = launchDirOf(req.scope.stateDir, sessionId);
     await mkdir(dir, { recursive: true });
 
@@ -293,7 +312,6 @@ export async function launchRoleSession(
       }
     }
 
-    const isUserDirect = req.role === 'user-direct';
     const slot: RoleSlot = isUserDirect ? 'implementer' : req.modelSlot ?? (req.role as RoleSlot);
     const setting = isUserDirect ? null : deps.roleModels[slot];
     const model = isUserDirect ? req.model ?? null : setting?.model ?? null;
@@ -301,6 +319,7 @@ export async function launchRoleSession(
     const config: LauncherConfig = {
       ...baseConfig(deps.dataDir, req.cwd, sessionId, req.scope),
       role: req.role,
+      resources,
       ...(systemPromptPath === undefined ? {} : { systemPromptPath }),
       ...(firstPromptPath === undefined ? {} : { firstPromptPath }),
       ...(sessionFile === undefined ? {} : { sessionFile }),

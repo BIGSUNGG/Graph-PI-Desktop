@@ -33,6 +33,11 @@ import type { HarnessRecord, QuestionRecord } from '../shared/contract/harness.t
 import type { PiSession } from '../shared/contract/pi.ts';
 import type { WorktreeSnapshot } from '../shared/contract/worktrees.ts';
 import type { DockLayout } from '../shared/contract/terminal-layout.ts';
+import { ROLE_RESOURCES_CHANNELS, type RoleResourceList, type RoleResourcesSaveResult, type RoleResourcesSnapshot } from '../shared/contract/harness.ts';
+import { ROLE_SLOTS, type RoleSlot } from '../shared/contract/bots.ts';
+import { ROLE_DEFINITIONS } from './roles/definitions.ts';
+import { scanInstalledResources } from './roles/installed.ts';
+import { loadRoleResources, saveRoleResources } from './roles/resources.ts';
 import type { AuthEventPayload, AuthLoginResult, AuthProvidersResult } from '../shared/contract/auth.ts';
 import { createFileAuthService } from './auth/auth-service.ts';
 import { ownedWorktrees } from '../shared/owned-worktrees.ts';
@@ -810,6 +815,36 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (next.lastGroupId !== before) void dirtyPoller.tick({ urgent: true });
     return next;
   });
+  ipcMain.handle(ROLE_RESOURCES_CHANNELS.get, async (): Promise<RoleResourcesSnapshot> => {
+    const agentDir = join(dataDir(), 'pi', 'agent');
+    const installedResult = await scanInstalledResources(agentDir);
+    const fixed = {} as Record<RoleSlot, RoleResourceList>;
+    for (const role of ROLE_SLOTS) {
+      const resources = ROLE_DEFINITIONS[role].fixedResources;
+      fixed[role] = {
+        skills: [...resources.skills],
+        extensions: [...resources.extensions],
+        mcp: [...resources.mcp],
+      };
+    }
+    return {
+      roles: await loadRoleResources(dataDir()),
+      installed: installedResult.names,
+      fixed,
+      warnings: installedResult.mcp.errors,
+    };
+  });
+  ipcMain.handle(ROLE_RESOURCES_CHANNELS.set, async (_event, request: unknown): Promise<RoleResourcesSaveResult> => {
+    try {
+      if (typeof request !== 'object' || request === null || Array.isArray(request)) {
+        return { ok: false, error: '역할 리소스 요청은 객체여야 합니다' };
+      }
+      const roles = await saveRoleResources(dataDir(), (request as { roles?: unknown }).roles);
+      return { ok: true, roles };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
   // 렌더러가 보낸 값은 믿지 않는다: 요청이 없거나 `kind` 가 닫을 수 없는 종류면 `dismiss` 가 아무것도 기억하지 않는다.
   handle('app:banner:dismiss', async (request?: { kind?: unknown }) => {
     banners.dismiss(request?.kind, settings.get().lastGroupId);
@@ -1508,6 +1543,8 @@ const ipcChannels = [
   'app:status',
   'app:settings:get',
   'app:settings:set',
+  ROLE_RESOURCES_CHANNELS.get,
+  ROLE_RESOURCES_CHANNELS.set,
   'app:banner:dismiss',
   'auth:providers',
   'auth:search-providers',
