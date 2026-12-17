@@ -2,7 +2,7 @@
  * 보드 좌표 계산. 목업 `mock/index.html:1208-1490` 의 수식을 그대로 옮긴 순수 함수다.
  * DOM·store 에 의존하지 않으므로 단위 테스트에서 그대로 호출할 수 있다.
  */
-import { SESSION_ROLE_LABELS, type PiSession, type TokenUsage, type WorktreeView } from '../../../shared/contract/index.ts';
+import type { PiSession, TokenUsage, WorktreeView } from '../../../shared/contract/index.ts';
 
 /** 목업 `var G = {…}`(mock/index.html:1208). 값을 바꾸면 목업 좌표와 어긋난다. */
 export const BOARD_METRICS = {
@@ -11,19 +11,15 @@ export const BOARD_METRICS = {
   gap: 14,
   head: 46,
   rowH: 36,
-  chipH: 18,
   hubH: 52,
+  /** 워크트리 없는 기획자·설계자 역할 카드 높이. */
+  roleCardH: 64,
   /** 질의자 열(목업 `var Q`). 허브 오른쪽 작은 세션 열이다. */
   querierW: 132,
   querierHead: 22,
   querierCardH: 30,
   querierRowGap: 6,
   querierGap: 10,
-  /** 허브 카드 아래 무워크트리 기획자·설계자 칩. */
-  chipPadX: 8,
-  chipGap: 6,
-  chipRowGap: 6,
-  chipOffsetY: 8,
 } as const;
 
 /** 계약 `Group`(shared/contract/app.ts:11) 과 구조가 같다. 보드는 허브 세션 id 만 있으면 그린다. */
@@ -80,16 +76,14 @@ export type BoardQuerierNode = {
   count: number;
 };
 
-/** 워크트리 없이 그룹 폴더에서 일하는 기획자·설계자 세션의 칩. 허브 카드 아래 줄에 붙는다. */
-export type BoardChipNode = {
-  kind: 'chip';
+/** 워크트리 없이 그룹 폴더에서 일하는 기획자·설계자 세션 카드. 워크트리 열과 같은 줄에 선다. */
+export type BoardRoleNode = {
+  kind: 'role';
   session: PiSession;
   x: number;
   y: number;
   width: number;
   height: number;
-  /** 칩에 그리는 `역할 · 제목` 문자열. */
-  text: string;
 };
 
 /** 세션 노드의 `x`·`y` 는 원 중심(목업 :1320-1322). */
@@ -106,7 +100,7 @@ export type BoardSessionNode = {
   querier?: boolean;
 };
 
-export type BoardNode = BoardGroupNode | BoardHubNode | BoardChipNode | BoardWorktreeNode | BoardQuerierNode | BoardSessionNode;
+export type BoardNode = BoardGroupNode | BoardHubNode | BoardRoleNode | BoardWorktreeNode | BoardQuerierNode | BoardSessionNode;
 
 /** 목업이 그리는 5종 선. 색·점선은 EdgeLayer 가 종류별로 고른다. */
 export type BoardEdgeKind = 'group-worktree' | 'worktree-parent' | 'parent-session' | 'audit' | 'cross';
@@ -152,7 +146,8 @@ const EMPTY_BOARD: BoardLayout = { nodes: [], edges: [], markers: [], width: 900
 
 type SessionRow = { session: PiSession; depth: number; y: number; cross: PiSession | null };
 
-type Column = {
+type WorktreeColumn = {
+  kind: 'worktree';
   worktree: WorktreeView;
   x: number;
   y: number;
@@ -161,10 +156,21 @@ type Column = {
   rows: SessionRow[];
 };
 
+type RoleColumn = {
+  kind: 'role';
+  session: PiSession;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+type Column = WorktreeColumn | RoleColumn;
+
 type Position = {
   x: number;
   y: number;
-  column: Column;
+  column: WorktreeColumn;
   depth: number;
   cross: PiSession | null;
 };
@@ -180,41 +186,34 @@ function worktreeLessRoleSessions(sessions: PiSession[], worktrees: WorktreeView
     .sort(byStarted);
 }
 
-function chipTextWidth(text: string): number {
-  let width = 0;
-  for (const ch of text) width += (ch.codePointAt(0) ?? 0) >= 0x2e80 ? 11 : 6.3;
-  return width;
+/** 컬럼의 시작 시각: 워크트리는 소속 세션 중 가장 이른 시작, 역할 카드는 세션 시작. 없으면 null. */
+function columnStart(column: Column): string | null {
+  if (column.kind === 'role') return column.session.startedAt;
+  let earliest: string | null = null;
+  for (const row of column.rows) {
+    if (earliest === null || row.session.startedAt < earliest) earliest = row.session.startedAt;
+  }
+  return earliest;
 }
 
-/** 허브 카드 아래 줄에 칩을 왼쪽부터 배치하고 폭을 넘으면 줄바꿈한다. */
-function placeChips(
-  sessions: PiSession[],
-  startX: number,
-  startY: number,
-  maxWidth: number,
-): { nodes: BoardChipNode[]; height: number } {
-  const { chipH, chipGap, chipRowGap, chipPadX } = BOARD_METRICS;
-  const nodes: BoardChipNode[] = [];
-  let x = startX;
-  let y = startY;
-  let rowUsed = 0;
-  let rowIndex = 0;
-  for (const session of sessions) {
-    const role = session.role === 'architect' ? 'architect' : 'planner';
-    const text = `${SESSION_ROLE_LABELS[role]} · ${clipText(session.title, 18)}`;
-    const width = Math.ceil(chipTextWidth(text)) + chipPadX * 2;
-    if (rowUsed > 0 && rowUsed + chipGap + width > maxWidth) {
-      x = startX;
-      y += chipH + chipRowGap;
-      rowUsed = 0;
-      rowIndex += 1;
-    }
-    nodes.push({ kind: 'chip', session, x, y, width, height: chipH, text });
-    x += width + chipGap;
-    rowUsed += (rowUsed > 0 ? chipGap : 0) + width;
-  }
-  if (nodes.length === 0) return { nodes, height: 0 };
-  return { nodes, height: (rowIndex + 1) * chipH + rowIndex * chipRowGap };
+/** 루트 뒤에 자식 워크트리와 역할 카드를 시작 시각 순으로 섞는다. 같으면 입력 순서를 지킨다. */
+function orderMixed(columns: Column[]): Column[] {
+  return columns
+    .map((column, index) => ({ column, index, start: columnStart(column) }))
+    .sort((a, b) => {
+      if (a.start === b.start) return a.index - b.index;
+      if (a.start === null) return 1;
+      if (b.start === null) return -1;
+      return a.start < b.start ? -1 : 1;
+    })
+    .map((entry) => entry.column);
+}
+
+/** 허브에서 역할 카드 왼쪽으로 내려가는 선. 허브에 붙은 세션과 같은 모양이다. */
+function roleEdge(hubCenterX: number, hubBottom: number, role: RoleColumn): string {
+  const lane = role.x - 7;
+  const anchorY = role.y + role.height / 2;
+  return `M${hubCenterX} ${hubBottom} L${hubCenterX} ${hubBottom + 6} L${lane} ${hubBottom + 6} L${lane} ${anchorY} L${role.x - 6} ${anchorY}`;
 }
 
 export type SessionTreeRow = {
@@ -242,16 +241,31 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
 
   if (worktrees.length === 0) {
     if (hub === null) return EMPTY_BOARD;
-    const { pad, querierW, querierGap, querierHead, querierCardH, querierRowGap, hubH, chipOffsetY } = BOARD_METRICS;
+    const { pad, colW, gap, querierW, querierGap, querierHead, querierCardH, querierRowGap, hubH, roleCardH } = BOARD_METRICS;
     const querierSpace = queriers.length > 0 ? querierW + querierGap : 0;
     const hubWidth = 900 - pad * 2 - querierSpace;
     const querierX = pad + hubWidth + querierGap;
-    const chips = placeChips(
-      worktreeLessRoleSessions(groupSessions, worktrees),
-      pad + 8,
-      pad + hubH + chipOffsetY,
-      hubWidth - 16,
-    );
+    const hubBottom = pad + hubH;
+    const hubCenterX = pad + hubWidth / 2;
+    const roleTop = hubBottom + 64;
+    const roles: BoardRoleNode[] = worktreeLessRoleSessions(groupSessions, worktrees).map((session, index) => ({
+      kind: 'role',
+      session,
+      x: pad + index * (colW + gap),
+      y: roleTop,
+      width: colW,
+      height: roleCardH,
+    }));
+    const roleEdges: BoardEdge[] = roles.map((role) => {
+      const column: RoleColumn = { ...role, kind: 'role' };
+      return {
+        id: `role-${role.session.id}`,
+        kind: 'group-worktree',
+        active: role.session.state === 'running' || hub.state === 'running',
+        path: roleEdge(hubCenterX, hubBottom, column),
+      };
+    });
+    const lastRole = roles[roles.length - 1];
     return {
       nodes: [
         {
@@ -263,7 +277,7 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
           height: hubH,
           repoCount: 0,
         },
-        ...chips.nodes,
+        ...roles,
         ...(queriers.length === 0
           ? []
           : [
@@ -278,10 +292,10 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
             ]),
         ...querierSessionNodes(queriers, querierX, pad, querierW),
       ],
-      edges: [],
+      edges: roleEdges,
       markers: [],
-      width: 900,
-      height: 480,
+      width: lastRole === undefined ? 900 : Math.max(900, lastRole.x + lastRole.width + pad),
+      height: lastRole === undefined ? 480 : Math.max(480, roleTop + roleCardH + pad),
     };
   }
 
@@ -302,11 +316,11 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
     querierY,
     querierWidth,
     querierHeight,
-    chips,
   } = placeColumns(worktrees, groupSessions, byId, hub, queriers);
 
   const positions = new Map<string, Position>();
   for (const column of all) {
+    if (column.kind !== 'worktree') continue;
     for (const row of column.rows) {
       positions.set(row.session.id, {
         x: column.x + 20 + row.depth * 10,
@@ -375,11 +389,28 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
     bottomExtra = Math.max(bottomExtra, laneY);
   }
 
+  // 역할 카드도 허브에서 선으로 잇는다(워크트리 없이 그룹 폴더에서 일하는 세션).
+  if (hub !== null) {
+    for (const column of all) {
+      if (column.kind !== 'role') continue;
+      edges.push({
+        id: `role-${column.session.id}`,
+        kind: 'group-worktree',
+        active: column.session.state === 'running' || hub.state === 'running',
+        path: roleEdge(hubCenterX, hubBottom, column),
+      });
+      bottomExtra = Math.max(bottomExtra, hubBusY + 8);
+    }
+  }
+
   // 워크트리 계층선: 자식 컬럼 → 상위 컬럼. 루트 컬럼이 있으면 위로 도는 버스(mock :1398-1405).
   for (const column of columns) {
     const parentWorktreeId = column.worktree.parentWorktreeId;
     if (parentWorktreeId === null) continue;
-    const parentColumn = all.find((candidate) => candidate.worktree.id === parentWorktreeId) ?? null;
+    const parentColumn = all.find(
+      (candidate): candidate is WorktreeColumn =>
+        candidate.kind === 'worktree' && candidate.worktree.id === parentWorktreeId,
+    ) ?? null;
     if (parentColumn === null) continue;
     const flowing = column.rows.some((row) => row.session.state === 'running') ||
       parentColumn.rows.some((row) => row.session.state === 'running');
@@ -408,6 +439,7 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
 
   const markers: BoardMarker[] = [];
   for (const column of all) {
+    if (column.kind !== 'worktree') continue;
     const right = column.x + column.width;
     for (const row of column.rows) {
       if (row.session.isAudit) {
@@ -464,7 +496,6 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
       repoCount: worktrees.length,
     });
   }
-  nodes.push(...chips);
   if (queriers.length > 0) {
     nodes.push({
       kind: 'querier',
@@ -477,6 +508,17 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
     nodes.push(...querierSessionNodes(queriers, querierX, querierY, querierWidth));
   }
   for (const column of all) {
+    if (column.kind === 'role') {
+      nodes.push({
+        kind: 'role',
+        session: column.session,
+        x: column.x,
+        y: column.y,
+        width: column.width,
+        height: column.height,
+      });
+      continue;
+    }
     nodes.push({
       kind: 'worktree',
       worktree: column.worktree,
@@ -488,6 +530,7 @@ export function layoutBoard(input: LayoutInput): BoardLayout {
     });
   }
   for (const column of all) {
+    if (column.kind !== 'worktree') continue;
     for (const row of column.rows) {
       const position = positions.get(row.session.id);
       if (position === undefined) continue;
@@ -535,8 +578,8 @@ function querierSessionNodes(sessions: PiSession[], x: number, y: number, width:
 
 type Placed = {
   all: Column[];
-  columns: Column[];
-  rootColumn: Column | null;
+  columns: WorktreeColumn[];
+  rootColumn: WorktreeColumn | null;
   totalWidth: number;
   hubX: number;
   hubY: number;
@@ -550,7 +593,6 @@ type Placed = {
   querierY: number;
   querierWidth: number;
   querierHeight: number;
-  chips: BoardChipNode[];
 };
 
 /** 목업 `renderBoard` 의 컬럼 배치부(mock/index.html:1306-1322). */
@@ -561,26 +603,26 @@ function placeColumns(
   hub: PiSession | null,
   queriers: PiSession[],
 ): Placed {
-  const { pad, colW, gap, head, hubH, querierW, querierGap, querierHead, querierCardH, querierRowGap, chipOffsetY } = BOARD_METRICS;
+  const { pad, colW, gap, head, hubH, querierW, querierGap, querierHead, querierCardH, querierRowGap, roleCardH } = BOARD_METRICS;
+  const roleSessions = worktreeLessRoleSessions(sessions, worktrees);
   const rootWorktree =
     worktrees.find((worktree) =>
       worktrees.some((candidate) => candidate.parentWorktreeId === worktree.id),
     ) ?? null;
   const children = worktrees.filter((worktree) => rootWorktree === null || worktree.id !== rootWorktree.id);
-  const totalWidth = children.length > 0 ? children.length * (colW + gap) - gap + pad * 2 : 320;
+  const columnCount = children.length + roleSessions.length;
+  const totalWidth = columnCount > 0 ? columnCount * (colW + gap) - gap + pad * 2 : 320;
   const querierSpace = queriers.length > 0 ? querierW + querierGap : 0;
   const hubWidth = totalWidth - pad * 2 - querierSpace;
-  // 허브 카드 아래 칩이 들어가는 만큼 머리 높이를 늘려 컬럼이 칩과 겹치지 않게 한다.
-  const chipArea = placeChips(worktreeLessRoleSessions(sessions, worktrees), pad + 8, pad + hubH + chipOffsetY, hubWidth - 16);
-  const headerBottom = chipArea.height === 0 ? pad + hubH : pad + hubH + chipOffsetY + chipArea.height;
 
-  const rootTop = hub !== null ? headerBottom + 48 : pad;
-  let childTop = hub !== null ? headerBottom + 64 : pad;
-  let rootColumn: Column | null = null;
+  const rootTop = hub === null ? pad : pad + hubH + 48;
+  let childTop = hub === null ? pad : pad + hubH + 64;
+  let rootColumn: WorktreeColumn | null = null;
 
   if (rootWorktree !== null) {
     const rows = rowsOf(rootWorktree, rootTop + head + 4, sessions, byId);
     rootColumn = {
+      kind: 'worktree',
       worktree: rootWorktree,
       x: pad,
       y: rootTop,
@@ -591,22 +633,35 @@ function placeColumns(
     childTop = rootColumn.y + rootColumn.height + 64;
   }
 
-  const columns: Column[] = [];
-  let x = pad;
+  const mixed: Column[] = [];
   for (const worktree of children) {
     const rows = rowsOf(worktree, childTop + head + 4, sessions, byId);
-    columns.push({
+    mixed.push({
+      kind: 'worktree',
       worktree,
-      x,
+      x: 0,
       y: childTop,
       width: colW,
       height: Math.max(rowsEnd(rows, childTop + head + 4) - childTop + 8, head + 42),
       rows,
     });
-    x += colW + gap;
+  }
+  for (const session of roleSessions) {
+    mixed.push({ kind: 'role', session, x: 0, y: childTop, width: colW, height: roleCardH });
   }
 
-  const all: Column[] = rootColumn === null ? columns : [rootColumn, ...columns];
+  const ordered = orderMixed(mixed);
+  let x = pad;
+  for (const column of ordered) {
+    column.x = x;
+    x += colW + gap;
+  }
+  const columns = ordered.filter((column): column is WorktreeColumn => column.kind === 'worktree');
+  const all: Column[] = rootColumn === null ? ordered : [rootColumn, ...ordered];
+  let topBottom = 0;
+  if (rootColumn !== null) topBottom = rootColumn.y + rootColumn.height;
+  else if (hub !== null) topBottom = pad + hubH;
+  const topCenter = rootColumn === null ? pad + hubWidth / 2 : rootColumn.x + rootColumn.width / 2;
   return {
     all,
     columns,
@@ -615,17 +670,15 @@ function placeColumns(
     hubX: pad,
     hubY: pad,
     hubWidth,
-    hubBottom: hub !== null ? headerBottom : pad + hubH,
+    hubBottom: pad + hubH,
     hubCenterX: pad + hubWidth / 2,
-    topBottom:
-      rootColumn !== null ? rootColumn.y + rootColumn.height : hub !== null ? headerBottom : 0,
-    topCenter: rootColumn !== null ? rootColumn.x + rootColumn.width / 2 : pad + hubWidth / 2,
+    topBottom,
+    topCenter,
     childTop,
     querierX: pad + hubWidth + querierGap,
     querierY: pad,
     querierWidth: querierW,
     querierHeight: queriers.length === 0 ? 0 : querierHead + queriers.length * (querierCardH + querierRowGap),
-    chips: chipArea.nodes,
   };
 }
 

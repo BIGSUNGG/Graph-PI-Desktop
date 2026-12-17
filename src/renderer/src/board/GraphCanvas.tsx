@@ -36,7 +36,12 @@ export function GraphCanvas(): ReactElement {
   );
 
   const sessionNodes = useMemo(
-    () => layout.nodes.flatMap((node) => (node.kind === 'session' ? [{ x: node.x, y: node.y }] : [])),
+    () =>
+      layout.nodes.flatMap((node) => {
+        if (node.kind === 'session') return [{ x: node.x, y: node.y }];
+        if (node.kind === 'role') return [{ x: node.x + node.width / 2, y: node.y + node.height / 2 }];
+        return [];
+      }),
     [layout],
   );
   const panZoom = useBoardPanZoom(group === null ? null : group.id, { width: layout.width, height: layout.height }, sessionNodes);
@@ -65,6 +70,7 @@ export function GraphCanvas(): ReactElement {
       onPointerDown={panZoom.onPointerDown}
       onClickCapture={panZoom.onClickCapture}
     >
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- 보드 선택은 마우스 편의이고 같은 선택을 사이드바 목록에서 키보드로 할 수 있다. */}
       <svg id="graph" className={cx('', boardStyles.graph, boardStyles.svgText, panZoom.panning && boardStyles.graphPanning)} role="img" aria-label="세션 그래프" onClick={handleClick}>
         <g
           className="board-viewport"
@@ -95,7 +101,7 @@ export function GraphCanvas(): ReactElement {
 function keyOf(node: BoardNode): string {
   if (node.kind === 'group') return 'group-box';
   if (node.kind === 'hub') return `hub-${node.session.id}`;
-  if (node.kind === 'chip') return `chip-${node.session.id}`;
+  if (node.kind === 'role') return `role-${node.session.id}`;
   if (node.kind === 'querier') return 'querier-column';
   if (node.kind === 'worktree') return `wt-${node.worktree.id}`;
   return `s-${node.session.id}`;

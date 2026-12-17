@@ -83,20 +83,6 @@ export const boardStyles = stylex.create({
     letterSpacing: '-0.01em',
   },
   groupMeta: { fill: colorVars['--color-text-secondary'], fontSize: 9.5 },
-  hubChip: {
-    fill: `color-mix(in srgb, ${colorVars['--color-icon-blue']} 10%, transparent)`,
-    stroke: `color-mix(in srgb, ${colorVars['--color-icon-blue']} 35%, transparent)`,
-    strokeWidth: 1,
-    pointerEvents: 'none',
-  },
-  hubChipSel: {
-    fill: `color-mix(in srgb, ${colorVars['--color-icon-blue']} 22%, transparent)`,
-    stroke: colorVars['--color-icon-blue'],
-  },
-  hubChipText: {
-    fill: colorVars['--color-text-primary'],
-    pointerEvents: 'none',
-  },
   querierColumn: {
     fill: colorVars['--color-background-surface'],
     stroke: colorVars['--color-border'],

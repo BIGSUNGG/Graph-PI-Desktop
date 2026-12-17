@@ -9,13 +9,13 @@
  */
 import type { ReactElement } from 'react';
 import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
-import type { HarnessSnapshot, PiSession, SessionState } from '../../../shared/contract/index.ts';
+import { SESSION_ROLE_LABELS, type HarnessSnapshot, type PiSession, type SessionState } from '../../../shared/contract/index.ts';
 import type {
-  BoardChipNode,
   BoardGroupNode,
   BoardHubNode,
   BoardNode,
   BoardQuerierNode,
+  BoardRoleNode,
   BoardSessionNode,
   BoardWorktreeNode,
   SlotKind,
@@ -165,42 +165,56 @@ export function NodeCard(props: { node: BoardNode }): ReactElement {
   const node = props.node;
   if (node.kind === 'group') return <GroupBox node={node} />;
   if (node.kind === 'hub') return <HubCard node={node} />;
-  if (node.kind === 'chip') return <ChipCard node={node} />;
+  if (node.kind === 'role') return <RoleCard node={node} />;
   if (node.kind === 'worktree') return <WorktreeCard node={node} />;
   if (node.kind === 'querier') return <QuerierColumn node={node} />;
   if (node.querier === true) return <QuerierCard node={node} />;
   return <SessionCard node={node} />;
 }
 
-/** 허브 카드 아래 칩: 워크트리 없이 그룹 폴더에서 일하는 기획자·설계자(D8 승인안 B). */
-function ChipCard(props: { node: BoardChipNode }): ReactElement {
+/** 워크트리 없이 그룹 폴더에서 일하는 기획자·설계자 카드. 워크트리 카드와 같은 열 폭·높이로 선다. */
+function RoleCard(props: { node: BoardRoleNode }): ReactElement {
   const node = props.node;
+  const session = node.session;
   const { harness, selection } = useApp();
-  const selected = selection.kind === 'session' && selection.sessionId === node.session.id;
-  const attention = readAttention(node.session, harness);
+  const selected = selection.kind === 'session' && selection.sessionId === session.id;
+  const attention = readAttention(session, harness);
+  const roleLabel = SESSION_ROLE_LABELS[session.role === 'architect' ? 'architect' : 'planner'];
+  const dotX = node.x + node.width - 9;
   return (
     <g
       className={cx(selected ? 'node is-sel' : 'node', boardStyles.node)}
-      data-session={node.session.id}
-      data-chip="true"
+      data-session={session.id}
+      data-role-card="true"
       data-attention={attention.attention ? 'true' : 'false'}
       data-question={attention.waiting ? 'true' : 'false'}
     >
-      <title>{attentionTitle(node.session, attention)}</title>
+      <title>{attentionTitle(session, attention)}</title>
       <rect
-        className={cx('hub-chip', boardStyles.hubChip, selected && boardStyles.hubChipSel)}
+        className={cx('role-card', boardStyles.wtCard)}
         x={node.x}
         y={node.y}
         width={node.width}
         height={node.height}
-        rx={node.height / 2}
+        rx={10}
+        style={{ fill: C.card, stroke: selected ? C.text : C.border, strokeWidth: selected ? 1.4 : 1 }}
       />
-      <text className={cx('', boardStyles.hubChipText)} x={node.x + BOARD_METRICS.chipPadX} y={node.y + 12.5} fontSize={11}>
-        {node.text}
+      <circle
+        cx={node.x + 17}
+        cy={node.y + 22}
+        r={4}
+        style={{ fill: STATE_FILL[session.state] }}
+        stroke={STATE_STROKE[session.state]}
+        strokeWidth={1.2}
+      />
+      <text x={node.x + 28} y={node.y + 26} style={{ fill: C.text }} fontSize={11.5} fontWeight={600}>
+        {clipText(session.title, 18)}
       </text>
-      {attention.attention ? (
-        <circle cx={node.x + node.width - 7} cy={node.y + node.height / 2} r={2.3} style={{ fill: C.warning }} />
-      ) : null}
+      <text x={node.x + 12} y={node.y + 46} style={{ fill: C.dim }} fontSize={9.5}>
+        {roleLabel} · 그룹 폴더
+      </text>
+      <SlotDots attention={attention} rightX={dotX} cy={node.y + 46} spacing={7} radius={2.1} />
+      <AttentionRing attention={attention} rightX={dotX} cy={node.y + 46} spacing={7} radius={2.1} />
     </g>
   );
 }

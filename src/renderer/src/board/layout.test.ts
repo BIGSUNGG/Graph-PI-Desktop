@@ -10,7 +10,7 @@ import {
   sessionRows,
   shortModel,
   tokenK,
-  type BoardChipNode,
+  type BoardRoleNode,
   type BoardHubNode,
   type BoardLayout,
   type BoardSessionNode,
@@ -123,7 +123,7 @@ test('sessionRows: 부모-자식 계보를 depth·가이드로 펴고 허브·�
   )
 })
 
-test('layoutBoard: 허브 카드가 맨 위에 오고 워크트리 열 순서가 입력 순서를 따른다', () => {
+test('layoutBoard: 허브 카드가 맨 위에 오고 워크트리 열은 시작 시각 순으로 선다', () => {
   const wtA = worktree('wt-a', 'C:/repo/alpha')
   const wtB = worktree('wt-b', 'C:/repo/beta')
   const sessions = [
@@ -150,11 +150,11 @@ test('layoutBoard: 허브 카드가 맨 위에 오고 워크트리 열 순서가
   // 같은 입력은 같은 좌표를 낸다(순수 함수).
   assert.deepEqual(layout, layoutBoard(input))
 
-  // 열 순서는 입력 순서를 그대로 따른다(정렬로 흔들리지 않는다).
+  // 입력 순서가 바뀌어도 시작 시각 순서는 그대로다.
   const flipped = layoutBoard({ ...input, worktrees: [wtB, wtA] })
   assert.deepEqual(
     worktreeNodesOf(flipped).map((node) => node.worktree.id),
-    ['wt-b', 'wt-a'],
+    ['wt-a', 'wt-b'],
   )
 })
 
@@ -261,12 +261,14 @@ test('layoutBoard: 질의자는 허브 옆 질의 열로 서고 허브 폭이 �
   assert.deepEqual(worktreeNodes.map((node) => node.sessionCount), [1])
 })
 
-test('layoutBoard: 워크트리 없는 기획자·설계자는 허브 카드 아래 칩으로 서고 역할 라벨을 단다', () => {
+test('layoutBoard: 워크트리 없는 기획자·설계자는 워크트리 열과 같은 줄의 역할 카드로 서고 허브에서 선을 잇는다', () => {
   const wtA = worktree('wt-a', 'C:/repo/alpha')
+  const wtB = worktree('wt-b', 'C:/repo/beta')
   const sessions = [
     session('hub', { isHub: true, title: '알파 관리', worktreeId: 'C:/groups/g1' }),
     session('a', { worktreeId: 'C:/repo/alpha' }),
     session('wimpl', { role: 'implementer', title: '구현 세션', worktreeId: 'C:/repo/alpha' }),
+    session('b', { worktreeId: 'C:/repo/beta', startedAt: '2026-11-24T10:03:00.000Z' }),
     session('arch', {
       role: 'architect',
       title: '온보딩 설계',
@@ -275,32 +277,41 @@ test('layoutBoard: 워크트리 없는 기획자·설계자는 허브 카드 아
     }),
     session('plan', { role: 'planner', title: '온보딩 명세', worktreeId: 'C:/groups/g1' }),
   ]
-  const layout = layoutBoard({ groups: [GROUP], worktrees: [wtA], sessions, collapsed: {} })
-  const hub = hubNodeOf(layout)
-  const chips = layout.nodes.filter((node): node is BoardChipNode => node.kind === 'chip')
+  const layout = layoutBoard({ groups: [GROUP], worktrees: [wtA, wtB], sessions, collapsed: {} })
+  const roles = layout.nodes.filter((node): node is BoardRoleNode => node.kind === 'role')
   assert.deepEqual(
-    chips.map((chip) => [chip.session.id, chip.text]),
-    [
-      ['plan', '기획자 · 온보딩 명세'],
-      ['arch', '설계자 · 온보딩 설계'],
-    ],
+    roles.map((role) => role.session.id),
+    ['plan', 'arch'],
   )
-  for (const chip of chips) {
-    assert.ok(chip.y >= hub.y + hub.height)
-    assert.ok(chip.x >= hub.x && chip.x + chip.width <= hub.x + hub.width)
+  const worktrees = worktreeNodesOf(layout)
+  assert.deepEqual(worktrees.map((node) => node.worktree.id), ['wt-a', 'wt-b'])
+  const [wtFirst, wtSecond] = worktrees
+  assert.ok(wtFirst !== undefined && wtSecond !== undefined)
+  for (const role of roles) {
+    assert.equal(role.y, wtFirst.y)
+    assert.equal(role.width, wtFirst.width)
+    assert.equal(role.height, BOARD_METRICS.roleCardH)
   }
-  // 칩이 있는 만큼 컬럼이 아래로 내려가 칩과 겹치지 않는다.
-  const wt = worktreeNodesOf(layout)[0]
-  assert.ok(wt !== undefined && wt.y > Math.max(...chips.map((chip) => chip.y + chip.height)))
-  // 워크트리에 속한 역할 세션은 칩이 아니라 워크트리 열에 선다.
+  const [plan, arch] = roles
+  assert.ok(plan !== undefined && arch !== undefined)
+  // 워크트리와 역할 카드를 시작 시각 순으로 섞는다: wtA(10:00) · plan(10:00) · wtB(10:03) · arch(10:05).
+  assert.ok(wtFirst.x < plan.x && plan.x < wtSecond.x && wtSecond.x < arch.x)
+  // 역할 카드마다 허브에서 그룹→워크트리 종류의 연결선이 내려온다.
+  assert.deepEqual(
+    layout.edges
+      .filter((edge) => edge.kind === 'group-worktree' && edge.id.startsWith('role-'))
+      .map((edge) => edge.id),
+    ['role-plan', 'role-arch'],
+  )
+  // 워크트리에 속한 역할 세션은 카드가 아니라 워크트리 열에 선다.
   assert.deepEqual(
     layout.nodes.filter((node) => node.kind === 'session').map((node) => node.session.id),
-    ['a', 'wimpl'],
+    ['a', 'wimpl', 'b'],
   )
-  // 워크트리 없는 구현자·역할 없는 세션은 칩이 아니다.
+  // 워크트리 없는 구현자·역할 없는 세션은 역할 카드가 아니다.
   const withOther = layoutBoard({
     groups: [GROUP],
-    worktrees: [wtA],
+    worktrees: [wtA, wtB],
     sessions: [
       ...sessions,
       session('lost', { title: '역할 없음', worktreeId: 'C:/groups/g1' }),
@@ -309,12 +320,12 @@ test('layoutBoard: 워크트리 없는 기획자·설계자는 허브 카드 아
     collapsed: {},
   })
   assert.deepEqual(
-    withOther.nodes.filter((node): node is BoardChipNode => node.kind === 'chip').map((node) => node.session.id),
+    withOther.nodes.filter((node): node is BoardRoleNode => node.kind === 'role').map((node) => node.session.id),
     ['plan', 'arch'],
   )
 })
 
-test('layoutBoard: 워크트리가 없어도 기획자·설계자 칩이 허브 아래 줄에 줄바꿈되어 보인다', () => {
+test('layoutBoard: 워크트리가 없어도 기획자·설계자 역할 카드가 허브 아래 한 줄에 선다', () => {
   const sessions = [
     session('hub', { isHub: true, title: '알파 관리', worktreeId: 'C:/groups/g1' }),
     ...Array.from({ length: 5 }, (_, index) =>
@@ -328,16 +339,19 @@ test('layoutBoard: 워크트리가 없어도 기획자·설계자 칩이 허브 
   ]
   const layout = layoutBoard({ groups: [GROUP], worktrees: [], sessions, collapsed: {} })
   const hub = hubNodeOf(layout)
-  const chips = layout.nodes.filter((node): node is BoardChipNode => node.kind === 'chip')
-  assert.equal(chips.length, 5)
-  for (const chip of chips) {
-    assert.ok(chip.x >= hub.x && chip.x + chip.width <= hub.x + hub.width)
-    assert.ok(chip.y >= hub.y + hub.height)
+  const roles = layout.nodes.filter((node): node is BoardRoleNode => node.kind === 'role')
+  assert.equal(roles.length, 5)
+  for (const [index, role] of roles.entries()) {
+    assert.equal(role.x, BOARD_METRICS.pad + index * (BOARD_METRICS.colW + BOARD_METRICS.gap))
+    assert.equal(role.y, hub.y + hub.height + 64)
+    assert.equal(role.width, BOARD_METRICS.colW)
+    assert.equal(role.height, BOARD_METRICS.roleCardH)
   }
-  // 폭을 넘는 칩은 다음 줄로 내려간다.
-  assert.ok(new Set(chips.map((chip) => chip.y)).size > 1)
-  // 허브·질의 열과 달리 칩은 기본 보드 크기를 늘리지 않는다.
-  assert.deepEqual([layout.width, layout.height], [900, 480])
+  const last = roles[roles.length - 1]
+  assert.ok(last !== undefined)
+  assert.equal(layout.width, last.x + last.width + BOARD_METRICS.pad)
+  assert.equal(layout.height, 480)
+  assert.equal(layout.edges.filter((edge) => edge.kind === 'group-worktree').length, 5)
 })
 
 test('layoutBoard: 워크트리가 없어도 질의자만 있으면 허브와 질의 열을 함께 그린다', () => {
