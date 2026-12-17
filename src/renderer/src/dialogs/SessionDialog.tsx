@@ -7,7 +7,7 @@ import { Button, Selector, TextArea, TextInput } from '@astryxdesign/core';
 import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import type { GraphPiApi, IpcChannel, IpcRequest, IpcResult } from '../../../shared/contract/index.ts';
-import { useApp, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
+import { useApp, useDispatch, useSelectedGroup, useVisibleWorktrees } from '../state/hooks.ts';
 import { dlg } from '../styles/dialog.stylex.ts';
 import { usePiModels } from './use-pi-models.ts';
 import { atoms } from '../styles/atoms.stylex.ts';
@@ -37,6 +37,7 @@ async function invoke<K extends IpcChannel>(
 }
 
 export function SessionDialog(props: { onClose: () => void }): ReactElement {
+  const actions = useDispatch();
   const { selection } = useApp();
   const group = useSelectedGroup();
   const worktrees = useVisibleWorktrees();
@@ -78,6 +79,11 @@ export function SessionDialog(props: { onClose: () => void }): ReactElement {
       return;
     }
     if (!result.ok) {
+      if (result.sessionId !== null) {
+        actions.viewTerminal(result.sessionId);
+        props.onClose();
+        return;
+      }
       setError(result.error === null ? '세션을 시작하지 못했습니다.' : `세션을 시작하지 못했습니다: ${result.error}`);
       return;
     }

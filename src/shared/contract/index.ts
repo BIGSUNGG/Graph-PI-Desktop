@@ -166,7 +166,7 @@ export type IpcRequests = {
   'terminal:attach': {
     req: { sessionId: string; cols: number; rows: number };
     res:
-      | { ok: true; terminalId: string; state: 'running' | 'exited'; snapshot: string; seq: number }
+      | { ok: true; terminalId: string; state: 'running' | 'exited' | 'error'; snapshot: string; seq: number; error?: string }
       | { ok: false; reason: 'no-terminal' | 'unknown-session'; error: string };
   };
   'terminal:input': { req: { terminalId: string; data: string }; res: { ok: boolean; error?: string } };

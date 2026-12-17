@@ -10,6 +10,16 @@ export function dataDir(): string {
   return override !== undefined && override.length > 0 ? override : join(homedir(), '.graph-pi', 'data');
 }
 
+/** Pi 런타임 전용 에이전트 설정 폴더. 사용자 홈의 `~/.pi/agent` 를 쓰지 않는다. */
+export function piAgentDir(): string {
+  return join(dataDir(), 'pi', 'agent');
+}
+
+/** 앱이 띄우는 Pi 세션 기록 폴더. */
+export function piSessionsDir(): string {
+  return join(dataDir(), 'pi', 'sessions');
+}
+
 export function appSettingsFile(): string {
   return join(dataDir(), 'app-settings.json');
 }
@@ -38,7 +48,7 @@ export function stateFile(dir: string): string {
   return join(dir, '.graph-pi', 'state.jsonl');
 }
 
-/** 역할 세션 시작 파일(`system.md`·`first.md`·`resume-<n>.md`) 폴더. `<dir>/.graph-pi/launch/<sessionId>`. */
+/** 역할 세션 시작 파일(`system.md`·`first.md`·`launch.json`) 폴더. `<dir>/.graph-pi/launch/<sessionId>`. */
 export function launchDir(dir: string, sessionId: string): string {
   return join(dir, '.graph-pi', 'launch', sessionId);
 }

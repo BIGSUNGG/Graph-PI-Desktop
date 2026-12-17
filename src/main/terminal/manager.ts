@@ -5,7 +5,7 @@ import type { IPty } from 'node-pty';
 import type { RunResult } from '../run-result.ts';
 import { createHeadlessTerminal, type HeadlessTerminal } from './headless.ts';
 
-export type TerminalState = 'running' | 'exited';
+export type TerminalState = 'running' | 'exited' | 'error';
 
 export type TerminalInfo = {
   id: string;
@@ -14,6 +14,8 @@ export type TerminalInfo = {
   sessionId: string | null;
   state: TerminalState;
   exitCode: number | null;
+  /** `error` 상태에서 터미널 탭에 보여 줄 사유. */
+  error: string | null;
   createdAt: string;
 };
 
@@ -27,6 +29,13 @@ export type CreateTerminalRequest = {
   rows?: number;
 };
 
+export type CreateErrorTerminalRequest = {
+  cwd: string;
+  title: string;
+  error: string;
+  sessionId?: string;
+};
+
 export type TerminalManagerDeps = {
   spawn?: typeof import('node-pty').spawn;
   env?: NodeJS.ProcessEnv;
@@ -37,10 +46,12 @@ export type TerminalManagerDeps = {
 
 export type TerminalManager = {
   create(req: CreateTerminalRequest): RunResult<{ terminalId: string }>;
+  /** PTY 없이 오류 상태 터미널을 만든다(런처 시작 실패를 세션 탭에 보여 준다). */
+  createError(req: CreateErrorTerminalRequest): RunResult<{ terminalId: string }>;
   sendPrompt(terminalId: string, text: string): Promise<RunResult<void>>;
   write(terminalId: string, data: string): RunResult<void>;
   resize(terminalId: string, cols: number, rows: number): RunResult<void>;
-  attach(terminalId: string): Promise<RunResult<{ state: TerminalState; snapshot: string; seq: number }>>;
+  attach(terminalId: string): Promise<RunResult<{ state: TerminalState; snapshot: string; seq: number; error?: string }>>;
   close(terminalId: string): Promise<RunResult<void>>;
   get(terminalId: string): TerminalInfo | null;
   bySession(sessionId: string): TerminalInfo | null;
@@ -56,12 +67,14 @@ const DEFAULT_SUBMIT_DELAY_MS = 50;
 const DEFAULT_SCROLLBACK = 3000;
 const NOT_FOUND = 'terminal_not_found';
 const EXITED = 'terminal_exited';
+const ERRORED = 'terminal_error';
 const BAD_TEXT = 'terminal_bad_text';
 
 type TerminalRecord = {
   info: TerminalInfo;
-  pty: IPty;
-  headless: HeadlessTerminal;
+  pty: IPty | null;
+  headless: HeadlessTerminal | null;
+  error: string | null;
   seq: number;
   order: number;
   disposable?: { dispose(): void };
@@ -135,9 +148,10 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
   };
 
   const writeRecord = (record: TerminalRecord, data: string): RunResult<void> => {
+    if (record.info.state === 'error') return { ok: false, error: ERRORED };
     if (record.info.state === 'exited') return { ok: false, error: EXITED };
     try {
-      record.pty.write(data);
+      record.pty?.write(data);
       return { ok: true, result: undefined };
     } catch (error) {
       return { ok: false, error: errorText(error) };
@@ -192,10 +206,12 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
           sessionId,
           state: 'running',
           exitCode: null,
+          error: null,
           createdAt: new Date().toISOString(),
         },
         pty: child,
         headless,
+        error: null,
         seq: 0,
         order: ++nextOrder,
         exitPromise,
@@ -205,7 +221,7 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
 
       record.disposable = child.onData((data: string) => {
         record.seq += data.length;
-        record.headless.write(data);
+        record.headless?.write(data);
         emitData(id, data, record.seq);
       });
       child.onExit(({ exitCode }: { exitCode: number }) => {
@@ -214,6 +230,32 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
         resolveExit(exitCode);
         emitExit(id, exitCode);
       });
+      return { ok: true, result: { terminalId: id } };
+    },
+
+    createError(req: CreateErrorTerminalRequest): RunResult<{ terminalId: string }> {
+      const id = makeId();
+      const sessionId = req.sessionId ?? null;
+      const record: TerminalRecord = {
+        info: {
+          id,
+          title: req.title,
+          cwd: req.cwd,
+          sessionId,
+          state: 'error',
+          exitCode: null,
+          error: req.error,
+          createdAt: new Date().toISOString(),
+        },
+        pty: null,
+        headless: null,
+        error: req.error,
+        seq: 0,
+        order: ++nextOrder,
+        exitPromise: Promise.resolve(1),
+      };
+      records.set(id, record);
+      if (sessionId !== null) latestBySession.set(sessionId, id);
       return { ok: true, result: { terminalId: id } };
     },
 
@@ -240,23 +282,30 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
       const found = requireRecord(terminalId);
       if (!found.ok) return found;
       const record = found.result;
+      if (record.info.state === 'error') return { ok: false, error: ERRORED };
       if (record.info.state === 'exited') return { ok: false, error: EXITED };
       try {
-        record.pty.resize(cols, rows);
-        record.headless.resize(cols, rows);
+        record.pty?.resize(cols, rows);
+        record.headless?.resize(cols, rows);
         return { ok: true, result: undefined };
       } catch (error) {
         return { ok: false, error: errorText(error) };
       }
     },
 
-    async attach(terminalId: string): Promise<RunResult<{ state: TerminalState; snapshot: string; seq: number }>> {
+    async attach(terminalId: string): Promise<RunResult<{ state: TerminalState; snapshot: string; seq: number; error?: string }>> {
       const found = requireRecord(terminalId);
       if (!found.ok) return found;
       const record = found.result;
+      if (record.info.state === 'error') {
+        return {
+          ok: true,
+          result: { state: 'error', snapshot: '', seq: 0, error: record.info.error ?? '' },
+        };
+      }
       try {
-        await record.headless.flush();
-        const snapshot = record.headless.serialize();
+        await record.headless?.flush();
+        const snapshot = record.headless?.serialize() ?? '';
         return {
           ok: true,
           result: { state: record.info.state, snapshot, seq: record.seq },
@@ -270,12 +319,14 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
       const found = requireRecord(terminalId);
       if (!found.ok) return found;
       const record = found.result;
-      if (record.info.state === 'exited') return { ok: true, result: undefined };
+      if (record.info.state === 'exited' || record.info.state === 'error') return { ok: true, result: undefined };
       if (record.closing !== undefined) return record.closing;
       const closing = (async (): Promise<RunResult<void>> => {
         try {
-          const pid = record.pty.pid;
-          if (killTree !== null && Number.isInteger(pid) && pid > 0) {
+          const pid = record.pty?.pid;
+          if (record.pty === null) {
+            // 오류 상태 레코드는 프로세스가 없다.
+          } else if (killTree !== null && pid !== undefined && Number.isInteger(pid) && pid > 0) {
             await killTree(pid);
             try {
               record.pty.kill();
@@ -340,14 +391,14 @@ export function createTerminalManager(deps: TerminalManagerDeps = {}): TerminalM
       for (const record of records.values()) {
         if (record.info.state === 'running') {
           try {
-            record.pty.kill();
+            record.pty?.kill();
           } catch {
             // 종료 중 실패는 무시한다.
           }
           record.info.state = 'exited';
         }
         try {
-          record.headless.dispose();
+          record.headless?.dispose();
         } catch {
           // 이미 정리된 헤드리스는 무시한다.
         }

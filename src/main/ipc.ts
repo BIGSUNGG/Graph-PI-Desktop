@@ -3,7 +3,6 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { mkdir, writeFile } from 'node:fs/promises';
 import type {
   AnswerQuestionRequest,
   AppStatus,
@@ -38,7 +37,7 @@ import { ownedWorktrees } from '../shared/owned-worktrees.ts';
 import { tokenizeRefs } from '../shared/refs/tokenize.ts';
 import { runPendingAudits } from './harness/audit-run.ts';
 import { runVerify } from './harness/verify.ts';
-import { buildPiArgs, groupScope, launchDirOf, launchRoleSession, toShellCommand, userResumeCommand, LAUNCH_SHELL } from './pi/launch.ts';
+import { groupScope, launchRoleSession, userResumeCommand, LAUNCH_SHELL } from './pi/launch.ts';
 
 /** 감사 세션을 띄울 때 쓰는 모델. */
 import { stateFile, rootDir, dataDir, defaultProjectFolder } from './paths.ts';
@@ -544,42 +543,70 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     await rememberSessions(groupId);
   };
 
-  /** 경로에서 pi 를 띄우고 터미널·세션 기록을 남긴다. 실패 사유 또는 null. `pi:start` 와 `worktree:create` 가 같이 쓴다. */
-  const launchAndRecord = async (request: StartSessionRequest, path: string): Promise<string | null> => {
+  const recordFailedLaunch = async (
+    request: StartSessionRequest,
+    path: string,
+    requestedAt: string,
+    error: string,
+    sessionId: string,
+  ): Promise<{ error: string; sessionId: string | null }> => {
+    const created = terminals.createError({ cwd: path, title: request.title, error, sessionId });
+    if (!created.ok) return { error, sessionId: null };
+    const terminalId = created.result.terminalId;
+    pi.noteLaunch({
+      cwd: path,
+      at: requestedAt,
+      terminalId,
+      title: request.title,
+      groupId: request.groupId,
+      model: request.model,
+      state: 'failed',
+    });
+    await rememberSessions(request.groupId);
+    return { error, sessionId: `pending:${terminalId}` };
+  };
+
+  /** 경로에서 pi 를 띄우고 터미널·세션 기록을 남긴다. 실패하면 오류 터미널을 세션 탭에 연결한다. */
+  const launchAndRecord = async (
+    request: StartSessionRequest,
+    path: string,
+  ): Promise<{ error: string; sessionId: string | null } | null> => {
     // 세션 파일의 시작 시각과 비교할 기준. 실행을 요청하기 직전에 잡는다.
     const requestedAt = new Date().toISOString();
     const group = groups.get(request.groupId);
-    if (group === null) return '그룹을 찾을 수 없습니다';
+    if (group === null) return { error: '그룹을 찾을 수 없습니다', sessionId: null };
     const project = group.projectId === null ? null : projects.get(group.projectId);
     const sessionId = randomUUID();
-    const dir = launchDirOf(group.hubCwd, sessionId);
     try {
-      await mkdir(dir, { recursive: true });
-      const firstPromptFile = join(dir, 'first.md');
-      await writeFile(firstPromptFile, request.prompt ?? request.title, 'utf8');
-      const args = buildPiArgs({
-        role: 'implementer',
-        sessionId,
-        model: request.model ?? null,
-        thinking: null,
-        systemPromptFile: null,
-        firstPromptFile,
-        guardExtension: null,
-      });
-      const scope = groupScope(project?.folder ?? group.hubCwd, group.hubCwd);
-      const command = toShellCommand(args, { dataDir: dataDir(), projectDir: scope.projectDir, groupDir: scope.groupDir }, undefined);
-      const created = terminals.create({ cwd: path, title: request.title, command, shell: LAUNCH_SHELL, sessionId });
-      if (!created.ok) return created.error;
+      const result = await launchRoleSession(
+        { dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: async (terminal) => terminals.create(terminal) },
+        {
+          role: 'user-direct',
+          cwd: path,
+          scope: groupScope(project?.folder ?? group.hubCwd, group.hubCwd),
+          title: request.title,
+          sessionId,
+          firstPrompt: request.prompt ?? request.title,
+          model: request.model ?? null,
+        },
+      );
+      if (!result.ok) return await recordFailedLaunch(request, path, requestedAt, result.error, sessionId);
       await recordLaunch(
         request.groupId,
         request,
-        { terminalId: created.result.terminalId, launchedAt: requestedAt, agent: request.model ?? '' },
+        { terminalId: result.result.terminalId, launchedAt: requestedAt, agent: request.model ?? '' },
         path,
         requestedAt,
       );
       return null;
     } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+      return await recordFailedLaunch(
+        request,
+        path,
+        requestedAt,
+        error instanceof Error ? error.message : String(error),
+        sessionId,
+      );
     }
   };
 
@@ -775,6 +802,10 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   handle('worktrees:snapshot', () => worktrees.get());
   handle('worktrees:refresh', async () => worktrees.refresh());
   const recordedTerminal = (sessionId: string): { known: boolean; terminalId: string | null } => {
+    if (sessionId.startsWith('pending:')) {
+      const terminalId = sessionId.slice('pending:'.length);
+      return terminals.get(terminalId) === null ? { known: false, terminalId: null } : { known: true, terminalId };
+    }
     const active = terminals.bySession(sessionId);
     if (active !== null) return { known: true, terminalId: active.id };
     for (const group of groups.list()) {
@@ -805,7 +836,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     if (info.state === 'running') terminals.resize(info.id, cols, rows);
     const attached = await terminals.attach(info.id);
     if (!attached.ok) return { ok: false, reason: 'no-terminal' as const, error: attached.error };
-    return { ok: true, terminalId: info.id, state: attached.result.state, snapshot: attached.result.snapshot, seq: attached.result.seq };
+    return {
+      ok: true,
+      terminalId: info.id,
+      state: attached.result.state,
+      snapshot: attached.result.snapshot,
+      seq: attached.result.seq,
+      ...(attached.result.error === undefined ? {} : { error: attached.result.error }),
+    };
   });
   handle('terminal:input', ({ terminalId, data }) => {
     const written = terminals.write(terminalId, data);
@@ -874,7 +912,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
    */
   const screenAt = async (forget: (terminalId: string) => Promise<void>, terminalId: string): Promise<'pi' | 'other' | 'gone'> => {
     const info = terminals.get(terminalId);
-    if (info === null || info.state === 'exited') {
+    if (info === null || info.state === 'exited' || info.state === 'error') {
       await forget(terminalId);
       return 'gone';
     }
@@ -1085,7 +1123,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const path = request.worktreeId === null ? group.hubCwd : (group.worktreePaths[request.worktreeId] ?? '');
     if (path === '') return { ok: false, sessionId: null, error: '워크트리를 찾을 수 없습니다' };
     const failure = await launchAndRecord(request, path);
-    if (failure !== null) return { ok: false, sessionId: null, error: failure };
+    if (failure !== null) return { ok: false, sessionId: failure.sessionId, error: failure.error };
     return { ok: true, sessionId: null, error: null };
   });
 
@@ -1247,11 +1285,11 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
     const path = created.result.path;
     if (path === '') return { ok: true, error: null, worktreeId: created.result.id, piError: '워크트리를 찾을 수 없습니다' };
     // 세션 제목은 워크트리 이름이고, 모델은 모델 칸의 값(null 이면 pi 기본값)이다.
-    const piError = await launchAndRecord(
+    const launch = await launchAndRecord(
       { groupId: request.groupId, worktreeId: created.result.id, title: request.name, model: request.model, prompt },
       path,
     );
-    return { ok: true, error: null, worktreeId: created.result.id, piError };
+    return { ok: true, error: null, worktreeId: created.result.id, piError: launch?.error ?? null };
   });
 
   handle('worktree:remove', async (request: RemoveWorktreeRequest): Promise<MutationResult> => {

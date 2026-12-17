@@ -31,3 +31,30 @@ test('sessions: reuseScan 이면 직전 스캔을 다시 쓰고, 아니면 새�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('실패한 실행 기록은 오류 터미널 탭용 failed 세션으로 남는다', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'gpd-pi-index-'));
+  try {
+    const service = createPiService({ root });
+    const oldAt = new Date(Date.now() - 11 * 60_000).toISOString();
+    service.noteLaunch({
+      cwd: 'C:/work/p/g1',
+      at: oldAt,
+      terminalId: 'term-failed',
+      title: '실패 세션',
+      groupId: 'g1',
+      model: 'openai/model',
+      state: 'failed',
+    });
+    const result = await service.sessions('g1', ['C:/work/p/g1'], null, []);
+    const failed = result.sessions.find((session) => session.id === 'pending:term-failed');
+    assert.ok(failed);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.pendingLaunch, false);
+    assert.equal(failed.filePath, null);
+    assert.equal(failed.title, '실패 세션');
+    assert.deepEqual(await service.messages('pending:term-failed'), { messages: [], warnings: [] });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

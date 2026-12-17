@@ -11,6 +11,8 @@ export type PendingLaunch = {
   title: string;
   groupId: string;
   model: string | null;
+  /** 시작 실패를 오류 터미널 탭에 남긴 기록. 숨김·만료 없이 유지한다. */
+  state?: 'running' | 'failed';
 };
 
 export type PiService = {
@@ -108,6 +110,25 @@ export function createPiService(opts: { root?: string } = {}): PiService {
       const matchedCwds = new Set(sessions.map((s: PiSession) => s.worktreeId));
       for (const [id, launch] of pending) {
         if (launch.groupId !== groupId) continue;
+        if (launch.state === 'failed') {
+          sessions.push({
+            id,
+            groupId,
+            title: launch.title,
+            worktreeId: launch.cwd,
+            model: launch.model,
+            state: 'failed',
+            startedAt: launch.at,
+            lastActivityAt: launch.at,
+            usage: emptyUsage(),
+            parentSessionId: null,
+            isAudit: false,
+            isHub: false,
+            filePath: null,
+            pendingLaunch: false,
+          });
+          continue;
+        }
         const inWindow = now - Date.parse(launch.at) < PENDING_STATE_WINDOW_MS;
         const sameRoot = sessions.some((s: PiSession) => s.worktreeId === launch.cwd);
         if (!inWindow && !sameRoot) {

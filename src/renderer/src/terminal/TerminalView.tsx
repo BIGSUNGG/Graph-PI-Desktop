@@ -144,7 +144,15 @@ export function TerminalView(props: TerminalViewProps): ReactElement {
           actions.closeTerminalTab(props.leafId, props.sessionId);
           return;
         }
+        if (res.reason === 'no-terminal' && res.error.includes('세션을 시작하지 못했습니다')) {
+          setStatus({ kind: 'error', error: res.error });
+          return;
+        }
         setStatus({ kind: 'missing', error: res.error });
+        return;
+      }
+      if (res.state === 'error') {
+        setStatus({ kind: 'error', error: res.error ?? '세션을 시작하지 못했습니다' });
         return;
       }
       attachedId = res.terminalId;
@@ -199,7 +207,7 @@ export function TerminalView(props: TerminalViewProps): ReactElement {
     <div
       className={cx('term', terminalStyles.term)}
       data-term={props.sessionId}
-      data-term-state={status.kind === 'ready' ? (status.state === 'running' ? 'connected' : 'exited') : status.kind === 'missing' ? 'no-terminal' : 'loading'}
+      data-term-state={status.kind === 'ready' ? (status.state === 'running' ? 'connected' : 'exited') : status.kind === 'missing' ? 'no-terminal' : status.kind === 'error' ? 'error' : 'loading'}
     >
       <div className={cx('term-host', terminalStyles.termHost)} ref={hostRef} />
       {status.kind === 'missing' ? (
@@ -218,8 +226,8 @@ export function TerminalView(props: TerminalViewProps): ReactElement {
       ) : null}
       {status.kind === 'error' ? (
         <div className={cx('term-error', terminalStyles.termCover)} role="alert">
-          <div className={cx('term-pick-msg', terminalStyles.termCoverTitle)}>터미널을 열 수 없습니다</div>
-          <div className={cx('warn', terminalStyles.termCoverError)}>{status.error}</div>
+          <div className={cx('term-pick-msg', terminalStyles.termCoverTitle)}>세션을 시작하지 못했습니다</div>
+          <div className={cx('warn', terminalStyles.termCoverError)} role="alert">{status.error}</div>
         </div>
       ) : null}
       {status.kind === 'ready' && status.state === 'exited' ? (

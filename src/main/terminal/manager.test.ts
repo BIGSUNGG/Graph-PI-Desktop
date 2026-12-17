@@ -249,3 +249,25 @@ test('터미널 close: 프로세스 트리 종료를 기다리고 종료 전에�
   assert.equal(pty.kills, 1);
   assert.equal(manager.get(id)?.state, 'exited');
 });
+
+test('오류 터미널: PTY 없이 error 상태와 사유를 유지하고 입력·resize 를 거부한다', async () => {
+  const manager = createTerminalManager({ spawn: fakeSpawn().spawn });
+  const made = manager.createError({ cwd: 'C:/work', title: '시작 실패', error: 'Node.js를 찾을 수 없습니다', sessionId: 's-err' });
+  assert.equal(made.ok, true);
+  if (!made.ok) return;
+  const id = made.result.terminalId;
+  const info = manager.get(id);
+  assert.equal(info?.state, 'error');
+  assert.equal(info?.error, 'Node.js를 찾을 수 없습니다');
+  assert.equal(manager.bySession('s-err')?.id, id);
+  assert.deepEqual(manager.write(id, 'x'), { ok: false, error: 'terminal_error' });
+  assert.deepEqual(manager.resize(id, 80, 24), { ok: false, error: 'terminal_error' });
+  const attached = await manager.attach(id);
+  assert.deepEqual(attached, {
+    ok: true,
+    result: { state: 'error', snapshot: '', seq: 0, error: 'Node.js를 찾을 수 없습니다' },
+  });
+  assert.deepEqual(await manager.close(id), { ok: true, result: undefined });
+  manager.dispose();
+  assert.equal(manager.get(id)?.state, 'error');
+});

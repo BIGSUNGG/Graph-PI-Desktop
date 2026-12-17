@@ -13,10 +13,10 @@
  *
  * 예외는 경계에서 잡아 경고/오류 객체로 바꾼다(프로세스 크래시 금지).
  */
-import { open, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { piSessionsDir } from '../paths.ts';
 import type {
   PiMessage,
   PiMessageRole,
@@ -40,12 +40,78 @@ const FIRST_LINE_LIMIT = 16 * 1024;
 
 /**
  * 세션 디렉터리 루트. `PI_SESSIONS_DIR` 가 있으면 그 값이 우선한다.
- * 기본값은 `%USERPROFILE%\.pi\agent\sessions` (= `homedir()/.pi/agent/sessions`).
+ * 기본값은 앱 데이터의 `<dataDir>/pi/sessions` 다.
  */
 export function sessionsRoot(): string {
   const override = process.env['PI_SESSIONS_DIR'];
   if (override !== undefined && override.trim().length > 0) return override;
-  return join(homedir(), '.pi', 'agent', 'sessions');
+  return piSessionsDir();
+}
+
+/** 재개 시 Pi 에 보내는 후속 동작. */
+export type ResumeMode = 'continue' | 'custom-message';
+
+/** 마지막 `message` 레코드의 역할. `user`·`toolResult` 면 이어서 돌릴 수 있다. */
+export function lastMessageRole(text: string): string | null {
+  const lines = text.split(/\r?\n/);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]?.trim() ?? '';
+    if (line === '') continue;
+    let record: unknown;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (typeof record !== 'object' || record === null) continue;
+    const value = record as Record<string, unknown>;
+    if (value['type'] !== 'message') continue;
+    const message = value['message'];
+    if (typeof message !== 'object' || message === null) return null;
+    const role = (message as Record<string, unknown>)['role'];
+    return typeof role === 'string' ? role : null;
+  }
+  return null;
+}
+
+/** 세션 파일을 읽어 이어서 돌릴지 새 사용자 메시지로 깨울지 고른다. */
+export async function resumeModeOf(sessionFile: string): Promise<ResumeMode> {
+  let text: string;
+  try {
+    text = await readFile(sessionFile, 'utf8');
+  } catch {
+    return 'custom-message';
+  }
+  const role = lastMessageRole(text);
+  return role === 'user' || role === 'toolResult' ? 'continue' : 'custom-message';
+}
+
+/** 세션 id 로 `<root>` 아래 JSONL 파일을 찾는다. 없으면 null. */
+export async function findSessionFile(sessionId: string, root: string = sessionsRoot()): Promise<string | null> {
+  const walk = async (dir: string, depth: number): Promise<string | null> => {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 4) {
+          const found = await walk(path, depth + 1);
+          if (found !== null) return found;
+        }
+        continue;
+      }
+      if (!entry.name.toLowerCase().endsWith(`_${sessionId.toLowerCase()}.jsonl`)) continue;
+      const headerLine = await readFirstLine(path);
+      const header = headerLine === null ? null : parseHeader(headerLine);
+      if (header !== null && header.id === sessionId) return path;
+    }
+    return null;
+  };
+  return walk(root, 0);
 }
 
 /** POSIX·Windows 구분자 모두에서 마지막 경로 조각을 돌려준다. */

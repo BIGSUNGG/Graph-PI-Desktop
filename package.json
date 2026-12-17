@@ -14,8 +14,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
-    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p packages/harness/tsconfig.json --noEmit",
-    "test": "npm run typecheck && node --test --test-reporter=spec \"src/**/*.test.ts\" \"packages/harness/src/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p packages/harness/tsconfig.json --noEmit && tsc -p packages/launcher/tsconfig.json --noEmit",
+    "test": "npm run typecheck && node --test --test-reporter=spec \"src/**/*.test.ts\" \"packages/harness/src/**/*.test.ts\" \"packages/launcher/src/**/*.test.mjs\" \"packages/launcher/src/**/*.test.ts\"",
     "e2e": "playwright test",
     "smoke:integration": "node scripts/smoke-integration.mjs",
     "check:acceptance": "node scripts/check-acceptance.mjs",
@@ -31,6 +31,7 @@
   "dependencies": {
     "@astryxdesign/core": "0.7.23",
     "@astryxdesign/theme-neutral": "0.7.23",
+    "@earendil-works/pi-coding-agent": "1.6.1",
     "@stylexjs/stylex": "0.19.2",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-serialize": "0.14.0",
