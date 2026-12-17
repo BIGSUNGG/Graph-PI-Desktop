@@ -1,15 +1,15 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [architecture, electron, harness]
 ---
 
 # mvp-app-and-harness — 모듈 경계와 데이터 흐름
 
-- 한 줄 요약: 렌더러는 계약 타입만 알고 IPC 로만 바깥과 이야기한다. 메인은 내장 터미널·Git 워크트리·Pi 세션·하네스 어댑터를 묶고, 하네스 상태는 프로젝트·그룹 폴더 안의 JSONL 로그다.
+- 한 줄 요약: 렌더러는 계약 타입만 알고 IPC 로만 바깥과 이야기한다. 메인은 내장 터미널·Git 워크트리·에이전트 세션·하네스 어댑터를 묶고, 하네스 상태는 프로젝트·그룹 폴더 안의 JSONL 로그다.
 
-결정 근거는 [[20-decisions/ADR-0007-electron-mock-parity-app]], 데이터 소스는 [[20-decisions/ADR-0002-pi-session-jsonl-data-source]].
+결정 근거는 [[20-decisions/ADR-0007-electron-mock-parity-app]], 데이터 소스는 [[20-decisions/ADR-0002-agent-session-jsonl-data-source]].
 
 ## 레이어
 
@@ -30,16 +30,16 @@ tags: [architecture, electron, harness]
 PTY(node-pty) ──(terminal-data seq)──> TerminalManager ──> ipc.ts ──> TerminalDock(xterm)
 터미널 키 입력 ──(terminal:input·resize)──> TerminalManager ──> PTY
 git worktree ──(스냅샷·10초 폴링, dirty-poller)──> worktree-service ─┐
-Pi 세션 JSONL ──(2초 워처, 헤더+message 레코드)──> src/main/pi ────┼─> ipc.ts ──(invoke/evt:push)──> app-store ──> views
+에이전트 세션 JSONL ──(2초 워처, 헤더+message 레코드)──> src/main/pi ────┼─> ipc.ts ──(invoke/evt:push)──> app-store ──> views
 그룹·프로젝트 state.jsonl ──(append-only 재생)──> harness/bridge ────┘
 ```
 
 2026-12-15 사용성 개편으로 히스토리 검색 인덱스(`src/main/db`, `index.sqlite` FTS5)와 오케스트레이션 대시보드 수집(스냅샷 `orchestration` 필드)을 없앴다. 기존 `index.sqlite` 파일은 앱이 읽지도 지우지도 않는다.
 
 - 모든 외부 호출은 실패를 **결과 객체**로 돌려준다(throw 금지). IPC 경계에서 예외가 화면을 깨지 않게 하기 위해서다.
-- 앱 배너(`AppStatus.banner`)는 `ipc.ts` 의 `statusOf()` 가 순수 모듈 `src/main/state/banner.ts`(`createBannerTracker`: 후보 판정 + 닫은 배너 기억)로 만든다. 후보는 시작 시 자동 삭제 배너와 하네스 문제 배너다. 고른 그룹의 하네스 판정이 바뀔 때(`src/main/state/harness-watch.ts`: 상태 파일이 생기거나 사라짐) `ipc.ts` 가 `status` 이벤트를 다시 밀어 실행 중에도 배너가 따라간다. 규칙은 [[30-specs/SPEC-graph-pi-ade]] 의 `오류 표시`.
+- 앱 배너(`AppStatus.banner`)는 `ipc.ts` 의 `statusOf()` 가 순수 모듈 `src/main/state/banner.ts`(`createBannerTracker`: 후보 판정 + 닫은 배너 기억)로 만든다. 후보는 시작 시 자동 삭제 배너와 하네스 문제 배너다. 고른 그룹의 하네스 판정이 바뀔 때(`src/main/state/harness-watch.ts`: 상태 파일이 생기거나 사라짐) `ipc.ts` 가 `status` 이벤트를 다시 밀어 실행 중에도 배너가 따라간다. 규칙은 [[30-specs/SPEC-ade]] 의 `오류 표시`.
 - 세션 상태(`running`/`done`/`idle`)는 저장값이 아니라 파생값이다: 마지막 활동이 120초 이내면 running.
-- 사이드바·보드의 미커밋 표시는 `src/main/git/dirty-poller.ts` 가 만든다: 10초마다(`GP_DIRTY_POLL_MS` 로 덮어씀) 선택된 그룹의 화면 워크트리 폴더에서 `git status --porcelain` 을 읽고(동시 2개, 앞선 훑기가 끝나기 전이면 건너뜀), 그룹의 전체 맵이 바뀔 때만 `worktree-changes` 이벤트로 민다. 렌더러가 처음 열리면 `worktree:changes-state` 로 main 의 마지막 맵을 읽고, `useVisibleWorktrees` 가 `dirty` 만 `WorktreeView.dirty` 로 옮긴다. 실패·폴더 없음은 `unchecked`·`absent` 로 두어 표시하지 않는다([[30-specs/SPEC-graph-pi-ade]] §2 10항).
+- 사이드바·보드의 미커밋 표시는 `src/main/git/dirty-poller.ts` 가 만든다: 10초마다(`GP_DIRTY_POLL_MS` 로 덮어씀) 선택된 그룹의 화면 워크트리 폴더에서 `git status --porcelain` 을 읽고(동시 2개, 앞선 훑기가 끝나기 전이면 건너뜀), 그룹의 전체 맵이 바뀔 때만 `worktree-changes` 이벤트로 민다. 렌더러가 처음 열리면 `worktree:changes-state` 로 main 의 마지막 맵을 읽고, `useVisibleWorktrees` 가 `dirty` 만 `WorktreeView.dirty` 로 옮긴다. 실패·폴더 없음은 `unchecked`·`absent` 로 두어 표시하지 않는다([[30-specs/SPEC-ade]] §2 10항).
 - 허브 항목 표시 상태도 파생이다: `childGoalsFrozen` 이전은 대기, 이후 하위 Goal 이 done 이면 완료, 아니면 차단.
 
 ## 상태 저장

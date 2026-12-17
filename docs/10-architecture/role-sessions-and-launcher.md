@@ -9,7 +9,7 @@ tags: [architecture, launcher, roles, auth, resume]
 
 - 한 줄 요약: 앱 메인이 `launch.json`·`system.md`·`first.md`를 만들어 내장 터미널에서 시스템 `node`로 `packages/launcher`를 띄우면, 런처가 격리된 에이전트 런타임 세션을 만들고 하네스 도구(29개) 중 역할 허용 목록만 활성화한다. 로그인·역할 자원·검증 명령·실행 중 세션 기록·트레이·자동 이어하기가 이 경로를 둘러싼다.
 
-관련 결정: [[ADR-0022-agent-runtime-dependency-with-launcher|ADR-0022]], [[ADR-0023-runtime-config-isolation-and-login|ADR-0023]], [[ADR-0024-tray-residency-and-auto-resume|ADR-0024]], [[ADR-0026-auto-resume-two-paths|ADR-0026]], [[ADR-0027-role-ask-scope-and-planning-route|ADR-0027]], [[ADR-0028-worktree-less-planner-architect|ADR-0028]], [[ADR-0029-verify-command-allowlist|ADR-0029]]. 외부 SDK 사용 근거는 [[90-reference/pi-runtime-sdk]].
+관련 결정: [[ADR-0022-agent-runtime-dependency-with-launcher|ADR-0022]], [[ADR-0023-runtime-config-isolation-and-login|ADR-0023]], [[ADR-0024-tray-residency-and-auto-resume|ADR-0024]], [[ADR-0026-auto-resume-two-paths|ADR-0026]], [[ADR-0027-role-ask-scope-and-planning-route|ADR-0027]], [[ADR-0028-worktree-less-planner-architect|ADR-0028]], [[ADR-0029-verify-command-allowlist|ADR-0029]]. 외부 SDK 사용 근거는 [[90-reference/agent-runtime-sdk]].
 
 ## 모듈 지도
 

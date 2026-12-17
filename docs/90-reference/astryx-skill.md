@@ -1,8 +1,8 @@
 ---
 type: reference
 status: active
-updated: 2026-12-12
-tags: [astryx, pi, skill]
+updated: 2026-12-18
+tags: [astryx, 에이전트 런타임, skill]
 ---
 
 # Astryx 소비자 스킬 가져오기

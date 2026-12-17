@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-12-12
+updated: 2026-12-18
 tags: [adr, hub, router, audit, session, role, harness]
 ---
 
@@ -28,7 +28,7 @@ tags: [adr, hub, router, audit, session, role, harness]
 - **D6 감사 작업 폴더**: 감사는 허브 폴더가 아니라 그 Goal 소유 세션의 워크트리에서 돈다. 그룹 레코드에 `sessionWorktrees`(세션 id → 워크트리 id)를 남기고, 감사 시작 시 그 폴더의 HEAD 와 `git status --porcelain --untracked-files=all` 을 고정해 감사 중 변경을 감지한다.
 - **D7 재라우팅**: 거부된 감사에만 반응한다. `env` 원인은 같은 경로 `blocked`, `requirement` 는 `complex` 로 승격, `design` 은 `normal` 이상으로 승격하고 이미 `normal` 이면 구현 실패 규칙, `wiki` 는 같은 경로에서 지식 관리자 역할만 더하고 KR 을 만든다. 구현 실패(`impl`)는 경로 시도 3회까지 재시도, 4회째부터 시니어 구현자, 그다음 경로 승격, `complex` 에서 4회 실패하거나 전체 경로 시도 8회를 넘으면 차단이다. 차단은 Goal `paused`(`blocked`)이고, 허브 List 에 보완 항목이 있으면 그 항목에 이어서 기록한다. 승인·불가능·오류에는 새 route 를 만들지 않는다.
 - **D8 자동 검증과 `goal submit`**: Goal 에 `verifyCmd` 를 둘 수 있고(`goal --verify "<명령>"`), `goal submit --id <goalId>` 는 감사 레코드를 만들지 않고 Goal 을 `auditing` 으로만 옮긴다. 앱은 감사 세션을 띄우기 전에 검증 명령을 실행해(제한 600초, 출력 꼬리 4000자) 실패하면 감사 모델을 부르지 않고 `rejected`·원인 `impl` 감사 레코드를 남겨 재라우팅한다. 검증 결과는 통과해도 감사 프롬프트에 증거로 넣는다.
-- **D9 역할 권한**: 역할별 pi 인자와 가드로 강제한다. 기획자·설계자는 `--no-mcp` 에 쓰기 도구를 산출물 폴더로 제한, 구현자·시니어는 쓰기 제한 없음, 리뷰어는 `--exclude-tools edit,write --no-mcp`, 지식 관리자는 `edit` 만 제외하고 쓰기를 `<dataDir>/scratch/` 로 제한, 감사자는 `--tools read,grep,find,ls,bash --no-extensions --no-mcp` 다. 질의자는 리뷰어와 같이 `--exclude-tools edit,write --no-mcp` 로 읽기 전용이다. 위키 쓰기는 지식 관리자만 가능하고(질의자도 가드가 막는다), 모든 역할 세션에 `GRAPH_PI_ROLE` 환경 변수를 붙여 가드가 역할을 안다.
+- **D9 역할 권한**: 역할별 에이전트 런타임 인자와 가드로 강제한다. 기획자·설계자는 `--no-mcp` 에 쓰기 도구를 산출물 폴더로 제한, 구현자·시니어는 쓰기 제한 없음, 리뷰어는 `--exclude-tools edit,write --no-mcp`, 지식 관리자는 `edit` 만 제외하고 쓰기를 `<dataDir>/scratch/` 로 제한, 감사자는 `--tools read,grep,find,ls,bash --no-extensions --no-mcp` 다. 질의자는 리뷰어와 같이 `--exclude-tools edit,write --no-mcp` 로 읽기 전용이다. 위키 쓰기는 지식 관리자만 가능하고(질의자도 가드가 막는다), 모든 역할 세션에 `GRAPH_PI_ROLE` 환경 변수를 붙여 가드가 역할을 안다.
 - **D10 위키 공백**: 감사 원인이 `wiki` 면 프로젝트 위키에 KR(지식 요청)을 자동으로 만들고 route 에 `krId` 를 남긴다. 프로젝트를 찾지 못하면 KR 없이 경고만 남기고 종료 코드 0 이다.
 - **감사자 슬롯**: `auditor` 는 세션 역할이 아니라 감사 모델 슬롯이다. 감사 세션의 `SessionRole` 은 지금처럼 `reviewer` 로 두고, 모델만 슬롯으로 고른다.
 

@@ -38,7 +38,7 @@ tags: [adr, resume, launcher, session]
 ## 결과 (Consequences)
 
 - 장점: 앱을 다시 켜면 하던 작업이 대화 오염 없이 이어진다. 재개 실패가 세션 단위로 보이고 재시도할 수 있다.
-- 단점: 세션 파일을 런타임 생성 전에 한 번 더 읽어야 하고, `app-resume` custom 메시지 필터를 뷰어·테스트에 유지해야 한다. 진행 중 tool call이 끊긴 세션은 `custom-message` 경로로 가며 pi가 합성 `tool` 메시지를 끼워 요청한다.
+- 단점: 세션 파일을 런타임 생성 전에 한 번 더 읽어야 하고, `app-resume` custom 메시지 필터를 뷰어·테스트에 유지해야 한다. 진행 중 tool call이 끊긴 세션은 `custom-message` 경로로 가며 에이전트 런타임이 합성 `tool` 메시지를 끼워 요청한다.
 - 되돌리기 비용: `running-sessions.json` 형식과 `resumeModeOf`·launcher resume 분기·`messages.ts` 필터를 함께 되돌린다.
 
 ## 후속 작업
@@ -49,6 +49,6 @@ tags: [adr, resume, launcher, session]
 
 - [[ADR-0024-tray-residency-and-auto-resume|ADR-0024]]
 - [[10-architecture/role-sessions-and-launcher]]
-- [[30-specs/SPEC-graph-pi-ade]]
-- [[90-reference/pi-runtime-sdk]]
+- [[30-specs/SPEC-ade]]
+- [[90-reference/agent-runtime-sdk]]
 - [[20-decisions/index|ADR 목록]]

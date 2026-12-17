@@ -5,17 +5,17 @@ updated: 2026-12-18
 tags: [sdk, runtime, launcher, auth]
 ---
 
-# 에이전트 런타임 SDK 사용 근거 (`@earendil-works/pi-coding-agent` 1.6.1)
+# 에이전트 런타임 SDK 사용 근거 (`런타임 패키지 설치 경로` 1.6.1)
 
 한 줄 요약: 앱이 고정한 업스트림 에이전트 런타임 SDK 1.6.1의 세션 런처·인증 서비스 사용 근거와 호출 순서·오류 처리를 정리한다. 버전과 확인 날짜를 함께 남긴다(2026-12-17 실측, 2026-12-18 문서화).
 
-관련 문서: [[10-architecture/role-sessions-and-launcher]], [[40-guides/upgrade-pi-runtime]], [[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]], [[20-decisions/ADR-0023-runtime-config-isolation-and-login]]
+관련 문서: [[10-architecture/role-sessions-and-launcher]], [[40-guides/upgrade-agent-runtime]], [[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]], [[20-decisions/ADR-0023-runtime-config-isolation-and-login]]
 
 ## 버전과 확인 위치
 
 - 버전: `1.6.1`, `package.json`·`package-lock.json`에 정확 버전으로 고정.
-- 설치 경로(개발 PC 전역 설치): `C:/Users/DAESUNG/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent`.
-- 저장소 `node_modules/@earendil-works/pi-coding-agent`도 같은 버전이다.
+- 설치 경로(개발 PC 전역 설치): `런타임 패키지 설치 경로`.
+- 저장소 `런타임 패키지 설치 경로`도 같은 버전이다.
 - 타입 선언 위치(상대): `dist/core/model-runtime.d.ts`, `dist/core/agent-session-runtime.d.ts`, `dist/core/agent-session-services.d.ts`, `dist/core/resource-loader.d.ts`, `dist/modes/interactive/interactive-mode.d.ts`, `dist/core/index.d.ts`.
 
 ## 런처(`packages/launcher/src/main.mjs`)가 쓰는 SDK 호출
@@ -46,7 +46,7 @@ await new InteractiveMode(runtime, { initialMessage }).run();
 try { /* … */ } finally { await modelRuntime.settleCredentialWrites(); }
 ```
 
-> 실제 인자·반환형은 `packages/launcher/src/main.mjs`와 1.6.1 `.d.ts`를 기준으로 한다. SDK가 바뀌면 [[40-guides/upgrade-pi-runtime]]를 따른다.
+> 실제 인자·반환형은 `packages/launcher/src/main.mjs`와 1.6.1 `.d.ts`를 기준으로 한다. SDK가 바뀌면 [[40-guides/upgrade-agent-runtime]]를 따른다.
 
 ## 인증 서비스(`src/main/auth/auth-service.ts`)가 쓰는 SDK 호출
 
@@ -72,8 +72,8 @@ try { /* … */ } finally { await modelRuntime.settleCredentialWrites(); }
 ## 관련 문서
 
 - [[10-architecture/role-sessions-and-launcher]]
-- [[40-guides/upgrade-pi-runtime]]
+- [[40-guides/upgrade-agent-runtime]]
 - [[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]]
 - [[20-decisions/ADR-0023-runtime-config-isolation-and-login]]
 - [[20-decisions/ADR-0026-auto-resume-two-paths]]
-- [[90-reference/pi-extension-api]]
+- [[90-reference/agent-runtime-extension-api]]

@@ -13,7 +13,7 @@ tags: [adr, runtime, launcher, roles, tools]
 
 ## 맥락 (Context)
 
-[[ADR-0004-orca-removal-then-pi-runtime-fork|ADR-0004]] 3단계는 업스트림 런타임을 포크해 자체 하네스를 소유하는 것이었다. 그러나 포크는 업스트림 추적·병합 부담이 반복되고, 지금 필요한 것은 시스템 프롬프트 전체 교체와 역할별 도구·스킬·확장·MCP 제어다. 또한 현행 실행 인자 방식의 권한 제한은 문자열 검사에 의존해 읽기 전용 역할도 셸로 우회할 수 있다.
+[[ADR-0004-external-terminal-manager-removal-then-agent-runtime-fork|ADR-0004]] 3단계는 업스트림 런타임을 포크해 자체 하네스를 소유하는 것이었다. 그러나 포크는 업스트림 추적·병합 부담이 반복되고, 지금 필요한 것은 시스템 프롬프트 전체 교체와 역할별 도구·스킬·확장·MCP 제어다. 또한 현행 실행 인자 방식의 권한 제한은 문자열 검사에 의존해 읽기 전용 역할도 셸로 우회할 수 있다.
 
 ## 결정 (Decision)
 
@@ -49,7 +49,7 @@ tags: [adr, runtime, launcher, roles, tools]
 
 | 대안 | 장점 | 단점 | 선택 여부 |
 | --- | --- | --- | --- |
-| 런타임 포크 유지([[ADR-0004-orca-removal-then-pi-runtime-fork|ADR-0004]] 3단계) | 시스템 프롬프트·도구를 완전히 소유한다 | 업스트림 추적·병합 부담이 반복된다 | 제외 |
+| 런타임 포크 유지([[ADR-0004-external-terminal-manager-removal-then-agent-runtime-fork|ADR-0004]] 3단계) | 시스템 프롬프트·도구를 완전히 소유한다 | 업스트림 추적·병합 부담이 반복된다 | 제외 |
 | CLI 인자·guard 확장 유지 | 변경이 작다 | bash 우회가 가능하고 역할별 도구·스킬·확장·MCP를 세밀하게 다룰 수 없다 | 제외 |
 | 자체 에이전트 루프 작성 | 모든 것을 직접 제어한다 | 범위가 과다하다 | 제외 |
 | 의존성 + SDK 래퍼 런처 | 업스트림 변경을 의존성 갱신으로 받으면서 역할·도구를 통제한다 | 런처가 업스트림 SDK 인터페이스 변경을 추적해야 한다 | **선택** |
@@ -62,13 +62,13 @@ tags: [adr, runtime, launcher, roles, tools]
 
 ## 구현 결과 (2026-12-17, S2·S3)
 
-- 런타임 의존성 `@earendil-works/pi-coding-agent`를 `package.json`에 **1.6.1 정확히** 고정하고 `packages/launcher`(main.mjs)에 SDK 래퍼 런처를 두었다. 런처는 `launch.json`·`system.md`·`first.md`를 읽어 세션을 만들고 `InteractiveMode`로 띄운다. 호출·인자·오류 근거는 [[90-reference/pi-runtime-sdk]].
-- 역할 정의 단일 출처는 `src/main/roles/definitions.ts`이고 10개 역할의 기본 도구·전용 도구·고정 리소스와 29개 하네스 도구 이름을 담는다. 하네스 도구는 `packages/harness/src/tools/*.ts`가 `defineTool`로 정의한다. 기존 셸 CLI 호출(`pi ...` 명령줄·`--exclude-tools`)은 세션 실행에서 제거됐다.
+- 런타임 의존성 `런타임 패키지 설치 경로`를 `package.json`에 **1.6.1 정확히** 고정하고 `packages/launcher`(main.mjs)에 SDK 래퍼 런처를 두었다. 런처는 `launch.json`·`system.md`·`first.md`를 읽어 세션을 만들고 `InteractiveMode`로 띄운다. 호출·인자·오류 근거는 [[90-reference/agent-runtime-sdk]].
+- 역할 정의 단일 출처는 `src/main/roles/definitions.ts`이고 10개 역할의 기본 도구·전용 도구·고정 리소스와 29개 하네스 도구 이름을 담는다. 하네스 도구는 `packages/harness/src/tools/*.ts`가 `defineTool`로 정의한다. 기존 셸 CLI 호출(`--exclude-tools` 같은 명령줄 인자)은 세션 실행에서 제거됐다.
 - 런처는 세션 시작 뒤 `getActiveToolNames()`가 역할의 기대 도구 목록과 정확히 같은지(순서 포함) 검사하고, 다르면 `active tools mismatch ...`를 stderr에 남기고 실패한다(알 수 없는 도구 이름이 조용히 버려지는 SDK 동작 대비). 사용자 직접 세션은 `customTools: []`로 하네스 도구가 새지 않게 한다.
 - git 전용 도구(`packages/harness/src/tools/git.ts`)와 검증 명령 도구(`verify.ts`)를 구현했다. 검증 명령 허용 목록 결정은 [[ADR-0029-verify-command-allowlist|ADR-0029]]이다.
 - 역할별 스킬·확장·MCP 허용 목록은 `<dataDir>/role-resources.json`(version 1, 기본 모두 빈 배열)에 저장하고 `src/main/roles/resources.ts`가 고정 리소스와 합성한다. 설정 화면 `역할별 스킬·확장·MCP` 탭에서 역할×종류 체크리스트로 편집하며 변경은 다음 세션부터 적용된다. `launcher`는 `launch.json.resources`로 받아 `DefaultResourceLoader`의 `noSkills`/`skillsOverride`·`noExtensions`/`extensionsOverride`로 적용하고, 고정 리소스가 설치되어 있지 않으면 시작 오류로 중단한다(현재 모든 역할 고정 리소스 0개).
 - 사용자 직접 세션은 앱 커스텀 도구를 주입하지 않고 런타임 기본 도구를 쓴다.
-- 업스트림 버전 고정·갱신 절차는 [[40-guides/upgrade-pi-runtime]]에 남겼다.
+- 업스트림 버전 고정·갱신 절차는 [[40-guides/upgrade-agent-runtime]]에 남겼다.
 
 ## 후속 작업
 
@@ -76,6 +76,6 @@ tags: [adr, runtime, launcher, roles, tools]
 
 ## 관련 문서
 
-- 대체: [[ADR-0004-orca-removal-then-pi-runtime-fork|ADR-0004]] 3단계
+- 대체: [[ADR-0004-external-terminal-manager-removal-then-agent-runtime-fork|ADR-0004]] 3단계
 - 관련: [[ADR-0023-runtime-config-isolation-and-login|ADR-0023]]
 - [[20-decisions/index|ADR 목록]]

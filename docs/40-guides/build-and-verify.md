@@ -61,14 +61,6 @@ E2E 는 `e2e/global-setup.ts` 가 `GP_LAUNCHER_ENTRY` 를 `e2e/fake-launcher.cjs
 npx playwright test e2e/auto-resume.spec.ts e2e/role-resources.spec.ts e2e/verify-commands.spec.ts
 ```
 
-### 외부 의존 문자열 점검
-
-```bash
-rg -i orca src packages e2e mock scripts
-```
-
-인자 없이 실행하면 아무 출력 없이 종료 코드 1이어야 한다.
-
 ## 단일 명령 요약
 
 ```bash
@@ -98,8 +90,8 @@ node packages/harness/src/cli.ts todo --group demo --text "확인"
 
 ## 알려진 함정
 
-- **pi-lens 의 `ts:5097` 경고**: 4개 tsconfig 모두 `allowImportingTsExtensions` 가 켜져 있고 `npx tsc` 가 통과해도 편집기 진단이 계속 나온다. LSP 가 레포 설정을 물지 못하는 도구 문제다. 판정은 항상 `npx tsc -p <config> --noEmit` 로 한다.
-- **PI-Crew 워커 셸 없음**: 워커는 `execvpe(/bin/bash) failed` 로 bash 를 못 쓴다. 워커에게 "실행해서 확인하라"고 시키지 말고, 파일 작성만 맡기고 검증은 부모가 실행한다.
+- **편집기 진단 도구의 `ts:5097` 경고**: 4개 tsconfig 모두 `allowImportingTsExtensions` 가 켜져 있고 `npx tsc` 가 통과해도 편집기 진단이 계속 나온다. LSP 가 레포 설정을 물지 못하는 도구 문제다. 판정은 항상 `npx tsc -p <config> --noEmit` 로 한다.
+- **에이전트 워커 셸 없음**: 워커는 `execvpe(/bin/bash) failed` 로 bash 를 못 쓴다. 워커에게 "실행해서 확인하라"고 시키지 말고, 파일 작성만 맡기고 검증은 부모가 실행한다.
 - **TypeScript 7**: `baseUrl` 이 제거됐다. `paths` 는 설정 파일 기준 상대 경로로 쓴다.
 - **Vite 8(rolldown)**: `esbuild.jsx` 옵션이 없다. 자동 JSX 런타임이 기본이다.
 - **Windows 파일 정리**: E2E 종료 뒤 임시 폴더나 워크트리가 남으면 자식 프로세스·파일 잠금을 확인하고 정리 재시도 횟수를 조정한다. 실패를 성공으로 기록하지 않는다.
@@ -110,5 +102,5 @@ node packages/harness/src/cli.ts todo --group demo --text "확인"
 - [[10-architecture/role-sessions-and-launcher]]
 - [[20-decisions/ADR-0007-electron-mock-parity-app]]
 - [[30-specs/SPEC-mvp-acceptance]]
-- [[40-guides/upgrade-pi-runtime]]
+- [[40-guides/upgrade-agent-runtime]]
 - [[50-worklog/2026-12/2026-12-17]]

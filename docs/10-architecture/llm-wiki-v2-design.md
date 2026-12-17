@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-15
+updated: 2026-12-18
 tags: [architecture, wiki, knowledge, harness, search, freshness, embedding]
 ---
 
@@ -28,7 +28,7 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding]
 
 ### 1.1 현재 상태 [사실]
 
-- 이 워크트리(커밋된 main 기준)의 옛 위키 위치는 `<dataDir>/projects/<id>/wiki/` 였다. 현재 구조는 프로젝트 폴더 규칙 v2([[20-decisions/ADR-0018-project-folder-layout-v2]], 커밋 f2bfe48)와 현재 코드를 따른다: `packages/harness/src/paths.ts`·`src/main/paths.ts` 에 `rootDir(projectFolder) = <projectFolder>/root`(봇·질의 세션 cwd, Orca 폴더 저장소로 등록), `wikiDir(projectFolder) = <projectFolder>/root/wiki`, 그룹 상태 `stateFile(dir) = <dir>/.graph-pi/state.jsonl` 이 정의돼 있다. 그룹 폴더는 `src/main/harness/create-commands.ts` 에서 `join(project.folder, \`group_${folderName}\`)` 로 만든다. 그룹 삭제(`src/main/projects/group-edit.ts` `remove`)는 그룹 폴더가 프로젝트 폴더 안이면 `removeFolder(group.hubCwd)` 로 통째로 지운다. 이 문서는 이 새 구조를 전제로 한다.
+- 이 워크트리(커밋된 main 기준)의 옛 위키 위치는 `<dataDir>/projects/<id>/wiki/` 였다. 현재 구조는 프로젝트 폴더 규칙 v2([[20-decisions/ADR-0018-project-folder-layout-v2]], 커밋 f2bfe48)와 현재 코드를 따른다: `packages/harness/src/paths.ts`·`src/main/paths.ts` 에 `rootDir(projectFolder) = <projectFolder>/root`(봇·질의 세션 cwd, 프로젝트 저장소 루트), `wikiDir(projectFolder) = <projectFolder>/root/wiki`, 그룹 상태 `stateFile(dir) = <dir>/.graph-pi/state.jsonl` 이 정의돼 있다. 그룹 폴더는 `src/main/harness/create-commands.ts` 에서 `join(project.folder, \`group_${folderName}\`)` 로 만든다. 그룹 삭제(`src/main/projects/group-edit.ts` `remove`)는 그룹 폴더가 프로젝트 폴더 안이면 `removeFolder(group.hubCwd)` 로 통째로 지운다. 이 문서는 이 새 구조를 전제로 한다.
 - 구조는 6개 고정 폴더(business, architecture, implementation, decisions, known-issues, failed-attempts)와 `SCHEMA.md`·`index.md`·`log.md`, `.meta/writers.json`, `.meta/requests.jsonl` 이다. 앞머리(front matter)는 한 줄에 JSON 값 하나다.
 - stale 은 읽을 때 페이지마다 `git -C <repo> diff --name-only <commit> HEAD -- <files>` 로 계산한다. 바뀌었다가 되돌린 파일도 stale 로 나온다.
 - 검색은 전수 스캔 점수(제목×3, 모듈×2, 본문×1)다.
@@ -37,10 +37,10 @@ tags: [architecture, wiki, knowledge, harness, search, freshness, embedding]
 - 지식 관리자는 지금 허브만 만든다. 허브 지시문(`src/main/preset.ts`)에 `create-session --role knowledge` 가 있고, 앱은 `create-commands.ts` 에서 `plan.role === 'knowledge'` 이면 `addWikiWriter(project.id, sessionId)` 로 작성자를 등록한다. 봇이 쓸 수 있는 action 은 `create-group`·`create-query`·`remove-query` 뿐이라 **프로젝트 범위의 지식 관리자를 만드는 경로는 없다**.
 - 병합은 봇이 한다. 사용자가 요청하면 봇이 저장소에서 `git merge` 를 하고, 충돌하면 `git merge --abort` 한 뒤 허브에 넘긴다([[30-specs/SPEC-bots]] §6, 결정 6). 이 규칙은 `MERGE_RULE_LINES`(`src/main/preset.ts`)로 봇과 허브 지시문에 함께 들어간다. 앱은 병합을 관찰하지 않는다. **[결정] 이 규칙은 §4.5 의 Merge 프리셋으로 바뀐다.**
 - 프리셋 [사실]: `PresetKind = 'feature' | 'loop' | 'manual'`, `PRESET_KINDS`(`src/shared/contract/app.ts:135-137`), 메타 `PRESETS`(`src/shared/contract/index.ts:256`, `required` = 첫 프롬프트 필수). 렌더러는 `PRESETS` 를 쓰지 않는다. 그룹은 봇의 `create-group` 명령으로만 만든다. `planCreateGroup`(`create-commands.ts`)은 Manual 이 아니면 첫 프롬프트를 요구하고, `create-group` 은 명령 기록의 `target` 을 쓰지 않는다(`src/shared/contract/harness.ts:383` 주석). 그룹 기록은 `preset` 을 저장한다(`src/main/state/groups.ts:124`).
-- 역할과 모델 슬롯 [사실]: `SessionRole`·`SESSION_ROLE_LABELS`·`RoleSlot`·`ROLE_SLOTS`·`emptyRoleModels`(`src/shared/contract/bots.ts`), 역할별 pi 인자 `ROLE_ARGS`(`src/main/pi/launch.ts:20`), 역할 화이트리스트(`src/main/state/groups.ts:323`, `create-commands.ts:38` `SESSION_ROLE_LIST`), 설정 화면 라벨(`src/renderer/src/dialogs/SettingsDialog.tsx:33`). 설정 파일을 읽을 때 `sanitizeRoleModels`(`src/main/state/store.ts:120`)가 `ROLE_SLOTS` 를 돌며 빠진 슬롯을 기본값으로 채운다. `e2e/role-models.spec.ts` 는 슬롯 목록을 값으로 적어 비교한다.
+- 역할과 모델 슬롯 [사실]: `SessionRole`·`SESSION_ROLE_LABELS`·`RoleSlot`·`ROLE_SLOTS`·`emptyRoleModels`(`src/shared/contract/bots.ts`), 역할별 에이전트 런타임 인자 `ROLE_ARGS`(`src/main/pi/launch.ts:20`), 역할 화이트리스트(`src/main/state/groups.ts:323`, `create-commands.ts:38` `SESSION_ROLE_LIST`), 설정 화면 라벨(`src/renderer/src/dialogs/SettingsDialog.tsx:33`). 설정 파일을 읽을 때 `sanitizeRoleModels`(`src/main/state/store.ts:120`)가 `ROLE_SLOTS` 를 돌며 빠진 슬롯을 기본값으로 채운다. `e2e/role-models.spec.ts` 는 슬롯 목록을 값으로 적어 비교한다.
 - 그룹 삭제 미리보기 [사실]: `GroupDeletePreviewResult = { ok: true; runningSessions; totalSessions } | { ok: false; error }`(`src/shared/contract/index.ts:155`), 계산은 `src/main/projects/group-delete-preview.ts`. 앱 배너는 `BannerKind`(`src/shared/contract/app.ts:48`)와 `{ kind; message; actionLabel }` 이다.
 - 세션 사이 메시지 [사실]: 에이전트는 `say --to <세션 id>` 로 다른 세션에 보낸다(`src/main/preset.ts:93`).
-- 메인 브랜치: 앱은 새 워크트리의 기준 브랜치를 "그 저장소의 Orca 메인 워크트리가 체크아웃한 브랜치" 로 정한다(`src/main/harness/create-wire.ts` `baseBranchOf`, 없으면 `DEFAULT_BASE_BRANCH = 'main'`, `create-commands.ts:472`). 프로젝트 삭제 미리보기도 같은 규칙으로 "현재 브랜치" 를 제외한다(`src/main/projects/delete.ts:141`). 프로젝트 기록(`repos: { path; orcaRepoId }[]`)에는 브랜치 이름 필드가 없다.
+- 메인 브랜치: 앱은 새 워크트리의 기준 브랜치를 "그 저장소의 메인 워크트리가 체크아웃한 브랜치" 로 정한다(`src/main/harness/create-wire.ts` `baseBranchOf` 가 앱 worktree 목록의 `isMainWorktree` 행에서 읽고 `refs/heads/` 접두어를 뗀다, 없으면 `DEFAULT_BASE_BRANCH = 'main'`, `create-commands.ts:472`). 프로젝트 삭제 미리보기도 같은 규칙으로 "현재 브랜치" 를 제외한다(`src/main/projects/delete.ts:141`). 프로젝트 기록(`repos: { path }[]`)에는 브랜치 이름 필드가 없다.
 
 ### 1.2 목표 [제안]
 
@@ -287,7 +287,7 @@ flowchart LR
   App[앱] -- group created/merged/deleted 사건 --> RE
   App -- 반영 대기 say --> RK
   B -- Root KR 알림 say --> RK
-  X[모든 역할] -. 위키 파일 직접 쓰기 .-x Guard[pi 가드 차단]
+  X[모든 역할] -. 위키 파일 직접 쓰기 .-x Guard[가드 차단]
 ```
 
 - [결정] Group Wiki 는 그 그룹의 지식 관리자만 쓴다. Root Wiki 는 프로젝트 전용 지식 관리자만 쓴다. 다른 역할(병합자 포함)은 KR 을 보낸다.
@@ -299,8 +299,8 @@ flowchart LR
 
 | 겹 | 무엇 | 현행 대비 |
 | --- | --- | --- |
-| 1. pi 도구 인자 | `src/main/pi/launch.ts` `ROLE_ARGS` | 변화 없음 |
-| 2. pi 가드 확장 | 위키 경로(Root·Group 모두) 직접 쓰기 차단, 비지식 역할의 `wiki write\|archive\|resolve\|reflected` bash 차단 | 정규식에 `archive`·`reflected` 추가, 경로 판정을 `root/wiki`·`group_*/wiki` 두 형태로 |
+| 1. 에이전트 런타임도구 인자 | `src/main/pi/launch.ts` `ROLE_ARGS` | 변화 없음 |
+| 2. 가드 확장 | 위키 경로(Root·Group 모두) 직접 쓰기 차단, 비지식 역할의 `wiki write\|archive\|resolve\|reflected` bash 차단 | 정규식에 `archive`·`reflected` 추가, 경로 판정을 `root/wiki`·`group_*/wiki` 두 형태로 |
 | 3. CLI 작성자 검사 | `GRAPH_PI_ROLE=knowledge` 이고 `GRAPH_PI_SESSION_ID` 가 **대상 위키**의 `writers.json` 에 있어야 함 | `--writer` 를 없애고 앱이 넣는 환경변수로 바꾼다 |
 
 - 작성자 등록: 그룹 지식 관리자는 지금처럼 `create-session --role knowledge` 때 앱이 등록하되, 대상이 그 그룹의 Group Wiki `writers.json` 이 된다. 프로젝트 전용 지식 관리자는 앱이 그 세션을 만들 때(§4.5.3) Root `writers.json` 에 등록한다. 그래서 그룹 지식 관리자는 Root 를, 다른 그룹의 Group Wiki 를 쓸 수 없다. 병합자는 어느 `writers.json` 에도 들어가지 않는다.
@@ -389,7 +389,7 @@ sequenceDiagram
   | 대상을 가리키는 Merge 그룹이 이미 있음 | `이미 병합 중입니다: <Merge 그룹 이름>` |
   | 대상 그룹에 워크트리가 없음 | `대상 그룹에 병합할 워크트리가 없습니다.` |
 
-- Merge 허브의 첫 컨텍스트 [제안]: 기존 `HubContext` 에 `mergeTarget: { groupId; name; worktrees: { repo: string; branch: string }[] } | null` 을 더한다. 앱이 그룹 기록의 `worktreeIds` 와 Orca 워크트리 목록에서 저장소·브랜치를 채운다. 허브가 브랜치를 찾으려고 따로 조회하지 않게 하려는 것이다.
+- Merge 허브의 첫 컨텍스트 [제안]: 기존 `HubContext` 에 `mergeTarget: { groupId; name; worktrees: { repo: string; branch: string }[] } | null` 을 더한다. 앱이 그룹 기록의 `worktreeIds` 와 앱 worktree 목록(네이티브 git worktree)에서 저장소·브랜치를 채운다. 허브가 브랜치를 찾으려고 따로 조회하지 않게 하려는 것이다.
 - Merge 허브의 단계(`PRESET_STEPS.merge`) [제안]:
   1. 첫 컨텍스트의 대상 그룹·저장소·브랜치를 확인한다. 사용자 조건(`--prompt`)이 흐름과 어긋나면 `ask` 로 묻는다.
   2. 대상 워크트리가 있는 저장소마다 `create-session --role merger --repo <저장소>` 로 병합자를 만들고, 대상 브랜치·검증 조건을 보낸다.
@@ -409,8 +409,8 @@ sequenceDiagram
 | 이름 | `SessionRole` 에 `'merger'`, 표시 이름 `병합자`([결정]) |
 | 만들 수 있는 곳 | Merge 그룹에서만. 다른 프리셋 그룹에서 `create-session --role merger` 는 `병합자는 Merge 그룹에서만 만들 수 있습니다.` 로 실패. `--item` 경로 검사에서는 `knowledge` 처럼 항상 허용(`create-commands.ts:180` 의 허용 목록에 더함) |
 | 책임 | 대상 브랜치를 병합 브랜치에 병합, 충돌 해결, 검증 명령 실행, 결과 보고. 기능 추가·리팩터링은 하지 않는다. 충돌을 기계적으로 풀 수 없으면(양쪽 의도가 다름) 고치지 않고 허브에 묻는다 |
-| pi 인자(`ROLE_ARGS`) | `['--no-mcp']`. 충돌 해결에 `edit`·`write` 가 필요하다. 위키 파일 직접 쓰기는 가드가 막는다(§4.2) |
-| 모델 슬롯 | [결정] 전용 슬롯. `RoleSlot` 에 `'merger'`, `ROLE_SLOTS` 에서 `knowledge` 다음, `emptyRoleModels` 에 추가. 설정 화면에 `병합자` 줄이 생긴다. 예전 설정 파일은 `sanitizeRoleModels` 가 빈 슬롯을 기본값(pi 기본 모델)으로 채우므로 이전 작업이 필요 없다([사실] §1.1) |
+| 에이전트 런타임 인자(`ROLE_ARGS`) | `['--no-mcp']`. 충돌 해결에 `edit`·`write` 가 필요하다. 위키 파일 직접 쓰기는 가드가 막는다(§4.2) |
+| 모델 슬롯 | [결정] 전용 슬롯. `RoleSlot` 에 `'merger'`, `ROLE_SLOTS` 에서 `knowledge` 다음, `emptyRoleModels` 에 추가. 설정 화면에 `병합자` 줄이 생긴다. 예전 설정 파일은 `sanitizeRoleModels` 가 빈 슬롯을 기본값(런타임 기본 모델)으로 채우므로 이전 작업이 필요 없다([사실] §1.1) |
 | 지시문 | `ROLE_LABEL.merger`, `ROLE_DUTY.merger`(위 책임 + 아래 순서), `ROLE_TOOL_LIMIT.merger`(위키 직접 쓰기 금지), 새 `mergerWikiLines` |
 | 위키 권한 | 대상 Group Wiki 와 Root 읽기(`wiki search/read --group <대상>`), Root 로 `wiki request`. 쓰기 없음(가드 + CLI 작성자 검사) |
 | 작업 순서 | ① 대상 Group Wiki 의 `work` 페이지와 결정·구조 페이지를 읽는다 → ② 병합 워크트리에서 `git merge --no-ff <대상 브랜치>` → ③ 충돌이 있으면 위키·커밋 기록을 근거로 해결하고 해결 근거를 커밋 메시지에 남긴다 → ④ 허브가 준 검증 명령(없으면 저장소 문서의 테스트 명령)을 실행한다 → ⑤ 충돌 해결로 생긴 결정·주의점은 Root 로 `wiki request` → ⑥ 허브에 `say` 로 병합 커밋·검증 결과·KR 번호를 보고 |
@@ -426,7 +426,7 @@ sequenceDiagram
   2. 같은 병합에서 다시 병합을 3번(제안 값) 해도 `--ff-only` 가 실패하면 멈추고 사용자에게 `say` 로 알린 뒤 지시를 기다린다.
   3. 실패 원인이 본 체크아웃의 미커밋 변경(덮어쓸 파일이 있음) 등 다른 것이면 다시 병합하지 않는다. git 오류 한 줄을 사용자에게 알리고 기다린다. 본 체크아웃을 강제로 정리하지 않는다.
   - 두 원인을 구분하는 방법: `git -C <본 체크아웃> merge-base --is-ancestor <메인 브랜치> <병합 브랜치>` 가 exit 1 이면 "메인 브랜치가 앞으로 나감" 이다. git 문서 기준 동작이며 이 저장소에서 실행해 보지는 않았다(**미확인**).
-- **정리**: 병합 워크트리는 Merge 그룹 소속이라 Merge 그룹을 지울 때(§4.5.5 `remove-group`) 그룹의 다른 워크트리와 같이 지워진다. 병합이 실패해 사용자가 포기하면 기존 앱 UI 의 그룹 삭제로 지운다. 워크트리를 지울 때 병합 브랜치도 지워지는지는 Orca 동작이 **미확인**이다. 지워지지 않아도 이미 메인 브랜치에 들어간 커밋이라 해가 없고, 이 설계는 브랜치를 따로 지우지 않는다.
+- **정리**: 병합 워크트리는 Merge 그룹 소속이라 Merge 그룹을 지울 때(§4.5.5 `remove-group`) 그룹의 다른 워크트리와 같이 지워진다. 병합이 실패해 사용자가 포기하면 기존 앱 UI 의 그룹 삭제로 지운다. 그룹 삭제는 워크트리는 네이티브 git worktree로 지우지만 브랜치는 따로 지우지 않는다(현행 `group-edit.ts`·`worktree:remove`). 병합 브랜치가 남아도 이미 메인 브랜치에 들어간 커밋이라 해가 없고, 이 설계도 브랜치를 따로 지우지 않는다.
 
 영향 파일과 테스트 [사실: 파일 존재 확인 / 제안: 수정 내용]:
 
@@ -478,7 +478,7 @@ sequenceDiagram
     | Merge 그룹도 아니고, 어느 Merge 그룹의 `mergeTarget` 도 아님 | `병합이 끝난 그룹과 Merge 그룹만 지울 수 있습니다.` |
     | 대상 그룹(Merge 그룹이면 그 `mergeTarget`)이 반영 완료가 아님(아래 `isReflected`) | `아직 Root 위키에 반영되지 않았습니다: <대상 그룹>` |
     | 프로젝트 삭제 중 | `프로젝트를 삭제하는 중입니다.`([사실] 기존 `GROUP_PROJECT_DELETING_MESSAGE`) |
-    | 워크트리 삭제 실패(미커밋 변경 등 Orca 거절) | `워크트리를 지우지 못했습니다: <경로> — <이유>`. 그룹은 지우지 않는다. 봇은 이 문구를 사용자에게 전한다 |
+    | 워크트리 삭제 실패(미커밋 변경 등 네이티브 git worktree 거절) | `워크트리를 지우지 못했습니다: <경로> — <이유>`. 그룹은 지우지 않는다. 봇은 이 문구를 사용자에게 전한다 |
 
   - Merge 그룹은 대상 그룹을 먼저 지워도 자기 기록의 `mergeTarget.groupId` 와 Root 사건으로 검사하므로 순서대로 지워진다. 반영 완료는 하네스 공개 함수 `isReflected(rootWikiDir, groupId)`(§8)로 판정한다: Root 사건에서 그 그룹의 `merged`·`reflected` 사건 중 마지막이 `reflected` 이면 참이다. `created`·`deleted` 는 보지 않으므로 대상 그룹을 먼저 지워도 참으로 남고, 같은 그룹이 다시 병합되면 새 `merged` 때문에 거짓이 된다. 삭제 미리보기의 `unreflectedWiki` 도 같은 함수를 쓴다.
   - 한계: "사용자가 승인했다" 는 앱이 기계적으로 확인하지 않는다. [사실] `ask` 답은 `QuestionRecord.answer` 로 남지만(`src/shared/contract/harness.ts`) 자유 문구라 어느 질문이 삭제 승인인지 앱이 알 수 없다. 앱은 "병합·반영이 끝난 두 그룹만" 으로 대상을 좁히고, 승인 여부는 허브·봇 지시문에 맡긴다(§15 협조적 장치).
@@ -493,7 +493,7 @@ sequenceDiagram
   - Feature·Loop·Manual 허브: 그룹 안 워크트리 사이 병합 규칙은 그대로 두고, `메인 브랜치로의 병합은 하지 않는다. 사용자가 원하면 봇에게 say --to Bot 으로 알린다.` 를 더한다.
   - Merge 허브: §4.5.1 단계. 병합은 병합 워크트리에서만 하고, 메인 브랜치 갱신은 `--ff-only` 로만 한다(§4.5.2). 그룹 삭제는 스스로 하지 않고 사용자가 승인하면 봇에게 알린다(§4.5.5).
   - 봇(삭제): `Merge 허브가 "삭제 승인됨" 을 알려 오거나 사용자가 직접 요청했을 때만 remove-group 으로 대상 그룹, Merge 그룹 순서로 지운다.`
-- [제안] 봇·허브의 pi 인자(`--exclude-tools read,edit,write`)는 바꾸지 않는다. Merge 허브의 `git merge --ff-only` 는 지금 허용된 "git 상태/병합 명령" 범위다.
+- [제안] 봇·허브의 에이전트 런타임 인자(`--exclude-tools read,edit,write`)는 바꾸지 않는다. Merge 허브의 `git merge --ff-only` 는 지금 허용된 "git 상태/병합 명령" 범위다.
 
 ### 4.6 작성 품질 체계 [제안]
 
@@ -598,7 +598,7 @@ sequenceDiagram
 
   ```markdown
   ## 원인
-  `orca worktree list` 가 `branch` 를 `refs/heads/` 접두어와 함께 돌려줘 비교가 어긋났다.
+  워크트리 목록의 `branch` 가 `refs/heads/` 접두어와 함께 돌아와 비교가 어긋났다.
   ## 해결 또는 우회
   `baseBranchOf` 가 `refs/heads/` 를 떼고 비교한다.
   ```
@@ -624,9 +624,9 @@ sequenceDiagram
 
 이 규칙을 고른 이유:
 
-1. **앱의 기존 규칙과 같다.** [사실] 새 워크트리의 기준 브랜치(`create-wire.ts` `baseBranchOf`: Orca 메인 워크트리의 `branch`)와 프로젝트 삭제의 "현재 브랜치 제외"(`delete.ts:141`)가 이미 이 규칙을 쓴다. 그룹 작업과 병합 워크트리는 이 브랜치에서 갈라져 나오고, Merge 허브는 병합 결과를 이 체크아웃에 `--ff-only` 로 올린다(D23). 위키만 다른 기준을 쓰면 "병합된 것" 의 뜻이 앱 안에서 둘이 된다.
+1. **앱의 기존 규칙과 같다.** [사실] 새 워크트리의 기준 브랜치(`create-wire.ts` `baseBranchOf`: 앱 worktree 목록의 메인 워크트리 `branch`)와 프로젝트 삭제의 "현재 브랜치 제외"(`delete.ts:141`)가 이미 이 규칙을 쓴다. 그룹 작업과 병합 워크트리는 이 브랜치에서 갈라져 나오고, Merge 허브는 병합 결과를 이 체크아웃에 `--ff-only` 로 올린다(D23). 위키만 다른 기준을 쓰면 "병합된 것" 의 뜻이 앱 안에서 둘이 된다.
 2. **새 계약 필드가 필요 없다.** 프로젝트 기록에 브랜치 필드를 추가하면 프로젝트 생성 UI·이전·검증이 따라온다(비목표 §1.3).
-3. **Orca 에 의존하지 않는다.** CLI 는 호스트 Node 프로세스라 앱의 Orca 상태를 읽지 못한다. 본 체크아웃 경로에서 git 으로 직접 읽으면 Orca 의 `isMainWorktree` 판정과 같은 브랜치를 얻는다(본 체크아웃 = 메인 워크트리). 두 값이 실제로 항상 같은지는 **미확인**이다(S3 테스트에서 확인).
+3. **앱 밖 도구에 의존하지 않는다.** CLI 는 호스트 Node 프로세스라 앱 상태를 읽지 않고, 본 체크아웃 경로에서 `git symbolic-ref` 로 직접 읽는다. 앱의 `baseBranchOf` 도 네이티브 git worktree 목록에서 같은 본 체크아웃(메인 워크트리)의 브랜치를 읽는다. 두 값이 실제로 항상 같은지는 **미확인**이다(S3 테스트에서 확인).
 
 버린 대안:
 
@@ -1158,7 +1158,7 @@ await opened.embedder.close();
 - **파일 단위 앵커의 오탐·미탐.** 포맷만 바꿔도 stale(오탐), 앵커 없는 파일의 동작 변화는 놓침(미탐).
 - **반영 누락.** Merge 프리셋을 거치지 않고 앱 밖에서 한 병합은 반영이 시작되지 않는다(비목표). `STATUS.md` 에 그룹이 "진행 중" 으로 남는 것으로 드러난다.
 - **반영 전 그룹 삭제의 지식 손실.** 경고를 넘기고 지우면 Group Wiki 가 사라진다(D18).
-- **프로젝트 전용 지식 관리자의 문맥 길이.** 프로젝트가 끝날 때까지 같은 세션을 쓰므로 문맥이 길어진다. pi 의 문맥 압축에 맡기고, 반영 순서는 매번 `wiki status --pending`·`wiki read` 로 다시 읽게 해 예전 문맥에 기대지 않게 한다.
+- **프로젝트 전용 지식 관리자의 문맥 길이.** 프로젝트가 끝날 때까지 같은 세션을 쓰므로 문맥이 길어진다. 에이전트 런타임의 문맥 압축에 맡기고, 반영 순서는 매번 `wiki status --pending`·`wiki read` 로 다시 읽게 해 예전 문맥에 기대지 않게 한다.
 - **프로젝트마다 상주 세션 하나(D25).** 병합을 하지 않는 프로젝트에도 지식 관리자 터미널이 뜨고, 알림을 받을 때마다 모델 호출 비용이 든다. 생성이 실패해도 프로젝트 생성은 성공하므로, 그동안 생긴 Root KR 은 다음 보장 때(봇 보장·`reflect`) 처리된다.
 - **삭제 승인은 협조적 장치다(D24).** `remove-group` 은 사용자가 승인했는지 기계적으로 확인하지 않는다. 반영 완료·Merge 관계·호출자 검사로 지울 수 있는 대상만 좁힌다(§4.5.5).
 - **`--ff-only` 경합(D23).** 병합·검증 사이 메인 브랜치가 자주 움직이면 다시 병합이 반복된다. 횟수 상한을 넘기면 사용자에게 넘긴다(§4.5.2).

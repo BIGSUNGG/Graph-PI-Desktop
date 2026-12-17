@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [architecture, terminal, dock]
 ---
 
@@ -79,6 +79,6 @@ type DockLayout = { version: 1; root: DockNode | null; focusedLeaf: string | nul
 
 - [[10-architecture/mvp-app-and-harness]]
 - [[10-architecture/projects-and-bots]]
-- [[30-specs/SPEC-graph-pi-ade]]
+- [[30-specs/SPEC-ade]]
 - [[40-guides/build-and-verify]]
 - [[90-reference/embedded-terminal-libraries]]

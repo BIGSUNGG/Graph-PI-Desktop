@@ -7,9 +7,9 @@ tags: [runtime, upgrade, launcher]
 
 # 업스트림 에이전트 런타임 버전 올리기
 
-한 줄 요약: `@earendil-works/pi-coding-agent` 고정 버전을 올린 뒤 타입체크·런처 계약 테스트·격리 확인까지 통과시키고 커밋한다.
+한 줄 요약: 런타임 패키지 고정 버전을 올린 뒤 타입체크·런처 계약 테스트·격리 확인까지 통과시키고 커밋한다.
 
-관련 문서: [[90-reference/pi-runtime-sdk]], [[10-architecture/role-sessions-and-launcher]], [[40-guides/build-and-verify]]
+관련 문서: [[90-reference/agent-runtime-sdk]], [[10-architecture/role-sessions-and-launcher]], [[40-guides/build-and-verify]]
 
 ## 목적
 
@@ -17,7 +17,7 @@ tags: [runtime, upgrade, launcher]
 
 ## 사전 조건
 
-- `package.json`의 `dependencies["@earendil-works/pi-coding-agent"]` 현재 값은 `1.6.1`(정확 버전 고정, `^` 없음).
+- `package.json`의 런타임 패키지 의존성 현재 값은 `1.6.1`(정확 버전 고정, `^` 없음).
 - 작업 트리가 깨끗하거나 롤백할 커밋이 있다.
 
 ## 단계
@@ -26,7 +26,7 @@ tags: [runtime, upgrade, launcher]
    - 명령: `npm install --save-exact @earendil-works/pi-coding-agent@<버전>`
    - 확인: `package.json`의 값에 `^`·`~` 없이 새 버전이 들어가고 `package-lock.json`도 함께 바뀐다.
 2. 업스트림 변경을 읽는다.
-   - `node_modules/@earendil-works/pi-coding-agent/CHANGELOG.md`에서 메이저·마이너 변경과 SDK 파괴적 변경을 찾는다.
+   - 설치된 런타임 패키지의 `CHANGELOG.md`에서 메이저·마이너 변경과 SDK 파괴적 변경을 찾는다.
    - 확인: 런처가 쓰는 진입점(`ModelRuntime`, `SessionManager`, `DefaultResourceLoader`, `createAgentSessionServices`→`createAgentSessionFromServices`→`createAgentSessionRuntime`, `InteractiveMode`, `defineTool`)의 시그니처가 그대로인지 `dist/**/*.d.ts`에서 확인한다.
 3. 타입체크를 돌린다.
    - 명령: `npm run typecheck`
@@ -50,14 +50,14 @@ tags: [runtime, upgrade, launcher]
 
 | 증상 | 원인 후보 | 해결 |
 | --- | --- | --- |
-| `typecheck`에서 런처·인증 서비스 타입 오류 | SDK 메서드·옵션 이름 변경 | 업스트림 `.d.ts`와 CHANGELOG를 보고 호출부를 맞춘다. 사용 근거를 [[90-reference/pi-runtime-sdk]]에 갱신한다 |
+| `typecheck`에서 런처·인증 서비스 타입 오류 | SDK 메서드·옵션 이름 변경 | 업스트림 `.d.ts`와 CHANGELOG를 보고 호출부를 맞춘다. 사용 근거를 [[90-reference/agent-runtime-sdk]]에 갱신한다 |
 | `active tools mismatch (expected …, got …)` | 도구 이름·기본 활성화 규칙 변경 | `packages/launcher/src/main.mjs`의 기대 목록과 `ROLE_DEFINITIONS`의 하네스 도구 목록을 대조한다 |
 | `settleCredentialWrites` 관련 종료 오류 | 인증 정산 API 변경 | `ModelRuntime.create`·`settleCredentialWrites`의 새 시그니처를 확인하고 `finally` 경로를 유지한다 |
 | 격리 검사에서 상위 `AGENTS.md`·개인 스킬이 보임 | `DefaultResourceLoader` 옵션 의미 변경 | `noContextFiles`·`noSkills`·`noExtensions`·`skillsOverride`·`extensionsOverride`를 다시 확인한다(옵션 완화 금지) |
 
 ## 관련 문서
 
-- [[90-reference/pi-runtime-sdk]]
+- [[90-reference/agent-runtime-sdk]]
 - [[10-architecture/role-sessions-and-launcher]]
 - [[20-decisions/ADR-0022-agent-runtime-dependency-with-launcher]]
 - [[20-decisions/ADR-0023-runtime-config-isolation-and-login]]

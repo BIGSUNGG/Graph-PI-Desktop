@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-11-17
+updated: 2026-12-18
 tags: [app, stack, search]
 ---
 
@@ -13,25 +13,25 @@ tags: [app, stack, search]
 
 ## 맥락 (Context)
 
-[[SPEC-graph-pi-ade]] 는 네 화면에서 세 가지 일을 동시에 한다.
+[[SPEC-ade]] 는 네 화면에서 세 가지 일을 동시에 한다.
 
-1. 로컬 파일(Pi 세션 JSONL 2,272개)을 감시하고 자라는 내용을 읽는다.
-2. Orca CLI를 주기적으로 호출하고, 프롬프트는 PTY로 보낸다.
+1. 로컬 파일(에이전트 세션 JSONL 2,272개)을 감시하고 자라는 내용을 읽는다.
+2. 외부 터미널 관리 도구 CLI를 주기적으로 호출하고, 프롬프트는 PTY로 보낸다.
 3. 30일 이전 세션까지 본문으로 검색한다.
 
 브라우저에서 돌 수 없는 이유가 1·2에 있다. 파일 경로 접근과 PTY 제어가 필요하므로 데스크톱 런타임이 전제다. 3은 세션 수가 많아 매번 전체 스캔하면 검색이 느려진다.
 
 ## 결정 (Decision)
 
-- **앱 스택**: Electron + React + TypeScript. 창·파일 감시·PTY·패키징을 검증된 방식으로 처리하고, Orca 소스의 같은 패턴(파일 감시, 터미널 제어, IPC 경계)을 참고한다.
+- **앱 스택**: Electron + React + TypeScript. 창·파일 감시·PTY·패키징을 검증된 방식으로 처리하고, 외부 터미널 관리 도구 소스의 같은 패턴(파일 감시, 터미널 제어, IPC 경계)을 참고한다.
 - **검색 인덱스**: 앱 데이터 폴더의 SQLite 파일 하나에 FTS5 색인을 둔다. 세션 파일이 늘면 증분으로 갱신하고, 원본 JSONL은 읽기만 한다.
 
 ## 대안 (Alternatives)
 
 | 대안 | 장점 | 단점 | 선택 여부 |
 | --- | --- | --- | --- |
-| Electron + React + TS | 파일 감시·PTY·패키징 검증됨, Orca 코드 참고 가능 | 설치 용량·메모리 큼 | **선택** |
-| Tauri v2 + React | 번들 작음, 메모리 적음 | PTY·파일 감시·프로세스 제어를 Rust 플러그인으로 직접 구현, Orca 코드 참고 불가 | 제외 |
+| Electron + React + TS | 파일 감시·PTY·패키징 검증됨, 외부 터미널 관리 도구 코드 참고 가능 | 설치 용량·메모리 큼 | **선택** |
+| Tauri v2 + React | 번들 작음, 메모리 적음 | PTY·파일 감시·프로세스 제어를 Rust 플러그인으로 직접 구현, 외부 터미널 관리 도구 코드 참고 불가 | 제외 |
 | 로컬 웹 서버 + 브라우저 | 구현 빠름 | 임의 경로 읽기·터미널 제어 불가로 이 앱의 핵심 기능 불가 | 제외 |
 | SQLite FTS5 | 증분 색인, 수천 세션에서도 즉답 | 네이티브 모듈이라 Electron 버전 맞춤 빌드 필요 | **선택** |
 | 세션별 JSON 인덱스 | 의존성 없음 | 2,272개 규모에서 검색마다 전체 로드 | 제외 |
@@ -50,6 +50,6 @@ tags: [app, stack, search]
 
 ## 관련 문서
 
-- [[ADR-0001-standalone-ade-over-orca-plugin]]
-- [[ADR-0002-pi-session-jsonl-data-source]]
-- [[SPEC-graph-pi-ade]]
+- [[ADR-0001-standalone-ade-over-external-terminal-manager-plugin]]
+- [[ADR-0002-agent-session-jsonl-data-source]]
+- [[SPEC-ade]]

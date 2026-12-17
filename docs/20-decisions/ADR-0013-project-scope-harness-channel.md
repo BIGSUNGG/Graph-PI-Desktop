@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-12-06
+updated: 2026-12-18
 tags: [adr, harness, project, command, bot]
 ---
 
@@ -22,7 +22,7 @@ tags: [adr, harness, project, command, bot]
 2. **명령 액션 추가**: `AgentCommandAction`에 `create-group`(봇)·`create-session`(허브)을 더한다. 앱이 기존 command 실행기(`src/main/harness/commands.ts`)로 실행하고 같은 id로 결과(`done`/`failed` + `result`)를 append한다([[20-decisions/ADR-0009-hub-command-channel]] 그대로).
    - `create-group`: `--value <그룹 이름> --preset feature|loop|manual --prompt <첫 프롬프트>`. 앱이 그룹 폴더·허브를 만들고 첫 프롬프트를 위임한다.
    - `create-session`: `--role planner|implementer|reviewer --value <표시 이름> --repo <프로젝트 저장소> [--target <기존 워크트리 id>] --prompt <지시>`. 앱이 저장소 검증 → 워크트리 생성 → 번호 확정 → 세션 시작을 하고(`--target`은 같은 그룹의 워크트리이거나 프로젝트 저장소의 메인이 아닌 워크트리일 때만 받는다) 결과에 `session=<id> name=<표시 이름> worktree=<id>`를 남긴다.
-   - 봇의 명령은 자기 프로젝트의 그룹에만 유효하다. 앱이 명령 레코드의 세션 id가 그 프로젝트의 봇인지 확인하고 다른 프로젝트의 그룹이면 실패로 기록한다. 프로젝트 그룹의 허브는 `orca worktree create`를 직접 부르지 않고 `create-session`만 쓴다(지시문).
+   - 봇의 명령은 자기 프로젝트의 그룹에만 유효하다. 앱이 명령 레코드의 세션 id가 그 프로젝트의 봇인지 확인하고 다른 프로젝트의 그룹이면 실패로 기록한다. 프로젝트 그룹의 허브는 외부 터미널 관리 도구의 `worktree create`를 직접 부르지 않고 `create-session`만 쓴다(지시문).
 3. **메시지 대상 이름**: `say --to`는 그룹 범위에서 세션 id 또는 `사용자`, 프로젝트 범위에서 참가자 이름(`Bot`, `<그룹>/허브`, `<그룹>/<이름>`, 공백→`-`) 또는 `사용자`를 받는다. 이름 해석은 앱이 한다. 프로젝트에 속하지 않은 그룹(`프로젝트 없음`)에는 방이 없으므로 그 그룹의 `say --to 사용자`는 지원하지 않고 기존대로 받는 세션이 없어 실패로 정리된다.
 4. 허브가 봇에게 말할 때는 `--project <id> --session <허브 세션 id> --to Bot`를 쓴다(허브는 `--group`으로는 그룹 범위 명령을 쓴다).
 5. 모든 새 명령·플래그는 `cli-help.ts`에 올리고 예시를 `cli-help.test.ts`가 실행한다.
@@ -34,7 +34,7 @@ tags: [adr, harness, project, command, bot]
 | --- | --- | --- | --- |
 | 봇을 '가상 그룹'에 속한 세션으로 취급 | CLI 변경이 없다 | 봇이 그룹을 만드는 순환이 생기고, 그룹 목록·사이드바·보드에 가짜 그룹이 섞인다 | 제외 |
 | 봇 전용 별도 CLI | 범위가 분리된다 | 명령·도움말·검증을 두 벌 유지한다. 허브가 봇에게 말할 때 두 CLI를 오간다 | 제외 |
-| 봇이 Orca·git을 직접 호출해 그룹·세션을 만든다 | 앱 코드가 줄어든다 | 앱이 그룹·세션 id·번호·역할을 모른다. 저장소 검증·번호 고정을 강제할 수 없다 | 제외 |
+| 봇이 외부 터미널 관리 도구·git을 직접 호출해 그룹·세션을 만든다 | 앱 코드가 줄어든다 | 앱이 그룹·세션 id·번호·역할을 모른다. 저장소 검증·번호 고정을 강제할 수 없다 | 제외 |
 | 봉투의 `groupId`에 프로젝트 id를 넣는다 | 스키마가 그대로다 | 그룹 id와 프로젝트 id가 섞여 재생·방 합성에서 오해한다 | 제외 |
 | 앱이 `state.jsonl`을 직접 쓴다 | 구현이 빠르다 | 쓰기 주체가 둘이 되어 seq 충돌이 난다([[20-decisions/ADR-0009-hub-command-channel]]과 같은 이유) | 제외 |
 

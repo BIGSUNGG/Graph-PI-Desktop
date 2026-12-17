@@ -1,13 +1,13 @@
 ---
 type: adr
 status: active
-updated: 2026-11-22
+updated: 2026-12-18
 tags: [stack, electron, architecture]
 ---
 
 # ADR-0006 단일 Electron 앱을 electron-vite로 만들고 메인 프로세스 계약 뒤에서만 데이터에 접근한다
 
-- 한 줄 요약: main/preload/renderer를 electron-vite 하나로 빌드하고, Orca CLI·Pi 세션 파일·SQLite 접근은 main의 어댑터에만 두며, 렌더러는 preload로 노출한 타입 계약만 쓴다. 원격 접속은 나중에 이 계약 뒤 transport만 IPC에서 HTTP/WS로 바꿔 붙인다.
+- 한 줄 요약: main/preload/renderer를 electron-vite 하나로 빌드하고, 외부 터미널 관리 도구 CLI·에이전트 세션 파일·SQLite 접근은 main의 어댑터에만 두며, 렌더러는 preload로 노출한 타입 계약만 쓴다. 원격 접속은 나중에 이 계약 뒤 transport만 IPC에서 HTTP/WS로 바꿔 붙인다.
 - 상태: active
 - 날짜: 2026-11-22
 
@@ -20,8 +20,8 @@ tags: [stack, electron, architecture]
 ## 결정
 
 1. **단일 Electron 앱을 electron-vite로 빌드한다.** main·preload·renderer 세 타깃을 한 툴체인이 처리하고 개발 중 HMR을 쓴다.
-2. **데이터 접근은 main 프로세스의 어댑터에만 둔다.** Orca CLI 호출, Pi 세션 JSONL 파싱, SQLite FTS5 인덱스는 `src/main/` 안의 어댑터가 소유한다.
-3. **렌더러는 preload가 노출한 타입 계약으로만 main과 대화한다.** `contextIsolation`을 켜고 `nodeIntegration`을 끈다. 렌더러에서 `fs`·`child_process`·Orca CLI 직접 호출·직접 HTTP 요청을 하지 않는다.
+2. **데이터 접근은 main 프로세스의 어댑터에만 둔다.** 외부 터미널 관리 도구 CLI 호출, 에이전트 세션 JSONL 파싱, SQLite FTS5 인덱스는 `src/main/` 안의 어댑터가 소유한다.
+3. **렌더러는 preload가 노출한 타입 계약으로만 main과 대화한다.** `contextIsolation`을 켜고 `nodeIntegration`을 끈다. 렌더러에서 `fs`·`child_process`·외부 터미널 관리 도구 CLI 직접 호출·직접 HTTP 요청을 하지 않는다.
 4. **원격 접속은 계약 뒤 transport 교체로 붙인다.** 지금은 IPC가 유일한 transport이고, 원격을 넣을 때 계약을 유지한 채 HTTP/WS transport를 추가한다. 화면 코드는 바뀌지 않는다.
 
 ## 대안
@@ -36,7 +36,7 @@ tags: [stack, electron, architecture]
 
 ## 결과
 
-- MVP에는 프로세스가 하나다. 앱을 켜면 Orca CLI 어댑터와 세션 감시가 함께 뜬다.
+- MVP에는 프로세스가 하나다. 앱을 켜면 외부 터미널 관리 도구 CLI 어댑터와 세션 감시가 함께 뜬다.
 - 원격을 넣을 때 바뀌는 것은 transport와 서버 수명주기이고, 화면·계약·어댑터는 그대로 쓴다.
 - 단점: 렌더러 개발자는 Electron IPC 규약을 알아야 하고, 계약을 우회한 직접 접근이 코드 리뷰에서 걸러져야 한다.
 - 미확인 위험 두 가지. ① SQLite를 `better-sqlite3`(네이티브 재빌드 필요)로 쓸지 Electron 내장 Node의 `node:sqlite`로 쓸지는 FTS5 지원 여부를 실제 스캐폴드에서 확인해야 한다. ② electron-vite 6과 Electron 45 조합의 실제 빌드·패키징은 아직 검증하지 않았다.
@@ -53,4 +53,4 @@ tags: [stack, electron, architecture]
 - [[ADR-0003-electron-and-sqlite-index]]
 - [[ADR-0005-mvp-scope-both-specs-and-remote-access]]
 - [[SPEC-mvp-acceptance]]
-- [[30-specs/SPEC-graph-pi-ade]]
+- [[30-specs/SPEC-ade]]

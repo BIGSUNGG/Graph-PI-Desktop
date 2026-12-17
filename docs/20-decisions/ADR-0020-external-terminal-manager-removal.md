@@ -1,7 +1,7 @@
 ---
 type: adr
 status: active
-updated: 2026-12-16
+updated: 2026-12-18
 tags: [adr, terminal, worktree, process]
 ---
 
@@ -13,7 +13,7 @@ tags: [adr, terminal, worktree, process]
 
 ## 맥락 (Context)
 
-지금 제품은 프로젝트 등록·숨김, 워크트리 표시, 세션 터미널 생성·입력·읽기·종료, 사용자 세션 시작, 연결 상태 폴링을 외부 터미널 관리 도구의 명령줄에 위임한다. 그 도구가 설치되지 않은 PC 에서는 앱이 세션을 시작하거나 워크트리를 관리하지 못하고, 제품 동작이 외부 도구의 버전과 동작에 묶인다. [[ADR-0004-orca-removal-then-pi-runtime-fork|ADR-0004]] 의 2단계로 이 의존을 제거한다.
+지금 제품은 프로젝트 등록·숨김, 워크트리 표시, 세션 터미널 생성·입력·읽기·종료, 사용자 세션 시작, 연결 상태 폴링을 외부 터미널 관리 도구의 명령줄에 위임한다. 그 도구가 설치되지 않은 PC 에서는 앱이 세션을 시작하거나 워크트리를 관리하지 못하고, 제품 동작이 외부 도구의 버전과 동작에 묶인다. [[ADR-0004-external-terminal-manager-removal-then-agent-runtime-fork|ADR-0004]] 의 2단계로 이 의존을 제거한다.
 
 ## 결정 (Decision)
 
@@ -46,6 +46,6 @@ tags: [adr, terminal, worktree, process]
 
 ## 관련 문서
 
-- 대체 대상: [[ADR-0004-orca-removal-then-pi-runtime-fork|ADR-0004]], [[ADR-0012-role-session-launch-via-terminal-create|ADR-0012]]
+- 대체 대상: [[ADR-0004-external-terminal-manager-removal-then-agent-runtime-fork|ADR-0004]], [[ADR-0012-role-session-launch-via-terminal-create|ADR-0012]]
 - 관련: [[ADR-0018-project-folder-layout-v2|ADR-0018]], [[ADR-0021-embedded-terminal-and-tab-layout|ADR-0021]], [[ADR-0025-first-run-reset-marker|ADR-0025]]
 - [[20-decisions/index|ADR 목록]]

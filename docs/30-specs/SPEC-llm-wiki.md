@@ -1,7 +1,7 @@
 ---
 type: spec
 status: active
-updated: 2026-12-15
+updated: 2026-12-18
 tags: [spec, wiki, knowledge, cli, stale, embedding]
 ---
 
@@ -23,7 +23,7 @@ tags: [spec, wiki, knowledge, cli, stale, embedding]
 ## 포함 범위
 
 - Root·Group 두 위키의 위치, 폴더 구조, 페이지 형식(`kind`·`summary`·`anchors` 등).
-- 작성 권한(`writers.json`, CLI 검사, pi 확장 가드)과 프로젝트 전용 지식 관리자 세션(생성·재사용·정리).
+- 작성 권한(`writers.json`, CLI 검사, 런타임 확장 가드)과 프로젝트 전용 지식 관리자 세션(생성·재사용·정리).
 - 검색(FTS5 + 로컬 임베딩 하이브리드, 키워드 대체)과 모델 다운로드 알림·진행·실패 표시.
 - stale·앵커 판정, lint 검사와 KR 자동 생성, Group → Root 반영(`wiki status --pending`·`wiki reflected`).
 - CLI `wiki` 하위 명령 12개(`search`·`read`·`template`·`write`·`archive`·`history`·`request`·`requests`·`resolve`·`lint`·`status`·`reflected`)의 입력·출력·종료 코드·오류.
@@ -150,7 +150,7 @@ KR 은 `events.jsonl` 의 사건을 접어(fold) 만든다. 같은 id 의 마지
 
 - `.wiki/writers.json` 은 작성 허가된 세션 id 목록이다. 앱이 세션을 띄우기 전에 등록한다(Group Wiki: 그룹 지식 관리자, Root Wiki: 프로젝트 전용 지식 관리자).
 - CLI 는 기록자(`--writer` ?? `PI_SESSION_ID` ?? `cli`)가 해당 위키의 `writers.json` 에 없으면 `wiki write`·`archive`·`resolve`·`reflected` 를 거부한다(exit 1).
-- 앱이 띄우는 비지식 역할은 pi 확장 가드로 위키 경로 직접 쓰기와 비지식 역할의 위키 쓰기 bash 호출을 막는다. 가드는 세션 환경 변수 `GRAPH_PI_PROJECT_DIR`·`GRAPH_PI_GROUP_DIR` 을 쓰고 값이 없으면 위키 쓰기를 막는다. 기획자·설계자 쓰기는 그룹 산출물 폴더로 제한한다.
+- 앱이 띄우는 비지식 역할은 런타임 확장 가드로 위키 경로 직접 쓰기와 비지식 역할의 위키 쓰기 bash 호출을 막는다. 가드는 세션 환경 변수 `GRAPH_PI_PROJECT_DIR`·`GRAPH_PI_GROUP_DIR` 을 쓰고 값이 없으면 위키 쓰기를 막는다. 기획자·설계자 쓰기는 그룹 산출물 폴더로 제한한다.
 - 권한은 협조적 장치다. 같은 셸의 에이전트가 우회할 수 있다(설계 §15).
 
 ### 모델 다운로드 알림
