@@ -184,7 +184,8 @@ export function buildLauncherCommand(req: BuildLauncherRequest): string {
   const config = join(launchDirOf(req.scope.stateDir, req.sessionId), 'launch.json');
   const node = resolveNodeExecutable();
   const entry = launcherEntryPath();
-  return [node, entry, '--config', config].map((arg) => quote(arg, '실행 인자')).join(' ');
+  // PowerShell 은 따옴표로 시작하는 명령을 문자열로 보고 실행하지 않는다. 호출 연산자(&)가 필요하다.
+  return ['&', node, entry, '--config', config].map((arg) => (arg === '&' ? arg : quote(arg, '실행 인자'))).join(' ');
 }
 
 /** 세션 파일 헤더의 cwd. 시작 파일이 없을 때만 쓴다. */
@@ -343,6 +344,8 @@ export async function launchRoleSession(
         cwd: req.cwd,
         scope: req.scope,
         startedAt: new Date().toISOString(),
+        ...(isUserDirect && req.model != null ? { model: req.model } : {}),
+        ...(isUserDirect && req.thinking != null ? { thinking: req.thinking } : {}),
       });
     } catch (error) {
       console.error('[running-store] add', error);

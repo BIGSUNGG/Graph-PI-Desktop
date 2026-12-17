@@ -203,6 +203,8 @@ if (!gotSingleInstanceLock) {
       title: record.title,
       sessionId: record.sessionId,
       resume: { prompt },
+      model: record.model ?? null,
+      thinking: record.thinking ?? null,
     });
     return { ok: result.ok, error: result.ok ? null : result.error };
   };

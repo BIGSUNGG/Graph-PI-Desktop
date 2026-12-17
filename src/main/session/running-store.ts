@@ -4,7 +4,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { RoleSlot } from '../../shared/contract/bots.ts';
+import type { RoleSlot, ThinkingLevel } from '../../shared/contract/bots.ts';
 import type { LaunchRole, LaunchScope } from '../pi/launch.ts';
 
 export type RunningSessionRecord = {
@@ -15,6 +15,9 @@ export type RunningSessionRecord = {
   cwd: string;
   scope: LaunchScope;
   startedAt: string;
+  /** user-direct 세션이 고른 모델. 재개 때 같은 모델로 이어하기 위해 남긴다. */
+  model?: string | null;
+  thinking?: ThinkingLevel | null;
 };
 
 export type RunningStore = {
@@ -51,6 +54,8 @@ function parseRecord(value: unknown): RunningSessionRecord | null {
     cwd: raw['cwd'],
     scope: { projectDir, groupDir: groupDir ?? null, stateDir },
     startedAt: isString(raw['startedAt']) ? raw['startedAt'] : '',
+    ...(isString(raw['model']) ? { model: raw['model'] } : {}),
+    ...(isString(raw['thinking']) ? { thinking: raw['thinking'] as ThinkingLevel } : {}),
   };
 }
 
