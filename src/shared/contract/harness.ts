@@ -476,3 +476,31 @@ export const ROLE_RESOURCES_CHANNELS = {
   get: 'role-resources:get',
   set: 'role-resources:set',
 } as const;
+
+/* ── 프로젝트별 검증 명령 허용 목록(W-S3d) ─────────────────────── */
+
+export type VerifyKind = 'exact' | 'prefix';
+export type VerifyEntry = {
+  command: string;
+  kind: VerifyKind;
+  addedAt: string;
+  addedBy: 'bot' | 'user';
+  reason: string;
+};
+
+export type VerifyListRequest = { projectId: string };
+export type VerifyListResult =
+  | { ok: true; entries: VerifyEntry[] }
+  | { ok: false; error: string };
+
+export type VerifyAddRequest = { projectId: string; command: string; kind: VerifyKind };
+export type VerifyAddResult = VerifyListResult;
+
+export type VerifyRemoveRequest = { projectId: string; command: string };
+export type VerifyRemoveResult = VerifyListResult;
+
+export const VERIFY_CHANNELS = {
+  list: 'verify:list',
+  add: 'verify:add',
+  remove: 'verify:remove',
+} as const;

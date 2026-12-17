@@ -52,6 +52,16 @@ const styles = stylex.create({
   from: { fontWeight: 600 },
   to: { color: colorVars['--color-text-accent'] },
   lineError: { display: 'block', marginTop: '2px', color: colorVars['--color-text-red'], fontSize: '10.5px' },
+  verifyLink: {
+    padding: 0,
+    border: 'none',
+    backgroundColor: 'transparent',
+    font: 'inherit',
+    color: colorVars['--color-text-accent'],
+    textDecoration: 'underline',
+    cursor: 'pointer',
+  },
+  verifyCommand: { fontFamily: 'monospace' },
   /** 머리·본문 글 — 목업 `.rl-body` 의 넘침 방지와 줄바꿈 유지. */
   lineBody: { minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', color: colorVars['--color-text-primary'] },
   question: { paddingLeft: '9px' },
@@ -530,6 +540,8 @@ function RoomLine(props: {
     .filter((name) => name !== '')
     .join(' ');
   const answerError = entry.status === 'failed' ? deliveryFailedMessage(entry.failureReason ?? DELIVERY_UNKNOWN_REASON) : null;
+  const verifyNotice = fromUser ? null : /^검증 명령 `([^`]+)`를 등록했습니다\. \[설정에서 보기\]$/.exec(entry.body);
+  const verifyCommand = verifyNotice?.[1] ?? null;
   const head = (
     <div className={cx('head', chatStyles.msgAgentHead)}>
       <span {...stylex.props(styles.from)}>{entry.from}</span> : <span {...stylex.props(styles.to)}>@{entry.to}</span>
@@ -553,7 +565,25 @@ function RoomLine(props: {
   return (
     <div className={cx(className, styles.line)} data-via={entry.via}>
       {head}
-      <div className="bubble">{entry.body}</div>
+      <div className="bubble">
+        {verifyCommand === null ? (
+          entry.body
+        ) : (
+          <>
+            {'검증 명령 '}
+            <code {...stylex.props(styles.verifyCommand)}>{`\`${verifyCommand}\``}</code>
+            {'를 등록했습니다. '}
+            <button
+              type="button"
+              aria-label="설정에서 보기"
+              {...stylex.props(styles.verifyLink)}
+              onClick={() => openDialog('settings', { tab: 'verify' })}
+            >
+              [설정에서 보기]
+            </button>
+          </>
+        )}
+      </div>
       {answerError === null ? null : <span className={cx('msg-error rl-err', chatStyles.msgError, styles.lineError)}>{answerError}</span>}
     </div>
   );

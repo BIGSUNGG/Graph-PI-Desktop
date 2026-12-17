@@ -33,7 +33,17 @@ import type { HarnessRecord, QuestionRecord } from '../shared/contract/harness.t
 import type { PiSession } from '../shared/contract/pi.ts';
 import type { WorktreeSnapshot } from '../shared/contract/worktrees.ts';
 import type { DockLayout } from '../shared/contract/terminal-layout.ts';
-import { ROLE_RESOURCES_CHANNELS, type RoleResourceList, type RoleResourcesSaveResult, type RoleResourcesSnapshot } from '../shared/contract/harness.ts';
+import {
+  ROLE_RESOURCES_CHANNELS,
+  VERIFY_CHANNELS,
+  type RoleResourceList,
+  type RoleResourcesSaveResult,
+  type RoleResourcesSnapshot,
+  type VerifyAddResult,
+  type VerifyListResult,
+  type VerifyRemoveResult,
+} from '../shared/contract/harness.ts';
+import { addEntry, listEntries, removeEntry, VerifyAllowlistError } from '../../packages/harness/src/verify/allowlist.ts';
 import { ROLE_SLOTS, type RoleSlot } from '../shared/contract/bots.ts';
 import { ROLE_DEFINITIONS } from './roles/definitions.ts';
 import { scanInstalledResources } from './roles/installed.ts';
@@ -845,6 +855,59 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
+  // ── 프로젝트별 검증 명령 허용 목록(W-S3d) ─────────────────────────
+  const verifyRequest = (request: unknown):
+    | { ok: true; projectId: string; body: Record<string, unknown> }
+    | { ok: false; error: string } => {
+    if (typeof request !== 'object' || request === null || Array.isArray(request)) {
+      return { ok: false, error: '요청이 올바르지 않습니다' };
+    }
+    const body = request as Record<string, unknown>;
+    if (typeof body.projectId !== 'string' || body.projectId.trim() === '') {
+      return { ok: false, error: '프로젝트 id 가 필요합니다' };
+    }
+    const projectId = body.projectId.trim();
+    if (projects.get(projectId) === null) return { ok: false, error: '프로젝트를 찾을 수 없습니다' };
+    return { ok: true, projectId, body };
+  };
+  const verifyErrorMessage = (error: unknown): string => {
+    if (error instanceof VerifyAllowlistError) return error.message.replace(/^[^:]+:\s*/, '');
+    return error instanceof Error ? error.message : String(error);
+  };
+  ipcMain.handle(VERIFY_CHANNELS.list, async (_event, request: unknown): Promise<VerifyListResult> => {
+    const parsed = verifyRequest(request);
+    if (!parsed.ok) return parsed;
+    try {
+      return { ok: true, entries: await listEntries(dataDir(), parsed.projectId) };
+    } catch (error) {
+      return { ok: false, error: verifyErrorMessage(error) };
+    }
+  });
+  ipcMain.handle(VERIFY_CHANNELS.add, async (_event, request: unknown): Promise<VerifyAddResult> => {
+    const parsed = verifyRequest(request);
+    if (!parsed.ok) return parsed;
+    const { command, kind } = parsed.body;
+    if (typeof command !== 'string') return { ok: false, error: '명령이 비어 있습니다' };
+    if (kind !== 'exact' && kind !== 'prefix') return { ok: false, error: '일치 방식은 정확히 일치 또는 접두어여야 합니다' };
+    try {
+      await addEntry(dataDir(), parsed.projectId, { command, kind, addedBy: 'user', reason: '사용자 직접 추가' });
+      return { ok: true, entries: await listEntries(dataDir(), parsed.projectId) };
+    } catch (error) {
+      return { ok: false, error: verifyErrorMessage(error) };
+    }
+  });
+  ipcMain.handle(VERIFY_CHANNELS.remove, async (_event, request: unknown): Promise<VerifyRemoveResult> => {
+    const parsed = verifyRequest(request);
+    if (!parsed.ok) return parsed;
+    const { command } = parsed.body;
+    if (typeof command !== 'string' || command === '') return { ok: false, error: '명령이 비어 있습니다' };
+    try {
+      await removeEntry(dataDir(), parsed.projectId, command);
+      return { ok: true, entries: await listEntries(dataDir(), parsed.projectId) };
+    } catch (error) {
+      return { ok: false, error: verifyErrorMessage(error) };
+    }
+  });
   // 렌더러가 보낸 값은 믿지 않는다: 요청이 없거나 `kind` 가 닫을 수 없는 종류면 `dismiss` 가 아무것도 기억하지 않는다.
   handle('app:banner:dismiss', async (request?: { kind?: unknown }) => {
     banners.dismiss(request?.kind, settings.get().lastGroupId);
@@ -1545,6 +1608,9 @@ const ipcChannels = [
   'app:settings:set',
   ROLE_RESOURCES_CHANNELS.get,
   ROLE_RESOURCES_CHANNELS.set,
+  VERIFY_CHANNELS.list,
+  VERIFY_CHANNELS.add,
+  VERIFY_CHANNELS.remove,
   'app:banner:dismiss',
   'auth:providers',
   'auth:search-providers',

@@ -24,6 +24,7 @@ import { cx } from '../styles/cx.ts';
 import { LoginPanel } from './LoginPanel.tsx';
 import { login } from './login.stylex.ts';
 import { RoleResourcesPanel } from '../views/RoleResourcesPanel.tsx';
+import { VerifyCommandsPanel } from '../views/VerifyCommandsPanel.tsx';
 
 const ROLE_LABELS: Record<RoleSlot, string> = {
   bot: '봇',
@@ -49,7 +50,7 @@ function toThinking(value: string): ThinkingLevel | null {
   return THINKING_LEVELS.find((level) => level === value) ?? null;
 }
 
-export type SettingsTab = 'roles' | 'login' | 'resources';
+export type SettingsTab = 'roles' | 'login' | 'resources' | 'verify';
 
 export function SettingsDialog({
   onClose,
@@ -108,6 +109,17 @@ export function SettingsDialog({
         >
           역할별 스킬·확장·MCP
         </button>
+        <button
+          type="button"
+          role="tab"
+          id="dlg-settings-tab-verify"
+          aria-selected={tab === 'verify'}
+          aria-controls="dlg-settings-panel-verify"
+          onClick={() => setTab('verify')}
+          {...stylex.props(login.tab, tab === 'verify' && login.tabActive)}
+        >
+          검증 명령
+        </button>
       </div>
       {tab === 'roles' ? (
       <div role="tabpanel" id="dlg-settings-panel-roles" aria-labelledby="dlg-settings-tab-roles">
@@ -160,9 +172,13 @@ export function SettingsDialog({
         <div role="tabpanel" id="dlg-settings-panel-login" aria-labelledby="dlg-settings-tab-login">
           <LoginPanel />
         </div>
-      ) : (
+      ) : tab === 'resources' ? (
         <div role="tabpanel" id="dlg-settings-panel-resources" aria-labelledby="dlg-settings-tab-resources">
           <RoleResourcesPanel />
+        </div>
+      ) : (
+        <div role="tabpanel" id="dlg-settings-panel-verify" aria-labelledby="dlg-settings-tab-verify">
+          <VerifyCommandsPanel />
         </div>
       )}
 

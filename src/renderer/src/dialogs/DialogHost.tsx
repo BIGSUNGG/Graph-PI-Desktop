@@ -254,7 +254,10 @@ function toDialogRequest(detail: unknown): DialogRequest | null {
     tab?: unknown;
   };
   if (record.kind === 'settings') {
-    const tab = record.tab === 'roles' || record.tab === 'login' ? record.tab : undefined;
+    const tab =
+      record.tab === 'roles' || record.tab === 'login' || record.tab === 'resources' || record.tab === 'verify'
+        ? record.tab
+        : undefined;
     return tab === undefined ? { kind: 'settings' } : { kind: 'settings', tab };
   }
   // 세션 종료 확인: 콜백이 결과를 돌려주므로 존재까지 확인한다(없으면 열지 않는다).
