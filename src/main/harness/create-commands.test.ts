@@ -199,7 +199,7 @@ test('planCreateSession: 번호는 만들 때 정해지고 지워진 세션의 �
   assert.equal(first.displayName, '구현자');
   assert.equal(first.role, 'implementer');
   assert.equal(first.sessionName, sessionName('Login', '구현자'));
-  assert.equal(first.repo.path, REPO_WEB);
+  assert.equal(first.repo?.path, REPO_WEB);
   assert.equal(first.target, null);
   assert.equal(first.worktreeName, 'login-guhyeonja');
   const third = expectOk(planCreateSession(SESSION_INPUT, GROUP, PROJECT, ['구현자', '구현자2'], CONTEXT));
@@ -251,7 +251,34 @@ test('planCreateSession: 모르는 역할·빈/예약 이름·빈 지시를 거�
 test('planCreateSession: 프로젝트에 없는 저장소를 거부하고 경로 끝 구분자·대소문자 차이는 같은 저장소로 본다', () => {
   assert.equal(expectError(planCreateSession({ ...SESSION_INPUT, repo: REPO_OTHER }, GROUP, PROJECT, [], CONTEXT)), repoNotInProjectMessage(REPO_OTHER));
   assert.equal(expectError(planCreateSession({ ...SESSION_INPUT, repo: undefined }, GROUP, PROJECT, [], CONTEXT)), repoNotInProjectMessage(''));
-  assert.equal(expectOk(planCreateSession({ ...SESSION_INPUT, repo: `${REPO_API}\\` }, GROUP, PROJECT, [], CONTEXT)).repo.path, REPO_API);
+  assert.equal(expectOk(planCreateSession({ ...SESSION_INPUT, repo: `${REPO_API}\\` }, GROUP, PROJECT, [], CONTEXT)).repo?.path, REPO_API);
+});
+
+test('planCreateSession: planner·architect 는 워크트리 없이 일하고 repo 는 선택이며 --target 은 쓸 수 없다', () => {
+  for (const role of ['planner', 'architect'] as const) {
+    const plan = expectOk(planCreateSession({ ...SESSION_INPUT, role, repo: undefined }, GROUP, PROJECT, [], CONTEXT));
+    assert.equal(plan.repo, null);
+    assert.equal(plan.target, null);
+    assert.equal(plan.worktree, false);
+    assert.equal(plan.worktreeName, '');
+    assert.equal(plan.displayName, '구현자');
+  }
+  const withRepo = expectOk(planCreateSession({ ...SESSION_INPUT, role: 'planner', repo: REPO_WEB }, GROUP, PROJECT, [], CONTEXT));
+  assert.equal(withRepo.repo?.path, REPO_WEB);
+  assert.equal(withRepo.worktree, false);
+  // 주어진 저장소가 프로젝트에 없으면 planner·architect 도 거부한다.
+  assert.equal(
+    expectError(planCreateSession({ ...SESSION_INPUT, role: 'architect', repo: REPO_OTHER }, GROUP, PROJECT, [], CONTEXT)),
+    repoNotInProjectMessage(REPO_OTHER),
+  );
+  for (const role of ['planner', 'architect'] as const) {
+    assert.equal(
+      expectError(planCreateSession({ ...SESSION_INPUT, role, repo: undefined, target: 'wt-own' }, GROUP, PROJECT, [], CONTEXT)),
+      '기획자·설계자는 워크트리를 쓰지 않습니다',
+    );
+  }
+  // 워크트리 역할은 기존대로 repo 가 필수이고 worktree=true 다.
+  assert.equal(expectOk(planCreateSession(SESSION_INPUT, GROUP, PROJECT, [], CONTEXT)).worktree, true);
 });
 
 test('planCreateSession: --target 은 같은 그룹의 워크트리거나 프로젝트 저장소의 메인이 아닌 워크트리만 쓴다', () => {
@@ -319,7 +346,10 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
     },
     isOpen: () => true,
     cliPath: () => join('C:', 'app', 'cli.ts'),
-    newSessionId: () => `sess-${(counter += 1)}`,
+    newSessionId: () => {
+      counter += 1;
+      return `sess-${counter}`;
+    },
     artifactDir: (groupFolder, itemId) => join(groupFolder, '.graph-pi', 'artifacts', itemId ?? ''),
     async addWikiWriter(projectId, sessionId) {
       log.push(`addWikiWriter ${projectId} ${sessionId}`);
@@ -487,6 +517,7 @@ function sessionPlan(overrides: Partial<CreateSessionOk> = {}): CreateSessionOk 
     repo: { path: REPO_WEB },
     prompt: '로그인 폼을 만들어라',
     target: null,
+    worktree: true,
     worktreeName: 'login-gucheonja2',
     ...overrides,
   };
@@ -557,6 +588,35 @@ test('executeCreateSession: --target 이 있으면 새 워크트리를 만들지
     assert.deepEqual(h.log, ['launch']);
     assert.deepEqual(outcome, { ok: true, result: 'session=sess-1 name=구현자2 worktree=wt-web-feature' });
     assert.equal(h.launches[0]?.cwd, target.path);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateSession: 워크트리 없는 세션은 워크트리를 만들지 않고 그룹 폴더에서 시작하며 setSessionWorktree 를 쓰지 않는다', async () => {
+  const h = harness();
+  try {
+    const group = await groupWithHub(h);
+    const plan = expectOk(
+      planCreateSession({ ...SESSION_INPUT, role: 'planner', value: '기획자', repo: undefined }, GROUP, PROJECT, [], CONTEXT),
+    );
+    const outcome = await executeCreateSession(h.deps, group, PROJECT, plan);
+    assert.deepEqual(h.worktreeRequests, []);
+    assert.deepEqual(h.log, ['launch']);
+    assert.deepEqual(outcome, { ok: true, result: 'session=sess-1 name=기획자 worktree=none' });
+    const stored = h.store.get(group.id);
+    assert.ok(stored);
+    assert.deepEqual(stored.worktreeIds, []);
+    assert.deepEqual(stored.sessionWorktrees, {});
+    assert.deepEqual(stored.sessionRoles, { 'sess-1': 'planner' });
+    assert.deepEqual(stored.sessionNames, { 'sess-1': '기획자' });
+    assert.deepEqual(stored.sessionTerminals, { 'sess-1': 'term-1' });
+    const launch = h.launches[0];
+    assert.ok(launch);
+    assert.equal(launch.role, 'planner');
+    assert.equal(launch.cwd, group.hubCwd);
+    assert.equal(launch.title, sessionName('Login', '기획자'));
+    assert.equal(launch.sessionId, 'sess-1');
   } finally {
     h.cleanup();
   }

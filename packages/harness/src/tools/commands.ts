@@ -520,14 +520,15 @@ export function createRemoveQueryTool(ctx: HarnessToolContext): ToolDefinition<R
   });
 }
 
-type CreateSessionParams = { role: string; name: string; repo: string; prompt: string; item?: string; target?: string };
+type CreateSessionParams = { role: string; name: string; repo?: string; prompt: string; item?: string; target?: string };
 
 export function createCreateSessionTool(ctx: HarnessToolContext): ToolDefinition<CreateSessionParams> {
   return defineTool<CreateSessionParams>({
     name: 'create_session',
     label: '세션 만들기',
-    description: '그룹에 역할 세션(planner·architect·implementer·senior·reviewer·knowledge)을 만든다.',
-    promptSnippet: 'create_session(role, name, repo, prompt, item?, target?)로 세션을 만든다.',
+    description:
+      '그룹에 역할 세션(planner·architect·implementer·senior·reviewer·knowledge)을 만든다. planner·architect 는 워크트리 없이 그룹 폴더에서 시작하고 repo 는 선택이다.',
+    promptSnippet: 'create_session(role, name, prompt, repo?, item?, target?)로 세션을 만든다. planner·architect 는 repo 를 생략한다.',
     parameters: schema(
       {
         role: {
@@ -536,12 +537,12 @@ export function createCreateSessionTool(ctx: HarnessToolContext): ToolDefinition
           description: '세션 역할',
         },
         name: { type: 'string', description: '표시 이름' },
-        repo: { type: 'string', description: '프로젝트 저장소 경로' },
+        repo: { type: 'string', description: '프로젝트 저장소 경로 (planner·architect 는 생략 가능)' },
         prompt: { type: 'string', description: '세션에 줄 지시' },
         item: { type: 'string', description: '맡은 List 항목 id' },
-        target: { type: 'string', description: '기존 워크트리 id' },
+        target: { type: 'string', description: '기존 워크트리 id (planner·architect 불가)' },
       },
-      ['role', 'name', 'repo', 'prompt'],
+      ['role', 'name', 'prompt'],
     ),
     async execute(_toolCallId, params) {
       requireRole(ctx, ['hub']);
@@ -549,10 +550,11 @@ export function createCreateSessionTool(ctx: HarnessToolContext): ToolDefinition
       const name = optStr(params.name);
       const repo = optStr(params.repo);
       const prompt = optStr(params.prompt);
+      const repoOptional = role === 'planner' || role === 'architect';
       if (
         role === null ||
         name === null ||
-        repo === null ||
+        (!repoOptional && repo === null) ||
         prompt === null ||
         !['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'].includes(role)
       ) {
@@ -573,11 +575,10 @@ export function createCreateSessionTool(ctx: HarnessToolContext): ToolDefinition
         role,
         '--value',
         name,
-        '--repo',
-        repo,
         '--prompt',
         prompt,
       ];
+      pushOpt(argv, '--repo', repo);
       pushOpt(argv, '--item', optStr(params.item));
       pushOpt(argv, '--target', optStr(params.target));
       return textResult(await runCommandAndWait(ctx, argv, { flag: '--group', id: groupId }));

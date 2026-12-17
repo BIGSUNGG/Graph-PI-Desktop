@@ -100,11 +100,14 @@ export type CreateSessionOk = {
   displayName: string;
   /** 방·탭에 보이는 이름 `<그룹>/<표시 이름>`. */
   sessionName: string;
-  repo: ProjectRepo;
+  /** planner·architect 는 워크트리가 없고 저장소도 선택이다. */
+  repo: ProjectRepo | null;
   prompt: string;
   /** 있으면 새 워크트리를 만들지 않고 이 워크트리에서 시작한다. */
   target: { id: string; path: string } | null;
-  /** 새 워크트리 이름(`<그룹 슬러그>-<이름 슬러그>`). 브랜치는 워크트리 이름을 그대로 쓴다. */
+  /** false 면 워크트리 없이 그룹 폴더에서 시작한다(planner·architect). */
+  worktree: boolean;
+  /** 새 워크트리 이름(`<그룹 슬러그>-<이름 슬러그>`). 브랜치는 워크트리 이름을 그대로 쓴다. 워크트리가 없으면 빈 문자열. */
   worktreeName: string;
   /** 어느 List 항목의 과업인가(`--item`). 없으면 그룹 공통 작업이다. */
   item?: string;
@@ -156,14 +159,20 @@ export function planCreateSession(
   if (nameError !== null) return { ok: false, error: nameError };
   const prompt = (input.prompt ?? '').trim();
   if (prompt === '') return { ok: false, error: PROMPT_REQUIRED_MESSAGE };
+  // 기획자·설계자는 워크트리 없이 그룹 폴더에서 일한다. 저장소는 주어졌을 때만 검증한다.
+  const worktree = role !== 'planner' && role !== 'architect';
   const repoText = input.repo ?? '';
   const repoKey = repoPathKey(normalizeRepoPath(repoText));
-  const repo = repoText.trim() === '' ? undefined : project.repos.find((item) => repoPathKey(item.path) === repoKey);
-  if (repo === undefined) return { ok: false, error: repoNotInProjectMessage(repoText) };
+  const matchedRepo = repoText.trim() === '' ? undefined : project.repos.find((item) => repoPathKey(item.path) === repoKey);
+  if (matchedRepo === undefined && (worktree || repoText.trim() !== '')) {
+    return { ok: false, error: repoNotInProjectMessage(repoText) };
+  }
+  const repo = matchedRepo ?? null;
 
   let target: CreateSessionOk['target'] = null;
   const targetId = input.target.trim();
   if (targetId !== '') {
+    if (!worktree) return { ok: false, error: '기획자·설계자는 워크트리를 쓰지 않습니다' };
     const row = context.worktrees.find((worktree) => worktree.id === targetId);
     const ownGroup = group.worktreeIds.includes(targetId);
     const repoPath = row === undefined ? null : context.repoPathOf(row.repoId);
@@ -175,7 +184,11 @@ export function planCreateSession(
 
   const displayName = nextDisplayName(base, existingNames);
   const nameSlug = slugify(displayName) || role;
-  const worktreeName = uniqueWorktreeName(`${slugify(group.name)}-${nameSlug}`, repo, context);
+  let worktreeName = '';
+  if (worktree) {
+    if (repo === null) return { ok: false, error: repoNotInProjectMessage(repoText) };
+    worktreeName = uniqueWorktreeName(`${slugify(group.name)}-${nameSlug}`, repo, context);
+  }
   const itemId = (input.item ?? '').trim();
   if (itemId !== '') {
     const route = latestRouteOf(context.routes, itemId);
@@ -195,6 +208,7 @@ export function planCreateSession(
     repo,
     prompt,
     target,
+    worktree,
     worktreeName,
     ...(itemId === '' ? {} : { item: itemId }),
   };
@@ -558,6 +572,7 @@ function hubContext(deps: CreateExecDeps, project: ProjectView, groupId: string,
 /**
  * 세션 만들기 실행: (새 워크트리 → 그룹에 연결) → 역할 세션 시작 → 역할·이름·터미널 기록.
  * 워크트리를 만든 뒤 세션 시작이 실패하면 워크트리는 지우지 않고 id 를 알려 `--target` 으로 다시 시도하게 한다(데이터 보호).
+ * 워크트리 없는 세션(planner·architect)은 워크트리 생성·`setSessionWorktree` 없이 그룹 폴더에서 시작한다(질의자와 같다).
  */
 export async function executeCreateSession(
   deps: CreateExecDeps,
@@ -580,10 +595,13 @@ export async function executeCreateSession(
   try {
     if (!deps.isOpen(project.id, group.id)) return { ok: false, error: DELETING_RACE_MESSAGE };
     let cwd: string;
-    if (plan.target !== null) {
+    if (!plan.worktree) {
+      cwd = group.hubCwd;
+    } else if (plan.target !== null) {
       worktreeId = plan.target.id;
       cwd = plan.target.path;
     } else {
+      if (plan.repo === null) return { ok: false, error: repoNotInProjectMessage('') };
       const made = await deps.createWorktree({
         repoPath: plan.repo.path,
         repoFolderName: lastSegment(plan.repo.path),
@@ -634,8 +652,11 @@ export async function executeCreateSession(
     await deps.groups.setSessionRole(group.id, launched.result.sessionId, plan.role);
     await deps.groups.setSessionName(group.id, launched.result.sessionId, plan.displayName);
     await deps.groups.setSessionTerminal(group.id, launched.result.sessionId, launched.result.terminalId);
-    await deps.groups.setSessionWorktree(group.id, launched.result.sessionId, worktreeId);
-    return { ok: true, result: `session=${launched.result.sessionId} name=${plan.displayName} worktree=${worktreeId}` };
+    if (plan.worktree) {
+      if (worktreeId === null) throw new Error('워크트리 세션에 워크트리 id 가 없습니다');
+      await deps.groups.setSessionWorktree(group.id, launched.result.sessionId, worktreeId);
+    }
+    return { ok: true, result: `session=${launched.result.sessionId} name=${plan.displayName} worktree=${worktreeId ?? 'none'}` };
   } catch (error) {
     return { ok: false, error: `${messageOf(error)}${createdNote()}` };
   }

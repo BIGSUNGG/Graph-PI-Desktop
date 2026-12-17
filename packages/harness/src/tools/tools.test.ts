@@ -156,6 +156,20 @@ test('허브가 아닌 역할은 git_merge·create_session 을 쓸 수 없다', 
   await rejects(reviewer.call('create_session', { role: 'implementer', name: 'x', repo: 'r', prompt: 'p' }), 'guard_denied');
 });
 
+test('create_session: planner·architect 는 repo 를 생략할 수 있고 다른 역할은 repo 가 필요하다', async () => {
+  const hub = fixture('hub');
+  const tool = hub.tools.get('create_session');
+  assert.ok(tool);
+  assert.deepEqual(tool.parameters.required, ['role', 'name', 'prompt']);
+  // 다른 역할은 도구가 usage 로 먼저 거부한다.
+  await rejects(hub.call('create_session', { role: 'implementer', name: '구현자', prompt: 'p' }), 'usage');
+  // planner·architect 는 repo 없이 도구 검사를 통과해 CLI 로 간다(상태 파일을 열 수 없으면 CLI 오류가 돌아온다).
+  mkdirSync(join(hub.groupDir, '.graph-pi', 'state.jsonl'), { recursive: true });
+  for (const role of ['planner', 'architect']) {
+    await rejects(hub.call('create_session', { role, name: '기획자', prompt: 'p' }), 'command_rejected');
+  }
+});
+
 test('verify: 허용 목록·역할·셸 문자를 거부하고, 허용된 명령은 출력 50KB 로 자른다', async () => {
   const reviewer = fixture('reviewer');
   await rejects(reviewer.call('verify', { command: 'node run.js' }), 'verify_not_allowed');

@@ -165,7 +165,7 @@ test('create-group 은 --value·--preset·--prompt 가 필요하고 프리셋 �
   assert.deepEqual(readdirSync(data), []);
 });
 
-test('create-session 은 --role·--value·--repo·--prompt 가 필요하고 --group 범위에서 args 를 기록한다', () => {
+test('create-session 은 --role·--value·--prompt 가 필요하고 planner·architect 는 --repo 를 생략하며 --group 범위에서 args 를 기록한다', () => {
   const data = tempData('create-session');
   const base = ['command', '--group', 'g1', '--writer', 'hub1', '--action', 'create-session'];
   const full = ['--role', 'implementer', '--value', '구현자', '--repo', 'C:/work/web', '--prompt', '구현한다'];
@@ -194,6 +194,15 @@ test('create-session 은 --role·--value·--repo·--prompt 가 필요하고 --gr
   assert.equal(line.target, 'wt1');
   assert.equal(line.value, '구현자');
   assert.deepEqual(line.args, { role: 'implementer', repo: 'C:/work/web', prompt: '구현한다' });
+
+  for (const [role, value] of [['planner', '기획자'], ['architect', '설계자']] as const) {
+    const planned = run(data, [...base, '--role', role, '--value', value, '--prompt', '정리한다']);
+    assert.equal(planned.status, 0, planned.stderr);
+    const records = readLines(groupStatePath(data)) as unknown as AgentCommandRecord[];
+    const record = records.at(-1);
+    assert.equal(record?.value, value);
+    assert.deepEqual(record?.args, { role, prompt: '정리한다' });
+  }
 });
 
 test('create-query 는 --value·--prompt 만 받고 args 에 prompt 를 남긴다', () => {

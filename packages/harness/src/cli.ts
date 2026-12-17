@@ -582,7 +582,7 @@ const ACTION_FLAGS: Record<AgentCommandAction, ActionFlags> = {
   'remove-session': { scope: 'group', required: ['target'], optional: ['value'] },
   'rename-session': { scope: 'group', required: ['target'], optional: ['value'] },
   'create-group': { scope: 'project', required: ['value', 'folder', 'preset', 'prompt'], optional: [] },
-  'create-session': { scope: 'group', required: ['role', 'value', 'repo', 'prompt'], optional: ['target', 'item'] },
+  'create-session': { scope: 'group', required: ['role', 'value', 'prompt'], optional: ['repo', 'target', 'item'] },
   'create-query': { scope: 'both', required: ['value', 'prompt'], optional: [] },
   'remove-query': { scope: 'both', required: ['target'], optional: [] },
 };
@@ -610,6 +610,12 @@ function commandFlagLines(command: CommandName, args: Args): string[] | null {
   }
   for (const name of rule.required) {
     if (blank(one(args, name))) return [`--${name} 값이 필요합니다 (${action})`, helpLine(command)];
+  }
+  if (action === 'create-session') {
+    const role = enumFlag(args, 'role', SESSION_ROLES);
+    if (role !== null && role !== 'planner' && role !== 'architect' && blank(one(args, 'repo'))) {
+      return ['--repo 값이 필요합니다 (create-session)', helpLine(command)];
+    }
   }
   if (action === 'create-group') {
     const folder = one(args, 'folder');
