@@ -102,6 +102,8 @@ export type AppActions = {
    * 다른 설정과 달리 저장 결과를 기다린다: 성공하면 null, 실패하면 사유(대화상자가 열린 채 알린다, 검토 04a M2). 실패하면 화면 상태도 바꾸지 않는다.
    */
   setRoleModels(models: RoleModels): Promise<string | null>;
+  /** 창 닫기 동작을 `매번 묻기`로 되돌린다(결정 100). 성공하면 null, 실패하면 사유. */
+  resetCloseAction(): Promise<string | null>;
   /** 지금 보이는 배너(`kind`)만 닫는다. main 이 닫은 배너를 기억하고 다른 문제의 배너는 그대로 보인다. */
   dismissBanner(kind: BannerKind): void;
   /** 대화 화면으로 옮기고 세션 터미널 탭을 연다(같은 세션이 이미 있으면 그 탭을 활성화한다). */
@@ -285,8 +287,16 @@ function persistSettings(patch: Partial<Settings>): void {
 }
 
 function pushToAction(event: PushEvent): Action | null {
-  // 프로젝트 진행·터미널 입출력은 화면 컴포넌트가 직접 다룬다(전역 상태와 무관).
-  if (event.type === 'project-progress' || event.type === 'terminal-data' || event.type === 'terminal-exit') return null;
+  // 프로젝트 진행·터미널 입출력·이어하기 진행·창 닫기 요청은 화면 컴포넌트가 직접 다룬다(전역 상태와 무관).
+  if (
+    event.type === 'project-progress' ||
+    event.type === 'terminal-data' ||
+    event.type === 'terminal-exit' ||
+    event.type === 'resume-progress' ||
+    event.type === 'app-close-ask'
+  ) {
+    return null;
+  }
   switch (event.type) {
     case 'status':
       return { type: 'status', status: event.status };
@@ -489,6 +499,17 @@ export function AppProvider(props: { children: ReactNode }): ReactElement {
         try {
           const saved = await client.invoke('app:settings:set', { roleModels });
           dispatch({ type: 'patchSettings', patch: { roleModels: saved.roleModels } });
+          return null;
+        } catch (error) {
+          return saveFailureReason(error);
+        }
+      },
+      resetCloseAction: async () => {
+        const client = readApi();
+        if (client === null) return '앱 API 를 사용할 수 없습니다';
+        try {
+          const saved = await client.invoke('app:settings:set', { closeAction: 'ask' });
+          dispatch({ type: 'patchSettings', patch: { closeAction: saved.closeAction } });
           return null;
         } catch (error) {
           return saveFailureReason(error);

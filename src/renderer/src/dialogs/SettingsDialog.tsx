@@ -11,6 +11,7 @@ import { Button, Selector } from '@astryxdesign/core';
 import * as stylex from '@stylexjs/stylex';
 import { useState, type ReactElement } from 'react';
 import {
+  CLOSE_ACTION_LABELS,
   ROLE_SLOTS,
   THINKING_LEVELS,
   type RoleModels,
@@ -39,6 +40,20 @@ const ROLE_LABELS: Record<RoleSlot, string> = {
   auditor: '감사자',
 };
 
+const styles = stylex.create({
+  closeRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 12,
+    padding: '8px 10px',
+    border: '1px solid var(--color-border)',
+    borderRadius: 8,
+    fontSize: 12,
+  },
+});
+
 /** 저장소 객체를 건드리지 않게 열 때 한 번 복사한다(draft 는 저장을 눌러야 반영된다). */
 function cloneRoleModels(source: RoleModels): RoleModels {
   const out = {} as RoleModels;
@@ -66,6 +81,9 @@ export function SettingsDialog({
   const list = usePiModels();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [closeBusy, setCloseBusy] = useState(false);
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const [closeNote, setCloseNote] = useState<string | null>(null);
 
   const ids = list.kind === 'ready' ? list.ids : [];
 
@@ -162,6 +180,37 @@ export function SettingsDialog({
           </p>
         ) : null}
         <p className="hintx">비워 두면 pi 기본 모델을 씁니다. 변경은 새로 시작하는 세션부터 적용됩니다.</p>
+        <div {...stylex.props(styles.closeRow)} data-close-action-row="">
+          <span>
+            창 닫기 동작: <b>{CLOSE_ACTION_LABELS[settings.closeAction]}</b>
+          </span>
+          <Button
+            variant="primary"
+            size="sm"
+            label="다시 묻기로 되돌리기"
+            isDisabled={closeBusy || settings.closeAction === 'ask'}
+            onClick={() => {
+              setCloseBusy(true);
+              setCloseError(null);
+              setCloseNote(null);
+              void actions.resetCloseAction().then((error) => {
+                setCloseBusy(false);
+                if (error === null) setCloseNote('설정을 “매번 묻기”로 되돌렸습니다.');
+                else setCloseError(error);
+              });
+            }}
+          />
+        </div>
+        {closeError === null ? null : (
+          <p {...stylex.props(dlg.moveErr)} role="alert">
+            {closeError}
+          </p>
+        )}
+        {closeNote === null ? null : (
+          <p className="hintx" role="status">
+            {closeNote}
+          </p>
+        )}
         {saveError !== null ? (
           <p {...stylex.props(dlg.moveErr)} id="dlg-settings-save-error" role="alert">
             설정을 저장하지 못했습니다: {saveError}

@@ -2,7 +2,7 @@
  * 계약 배럴 + IPC 채널 정의. main·preload·renderer 가 모두 이 파일을 통해 타입을 공유한다.
  * 규칙: 렌더러는 이 디렉터리만 import 한다.
  */
-import type { AppStatus, BannerKind, Settings, PresetKind } from './app.ts';
+import type { AppStatus, BannerKind, CloseAction, Settings, PresetKind } from './app.ts';
 import type { PiMessage, PiSession, PiWarning } from './pi.ts';
 import type { HarnessSnapshot } from './harness.ts';
 import type { RefCandidate, RefKind, RefToken, RefValidation } from './refs.ts';
@@ -55,6 +55,22 @@ export const CONTRACT_VERSION = 1;
 /* ── 요청/응답 타입 ─────────────────────────────────────────────── */
 
 export type MutationResult = { ok: boolean; error: string | null };
+
+/** 자동 이어하기 카드 한 줄의 진행 상태(결정 100). */
+export type ResumeState = 'running' | 'done' | 'failed';
+
+export type ResumeItem = {
+  sessionId: string;
+  title: string;
+  role: string;
+  state: ResumeState;
+  reason: string | null;
+};
+
+export type ResumeReport = { items: ResumeItem[] };
+
+/** 창 닫기 대화상자에서 고른 동작. remember 가 참이면 설정에 저장한다. */
+export type CloseChoiceRequest = { action: CloseAction; remember: boolean };
 
 /**
  * 대화 화면이 보내는 방식(SPEC-graph-pi-ade §3 채팅 5항). 없으면 `send` 다.
@@ -181,6 +197,13 @@ export type IpcRequests = {
   'auth:cancel': { req: AuthCancelRequest; res: AuthCancelResult };
   'auth:logout': { req: AuthLogoutRequest; res: AuthLoginResult };
 
+  /** 자동 이어하기 진행 상태(현재 실행분). */
+  'resume:state': { req: void; res: ResumeReport };
+  /** 실패한 자동 이어하기를 다시 시도한다. */
+  'resume:retry': { req: { sessionId: string }; res: MutationResult };
+  /** 창 닫기 대화상자에서 고른 동작(트레이로 숨기기·종료). */
+  'app:close-choice': { req: CloseChoiceRequest; res: MutationResult };
+
   'worktrees:snapshot': { req: void; res: WorktreeSnapshot };
   'worktrees:refresh': { req: void; res: WorktreeSnapshot };
 
@@ -275,7 +298,11 @@ export type PushEvent =
   /** 고른 그룹 워크트리의 미커밋 표시. 값이 바뀔 때만 그룹의 전체 맵을 보낸다(결정 D5). */
   | { type: 'worktree-changes'; groupId: string; changes: WorktreeChangesMap }
   /** 프로젝트 만들기·저장 중 저장소 복제/생성 진행 상황. */
-  | { type: 'project-progress'; progress: ProjectProgress };
+  | { type: 'project-progress'; progress: ProjectProgress }
+  /** 자동 이어하기 진행 상태가 바뀌었다. */
+  | { type: 'resume-progress'; report: ResumeReport }
+  /** 창 닫기 동작이 `ask` 일 때 대화상자를 열라고 알린다. */
+  | { type: 'app-close-ask' };
 
 /* ── 프리셋·모델 정적 목록(목업과 동일) ────────────────────────── */
 

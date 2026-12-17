@@ -15,6 +15,7 @@ import { listInstalledResources } from '../roles/installed.ts';
 import { loadRoleResources, resolveRoleResources } from '../roles/resources.ts';
 import type { Role } from '../roles/definitions.ts';
 import { findSessionFile, parseHeader, readFirstLine, resumeModeOf, type ResumeMode } from './session-file.ts';
+import { runningStoreFor } from '../session/running-store.ts';
 
 export type LaunchRole = RoleSlot | 'user-direct';
 
@@ -332,6 +333,20 @@ export async function launchRoleSession(
     const command = buildLauncherCommand({ dataDir: deps.dataDir, scope: req.scope, sessionId });
     const created = await deps.createTerminal({ cwd: req.cwd, title: req.title, command, shell: LAUNCH_SHELL, sessionId });
     if (!created.ok) return created;
+    // 앱이 꺼질 때 아직 실행 중이던 세션을 시작 직후 다시 이어하기 위해 기록한다(결정 100).
+    try {
+      runningStoreFor(deps.dataDir).add({
+        sessionId,
+        role: req.role,
+        modelSlot: isUserDirect ? null : slot,
+        title: req.title,
+        cwd: req.cwd,
+        scope: req.scope,
+        startedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('[running-store] add', error);
+    }
     return { ok: true, result: { sessionId, terminalId: created.result.terminalId } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };

@@ -21,6 +21,7 @@ import type { ViewId } from '../../shared/contract/index.ts';
 import { AppProvider } from './state/app-store.tsx';
 import { useApp, useSelectedGroup, useSessions, useVisibleWorktrees } from './state/hooks.ts';
 import { AppBanner, RailHeader } from './shell/RailHeader.tsx';
+import { ResumeCard } from './shell/ResumeCard.tsx';
 import { Sidebar } from './shell/Sidebar.tsx';
 import { GraphCanvas } from './board/GraphCanvas.tsx';
 import { InlineChat } from './chat/InlineChat.tsx';
@@ -137,6 +138,7 @@ function Shell(): ReactElement {
         {/* 화면 전환 탭(`ViewSwitch`)의 `aria-controls` 대상. 랜드마크 role(=main)을 덮어쓰지 않고 id 만 준다. */}
         <main {...mainSx} className={`main ${mainSx.className ?? ''}`} id="view-panel">
           <AppBanner />
+          <ResumeCard />
           {/* 목업 `header.topbar`(mock/index.html:633-636): 제목 + 설명 + 오른쪽 액션.
               상태·설정을 읽기 전에는 아무것도 그리지 않는다(적재 전 보드 깜박임). 빈 상자로 두어 레이아웃이 흔들리지 않는다. */}
           <header {...topbarSx} className={`topbar ${topbarSx.className ?? ''}`}>

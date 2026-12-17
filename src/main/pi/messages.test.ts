@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { AgentMessageRecord } from '../../shared/contract/harness.ts'
 import type { PiSession } from '../../shared/contract/pi.ts'
 import { deliveryInputFor, deliveryText, planDelivery } from './messages.ts'
+import { parseRecords } from './session-file.ts'
 
 const NOW = Date.parse('2026-11-24T12:00:00.000Z')
 
@@ -263,4 +264,23 @@ test('표시 이름에 든 제어 문자도 접힌다', () => {
 test('본문이 문자열이 아니어도 throw 하지 않는다(실패 처리는 호출부 몫)', () => {
   const text = deliveryText(input({ message: withBody(42) }))
   assert.ok(text.endsWith('— 본문: 「」'), text)
+})
+
+test('app-resume 커스텀 메시지는 대화 출력에서 빠진다(T-E1)', () => {
+  const lines = [
+    JSON.stringify({ type: 'session', version: 3, id: 's', cwd: '/c' }),
+    JSON.stringify({ type: 'message', message: { role: 'user', content: '시작' } }),
+    JSON.stringify({
+      type: 'custom_message',
+      customType: 'app-resume',
+      content: '앱이 다시 시작되어 세션을 이어갑니다. 세션 기록을 확인하고 하던 일을 이어서 진행하세요.',
+      display: false,
+    }),
+    JSON.stringify({ type: 'message', message: { role: 'assistant', content: '이어서 진행합니다' } }),
+  ]
+  const parsed = parseRecords(lines, { sessionId: 's', filePath: 'C:/x/s.jsonl' })
+  assert.deepEqual(
+    parsed.messages.map((message) => message.text),
+    ['시작', '이어서 진행합니다'],
+  )
 })

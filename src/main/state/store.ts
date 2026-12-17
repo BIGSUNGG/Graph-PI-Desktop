@@ -14,7 +14,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { InspectorTab, ListFilter, Settings, ViewId } from '../../shared/contract/app.ts';
-import { DEFAULT_SETTINGS } from '../../shared/contract/app.ts';
+import { CLOSE_ACTIONS, DEFAULT_SETTINGS } from '../../shared/contract/app.ts';
 import type { RoleModels } from '../../shared/contract/bots.ts';
 import { ROLE_SLOTS, THINKING_LEVELS, emptyRoleModels } from '../../shared/contract/bots.ts';
 
@@ -104,6 +104,9 @@ function sanitizeSettings(input: unknown): Settings {
       typeof record['background'] === 'boolean' ? record['background'] : DEFAULT_SETTINGS.background,
     roleModels: sanitizeRoleModels(record['roleModels']),
     keptProjectIds: sanitizeIds(record['keptProjectIds']),
+    closeAction: oneOf(record['closeAction'], CLOSE_ACTIONS) ?? DEFAULT_SETTINGS.closeAction,
+    trayNoticeShown:
+      typeof record['trayNoticeShown'] === 'boolean' ? record['trayNoticeShown'] : DEFAULT_SETTINGS.trayNoticeShown,
   };
 }
 

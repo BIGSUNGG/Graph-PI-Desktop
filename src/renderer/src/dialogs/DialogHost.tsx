@@ -50,9 +50,11 @@ import { ProjectDialog } from './ProjectDialog.tsx';
 import { SessionDialog } from './SessionDialog.tsx';
 import { SettingsDialog, type SettingsTab } from './SettingsDialog.tsx';
 import { WorktreeDialog } from './WorktreeDialog.tsx';
+import { CloseDialog } from './CloseDialog.tsx';
+import { subscribePush } from './invoke.ts';
 
 /** 추가 인자 없이 여는 다이얼로그 종류. */
-export type PlainDialogKind = 'worktree' | 'session' | 'settings' | 'project-create';
+export type PlainDialogKind = 'worktree' | 'session' | 'settings' | 'project-create' | 'close-ask';
 
 /** 대상 프로젝트 id 가 필요한 종류. */
 export type ProjectDialogKind = 'project-edit' | 'project-delete';
@@ -132,6 +134,7 @@ const DIALOG_META: Record<DialogKind, { title: string; size: string }> = {
   'group-edit': { title: '그룹 편집', size: '' },
   'group-delete': { title: '그룹 삭제', size: 'dialog-wide' },
   'send-ended': { title: '세션이 실행 중이 아닙니다', size: '' },
+  'close-ask': { title: '창을 닫을까요?', size: '' },
 };
 
 /** 제목 요소 id. 다이얼로그는 한 번에 하나만 열리므로 고정 id 로 충분하다(aria-labelledby 대상). */
@@ -202,7 +205,7 @@ function cycleFocus(card: HTMLElement, backwards: boolean): boolean {
 }
 
 function isPlainDialogKind(value: unknown): value is PlainDialogKind {
-  return value === 'worktree' || value === 'session' || value === 'settings' || value === 'project-create';
+  return value === 'worktree' || value === 'session' || value === 'settings' || value === 'project-create' || value === 'close-ask';
 }
 
 /**
@@ -330,8 +333,13 @@ export function DialogHost(): ReactElement {
       setOpen(request);
     };
     window.addEventListener(DIALOG_EVENT, onOpen);
+    const unsubscribePush = subscribePush((event) => {
+      if (event.type !== 'app-close-ask') return;
+      window.dispatchEvent(new CustomEvent<DialogRequest>(DIALOG_EVENT, { detail: { kind: 'close-ask' } }));
+    });
     return () => {
       window.removeEventListener(DIALOG_EVENT, onOpen);
+      unsubscribePush();
     };
   }, []);
 
@@ -482,6 +490,7 @@ export function DialogHost(): ReactElement {
         {open.kind === 'send-ended' ? (
           <SendEndedDialog needs={open.needs} onChoice={chooseSendEnded} />
         ) : null}
+        {open.kind === 'close-ask' ? <CloseDialog onClose={close} /> : null}
       </div>
     </div>
   );

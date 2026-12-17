@@ -9,6 +9,7 @@ import type {
   BotsRoomRequest,
   BotsSendRequest,
   CreateWorktreeRequest,
+  CloseChoiceRequest,
   CreateWorktreeResult,
   DeleteGroupRequest,
   GroupDeletePreviewRequest,
@@ -18,6 +19,7 @@ import type {
   PushEvent,
   RefCandidate,
   RemoveWorktreeRequest,
+  ResumeReport,
   SendMode,
   SendResult,
   Settings,
@@ -131,6 +133,10 @@ export type IpcDeps = {
   looseCleanup: LooseGroupCleanup;
   /** 앱이 기록한 봇·허브·역할 세션을 같은 세션 id 로 다시 띄운다(단위 16, Q-A6). */
   resumer: RoleResumer;
+  /** 앱 재시작 직후 자동 이어하기 상태·재시도(결정 100). */
+  autoResume: { report(): ResumeReport; retry(sessionId: string): Promise<MutationResult> };
+  /** 창 닫기 대화상자가 고른 동작(트레이로 숨기기·종료). */
+  closeChoice(request: CloseChoiceRequest): Promise<MutationResult>;
   settings: SettingsStore;
   worktrees: WorktreeService;
   terminals: TerminalManager;
@@ -151,7 +157,7 @@ export type IpcDeps = {
 type SessionRef = { groupId: string; worktreeId: string | null };
 
 export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, createCommands, settings, worktrees, terminals, layout, pi, harness } = deps;
+  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, autoResume, closeChoice, createCommands, settings, worktrees, terminals, layout, pi, harness } = deps;
   const sessions = new Map<string, SessionRef>();
   /** 앱이 띄운 사용자 세션 실행 중 아직 세션과 짝짓지 못한 것. 앱을 다시 켜면 비워진다. */
   let userLaunches: UserLaunch[] = [];
@@ -817,6 +823,9 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   };
 
   handle('app:status', () => statusOf());
+  handle('resume:state', () => autoResume.report());
+  handle('resume:retry', (request) => autoResume.retry(request.sessionId));
+  handle('app:close-choice', (request) => closeChoice(request));
   handle('app:settings:get', () => settings.get());
   handle('app:settings:set', async (patch: Partial<Settings>) => {
     const before = settings.get().lastGroupId;
@@ -1604,6 +1613,9 @@ function answerResult(failure: string | null): MutationResult {
 
 const ipcChannels = [
   'app:status',
+  'resume:state',
+  'resume:retry',
+  'app:close-choice',
   'app:settings:get',
   'app:settings:set',
   ROLE_RESOURCES_CHANNELS.get,

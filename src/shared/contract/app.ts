@@ -111,6 +111,20 @@ export type Settings = {
   roleModels: RoleModels;
   /** 시작 시 자동 삭제가 지키는 프로젝트 id. 규칙은 [[30-specs/SPEC-bots]] `시작 시 자동 삭제`. 앱이 쓰고 화면은 건드리지 않는다. */
   keptProjectIds: string[];
+  /** 창 닫기 동작(결정 100). ask=매번 묻기, tray=트레이로 숨기기, quit=종료. */
+  closeAction: CloseAction;
+  /** 트레이 첫 숨김 때 OS 알림을 한 번만 보여 준다. */
+  trayNoticeShown: boolean;
+};
+
+export type CloseAction = 'ask' | 'tray' | 'quit';
+
+export const CLOSE_ACTIONS: readonly CloseAction[] = ['ask', 'tray', 'quit'];
+
+export const CLOSE_ACTION_LABELS: Record<CloseAction, string> = {
+  ask: '매번 묻기',
+  tray: '트레이로 숨기기 (다시 묻지 않음)',
+  quit: '종료 (다시 묻지 않음)',
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -123,6 +137,8 @@ export const DEFAULT_SETTINGS: Settings = {
   background: true,
   roleModels: emptyRoleModels(),
   keptProjectIds: [],
+  closeAction: 'ask',
+  trayNoticeShown: false,
 };
 
 /** 목업 `MOCK.presets`(:15-19). 그룹 생성 다이얼로그의 3분기. */
