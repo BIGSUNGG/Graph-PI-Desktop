@@ -4,13 +4,13 @@
  */
 import type { SessionRole } from '../../shared/contract/bots.ts';
 
-/** 세션 역할 7종 + 봇·허브·감사자. 사용자 직접 세션(user-direct)은 이 표에 넣지 않는다(런타임 기본값 사용). */
+/** 세션 역할(병합자 포함) + 봇·허브·감사자. 사용자 직접 세션(user-direct)은 이 표에 넣지 않는다(런타임 기본값 사용). */
 export type Role = 'bot' | 'hub' | 'auditor' | SessionRole;
 
 /** 런타임 내장 도구 이름. */
 export type BuiltinToolName = 'read' | 'bash' | 'edit' | 'write' | 'grep' | 'find' | 'ls';
 
-/** 하네스 도구 이름 29개 — `packages/harness/src/tools` 의 `createHarnessTools` 와 1:1 이다. */
+/** 하네스 도구 이름 — `packages/harness/src/tools` 의 `createHarnessTools` 와 1:1 이다. */
 export const HARNESS_TOOL_NAMES = [
   'say',
   'ask',
@@ -29,10 +29,18 @@ export const HARNESS_TOOL_NAMES = [
   'show',
   'wiki_search',
   'wiki_read',
-  'wiki_request',
+  'wiki_template',
   'wiki_write',
+  'wiki_archive',
+  'wiki_history',
+  'wiki_request',
+  'wiki_requests',
   'wiki_resolve',
-  'wiki_sync',
+  'wiki_lint',
+  'wiki_status',
+  'wiki_reflected',
+  'reflect',
+  'remove_group',
   'git_merge',
   'git_merge_abort',
   'git_status',
@@ -81,7 +89,8 @@ const HUB_HARNESS: readonly HarnessToolName[] = [
   'show',
   'wiki_search',
   'wiki_read',
-  'wiki_sync',
+  'wiki_lint',
+  'reflect',
   'git_merge',
   'git_merge_abort',
   'git_status',
@@ -107,11 +116,13 @@ export const ROLE_DEFINITIONS: Readonly<Record<Role, RoleDefinition>> = {
       'say',
       'ask',
       'create_group',
+      'remove_group',
       'create_query',
       'remove_query',
       'show',
       'wiki_search',
       'wiki_read',
+      'wiki_status',
       'register_verify',
     ],
     guard: true,
@@ -176,7 +187,28 @@ export const ROLE_DEFINITIONS: Readonly<Record<Role, RoleDefinition>> = {
   knowledge: {
     role: 'knowledge',
     baseTools: ['read', 'grep', 'find', 'ls', 'write', 'bash'],
-    harnessTools: ['say', 'show', 'wiki_write', 'wiki_resolve'],
+    harnessTools: [
+      'say',
+      'show',
+      'wiki_search',
+      'wiki_read',
+      'wiki_template',
+      'wiki_write',
+      'wiki_archive',
+      'wiki_history',
+      'wiki_requests',
+      'wiki_resolve',
+      'wiki_lint',
+      'wiki_status',
+      'wiki_reflected',
+    ],
+    guard: true,
+    fixedResources: NO_FIXED_RESOURCES,
+  },
+  merger: {
+    role: 'merger',
+    baseTools: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'],
+    harnessTools: ['say', 'show', 'wiki_search', 'wiki_read', 'wiki_request'],
     guard: true,
     fixedResources: NO_FIXED_RESOURCES,
   },

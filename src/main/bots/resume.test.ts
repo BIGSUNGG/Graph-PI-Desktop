@@ -28,13 +28,16 @@ function setup(launchResult: RunResult<{ sessionId: string; terminalId: string }
     projects: {
       get: (id) =>
         id === 'p1'
-          ? ({ id: 'p1', name: 'Nimbus', folder: 'C:/ws/p', botSessionId: 'bot-1', botTerminalId: state.botTerminalId, querySessions: state.querySessions } as unknown as ReturnType<
+          ? ({ id: 'p1', name: 'Nimbus', folder: 'C:/ws/p', botSessionId: 'bot-1', botTerminalId: state.botTerminalId, knowledgeSessionId: null, knowledgeTerminalId: null, querySessions: state.querySessions } as unknown as ReturnType<
               RoleResumerDeps['projects']['get']
             >)
           : null,
       setBot: async (id, bot) => {
         log.push(`setBot ${id} ${bot.sessionId} ${bot.terminalId}`);
         state.botTerminalId = bot.terminalId;
+      },
+      setKnowledge: async (id, knowledge) => {
+        log.push(`setKnowledge ${id} ${knowledge.sessionId ?? 'null'} ${knowledge.terminalId ?? 'null'}`);
       },
       setQuerySession: async (id, sessionId, entry) => {
         log.push(`setQuerySession ${id} ${sessionId} ${entry.terminalId ?? 'null'}`);

@@ -44,6 +44,7 @@ const styles = stylex.create({
     borderBottomColor: 'rgb(212 163 0 / 0.3)',
     color: 'color-mix(in srgb, var(--color-warning) 45%, var(--color-text-primary))',
   },
+  bannerActions: { marginInlineStart: 'auto' },
   bannerDot: {
     width: 6,
     height: 6,
@@ -167,16 +168,30 @@ export function AppBanner(): ReactElement {
               }}
             />
           )}
-          <IconButton
-            className="btn ghost"
-            variant="ghost"
-            size="sm"
-            label="배너 닫기"
-            icon={<span aria-hidden="true">×</span>}
-            onClick={() => {
-              actions.dismissBanner(banner.kind);
-            }}
-          />
+          {banner.dismissible === false ? null : banner.kind === 'model-download' ? (
+            <span className={cx('', styles.bannerActions)}>
+              <Button
+                className="btn ghost"
+                variant="ghost"
+                size="sm"
+                label="닫기"
+                onClick={() => {
+                  actions.dismissBanner(banner.kind);
+                }}
+              />
+            </span>
+          ) : (
+            <IconButton
+              className="btn ghost"
+              variant="ghost"
+              size="sm"
+              label="배너 닫기"
+              icon={<span aria-hidden="true">×</span>}
+              onClick={() => {
+                actions.dismissBanner(banner.kind);
+              }}
+            />
+          )}
         </div>
       )}
     </div>

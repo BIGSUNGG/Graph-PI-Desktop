@@ -85,7 +85,7 @@ export function rowMarks(row: DeleteRow, change: ChangesState | undefined, outco
 
 /* ── 실행 중 세션 ──────────────────────────────────────────────── */
 
-export type SessionsState = 'checking' | { kind: 'ok'; total: number; running: number } | { kind: 'unchecked'; reason: string };
+export type SessionsState = 'checking' | { kind: 'ok'; total: number; running: number; unreflectedWiki: boolean } | { kind: 'unchecked'; reason: string };
 
 export const SESSIONS_UNCHECKED_FALLBACK = '세션을 읽지 못했습니다';
 
@@ -97,7 +97,13 @@ export const SESSIONS_UNCHECKED_FALLBACK = '세션을 읽지 못했습니다';
 export function sessionsStateOf(result: GroupDeletePreviewResult | null): SessionsState {
   if (result === null) return { kind: 'unchecked', reason: REQUEST_FAILED_MESSAGE };
   if (!result.ok) return { kind: 'unchecked', reason: result.error || SESSIONS_UNCHECKED_FALLBACK };
-  return { kind: 'ok', total: result.totalSessions, running: result.runningSessions };
+  return { kind: 'ok', total: result.totalSessions, running: result.runningSessions, unreflectedWiki: result.unreflectedWiki };
+}
+
+export const UNREFLECTED_WIKI_WARNING = '이 그룹의 위키는 아직 Root 위키에 반영되지 않았습니다. 삭제하면 그룹 위키도 함께 지워집니다.';
+
+export function unreflectedWikiWarning(sessions: SessionsState): string | null {
+  return sessions !== 'checking' && sessions.kind === 'ok' && sessions.unreflectedWiki ? UNREFLECTED_WIKI_WARNING : null;
 }
 
 export function runningSessionsWarning(sessions: SessionsState): string | null {

@@ -95,6 +95,7 @@ export type ToolRole =
   | 'senior'
   | 'reviewer'
   | 'knowledge'
+  | 'merger'
   | 'querier';
 
 /**
@@ -126,7 +127,8 @@ export async function callCli(ctx: HarnessToolContext, argv: string[], cwd?: str
   return runCli(argv, {
     dataDir: ctx.dataDir,
     cwd: cwd ?? ctx.cwd,
-    env: { PI_SESSION_ID: ctx.sessionId },
+    // 위키 쓰기 권한은 행위자 역할로 판정한다 — 프로세스 환경이 아니라 이 세션의 역할을 넘긴다.
+    env: { PI_SESSION_ID: ctx.sessionId, GRAPH_PI_SESSION_ID: ctx.sessionId, GRAPH_PI_ROLE: ctx.role },
   });
 }
 

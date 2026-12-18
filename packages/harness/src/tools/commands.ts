@@ -396,30 +396,36 @@ async function runCommandAndWait(
   }
 }
 
-type CreateGroupParams = { name: string; folder: string; preset: 'feature' | 'loop' | 'manual'; prompt: string };
+type CreateGroupParams = { name: string; folder: string; preset: 'feature' | 'loop' | 'manual' | 'merge'; prompt?: string; target?: string };
 
 export function createCreateGroupTool(ctx: HarnessToolContext): ToolDefinition<CreateGroupParams> {
   return defineTool<CreateGroupParams>({
     name: 'create_group',
     label: '그룹 만들기',
-    description: '프로젝트에 새 그룹(허브 세션 포함)을 만든다.',
-    promptSnippet: 'create_group(name, folder, preset, prompt)로 새 그룹을 만든다.',
+    description: '프로젝트에 새 그룹(허브 세션 포함)을 만든다. merge 프리셋은 병합할 대상 그룹 이름(target)이 필요하고 prompt 는 선택이다.',
+    promptSnippet: 'create_group(name, folder, preset, prompt?, target?)로 새 그룹을 만든다. merge 는 target 이 필수다.',
     parameters: schema(
       {
         name: { type: 'string', description: '그룹 이름' },
         folder: { type: 'string', description: '그룹 폴더 이름(영문·숫자·-·_)' },
-        preset: { type: 'string', enum: ['feature', 'loop', 'manual'], description: '프리셋' },
-        prompt: { type: 'string', description: '그룹 허브의 첫 프롬프트' },
+        preset: { type: 'string', enum: ['feature', 'loop', 'manual', 'merge'], description: '프리셋' },
+        prompt: { type: 'string', description: '그룹 허브의 첫 프롬프트(merge 는 선택, 나머지는 필수)' },
+        target: { type: 'string', description: 'merge 프리셋이 병합할 대상 그룹 이름' },
       },
-      ['name', 'folder', 'preset', 'prompt'],
+      ['name', 'folder', 'preset'],
     ),
     async execute(_toolCallId, params) {
       requireRole(ctx, ['bot']);
       const name = optStr(params.name);
       const folder = optStr(params.folder);
       const prompt = optStr(params.prompt);
-      if (name === null || folder === null || prompt === null || !['feature', 'loop', 'manual'].includes(String(params.preset))) {
-        fail('usage', 'name·folder·preset·prompt 가 필요합니다');
+      const target = optStr(params.target);
+      const preset = String(params.preset);
+      if (name === null || folder === null || !['feature', 'loop', 'manual', 'merge'].includes(preset)) {
+        fail('usage', 'name·folder·preset 이 필요합니다');
+      }
+      if (preset === 'merge' ? target === null : prompt === null || target !== null) {
+        fail('usage', preset === 'merge' ? 'merge 프리셋에는 target 이 필요합니다' : 'prompt 가 필요하고 target 은 merge 프리셋에서만 씁니다');
       }
       const projectId = await requireProjectId(ctx);
       const argv = [
@@ -437,10 +443,10 @@ export function createCreateGroupTool(ctx: HarnessToolContext): ToolDefinition<C
         '--folder',
         folder,
         '--preset',
-        String(params.preset),
-        '--prompt',
-        prompt,
+        preset,
       ];
+      pushOpt(argv, '--prompt', prompt);
+      pushOpt(argv, '--target', target);
       return textResult(await runCommandAndWait(ctx, argv, { flag: '--project', id: projectId }));
     },
   });
@@ -527,13 +533,13 @@ export function createCreateSessionTool(ctx: HarnessToolContext): ToolDefinition
     name: 'create_session',
     label: '세션 만들기',
     description:
-      '그룹에 역할 세션(planner·architect·implementer·senior·reviewer·knowledge)을 만든다. planner·architect 는 워크트리 없이 그룹 폴더에서 시작하고 repo 는 선택이다.',
+      '그룹에 역할 세션(planner·architect·implementer·senior·reviewer·knowledge·merger)을 만든다. planner·architect 는 워크트리 없이 그룹 폴더에서 시작하고 repo 는 선택이다.',
     promptSnippet: 'create_session(role, name, prompt, repo?, item?, target?)로 세션을 만든다. planner·architect 는 repo 를 생략한다.',
     parameters: schema(
       {
         role: {
           type: 'string',
-          enum: ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'],
+          enum: ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'merger'],
           description: '세션 역할',
         },
         name: { type: 'string', description: '표시 이름' },
@@ -556,7 +562,7 @@ export function createCreateSessionTool(ctx: HarnessToolContext): ToolDefinition
         name === null ||
         (!repoOptional && repo === null) ||
         prompt === null ||
-        !['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'].includes(role)
+        !['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'merger'].includes(role)
       ) {
         fail('usage', 'role·name·repo·prompt 가 필요합니다');
       }
@@ -612,6 +618,40 @@ export function createRemoveWorktreeTool(ctx: HarnessToolContext): ToolDefinitio
         target,
       ];
       return textResult(await runCommandAndWait(ctx, argv, { flag: '--group', id: groupId }));
+    },
+  });
+}
+
+export function createReflectTool(ctx: HarnessToolContext): ToolDefinition<Record<string, never>> {
+  return defineTool<Record<string, never>>({
+    name: 'reflect',
+    label: 'Root 반영 요청',
+    description: '병합이 끝난 대상 그룹의 지식을 Root 위키에 반영해 달라고 요청한다(Merge 허브 전용).',
+    promptSnippet: 'reflect()로 Root 반영을 요청한다.',
+    parameters: schema({}),
+    async execute() {
+      requireRole(ctx, ['hub']);
+      const groupId = await requireGroupId(ctx);
+      const argv = ['command', '--group', groupId, '--writer', ctx.sessionId, '--session', ctx.sessionId, '--action', 'reflect'];
+      return textResult(await runCommandAndWait(ctx, argv, { flag: '--group', id: groupId }));
+    },
+  });
+}
+
+export function createRemoveGroupTool(ctx: HarnessToolContext): ToolDefinition<RemoveQueryParams> {
+  return defineTool<RemoveQueryParams>({
+    name: 'remove_group',
+    label: '그룹 삭제',
+    description: '그룹을 삭제한다. Merge 허브가 사용자 삭제 승인을 알렸거나 사용자가 직접 요청했을 때만 쓴다. 대상 그룹, Merge 그룹 순서로 지운다.',
+    promptSnippet: 'remove_group(target)로 그룹을 삭제한다. target 은 그룹 이름이다.',
+    parameters: schema({ target: { type: 'string', description: '그룹 이름' } }, ['target']),
+    async execute(_toolCallId, params) {
+      requireRole(ctx, ['bot']);
+      const target = optStr(params.target);
+      if (target === null) fail('usage', 'target 이 필요합니다');
+      const projectId = await requireProjectId(ctx);
+      const argv = ['command', '--project', projectId, '--writer', ctx.sessionId, '--session', ctx.sessionId, '--action', 'remove-group', '--target', target];
+      return textResult(await runCommandAndWait(ctx, argv, { flag: '--project', id: projectId }));
     },
   });
 }

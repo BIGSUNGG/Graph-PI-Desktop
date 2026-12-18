@@ -34,3 +34,13 @@ export function artifactDir(groupFolder: string, listItemId: string | null): str
 export function wikiDir(projectFolder: string): string {
   return join(rootDir(projectFolder), 'wiki');
 }
+
+/** 그룹 위키 폴더. `<groupFolder>/wiki`. Root 와 구조가 같고 STATUS.md 만 없다. */
+export function groupWikiDir(groupFolder: string): string {
+  return join(groupFolder, 'wiki');
+}
+
+/** 임베딩 모델 폴더. `<dataDir>/models/<모델 id>/<리비전>`. 프로젝트가 공유한다. */
+export function modelsDir(): string {
+  return join(dataDir(), 'models');
+}

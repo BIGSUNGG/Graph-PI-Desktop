@@ -16,6 +16,7 @@ import type { TerminalManager } from '../terminal/manager.ts';
 import type { WorktreeService } from '../worktree-service.ts';
 import { usedRepoPathsOf, type ProjectServiceDeps } from './service.ts';
 import { runRepoItems } from './repos.ts';
+import type { KnowledgeManager } from './knowledge.ts';
 
 const GIT_TIMEOUT_MS = 15_000;
 
@@ -45,6 +46,8 @@ export type ProjectWireInput = {
   files(): SessionFileInfo[];
   cliPath(): string;
   guardExtension: string | null;
+  knowledge?: KnowledgeManager;
+  ensureModel?: () => void;
 };
 
 export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps {
@@ -97,5 +100,7 @@ export function projectServiceDeps(input: ProjectWireInput): ProjectServiceDeps 
     cliPath: input.cliPath,
     now: () => Date.now(),
     newSessionId: () => randomUUID(),
+    ...(input.knowledge === undefined ? {} : { knowledge: input.knowledge }),
+    ...(input.ensureModel === undefined ? {} : { ensureModel: input.ensureModel }),
   };
 }

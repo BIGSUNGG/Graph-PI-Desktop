@@ -45,12 +45,14 @@ export type InspectorTab = 'goal' | 'list' | 'loop' | 'audit';
 
 export type ListFilter = 'all' | 'queued' | 'active' | 'blocked' | 'done';
 
-export type BannerKind = 'loose-groups-removed' | 'no-login' | 'harness-missing' | 'harness-version' | 'error';
+export type BannerKind = 'loose-groups-removed' | 'no-login' | 'harness-missing' | 'harness-version' | 'model-download' | 'error';
 
 export type Banner = {
   kind: BannerKind;
   message: string;
   actionLabel: string | null;
+  /** false 면 화면에 닫기 버튼을 두지 않는다(모델 다운로드 진행 중). 없으면 닫을 수 있다. */
+  dismissible?: boolean;
 };
 
 export type HarnessAvailability = 'ok' | 'missing' | 'version-mismatch';
@@ -142,9 +144,9 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** 목업 `MOCK.presets`(:15-19). 그룹 생성 다이얼로그의 3분기. */
-export type PresetKind = 'feature' | 'loop' | 'manual';
+export type PresetKind = 'feature' | 'loop' | 'manual' | 'merge';
 
-export const PRESET_KINDS: readonly PresetKind[] = ['feature', 'loop', 'manual'];
+export const PRESET_KINDS: readonly PresetKind[] = ['feature', 'loop', 'manual', 'merge'];
 
 /** 목업 `MOCK.models`(:9-14) 는 하드코딩 목록이다. 앱은 Pi 설정에서 읽지 않고 이 목록을 쓴다. */
 export type ModelChoice = { id: string; label: string };

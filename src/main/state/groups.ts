@@ -30,6 +30,8 @@ export type GroupRecord = Group & {
   sessionTerminals: Record<string, string>;
   /** sessionId → 그 세션이 작업한 워크트리 id. 감사 cwd·산출물 경로가 이 매핑을 쓴다. */
   sessionWorktrees: Record<string, string>;
+  /** Merge 그룹이 병합할 대상 그룹. 다른 프리셋은 null. */
+  mergeTarget: { groupId: string } | null;
 };
 
 type StoreFile = { version: 1; groups: GroupRecord[] };
@@ -51,6 +53,8 @@ export type GroupStore = {
     firstPrompt?: string;
     /** 속한 프로젝트. 만들 때 한 번에 정하고 바꾸지 않는다(ADR-0014). */
     projectId?: string | null;
+    /** Merge 그룹이 병합할 대상 그룹. */
+    mergeTarget?: { groupId: string } | null;
   }): Promise<GroupRecord>;
   remove(groupId: string): Promise<void>;
   linkWorktree(groupId: string, worktreeId: string, path: string): Promise<void>;
@@ -132,6 +136,7 @@ export function createGroupStore(filePath: string = join(dataDir(), 'groups.json
         sessionRoles: {},
         sessionTerminals: {},
         sessionWorktrees: {},
+        mergeTarget: input.mergeTarget ?? null,
       };
       await persist({ version: 1, groups: [...file.groups, record] });
       return record;
@@ -304,6 +309,10 @@ function withDefaults(group: GroupRecord): GroupRecord {
     sessionRoles: roleMap(group.sessionRoles),
     sessionTerminals: stringMap(group.sessionTerminals),
     sessionWorktrees: stringMap(group.sessionWorktrees),
+    mergeTarget:
+      typeof group.mergeTarget === 'object' && group.mergeTarget !== null && typeof (group.mergeTarget as { groupId?: unknown }).groupId === 'string'
+        ? { groupId: (group.mergeTarget as { groupId: string }).groupId }
+        : null,
   };
 }
 
@@ -312,7 +321,7 @@ function roleMap(value: unknown): Record<string, SessionRole> {
   const out: Record<string, SessionRole> = {};
   if (typeof value !== 'object' || value === null) return out;
   for (const [id, role] of Object.entries(value)) {
-    if (role === 'planner' || role === 'architect' || role === 'implementer' || role === 'senior' || role === 'reviewer' || role === 'knowledge' || role === 'querier') out[id] = role;
+    if (role === 'planner' || role === 'architect' || role === 'implementer' || role === 'senior' || role === 'reviewer' || role === 'knowledge' || role === 'merger' || role === 'querier') out[id] = role;
   }
   return out;
 }

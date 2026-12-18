@@ -45,6 +45,7 @@ const DISMISSIBLE: Record<Exclude<BannerKind, 'error'>, true> = {
   'no-login': true,
   'harness-missing': true,
   'harness-version': true,
+  'model-download': true,
 };
 const DISMISSIBLE_KINDS: ReadonlySet<string> = new Set(Object.keys(DISMISSIBLE));
 

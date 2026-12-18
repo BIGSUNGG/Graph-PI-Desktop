@@ -103,6 +103,8 @@ function project(fx: Fixture, seed: SeedProject): Record<string, unknown> {
     repos: [{ path: join(fx.base, 'repo', seed.name) }],
     botSessionId: seed.bot,
     botTerminalId: null,
+    knowledgeSessionId: `knowledge-${seed.id}`,
+    knowledgeTerminalId: null,
     deleting: null,
     createdAt: AT,
   }
@@ -166,6 +168,7 @@ function makeFixture(): Fixture {
 
   for (const seed of [NIMBUS, ZETA]) {
     writeSession(fx.sessions, seed.bot, join(seed.botCwd, 'root'), `${seed.name} 봇`, 30)
+    writeSession(fx.sessions, `knowledge-${seed.id}`, join(seed.botCwd, 'root'), `${seed.name} 지식 관리자`, 25)
     writeSession(fx.sessions, seed.group.hub, join(seed.botCwd, `group_${seed.group.id}`), `${seed.group.name} 허브`, 20)
     writeSession(fx.sessions, seed.group.session, join(base, 'wt', `${seed.name}-${seed.group.session}`), seed.group.sessionTitle, 10)
   }
@@ -264,7 +267,7 @@ test('대화 탭에서 `전체` 가 목록 맨 위이고 프로젝트를 따라 
     await expect(log).toContainText('폼을 구현했습니다')
     await expect(log.locator('.room-line.from-user')).toHaveCount(1)
     await expect(log.locator('.room-line.to-user')).toHaveCount(2) // 세션→사용자 + 질문 머리줄
-    await expect(page.locator('#room-parts [data-part]')).toHaveText(['Bot', '로그인/허브', '로그인/구현자'])
+    await expect(page.locator('#room-parts [data-part]')).toHaveText(['Bot', 'Bot/지식-관리자', '로그인/허브', '로그인/구현자'])
     await expect(page.locator('#room-meta')).toHaveText('그룹 1 · 세션 1')
 
     // 다른 프로젝트의 방은 그 프로젝트 기록만 보인다.
@@ -276,7 +279,7 @@ test('대화 탭에서 `전체` 가 목록 맨 위이고 프로젝트를 따라 
     await expect(page.locator('#room-who')).toHaveText('Zeta')
     await expect(log).toContainText('@Bot 결제 모듈을 시작하자')
     await expect(log).not.toContainText('로그인')
-    await expect(page.locator('#room-parts [data-part]')).toHaveText(['Bot', '결제/허브', '결제/구현자'])
+    await expect(page.locator('#room-parts [data-part]')).toHaveText(['Bot', 'Bot/지식-관리자', '결제/허브', '결제/구현자'])
     await expect(all.locator('.grp-q')).toHaveCount(0)
 
     // 고른 프로젝트는 다음 실행에도 열린다.
@@ -297,7 +300,7 @@ test('입력창의 @ 는 참가자 후보 메뉴를 열고 키보드로 고른�
     await input.pressSequentially('@')
     await expect(menu).toBeVisible()
     await expect(input).toHaveAttribute('aria-expanded', 'true')
-    await expect(menu.getByRole('option')).toHaveText(['@Bot프로젝트 봇', '@로그인/허브허브', '@로그인/구현자세션'])
+    await expect(menu.getByRole('option')).toHaveText(['@Bot프로젝트 봇', '@Bot/지식-관리자지식 관리자', '@로그인/허브허브', '@로그인/구현자세션'])
     await expect(menu.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
     await expect(input).toHaveAttribute('aria-activedescendant', 'room-opt-0')
 

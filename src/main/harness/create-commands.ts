@@ -15,6 +15,8 @@ import { slugify } from '../../shared/slug.ts';
 import type { RunResult } from '../run-result.ts';
 import { groupScope, projectScope, type LaunchRequest } from '../pi/launch.ts';
 import { rootDir } from '../paths.ts';
+import { groupWikiDir } from '../../../packages/harness/src/paths.ts';
+import type { GroupEventInput } from '../../../packages/harness/src/wiki/store.ts';
 import { hubFirstPrompt, hubSystemPrompt, querierSystemPrompt, roleFirstPrompt, roleSystemPrompt } from '../preset.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
@@ -38,14 +40,14 @@ export const NO_BOT_SESSION_MESSAGE = '이 프로젝트에는 봇 세션이 없�
 export const GROUP_FOLDER_INVALID_MESSAGE = '--folder 는 영문, 숫자, -, _ 만 쓸 수 있습니다.';
 const GROUP_FOLDER_PATTERN = /^[A-Za-z0-9_-]+$/;
 
-const SESSION_ROLE_LIST: readonly Exclude<SessionRole, 'querier'>[] = ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge'];
+const SESSION_ROLE_LIST: readonly Exclude<SessionRole, 'querier'>[] = ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'merger'];
 
 export type ProjectView = Pick<Project, 'id' | 'name' | 'folder' | 'repos' | 'deleting' | 'botSessionId' | 'querySessions'>;
-export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId' | 'hubCwd' | 'sessionRoles' | 'sessionTerminals'>;
+export type GroupView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'worktreeIds' | 'sessionNames' | 'hubSessionId' | 'hubCwd' | 'sessionRoles' | 'sessionTerminals' | 'preset' | 'mergeTarget'>;
 
 // ── create-group ────────────────────────────────────────────────
 
-export type CreateGroupInput = { value: string | null; folder: string | undefined; preset: string | undefined; prompt: string | undefined };
+export type CreateGroupInput = { value: string | null; folder: string | undefined; preset: string | undefined; prompt: string | undefined; target?: string | undefined };
 
 export type CreateGroupOk = {
   ok: true;
@@ -54,8 +56,12 @@ export type CreateGroupOk = {
   folder: string;
   preset: PresetKind;
   firstPrompt: string;
+  /** Merge 프리셋이 병합할 대상 그룹. 다른 프리셋은 null. */
+  mergeTarget: { groupId: string; name: string; worktreeIds: string[] } | null;
 };
 export type CreateGroupPlan = CreateGroupOk | { ok: false; error: string };
+
+export type GroupPlanView = Pick<GroupRecord, 'id' | 'name' | 'projectId' | 'preset' | 'mergeTarget' | 'worktreeIds'>;
 
 /**
  * 새 그룹 판정. 이름은 같은 프로젝트 안에서 `validateGroupName`(결정 24), 프리셋은 feature·loop·manual,
@@ -64,7 +70,7 @@ export type CreateGroupPlan = CreateGroupOk | { ok: false; error: string };
 export function planCreateGroup(
   input: CreateGroupInput,
   project: ProjectView,
-  groups: readonly Pick<GroupRecord, 'name' | 'projectId'>[],
+  groups: readonly GroupPlanView[],
 ): CreateGroupPlan {
   if (project.deleting !== null) return { ok: false, error: PROJECT_DELETING_REASON };
   const name = (input.value ?? '').trim();
@@ -77,8 +83,32 @@ export function planCreateGroup(
   const preset = PRESET_KINDS.find((kind) => kind === presetText);
   if (preset === undefined) return { ok: false, error: presetInvalidMessage(presetText) };
   const firstPrompt = (input.prompt ?? '').trim();
-  if (preset !== 'manual' && firstPrompt === '') return { ok: false, error: FIRST_PROMPT_REQUIRED_MESSAGE };
-  return { ok: true, name, folder: join(project.folder, `group_${folderName}`), preset, firstPrompt };
+  if (preset !== 'manual' && preset !== 'merge' && firstPrompt === '') return { ok: false, error: FIRST_PROMPT_REQUIRED_MESSAGE };
+  if (preset === 'merge') {
+    const targetName = (input.target ?? '').trim();
+    if (targetName === '') return { ok: false, error: 'Merge 프리셋은 --target 으로 대상 그룹을 정해야 합니다.' };
+    const target = groups.find((group) => group.projectId === project.id && group.name === targetName);
+    if (target === undefined) return { ok: false, error: `대상 그룹이 없습니다: ${targetName}` };
+    if (target.preset === 'merge') return { ok: false, error: 'Merge 그룹은 병합 대상이 될 수 없습니다.' };
+    const existing = groups.find(
+      (group) =>
+        group.projectId === project.id &&
+        group.preset === 'merge' &&
+        group.mergeTarget != null &&
+        group.mergeTarget.groupId === target.id,
+    );
+    if (existing !== undefined) return { ok: false, error: `이미 병합 중입니다: ${existing.name}` };
+    if (target.worktreeIds.length === 0) return { ok: false, error: '대상 그룹에 병합할 워크트리가 없습니다.' };
+    return {
+      ok: true,
+      name,
+      folder: join(project.folder, `group_${folderName}`),
+      preset,
+      firstPrompt,
+      mergeTarget: { groupId: target.id, name: target.name, worktreeIds: target.worktreeIds },
+    };
+  }
+  return { ok: true, name, folder: join(project.folder, `group_${folderName}`), preset, firstPrompt, mergeTarget: null };
 }
 
 // ── create-session ──────────────────────────────────────────────
@@ -154,6 +184,12 @@ export function planCreateSession(
   }
   const role = SESSION_ROLE_LIST.find((item) => item === roleText);
   if (role === undefined) return { ok: false, error: roleInvalidMessage(roleText) };
+  if (group.preset === 'merge' && role !== 'merger') {
+    return { ok: false, error: 'Merge 그룹에서는 병합자와 질의자만 만들 수 있습니다.' };
+  }
+  if (role === 'merger' && group.preset !== 'merge') {
+    return { ok: false, error: '병합자는 Merge 그룹에서만 만들 수 있습니다.' };
+  }
   const base = (input.value ?? '').trim();
   const nameError = validateDisplayName(base);
   if (nameError !== null) return { ok: false, error: nameError };
@@ -195,7 +231,7 @@ export function planCreateSession(
     if (route === null) {
       return { ok: false, error: `경로가 기록되지 않은 항목입니다: ${itemId}. 먼저 route 를 기록하세요` };
     }
-    const allowed: SessionRole[] = [...route.roles, 'knowledge'];
+    const allowed: SessionRole[] = [...route.roles, 'knowledge', 'merger'];
     if (!allowed.includes(role)) {
       return { ok: false, error: `경로(${route.path})에 없는 역할입니다: ${role}. 쓸 수 있는 역할: ${allowed.join(', ')}` };
     }
@@ -242,7 +278,7 @@ export function uniqueWorktreeName(base: string, repo: ProjectRepo, context: Ses
 
 /** 플랜이 쓰는 입력을 명령 레코드에서 꺼낸다(`--value`·`--target` 은 기존 필드, 나머지는 `args`). */
 export function createGroupInputOf(record: AgentCommandRecord): CreateGroupInput {
-  return { value: record.value, folder: record.args?.folder, preset: record.args?.preset, prompt: record.args?.prompt };
+  return { value: record.value, folder: record.args?.folder, preset: record.args?.preset, prompt: record.args?.prompt, target: record.target };
 }
 
 export function createSessionInputOf(record: AgentCommandRecord): CreateSessionInput {
@@ -467,6 +503,10 @@ export type CreateExecDeps = {
   removeFolderIfEmpty(path: string): Promise<void>;
   /** 저장소 본 체크아웃의 현재 브랜치. 모르면 null. */
   baseBranchOf(repoPath: string): string | null;
+  /** 현재 워크트리 목록(Merge 첫 컨텍스트의 대상 브랜치를 읽는다). */
+  worktrees(): readonly WorktreeRow[];
+  /** 저장소 id → 저장소 경로. 모르면 null. */
+  repoPathOf(repoId: string): string | null;
   createWorktree(req: { repoPath: string; repoFolderName: string; groupFolder: string; name: string; branch: string; base: string }): Promise<RunResult<WorktreeRow>>;
   launch(req: LaunchRequest): Promise<RunResult<{ sessionId: string; terminalId: string }>>;
   /** 시작한 터미널을 닫는다. 롤백·삭제와의 경합 정리에 쓴다. */
@@ -475,12 +515,24 @@ export type CreateExecDeps = {
   isOpen(projectId: string, groupId: string | null): boolean;
   cliPath(): string;
   newSessionId(): string;
-  /** 지식 관리자 세션을 띄우기 전에 그 세션 id 를 프로젝트 위키 작성자 목록에 넣는다(영구 결제: 위키는 작성자만 쓴다). */
-  addWikiWriter(projectFolder: string, sessionId: string): Promise<void>;
+  /** 지식 관리자 세션을 처음 띄울 때 임베딩 모델 다운로드를 시작한다(준비돼 있으면 아무 일도 하지 않는다). */
+  ensureModel?(): void;
+  /** 지식 관리자 세션을 띄우기 전에 그 세션 id 를 대상 위키 작성자 목록에 넣는다(영구 결제: 위키는 작성자만 쓴다). */
+  addWikiWriter(wikiDirPath: string, sessionId: string): Promise<void>;
+  /** Root 위키에 그룹 사건(created·deleted)을 남긴다. 실패는 실행을 막지 않는다. */
+  appendGroupEvent(projectId: string, input: GroupEventInput): Promise<void>;
   /** 역할 세션이 산출물을 쓰는 폴더. `--item` 이 없으면 그룹 산출물 루트. */
   artifactDir(groupFolder: string, listItemId: string | null): string;
   /** 지식 관리자가 위키 본문 임시 파일을 쓰는 scratch 폴더. 없으면 지시에 넣지 않는다. */
   scratchDir?(sessionId: string): string;
+  /** Merge 허브의 reflect 요청: Root merged 사건·지식 관리자 보장·알림. */
+  knowledge?: { reflect(projectId: string, mergeGroupId: string, hubSessionId: string): Promise<RunResult<void>> };
+  /** Root 위키의 그룹 반영 상태. remove-group 대상 검사에 쓴다. */
+  reflectionOf?(projectId: string, groupId: string): Promise<{ state: 'none' | 'pending' | 'reflected'; mergeGroupId: string | null }>;
+  /** 그룹 워크트리 하나를 지운다(force 없음). 실패하면 기록을 건드리지 않는다. */
+  removeWorktree?(groupId: string, worktreeId: string): Promise<{ ok: boolean; error: string | null }>;
+  /** 그룹 기록·터미널·폴더 정리(groupEditor.remove). */
+  removeGroupRecord?(groupId: string): Promise<{ ok: boolean; error: string | null }>;
 };
 
 /** 새 워크트리가 기준으로 삼는 브랜치를 모를 때의 값. 기존 워크트리 만들기 대화상자의 기본값과 같다. */
@@ -520,6 +572,7 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
       preset: plan.preset,
       firstPrompt: plan.firstPrompt,
       projectId: project.id,
+      mergeTarget: plan.mergeTarget === null ? null : { groupId: plan.mergeTarget.groupId },
     });
     groupId = group.id;
     // 시작 전에 허브 세션 id 를 저장한다. 시작이 실패해도 계보·재시도가 같은 id 를 본다.
@@ -545,6 +598,11 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
       return { ok: false, error: DELETING_RACE_MESSAGE };
     }
     await deps.groups.setHubTerminal(group.id, launched.result.terminalId);
+    if (plan.preset !== 'merge') {
+      await deps.appendGroupEvent(project.id, { groupId: group.id, name: plan.name, state: 'created' }).catch((error: unknown) => {
+        console.error(`위키 그룹 사건 기록 실패: ${messageOf(error)}`);
+      });
+    }
     return { ok: true, result: `group=${group.id} hub=${launched.result.sessionId} name=${plan.name}` };
   } catch (error) {
     await rollback();
@@ -553,6 +611,17 @@ export async function executeCreateGroup(deps: CreateExecDeps, project: ProjectV
 }
 
 function hubContext(deps: CreateExecDeps, project: ProjectView, groupId: string, plan: CreateGroupOk, hubSessionId: string) {
+  let mergeTarget: { groupId: string; name: string; worktrees: { repo: string; branch: string }[] } | null = null;
+  if (plan.mergeTarget !== null) {
+    const rows = deps.worktrees();
+    const worktrees = plan.mergeTarget.worktreeIds.flatMap((id) => {
+      const row = rows.find((worktree) => worktree.id === id);
+      if (row === undefined) return [];
+      const repo = deps.repoPathOf(row.repoId) ?? row.repoId;
+      return [{ repo, branch: row.branch.replace(/^refs\/heads\//, '') }];
+    });
+    mergeTarget = { groupId: plan.mergeTarget.groupId, name: plan.mergeTarget.name, worktrees };
+  }
   return {
     groupId,
     groupName: plan.name,
@@ -560,6 +629,7 @@ function hubContext(deps: CreateExecDeps, project: ProjectView, groupId: string,
     cliPath: deps.cliPath(),
     preset: plan.preset,
     firstPrompt: plan.firstPrompt,
+    mergeTarget,
     project: {
       projectId: project.id,
       projectName: project.name,
@@ -618,7 +688,10 @@ export async function executeCreateSession(
     }
     sessionId = deps.newSessionId();
     // 띄운 뒤가 아니라 띄우기 전에 등록한다 — 첫 쓰기가 등록과 경합하지 않는다.
-    if (plan.role === 'knowledge') await deps.addWikiWriter(project.folder, sessionId);
+    if (plan.role === 'knowledge') {
+      deps.ensureModel?.();
+      await deps.addWikiWriter(groupWikiDir(group.hubCwd), sessionId);
+    }
     const launched = await deps.launch({
       role: plan.role,
       cwd,
@@ -637,6 +710,7 @@ export async function executeCreateSession(
           cliPath: deps.cliPath(),
           artifactDir: deps.artifactDir(group.hubCwd, plan.item ?? null),
           ...(deps.scratchDir === undefined ? {} : { scratchDir: deps.scratchDir(id) }),
+          ...(plan.role === 'merger' && group.mergeTarget !== null ? { mergeTargetGroupId: group.mergeTarget.groupId } : {}),
         }),
       firstPrompt: roleFirstPrompt(plan.prompt),
     });
@@ -713,10 +787,10 @@ export async function executeCreateQuery(
 // ── 명령 실행기와의 연결 ────────────────────────────────────────
 
 /** `runCommands` 가 프로젝트 범위 규칙과 새 그룹·새 세션을 처리하려고 쓰는 읽기·실행 창구. */
-export type CreateCommandDeps = {
+export type CreateCommandDeps = Pick<CreateExecDeps, 'knowledge' | 'reflectionOf' | 'removeWorktree' | 'removeGroupRecord'> & {
   project(projectId: string): ProjectView | null;
   group(groupId: string): GroupView | null;
-  groupsOf(projectId: string): readonly Pick<GroupRecord, 'name' | 'projectId'>[];
+  groupsOf(projectId: string): readonly GroupPlanView[];
   /** 이 세션이 어느 프로젝트의 봇이면 그 프로젝트 id, 아니면 null. */
   botProjectOf(sessionId: string): string | null;
   worktrees(): readonly WorktreeRow[];
@@ -783,5 +857,47 @@ export async function runCreateCommand(record: AgentCommandRecord, deps: CreateC
     if (project === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
     return group === null ? deps.removeProjectQuery(project, record.target) : deps.removeQuery(group, record.target);
   }
+  if (record.action === 'reflect') {
+    if (project === null || group === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    if (group.preset !== 'merge' || group.mergeTarget === null) return { ok: false, error: 'Merge 그룹이 아닙니다.' };
+    if (deps.knowledge === undefined) return { ok: false, error: '지식 관리자 연결이 없습니다' };
+    const reflected = await deps.knowledge.reflect(project.id, group.id, record.fromSessionId);
+    return reflected.ok ? { ok: true, result: '반영 대기 있음으로 알렸습니다' } : { ok: false, error: reflected.error };
+  }
+  if (record.action === 'remove-group') {
+    if (project === null) return { ok: false, error: NOT_PROJECT_GROUP_MESSAGE };
+    return removeGroupByBot(project, record, deps);
+  }
   return null;
+}
+
+async function removeGroupByBot(project: ProjectView, record: AgentCommandRecord, deps: CreateCommandDeps): Promise<CreateOutcome> {
+  if (deps.botProjectOf(record.fromSessionId) !== project.id) return { ok: false, error: 'remove-group 은 봇만 쓸 수 있습니다.' };
+  const targetName = record.target.trim();
+  if (targetName === '') return { ok: false, error: '--target 으로 지울 그룹을 정해야 합니다.' };
+  const target = deps.groupsOf(project.id).find((group) => group.projectId === project.id && group.name === targetName);
+  if (target === undefined) return { ok: false, error: '그룹을 찾을 수 없습니다.' };
+  const reflection = deps.reflectionOf === undefined ? { state: 'none' as const, mergeGroupId: null } : await deps.reflectionOf(project.id, target.id);
+  if (target.preset === 'merge') {
+    if (target.mergeTarget === null) return { ok: false, error: 'Merge 그룹이 아닙니다.' };
+    const targetReflection = deps.reflectionOf === undefined ? { state: 'none' as const, mergeGroupId: null } : await deps.reflectionOf(project.id, target.mergeTarget.groupId);
+    if (targetReflection.state !== 'reflected') {
+      const mergeTargetGroup = deps.groupsOf(project.id).find((group) => group.id === target.mergeTarget?.groupId);
+      return { ok: false, error: `아직 Root 위키에 반영되지 않았습니다: ${mergeTargetGroup?.name ?? target.mergeTarget.groupId}` };
+    }
+  } else {
+    if (reflection.state === 'none') return { ok: false, error: '병합이 끝난 그룹과 Merge 그룹만 지울 수 있습니다.' };
+    if (reflection.state !== 'reflected') return { ok: false, error: `아직 Root 위키에 반영되지 않았습니다: ${target.name}` };
+  }
+  if (deps.removeWorktree === undefined || deps.removeGroupRecord === undefined) return { ok: false, error: '그룹 삭제 연결이 없습니다' };
+  for (const worktreeId of target.worktreeIds) {
+    const removed = await deps.removeWorktree(target.id, worktreeId);
+    if (!removed.ok) {
+      const worktree = deps.worktrees().find((entry) => entry.id === worktreeId);
+      return { ok: false, error: `워크트리를 지우지 못했습니다: ${worktree?.path ?? worktreeId} — ${removed.error ?? '알 수 없는 오류'}` };
+    }
+  }
+  const cleared = await deps.removeGroupRecord(target.id);
+  if (!cleared.ok) return { ok: false, error: cleared.error ?? '그룹을 삭제하지 못했습니다.' };
+  return { ok: true, result: `그룹을 지웠습니다: ${target.name}` };
 }

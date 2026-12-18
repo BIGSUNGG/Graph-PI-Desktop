@@ -34,6 +34,9 @@ async function setup() {
     removeFolder: async (path: string) => {
       calls.push(`rmdir ${path}`);
     },
+    appendGroupEvent: async (projectId: string, input: { groupId: string; name: string; state: string }) => {
+      calls.push(`event ${projectId} ${input.name} ${input.state}`);
+    },
   };
   const editor = createGroupEditor({ groups, projects, ...cleanupDeps });
   return { groups, projects, nimbus, ops, editor, calls, cleanupDeps, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
@@ -111,7 +114,8 @@ test('삭제: 허브·세션 터미널을 닫고 빈 그룹 폴더를 걷은 뒤
     await groups.setSessionTerminal(group.id, 's-1', 't-s1');
     assert.deepEqual(await editor.remove(group.id), { ok: true, error: null });
     assert.equal(groups.get(group.id), null);
-    assert.deepEqual(calls.slice().sort(), ['close t-hub', 'close t-s1', 'rmdir C:/ws/nimbus/group_login']);
+    assert.ok(calls.includes(`event ${nimbus.id} 로그인 deleted`));
+    assert.deepEqual(calls.slice().sort(), [`event ${nimbus.id} 로그인 deleted`, 'close t-hub', 'close t-s1', 'rmdir C:/ws/nimbus/group_login'].sort());
   } finally {
     cleanup();
   }
@@ -125,7 +129,7 @@ test('삭제: 소속 프로젝트 폴더 밖의 그룹 폴더는 걷지 않는�
     const legacy = await groups.create({ ...BASE, name: 'b', hubCwd: 'C:/ws/ops/pay' });
     await editor.remove(inOtherProject.id);
     await editor.remove(legacy.id);
-    assert.deepEqual(calls, []);
+    assert.deepEqual(calls, [`event ${ops.id} a deleted`]);
   } finally {
     cleanup();
   }
@@ -140,7 +144,7 @@ test('삭제: 프로젝트 폴더 밖 그룹 폴더는 건드리지 않는다', 
     await editor.remove(outside.id);
     await editor.remove(legacy.id);
     await editor.remove(root.id);
-    assert.deepEqual(calls, []);
+    assert.deepEqual(calls, [`event ${nimbus.id} a deleted`, `event ${nimbus.id} c deleted`]);
     assert.equal(groups.list().length, 0);
   } finally {
     cleanup();
@@ -148,13 +152,16 @@ test('삭제: 프로젝트 폴더 밖 그룹 폴더는 건드리지 않는다', 
 });
 
 test('삭제: 없는 그룹과 삭제 중인 프로젝트의 그룹은 지우지 않고, 정리 실패는 기록 삭제를 막지 않는다', async () => {
-  const { groups, projects, nimbus, cleanupDeps, cleanup } = await setup();
+  const { groups, projects, nimbus, cleanupDeps, calls, cleanup } = await setup();
   try {
     const failing = createGroupEditor({
       groups,
       projects,
       closeTerminal: () => Promise.reject(new Error('닫지 못함')),
       removeFolder: () => Promise.reject(new Error('지우지 못함')),
+      appendGroupEvent: async (projectId: string, input: { name: string; state: string }) => {
+        cleanupDeps.appendGroupEvent(projectId, { groupId: 'x', ...input });
+      },
     });
     assert.deepEqual(await failing.remove('nope'), { ok: false, error: GROUP_MISSING_MESSAGE });
 
@@ -170,6 +177,22 @@ test('삭제: 없는 그룹과 삭제 중인 프로젝트의 그룹은 지우지
     await projects.setDeleting(nimbus.id, null);
     assert.deepEqual(await failing.remove(group.id), { ok: true, error: null });
     assert.equal(groups.get(group.id), null);
+    assert.ok(calls.includes(`event ${nimbus.id} 로그인 deleted`));
+  } finally {
+    cleanup();
+  }
+});
+
+
+test('삭제: Merge 그룹은 Root deleted 사건을 남기지 않고 일반 Feature 그룹은 남긴다', async () => {
+  const { groups, nimbus, editor, calls, cleanup } = await setup();
+  try {
+    const merge = await groups.create({ ...BASE, name: '병합-로그인', preset: 'merge', mergeTarget: { groupId: 'g-login' }, projectId: nimbus.id });
+    await editor.remove(merge.id);
+    assert.ok(!calls.some((call) => call.includes('병합-로그인')));
+    const feature = await groups.create({ ...BASE, name: '결제', preset: 'feature', projectId: nimbus.id });
+    await editor.remove(feature.id);
+    assert.ok(calls.includes(`event ${nimbus.id} 결제 deleted`));
   } finally {
     cleanup();
   }

@@ -199,6 +199,7 @@ export function planProjectDelete(facts: DeleteFacts): ProjectDeletePlan {
 
   const terminals = new Set<string>();
   if (project.botTerminalId !== null) terminals.add(project.botTerminalId);
+  if (project.knowledgeTerminalId !== null) terminals.add(project.knowledgeTerminalId);
   // 프로젝트 봇이 만든 질의자도 끝낸다(질의자세션 2단계). 그룹 밖이라 그룹 기록에는 없다.
   for (const entry of Object.values(project.querySessions)) {
     if (entry.terminalId !== null) terminals.add(entry.terminalId);

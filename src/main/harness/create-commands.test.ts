@@ -43,6 +43,7 @@ import type {
   CreateCommandDeps,
   CreateExecDeps,
   CreateGroupOk,
+  GroupPlanView,
   CreateSessionOk,
   GroupView,
   ProjectView,
@@ -77,6 +78,8 @@ const GROUP: GroupView = {
   hubCwd: join('C:', 'ws', 'nimbus', 'group_login'),
   sessionRoles: {},
   sessionTerminals: {},
+  preset: 'feature',
+  mergeTarget: null,
 };
 
 function worktree(overrides: Partial<WorktreeRow>): WorktreeRow {
@@ -167,9 +170,9 @@ test('planCreateGroup: 모르는 프리셋은 거부한다', () => {
 });
 
 test('planCreateGroup: 같은 프로젝트 안의 중복 이름(- 형태·슬러그·대소문자)은 거부하고 다른 프로젝트 이름은 괜찮다', () => {
-  const groups = [
-    { name: 'Login Page', projectId: 'p1' },
-    { name: 'Billing', projectId: 'p2' },
+  const groups: GroupPlanView[] = [
+    { id: 'g-login', name: 'Login Page', projectId: 'p1', preset: 'manual', mergeTarget: null, worktreeIds: [] },
+    { id: 'g-billing', name: 'Billing', projectId: 'p2', preset: 'manual', mergeTarget: null, worktreeIds: [] },
   ];
   expectError(planCreateGroup({ folder: 'login', value: 'login-page', preset: 'manual', prompt: '' }, PROJECT, groups));
   expectError(planCreateGroup({ folder: 'login', value: 'LOGIN PAGE', preset: 'manual', prompt: '' }, PROJECT, groups));
@@ -190,6 +193,26 @@ test('planCreateGroup: --folder 는 영문·숫자·-·_ 만 허용하고 없거
   }
   const ok = expectOk(planCreateGroup({ value: 'Login', folder: 'login_2-A', preset: 'manual', prompt: '' }, PROJECT, []));
   assert.equal(ok.folder, join(PROJECT.folder, 'group_login_2-A'));
+});
+
+test('planCreateGroup: Merge 는 --target 필수·대상 존재·Merge 제외·중복 병합·워크트리 유무를 검사한다', () => {
+  const target: GroupPlanView = { id: 'g1', name: 'Login', projectId: 'p1', preset: 'feature', mergeTarget: null, worktreeIds: ['wt-own'] };
+  const mergeGroup: GroupPlanView = { id: 'gm', name: '병합-Login', projectId: 'p1', preset: 'merge', mergeTarget: { groupId: 'g1' }, worktreeIds: [] };
+  const input = { folder: 'login-merge', value: '병합-Login', preset: 'merge', prompt: undefined };
+  assert.equal(expectError(planCreateGroup(input, PROJECT, [])), 'Merge 프리셋은 --target 으로 대상 그룹을 정해야 합니다.');
+  assert.equal(expectError(planCreateGroup({ ...input, target: '없음' }, PROJECT, [target])), '대상 그룹이 없습니다: 없음');
+  assert.equal(expectError(planCreateGroup({ ...input, value: '새 병합', target: '병합-Login' }, PROJECT, [target, mergeGroup])), 'Merge 그룹은 병합 대상이 될 수 없습니다.');
+  // 이미 병합 중인 대상은 새 이름이어도 거부한다.
+  const merging: GroupPlanView = { ...mergeGroup, name: '진행 중 병합' };
+  assert.equal(expectError(planCreateGroup({ ...input, target: 'Login' }, PROJECT, [target, merging])), '이미 병합 중입니다: 진행 중 병합');
+  const empty: GroupPlanView = { ...target, id: 'g-empty', name: 'Empty', worktreeIds: [] };
+  assert.equal(expectError(planCreateGroup({ ...input, target: 'Empty' }, PROJECT, [empty])), '대상 그룹에 병합할 워크트리가 없습니다.');
+  const ok = expectOk(planCreateGroup({ ...input, target: 'Login' }, PROJECT, [target]));
+  assert.equal(ok.preset, 'merge');
+  assert.equal(ok.firstPrompt, '');
+  assert.deepEqual(ok.mergeTarget, { groupId: 'g1', name: 'Login', worktreeIds: ['wt-own'] });
+  const withPrompt = expectOk(planCreateGroup({ ...input, target: 'Login', prompt: '검증은 npm test' }, PROJECT, [target]));
+  assert.equal(withPrompt.firstPrompt, '검증은 npm test');
 });
 
 // ── planCreateSession ───────────────────────────────────────────
@@ -297,6 +320,19 @@ test('planCreateSession: 허브가 없는 그룹·삭제 중 프로젝트를 거
   assert.equal(expectError(planCreateSession(SESSION_INPUT, GROUP, deleting, [], CONTEXT)), PROJECT_DELETING_REASON);
 });
 
+test('planCreateSession: Merge 그룹에서는 병합자만 만들고 병합자는 Merge 그룹에서만 만든다(D26)', () => {
+  const mergeGroup: GroupView = { ...GROUP, id: 'gm', name: '병합-Login', preset: 'merge', mergeTarget: { groupId: 'g1' } };
+  for (const role of ['planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge']) {
+    assert.equal(expectError(planCreateSession({ ...SESSION_INPUT, role }, mergeGroup, PROJECT, [], CONTEXT)), 'Merge 그룹에서는 병합자와 질의자만 만들 수 있습니다.');
+  }
+  assert.equal(expectError(planCreateSession({ ...SESSION_INPUT, role: 'merger' }, GROUP, PROJECT, [], CONTEXT)), '병합자는 Merge 그룹에서만 만들 수 있습니다.');
+  const ok = expectOk(planCreateSession({ ...SESSION_INPUT, role: 'merger', value: '병합자' }, mergeGroup, PROJECT, [], CONTEXT));
+  assert.equal(ok.role, 'merger');
+  // --item 경로 검사에서도 merger 는 항상 허용된다(knowledge 처럼).
+  const routed = { ...CONTEXT, routes: [routeOf({ roles: ['planner'] })] };
+  expectOk(planCreateSession({ ...SESSION_INPUT, role: 'merger', value: '병합자', item: 'item-1' }, mergeGroup, PROJECT, [], routed));
+});
+
 // ── 실행 ────────────────────────────────────────────────────────
 
 type Harness = {
@@ -330,6 +366,8 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
       log.push('removeFolderIfEmpty');
     },
     baseBranchOf: (repoPath) => (repoPath === REPO_WEB ? 'develop' : null),
+    worktrees: () => CONTEXT.worktrees,
+    repoPathOf: CONTEXT.repoPathOf,
     async createWorktree(req) {
       log.push('createWorktree');
       worktreeRequests.push(req);
@@ -351,8 +389,11 @@ function harness(overrides: Partial<CreateExecDeps> = {}): Harness {
       return `sess-${counter}`;
     },
     artifactDir: (groupFolder, itemId) => join(groupFolder, '.graph-pi', 'artifacts', itemId ?? ''),
-    async addWikiWriter(projectId, sessionId) {
-      log.push(`addWikiWriter ${projectId} ${sessionId}`);
+    async addWikiWriter(wikiDirPath, sessionId) {
+      log.push(`addWikiWriter ${wikiDirPath} ${sessionId}`);
+    },
+    async appendGroupEvent(projectId, input) {
+      log.push(`appendGroupEvent ${projectId} ${input.state}`);
     },
     ...overrides,
   };
@@ -365,13 +406,14 @@ const GROUP_PLAN: CreateGroupOk = {
   folder: join(PROJECT.folder, 'group_login'),
   preset: 'feature',
   firstPrompt: '로그인을 만든다',
+  mergeTarget: null,
 };
 
 test('executeCreateGroup: 폴더 → 등록 → 그룹 기록 → 허브 시작 순서로 실행하고 기록을 남긴다', async () => {
   const h = harness();
   try {
     const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
-    assert.deepEqual(h.log, ['ensureFolder', 'launch']);
+    assert.deepEqual(h.log, ['ensureFolder', 'launch', 'appendGroupEvent p1 created']);
     assert.equal(outcome.ok, true);
     const group = h.store.list()[0];
     assert.ok(group);
@@ -383,6 +425,21 @@ test('executeCreateGroup: 폴더 → 등록 → 그룹 기록 → 허브 시작 
     assert.equal(group.preset, 'feature');
     assert.equal(group.firstPrompt, '로그인을 만든다');
     assert.equal(outcome.ok && outcome.result, `group=${group.id} hub=sess-1 name=Login`);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateGroup: 그룹 사건 기록이 실패해도 그룹 생성은 성공한다', async () => {
+  const h = harness({
+    async appendGroupEvent() {
+      throw new Error('wiki locked');
+    },
+  });
+  try {
+    const outcome = await executeCreateGroup(h.deps, PROJECT, GROUP_PLAN);
+    assert.equal(outcome.ok, true);
+    assert.equal(h.store.list().length, 1);
   } finally {
     h.cleanup();
   }
@@ -408,6 +465,32 @@ test('executeCreateGroup: 허브는 hub 역할·그룹 폴더·`<그룹>/허브`
   }
 });
 
+test('executeCreateGroup: Merge 그룹은 mergeTarget 을 기록하고 group 사건은 남기지 않으며 첫 컨텍스트에 대상을 싣는다', async () => {
+  const h = harness();
+  try {
+    const plan = expectOk(planCreateGroup({ folder: 'login-merge', value: '병합-Login', preset: 'merge', prompt: undefined, target: 'Login' }, PROJECT, [
+      { id: 'g1', name: 'Login', projectId: 'p1', preset: 'feature', mergeTarget: null, worktreeIds: ['wt-web-feature'] },
+    ]));
+    const outcome = await executeCreateGroup(h.deps, PROJECT, plan);
+    assert.equal(outcome.ok, true);
+    const group = h.store.list()[0];
+    assert.ok(group);
+    assert.equal(group.preset, 'merge');
+    assert.deepEqual(group.mergeTarget, { groupId: 'g1' });
+    assert.ok(!h.log.some((line) => line.startsWith('appendGroupEvent')));
+    const launch = h.launches[0];
+    assert.ok(launch);
+    const system = typeof launch.systemPrompt === 'function' ? launch.systemPrompt('sess-1') : '';
+    const first = typeof launch.firstPrompt === 'function' ? launch.firstPrompt('sess-1') : '';
+    assert.ok(system.includes('병합 대상 그룹: "Login"(id: g1)'));
+    assert.ok(system.includes(`repo=${REPO_WEB} branch=feat`));
+    assert.ok(first.includes('병합자'));
+    assert.ok(first.includes('reflect'));
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('executeCreateGroup: 허브를 못 띄우면 그룹 기록·만든 폴더를 되돌려 같은 이름으로 다시 만들 수 있다', async () => {
   const h = harness({
     async launch() {
@@ -419,6 +502,7 @@ test('executeCreateGroup: 허브를 못 띄우면 그룹 기록·만든 폴더�
     assert.deepEqual(outcome, { ok: false, error: '허브를 시작하지 못했습니다: boom' });
     assert.deepEqual(h.store.list(), []);
     assert.ok(h.log.includes('removeFolderIfEmpty'));
+    assert.ok(!h.log.some((line) => line.startsWith('appendGroupEvent')));
   } finally {
     h.cleanup();
   }
@@ -456,6 +540,7 @@ test('executeCreateGroup: 시작하는 동안 삭제가 시작되면 띄운 허�
     assert.deepEqual(h.store.list(), []);
     assert.ok(h.log.includes('closeTerminal term-late'));
     assert.ok(h.log.includes('removeFolderIfEmpty'));
+    assert.ok(!h.log.some((line) => line.startsWith('appendGroupEvent')));
   } finally {
     h.cleanup();
   }
@@ -559,9 +644,27 @@ test('executeCreateSession: 지식 관리자는 띄우기 전에 그 세션 id �
     const group = await groupWithHub(h);
     const outcome = await executeCreateSession(h.deps, group, PROJECT, sessionPlan({ role: 'knowledge', displayName: '지식 관리자' }));
     assert.equal(outcome.ok, true);
-    assert.deepEqual(h.log, ['createWorktree', `addWikiWriter ${PROJECT.folder} sess-1`, 'launch']);
+    assert.deepEqual(h.log, ['createWorktree', `addWikiWriter ${join(GROUP_PLAN.folder, 'wiki')} sess-1`, 'launch']);
     assert.equal(h.launches[0]?.role, 'knowledge');
     assert.deepEqual(h.store.get(group.id)?.sessionRoles, { 'sess-1': 'knowledge' });
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('executeCreateSession: 병합자 세션은 mergeTargetGroupId 를 받아 대상 Group Wiki 를 읽는 지시를 받는다', async () => {
+  const h = harness();
+  try {
+    const mergeGroup = await h.store.create({ name: '병합-Login', note: '', hubCwd: GROUP_PLAN.folder, projectId: 'p1', preset: 'merge', mergeTarget: { groupId: 'g1' } });
+    await h.store.setHubSession(mergeGroup.id, 'hub-m');
+    const group = h.store.get(mergeGroup.id);
+    assert.ok(group);
+    const outcome = await executeCreateSession(h.deps, group, PROJECT, sessionPlan({ role: 'merger', displayName: '병합자', worktreeName: 'byeonghap-login-byeonghapja', sessionName: sessionName('병합-Login', '병합자') }));
+    assert.equal(outcome.ok, true);
+    assert.equal(h.launches[0]?.role, 'merger');
+    const system = typeof h.launches[0]?.systemPrompt === 'function' ? h.launches[0].systemPrompt('sess-1') : '';
+    assert.ok(system.includes('group: "g1"'));
+    assert.ok(system.includes('wiki_request(') && system.includes('root: true'));
   } finally {
     h.cleanup();
   }
@@ -731,7 +834,7 @@ function command(overrides: Partial<AgentCommandRecord>): AgentCommandRecord {
 
 type Wired = { appended: AgentCommandRecord[]; created: string[]; run: (records: AgentCommandRecord[], create?: Partial<CreateCommandDeps>) => Promise<number> };
 
-function wired(): Wired {
+function wired(extraGroups: Record<string, GroupView> = {}): Wired {
   const appended: AgentCommandRecord[] = [];
   const created: string[] = [];
   const projects: Record<string, ProjectView> = {
@@ -744,6 +847,7 @@ function wired(): Wired {
     g2: { ...GROUP, id: 'g2', name: 'Billing', projectId: 'p2' },
     gd: { ...GROUP, id: 'gd', name: 'Old', projectId: 'pd' },
     gn: { ...GROUP, id: 'gn', name: 'Legacy', projectId: null },
+    ...extraGroups,
   };
   const base: CreateCommandDeps = {
     project: (id) => projects[id] ?? null,
@@ -802,6 +906,67 @@ test('runCommands: 봇의 create-group 은 계획대로 실행되고 done 으로
   assert.deepEqual(w.created, ['group:p1:Checkout']);
   assert.equal(w.appended[0]?.status, 'done');
   assert.equal(w.appended[0]?.result, 'group=g-new hub=h name=Checkout');
+});
+
+test('runCommands: Merge create-group 은 record.target 을 대상 그룹 이름으로 넘겨 계획하고 --prompt 없이 실행한다', async () => {
+  const w = wired();
+  await w.run([command({ projectId: 'p1', action: 'create-group', target: 'Login', value: '병합-Login', args: { preset: 'merge', folder: 'login-merge' } })]);
+  assert.deepEqual(w.created, ['group:p1:병합-Login']);
+  assert.equal(w.appended[0]?.status, 'done');
+  const bad = wired();
+  await bad.run([command({ projectId: 'p1', action: 'create-group', target: '없는그룹', value: '병합-Login', args: { preset: 'merge', folder: 'login-merge' } })]);
+  assert.deepEqual(bad.created, []);
+  assert.equal(bad.appended[0]?.status, 'failed');
+  assert.equal(bad.appended[0]?.result, '대상 그룹이 없습니다: 없는그룹');
+});
+
+test('runCommands: reflect 는 Merge 그룹에서 지식 관리자 반영을 요청하고 결과를 남긴다', async () => {
+  const mergeGroup = { ...GROUP, id: 'gm', name: '병합-Login', preset: 'merge' as const, mergeTarget: { groupId: 'g1' } };
+  const calls: string[][] = [];
+  const w = wired({ gm: mergeGroup });
+  await w.run(
+    [command({ projectId: 'p1', groupId: 'gm', action: 'reflect', fromSessionId: 'hub-merge' })],
+    {
+      knowledge: {
+        reflect: async (projectId, mergeGroupId, hubSessionId) => {
+          calls.push([projectId, mergeGroupId, hubSessionId]);
+          return { ok: true, result: undefined };
+        },
+      },
+    },
+  );
+  assert.deepEqual(calls, [['p1', 'gm', 'hub-merge']]);
+  assert.equal(w.appended[0]?.status, 'done');
+  assert.equal(w.appended[0]?.result, '반영 대기 있음으로 알렸습니다');
+});
+
+test('runCommands: remove-group 은 봇만 지울 수 있고 반영 안 된 그룹은 거부하며 반영되면 워크트리 → 그룹 순서로 지운다', async () => {
+  const removed: string[] = [];
+  const base = {
+    reflectionOf: async () => ({ state: 'reflected' as const, mergeGroupId: 'm1' }),
+    removeWorktree: async (groupId: string, worktreeId: string) => {
+      removed.push(`worktree:${groupId}:${worktreeId}`);
+      return { ok: true, error: null };
+    },
+    removeGroupRecord: async (groupId: string) => {
+      removed.push(`group:${groupId}`);
+      return { ok: true, error: null };
+    },
+  };
+  const w = wired();
+  await w.run([command({ projectId: 'p1', action: 'remove-group', target: 'Login', value: null, fromSessionId: 'hub-1' })], base);
+  assert.deepEqual(removed, []);
+  assert.equal(w.appended[0]?.result, 'remove-group 은 봇만 쓸 수 있습니다.');
+  await w.run([command({ id: 'r2', projectId: 'p1', action: 'remove-group', target: 'Login', value: null, fromSessionId: 'bot-1' })], {
+    ...base,
+    reflectionOf: async () => ({ state: 'pending', mergeGroupId: 'm1' }),
+  });
+  assert.deepEqual(removed, []);
+  assert.equal(w.appended[1]?.result, '아직 Root 위키에 반영되지 않았습니다: Login');
+  await w.run([command({ id: 'r3', projectId: 'p1', action: 'remove-group', target: 'Login', value: null, fromSessionId: 'bot-1' })], base);
+  assert.deepEqual(removed, ['worktree:g1:wt-own', 'group:g1']);
+  assert.equal(w.appended[2]?.status, 'done');
+  assert.equal(w.appended[2]?.result, '그룹을 지웠습니다: Login');
 });
 
 test('runCommands: 계획이 거부되면 실행하지 않고 failed 와 이유를 남긴다', async () => {

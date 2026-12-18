@@ -26,7 +26,7 @@ export type RoleResumer = {
 };
 
 export type RoleResumerDeps = {
-  projects: Pick<ProjectStore, 'get' | 'setBot' | 'setQuerySession'>;
+  projects: Pick<ProjectStore, 'get' | 'setBot' | 'setQuerySession' | 'setKnowledge'>;
   groups: Pick<GroupStore, 'list' | 'setHubTerminal' | 'setSessionTerminal'>;
   launch(req: LaunchRequest): Promise<RunResult<{ sessionId: string; terminalId: string }>>;
   /** 이미 다른 경로가 재개해 둔 터미널에는 새로 띄우지 않고 프롬프트만 보낸다(검토 04d M-3). */
@@ -47,6 +47,7 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
     const project = deps.projects.get(projectId);
     if (project === null) return null;
     if (project.botSessionId === sessionId) return project.botTerminalId ?? null;
+    if (project.knowledgeSessionId === sessionId) return project.knowledgeTerminalId ?? null;
     const querier = project.querySessions[sessionId];
     if (querier !== undefined) return querier.terminalId;
     for (const group of deps.groups.list()) {
@@ -90,6 +91,20 @@ export function createRoleResumer(deps: RoleResumerDeps): RoleResumer {
         return await launched(
           { role: 'bot', cwd: rootDir(project.folder), scope: projectScope(project.folder), title: `${project.name} · Bot`, sessionId: input.sessionId, resume },
           (terminalId) => deps.projects.setBot(project.id, { sessionId: input.sessionId, terminalId }),
+        );
+      }
+
+      if (project.knowledgeSessionId === input.sessionId) {
+        return await launched(
+          {
+            role: 'knowledge',
+            cwd: rootDir(project.folder),
+            scope: projectScope(project.folder),
+            title: botSessionName(SESSION_ROLE_LABELS.knowledge),
+            sessionId: input.sessionId,
+            resume,
+          },
+          (terminalId) => deps.projects.setKnowledge(project.id, { sessionId: input.sessionId, terminalId }),
         );
       }
 

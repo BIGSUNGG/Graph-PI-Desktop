@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Notification, dialog, ipcMain, shell } from 'electron';
 import type { Event as ElectronEvent, WebContents } from 'electron';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { harnessCliPath, registerIpc, wikiGuardPath } from './ipc.ts';
 import { createRoleResumer } from './bots/resume.ts';
 import { launchRoleSession, type LaunchRequest } from './pi/launch.ts';
@@ -10,6 +11,7 @@ import { createTrayService, type TrayService } from './tray/tray-service.ts';
 import { decideClose, rememberedCloseAction, trayQuitWarning } from './window/close-policy.ts';
 import { createProjectHub } from './projects/hub.ts';
 import { createProjectService } from './projects/service.ts';
+import { createKnowledgeManager } from './projects/knowledge.ts';
 import { projectDeleteDeps } from './projects/delete-wire.ts';
 import { createGroupEditor } from './projects/group-edit.ts';
 import { createLooseGroupCleanup } from './projects/loose-cleanup.ts';
@@ -26,7 +28,9 @@ import { createTerminalLayoutStore } from './state/terminal-layout.ts';
 import { appendGroupRecord, appendProjectRecord, readGroupSnapshot, readProjectSnapshot } from './harness/bridge.ts';
 import { createCommandDeps } from './harness/create-wire.ts';
 import { applyFirstRunResetOnce } from './first-run-reset.ts';
-import { appSettingsFile, dataDir } from './paths.ts';
+import { appSettingsFile, dataDir, modelsDir, wikiDir } from './paths.ts';
+import { createModelWire } from './wiki/model-wire.ts';
+import { appendGroupEvent } from '../../packages/harness/src/wiki/store.ts';
 import { OVERLAY_ZOOM_CHANNEL, TITLEBAR, overlayHeight } from '../shared/window-chrome.ts';
 import type { HarnessRecord } from '../shared/contract/harness.ts';
 import {
@@ -141,9 +145,28 @@ if (!gotSingleInstanceLock) {
   const terminals = createTerminalManager();
   const pi = createPiService();
 
-  const serviceDeps = projectServiceDeps({ projects, groups, settings, worktrees, terminals, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath() });
+  let notifyModelStatus = (): void => {};
+  const modelWire = createModelWire({ modelsDir: modelsDir(), onChange: () => notifyModelStatus() });
+  const knowledge = createKnowledgeManager({
+    projects,
+    groups,
+    launch: (req) =>
+      launchRoleSession({ dataDir: dataDir(), roleModels: settings.get().roleModels, guardExtension: wikiGuardPath(), createTerminal: async (terminal) => terminals.create(terminal) }, req),
+    closeTerminal: async (terminalId) => await terminals.close(terminalId),
+    sessionFileExists: (sessionId) => pi.files().some((file) => file.sessionId === sessionId),
+    cliPath: harnessCliPath,
+    newSessionId: () => randomUUID(),
+    ensureModel: () => modelWire.ensureModel(),
+  });
+  const serviceDeps = projectServiceDeps({ projects, groups, settings, worktrees, terminals, files: () => pi.files(), cliPath: harnessCliPath, guardExtension: wikiGuardPath(), knowledge, ensureModel: () => modelWire.ensureModel() });
   const projectService = createProjectService(serviceDeps);
-  const projectHub = createProjectHub({ ...serviceDeps, projects, groups });
+  const projectHub = createProjectHub({
+    ...serviceDeps,
+    projects,
+    groups,
+    worktrees: () => worktrees.get().worktrees,
+    repoPathOf: (repoId) => repoId,
+  });
   const groupFolderOfId = (groupId: string): string | null => groups.get(groupId)?.hubCwd ?? null;
   const projectFolderOfId = (projectId: string): string | null => projects.get(projectId)?.folder ?? null;
   const harness = {
@@ -164,6 +187,11 @@ if (!gotSingleInstanceLock) {
     projects,
     closeTerminal: async (terminalId) => await terminals.close(terminalId),
     removeFolder: removeFolderOnDisk,
+    appendGroupEvent: async (projectId, event) => {
+      const project = projects.get(projectId);
+      if (project === null) throw new Error(`프로젝트를 찾을 수 없습니다: ${projectId}`);
+      await appendGroupEvent(wikiDir(project.folder), event);
+    },
   });
   // 프로젝트에 속하지 않은 그룹을 지운다(SPEC-bots `시작 시 자동 삭제`). 창을 열기 전에 끝내야 첫 실행 판단이 '삭제 후' 기준이 된다.
   const looseCleanup = createLooseGroupCleanup({
@@ -178,7 +206,19 @@ if (!gotSingleInstanceLock) {
     removeGroup: (groupId) => groupEditor.remove(groupId),
     log: (message) => console.warn(message),
   });
-  const createCommands = createCommandDeps({ projects, groups, settings, worktrees, terminals, cliPath: harnessCliPath, readSnapshot: readGroupSnapshot, guardExtension: wikiGuardPath() });
+  const createCommands = createCommandDeps({
+    projects,
+    groups,
+    settings,
+    worktrees,
+    terminals,
+    cliPath: harnessCliPath,
+    readSnapshot: readGroupSnapshot,
+    guardExtension: wikiGuardPath(),
+    ensureModel: () => modelWire.ensureModel(),
+    knowledge,
+    removeGroupRecord: (groupId) => groupEditor.remove(groupId),
+  });
   // 창을 열고 펌프를 돌리기 전에 끝낸다. 실패는 앱 시작을 막지 않고 로그만 남긴다(남은 그룹은 숨고 다음 시작에 다시 시도한다).
   // 정리는 워크트리 스냅샷으로 삭제 대상을 찾는다. 비어 있으면 워크트리를 없는 것으로 보고 남겨 두므로 먼저 읽는다.
   await worktrees.refresh().catch((error: unknown) => { console.error('[looseCleanup] worktree refresh', error); });
@@ -313,7 +353,8 @@ if (!gotSingleInstanceLock) {
   const trayTimer = setInterval(() => tray?.updateCount(runningCount()), 500);
   trayTimer.unref?.();
 
-  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, autoResume, closeChoice, createCommands, settings, worktrees, terminals, layout, pi, harness });
+  const ipc = registerIpc({ groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, autoResume, closeChoice, createCommands, settings, worktrees, terminals, layout, pi, harness, modelWire });
+  notifyModelStatus = () => { void ipc.pushStatus(); };
 
   worktrees.start();
   pi.start();

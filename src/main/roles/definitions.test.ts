@@ -14,13 +14,14 @@ const ROLES: readonly Role[] = [
   'implementer',
   'senior',
   'knowledge',
+  'merger',
 ];
 
 test('역할 정의가 plan §5 표와 일치한다', () => {
   const table: Record<Role, { base: string[]; harness: HarnessToolName[] }> = {
     bot: {
       base: [],
-      harness: ['say', 'ask', 'create_group', 'create_query', 'remove_query', 'show', 'wiki_search', 'wiki_read', 'register_verify'],
+      harness: ['say', 'ask', 'create_group', 'remove_group', 'create_query', 'remove_query', 'show', 'wiki_search', 'wiki_read', 'wiki_status', 'register_verify'],
     },
     hub: {
       base: [],
@@ -40,7 +41,8 @@ test('역할 정의가 plan §5 표와 일치한다', () => {
         'show',
         'wiki_search',
         'wiki_read',
-        'wiki_sync',
+        'wiki_lint',
+        'reflect',
         'git_merge',
         'git_merge_abort',
         'git_status',
@@ -73,7 +75,25 @@ test('역할 정의가 plan §5 표와 일치한다', () => {
       base: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'],
       harness: ['say', 'show', 'wiki_search', 'wiki_read', 'wiki_request', 'loop_measure'],
     },
-    knowledge: { base: ['read', 'grep', 'find', 'ls', 'write', 'bash'], harness: ['say', 'show', 'wiki_write', 'wiki_resolve'] },
+    knowledge: {
+      base: ['read', 'grep', 'find', 'ls', 'write', 'bash'],
+      harness: [
+        'say',
+        'show',
+        'wiki_search',
+        'wiki_read',
+        'wiki_template',
+        'wiki_write',
+        'wiki_archive',
+        'wiki_history',
+        'wiki_requests',
+        'wiki_resolve',
+        'wiki_lint',
+        'wiki_status',
+        'wiki_reflected',
+      ],
+    },
+    merger: { base: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'], harness: ['say', 'show', 'wiki_search', 'wiki_read', 'wiki_request'] },
   };
   assert.deepEqual(Object.keys(ROLE_DEFINITIONS).sort(), [...ROLES].sort());
   for (const role of ROLES) {
@@ -87,9 +107,9 @@ test('역할 정의가 plan §5 표와 일치한다', () => {
   }
 });
 
-test('하네스 도구 이름은 29개이고 모든 역할 배정이 그 안에 있다', () => {
-  assert.equal(HARNESS_TOOL_NAMES.length, 29);
-  assert.equal(new Set(HARNESS_TOOL_NAMES).size, 29);
+test('하네스 도구 이름은 중복이 없고 모든 역할 배정이 그 안에 있다', () => {
+  assert.equal(HARNESS_TOOL_NAMES.length, 37);
+  assert.equal(new Set(HARNESS_TOOL_NAMES).size, 37);
   for (const role of ROLES) {
     for (const name of ROLE_DEFINITIONS[role].harnessTools) {
       assert.ok((HARNESS_TOOL_NAMES as readonly string[]).includes(name), `${role}: ${name}`);

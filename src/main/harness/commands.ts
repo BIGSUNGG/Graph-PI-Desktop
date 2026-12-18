@@ -125,6 +125,8 @@ export function planCommand(record: AgentCommandRecord, context: CommandContext)
     case 'create-session':
     case 'create-query':
     case 'remove-query':
+    case 'reflect':
+    case 'remove-group':
       return { action: 'refuse', reason: `${record.action} 요청을 실행하는 기능이 연결되지 않았습니다` };
   }
 }

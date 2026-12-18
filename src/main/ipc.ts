@@ -59,7 +59,9 @@ import { runVerify } from './harness/verify.ts';
 import { groupScope, launchRoleSession, userResumeCommand, LAUNCH_SHELL } from './pi/launch.ts';
 
 /** 감사 세션을 띄울 때 쓰는 모델. */
-import { stateFile, rootDir, dataDir, defaultProjectFolder } from './paths.ts';
+import { stateFile, rootDir, dataDir, defaultProjectFolder, wikiDir } from './paths.ts';
+import { groupWikiDir } from '../../packages/harness/src/paths.ts';
+import { hasActiveWikiPages, isReflected } from '../../packages/harness/src/wiki/store.ts';
 import { planHub } from './pi/hub.ts';
 import { claimLaunchedSessions, isLaunchExpired, type UserLaunch } from './pi/claim.ts';
 import { hubWorktreeRemover, ownedWorktreeName, runCommands, worktreeChangesFor } from './harness/commands.ts';
@@ -83,6 +85,7 @@ import { resolveTokens, promptWithRefs } from './refs/resolve.ts';
 import { sessionTerminalOf, type GroupRecord, type GroupStore } from './state/groups.ts';
 import type { ProjectStore } from './state/projects.ts';
 import { createBannerTracker } from './state/banner.ts';
+import type { ModelWire } from './wiki/model-wire.ts';
 import { createHarnessWatch } from './state/harness-watch.ts';
 import { createQuestionCounts, visibleQuestions } from './state/question-counts.ts';
 import { deleteProject, previewProjectDelete } from './projects/delete.ts';
@@ -142,6 +145,8 @@ export type IpcDeps = {
   terminals: TerminalManager;
   layout: TerminalLayoutStore;
   pi: PiService;
+  /** 임베딩 모델 다운로드 배너·시작. */
+  modelWire: ModelWire;
   /** 프로젝트 범위 create-group·create-session 실행과 프로젝트 소속 검사(단위 15). */
   createCommands: CreateCommandDeps;
   harness: {
@@ -156,8 +161,8 @@ export type IpcDeps = {
 
 type SessionRef = { groupId: string; worktreeId: string | null };
 
-export function registerIpc(deps: IpcDeps): { dispose: () => void } {
-  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, autoResume, closeChoice, createCommands, settings, worktrees, terminals, layout, pi, harness } = deps;
+export function registerIpc(deps: IpcDeps): { dispose: () => void; pushStatus: () => Promise<void> } {
+  const { groups, projects, projectService, projectHub, projectDelete, groupEditor, looseCleanup, resumer, autoResume, closeChoice, createCommands, settings, worktrees, terminals, layout, pi, harness, modelWire } = deps;
   const sessions = new Map<string, SessionRef>();
   /** 앱이 띄운 사용자 세션 실행 중 아직 세션과 짝짓지 못한 것. 앱을 다시 켜면 비워진다. */
   let userLaunches: UserLaunch[] = [];
@@ -454,13 +459,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       projects: projects.list(),
       harness: harnessState,
       pendingQuestions: questionCounts.snapshot(liveGroups(), projects.list()),
-      banner: banners.pick({
-        selectedGroupId,
-        groupIds: liveGroups().map((group) => group.id),
-        harness: harnessState,
-        looseRemoved: looseCleanup.summary(),
-        loginRequired: service !== null && !service.hasAnyLoggedIn(),
-      }),
+      banner:
+        banners.pick({
+          selectedGroupId,
+          groupIds: liveGroups().map((group) => group.id),
+          harness: harnessState,
+          looseRemoved: looseCleanup.summary(),
+          loginRequired: service !== null && !service.hasAnyLoggedIn(),
+        }) ?? modelWire.banner(),
     };
   };
 
@@ -919,7 +925,8 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
   });
   // 렌더러가 보낸 값은 믿지 않는다: 요청이 없거나 `kind` 가 닫을 수 없는 종류면 `dismiss` 가 아무것도 기억하지 않는다.
   handle('app:banner:dismiss', async (request?: { kind?: unknown }) => {
-    banners.dismiss(request?.kind, settings.get().lastGroupId);
+    if (request?.kind === 'model-download') modelWire.dismiss();
+    else banners.dismiss(request?.kind, settings.get().lastGroupId);
     return statusOf();
   });
 
@@ -1434,6 +1441,14 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
         hasGroup: (id) => groups.get(id) !== null,
         readSessions: async (id) =>
           (await pi.sessions(id, rootsOf(id), groups.get(id)?.hubSessionId ?? null, excludedFor(id))).sessions,
+        isUnreflectedWiki: async (id) => {
+          const group = groups.get(id);
+          if (group === null || group.projectId === null) return false;
+          const project = projects.get(group.projectId);
+          if (project === null) return false;
+          if (!(await hasActiveWikiPages(groupWikiDir(group.hubCwd)))) return false;
+          return !(await isReflected(wikiDir(project.folder), id));
+        },
       },
       groupId,
     ),
@@ -1579,6 +1594,7 @@ export function registerIpc(deps: IpcDeps): { dispose: () => void } {
       // 앱을 끝내기 전에 자격 증명 쓰기를 마저 정리한다(SP-4). 동기 dispose 라 기다리지 못하고 최선껏 부른다.
       void authReady.then((service) => service?.settle()).catch((error: unknown) => console.error('[auth] settle', error));
     },
+    pushStatus,
   };
 }
 

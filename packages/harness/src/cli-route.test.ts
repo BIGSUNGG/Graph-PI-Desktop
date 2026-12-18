@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import type { HarnessSnapshot, RouteRecord } from '../../../src/shared/contract/index.ts';
 import { stateFile } from './paths.ts';
 import { createHarnessStore } from './store.ts';
-import { listRequests } from './wiki/store.ts';
+import { createGitRunner } from './wiki/anchors.ts';
+import { createWikiStore } from './wiki/store.ts';
 
 const CLI = join(import.meta.dirname, 'cli.ts');
 
@@ -160,7 +161,16 @@ test('--cause wiki 재라우팅은 KR 을 만들고 경로에 krId 를 남긴다
   ]);
   assert.match(finished, /ok request KR-\d+/);
 
-  const requests = await listRequests(join(data, 'projects', 'p1'));
+  const store = createWikiStore({
+    dir: join(data, 'group_g1', 'wiki'),
+    scope: 'group',
+    repos: [],
+    git: createGitRunner(),
+    embedder: async () => null,
+  });
+  const listed = await store.requests();
+  assert.ok(listed.ok);
+  const requests = listed.value;
   assert.equal(requests.length, 1);
   const request = requests[0];
   assert.equal(request?.question, '토큰 만료 문서 없음');

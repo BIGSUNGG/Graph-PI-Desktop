@@ -9,6 +9,7 @@ import type { MutationResult } from '../../shared/contract/index.ts';
 import type { GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import { isStrictlyInside } from './delete.ts';
+import type { GroupEventInput } from '../../../packages/harness/src/wiki/store.ts';
 
 export const GROUP_MISSING_MESSAGE = '그룹을 찾을 수 없습니다.';
 export const GROUP_PROJECT_DELETING_MESSAGE = '프로젝트를 삭제하는 중입니다.';
@@ -22,6 +23,8 @@ export type GroupEditDeps = {
   closeTerminal(terminalId: string): Promise<unknown>;
   /** 그룹 폴더를 통째로 지운다. */
   removeFolder(path: string): Promise<void>;
+  /** 그룹 삭제 직후 Root 위키에 deleted 사건을 남긴다. 실패는 삭제를 막지 않는다. */
+  appendGroupEvent(projectId: string, input: GroupEventInput): Promise<void>;
 };
 
 export type GroupEditor = {
@@ -75,6 +78,11 @@ export function createGroupEditor(deps: GroupEditDeps): GroupEditor {
       const appCreated = group.projectId !== null;
       if (appCreated && group.hubCwd !== '' && project !== null && isStrictlyInside(project.folder, group.hubCwd)) {
         await deps.removeFolder(group.hubCwd).catch(() => undefined);
+      }
+      if (group.projectId !== null && group.preset !== 'merge') {
+        await deps.appendGroupEvent(group.projectId, { groupId: group.id, name: group.name, state: 'deleted' }).catch((error: unknown) => {
+          console.error(`위키 그룹 사건 기록 실패: ${error instanceof Error ? error.message : String(error)}`);
+        });
       }
       return { ok: true, error: null };
     },

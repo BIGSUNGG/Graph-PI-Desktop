@@ -64,3 +64,8 @@ export function artifactDir(groupFolder: string, listItemId: string | null): str
 export function wikiDir(projectFolder: string): string {
   return join(rootDir(projectFolder), 'wiki');
 }
+
+/** 임베딩 모델 폴더. `<dataDir>/models`. 프로젝트가 공유한다. */
+export function modelsDir(): string {
+  return join(dataDir(), 'models');
+}

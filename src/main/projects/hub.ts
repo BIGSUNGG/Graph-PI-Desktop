@@ -12,6 +12,7 @@ import { groupScope } from '../pi/launch.ts';
 import type { GroupRecord, GroupStore } from '../state/groups.ts';
 import type { ProjectStore } from '../state/projects.ts';
 import type { ProjectServiceDeps } from './service.ts';
+import type { WorktreeRow } from '../../shared/contract/worktrees.ts';
 
 export const HUB_RESUME_PROMPT = '허브를 다시 시작했다. 이어서 사용자의 지시와 세션의 보고를 기다려라.';
 
@@ -24,6 +25,8 @@ export type ProjectHubDeps = Pick<
 > & {
   projects: Pick<ProjectStore, 'get'>;
   groups: Pick<GroupStore, 'get' | 'setHubSession' | 'setHubTerminal'>;
+  worktrees?(): readonly WorktreeRow[];
+  repoPathOf?(repoId: string): string | null;
 };
 
 export type ProjectHub = {
@@ -50,20 +53,35 @@ export function createProjectHub(deps: ProjectHubDeps): ProjectHub {
       if (recorded === null) await deps.groups.setHubSession(group.id, sessionId);
       if (group.hubTerminalId !== null) await deps.closeTerminal(group.hubTerminalId).catch(() => undefined);
 
-      const context = (id: string) => ({
-        groupId: group.id,
-        groupName: group.name,
-        groupCwd: group.hubCwd,
-        cliPath: deps.cliPath(),
-        preset: group.preset ?? FALLBACK_PRESET,
-        firstPrompt: group.firstPrompt ?? '',
-        project: {
-          projectId: project.id,
-          projectName: project.name,
-          hubSessionId: id,
-          repos: project.repos.map((repo) => repo.path),
-        },
-      });
+      const context = (id: string) => {
+        const target = group.preset === 'merge' && group.mergeTarget != null ? deps.groups.get(group.mergeTarget.groupId) : null;
+        const rows = deps.worktrees?.() ?? [];
+        const worktrees =
+          target === null
+            ? []
+            : target.worktreeIds.flatMap((worktreeId) => {
+                const row = rows.find((candidate) => candidate.id === worktreeId);
+                if (row === undefined) return [];
+                const repo = deps.repoPathOf?.(row.repoId) ?? row.repoId;
+                return [{ repo, branch: row.branch.replace(/^refs\/heads\//, '') }];
+              });
+        return {
+          groupId: group.id,
+          groupName: group.name,
+          groupCwd: group.hubCwd,
+          cliPath: deps.cliPath(),
+          preset: group.preset ?? FALLBACK_PRESET,
+          firstPrompt: group.firstPrompt ?? '',
+          mergeTarget:
+            target === null ? null : { groupId: target.id, name: target.name, worktrees },
+          project: {
+            projectId: project.id,
+            projectName: project.name,
+            hubSessionId: id,
+            repos: project.repos.map((repo) => repo.path),
+          },
+        };
+      };
       const resume = recorded !== null && deps.sessionFileExists(recorded);
       const launched = await deps.launch({
         role: 'hub',

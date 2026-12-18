@@ -1,5 +1,5 @@
 /**
- * 하네스 도구 등록 진입점(설계 §1-6). `createHarnessTools(ctx)` 가 29개 도구를 모두 돌려준다.
+ * 하네스 도구 등록 진입점(설계 §1-6). `createHarnessTools(ctx)` 가 도구를 모두 돌려준다.
  * 어떤 도구를 세션에 노출할지는 `src/main/roles/definitions.ts` 의 `harnessTools` 가 정한다(런처 W-S3a).
  */
 import { createAskTool } from './ask.ts';
@@ -11,6 +11,8 @@ import {
   createListTool,
   createLoopMeasureTool,
   createLoopTool,
+  createReflectTool,
+  createRemoveGroupTool,
   createRemoveQueryTool,
   createRemoveWorktreeTool,
   createRouteTool,
@@ -29,11 +31,17 @@ import { createSayTool } from './say.ts';
 import { createShowTool } from './show.ts';
 import { createRegisterVerifyTool, createRequestVerifyTool, createVerifyTool } from './verify.ts';
 import {
+  createWikiArchiveTool,
+  createWikiHistoryTool,
+  createWikiLintTool,
   createWikiReadTool,
+  createWikiReflectedTool,
   createWikiRequestTool,
+  createWikiRequestsTool,
   createWikiResolveTool,
   createWikiSearchTool,
-  createWikiSyncTool,
+  createWikiStatusTool,
+  createWikiTemplateTool,
   createWikiWriteTool,
 } from './wiki.ts';
 
@@ -56,10 +64,18 @@ export function createHarnessTools(ctx: HarnessToolContext): ToolDefinition[] {
     createShowTool(ctx),
     createWikiSearchTool(ctx),
     createWikiReadTool(ctx),
-    createWikiRequestTool(ctx),
+    createWikiTemplateTool(ctx),
     createWikiWriteTool(ctx),
+    createWikiArchiveTool(ctx),
+    createWikiHistoryTool(ctx),
+    createWikiRequestTool(ctx),
+    createWikiRequestsTool(ctx),
     createWikiResolveTool(ctx),
-    createWikiSyncTool(ctx),
+    createWikiLintTool(ctx),
+    createWikiStatusTool(ctx),
+    createWikiReflectedTool(ctx),
+    createReflectTool(ctx),
+    createRemoveGroupTool(ctx),
     createGitMergeTool(ctx),
     createGitMergeAbortTool(ctx),
     createGitStatusTool(ctx),

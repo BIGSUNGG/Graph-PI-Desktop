@@ -37,6 +37,7 @@ export type ProjectStore = {
   create(input: ProjectCreateInput): Promise<ProjectRecord>;
   update(projectId: string, patch: ProjectPatch): Promise<void>;
   setBot(projectId: string, bot: { sessionId: string | null; terminalId: string | null }): Promise<void>;
+  setKnowledge(projectId: string, knowledge: { sessionId: string | null; terminalId: string | null }): Promise<void>;
   /** 프로젝트 봇이 만든 질의자 기록(질의자세션 2단계). */
   setQuerySession(projectId: string, sessionId: string, value: ProjectQuerySession): Promise<void>;
   forgetQuerySession(projectId: string, sessionId: string): Promise<void>;
@@ -83,6 +84,8 @@ export function createProjectStore(filePath: string = projectsFile()): ProjectSt
         repos: input.repos.map((repo) => ({ ...repo })),
         botSessionId: null,
         botTerminalId: null,
+        knowledgeSessionId: null,
+        knowledgeTerminalId: null,
         querySessions: {},
         deleting: null,
         createdAt: new Date().toISOString(),
@@ -92,6 +95,8 @@ export function createProjectStore(filePath: string = projectsFile()): ProjectSt
     },
     update: (projectId, patch) => mapOne(projectId, (p) => ({ ...p, ...patch })),
     setBot: (projectId, bot) => mapOne(projectId, (p) => ({ ...p, botSessionId: bot.sessionId, botTerminalId: bot.terminalId })),
+    setKnowledge: (projectId, knowledge) =>
+      mapOne(projectId, (p) => ({ ...p, knowledgeSessionId: knowledge.sessionId, knowledgeTerminalId: knowledge.terminalId })),
     setQuerySession: (projectId, sessionId, value) =>
       mapOne(projectId, (p) => ({ ...p, querySessions: { ...p.querySessions, [sessionId]: { ...value } } })),
     forgetQuerySession: (projectId, sessionId) =>
@@ -147,6 +152,8 @@ function withDefaults(project: ProjectRecord): ProjectRecord {
     repos: Array.isArray(repos) ? repos.filter(isRepo).map((r) => ({ path: r.path })) : [],
     botSessionId: typeof project.botSessionId === 'string' ? project.botSessionId : null,
     botTerminalId: typeof project.botTerminalId === 'string' ? project.botTerminalId : null,
+    knowledgeSessionId: typeof project.knowledgeSessionId === 'string' ? project.knowledgeSessionId : null,
+    knowledgeTerminalId: typeof project.knowledgeTerminalId === 'string' ? project.knowledgeTerminalId : null,
     querySessions: querySessionsOf(project.querySessions),
     deleting: isDeleting(deleting) ? deletingOf(deleting) : null,
     createdAt: typeof project.createdAt === 'string' ? project.createdAt : '',

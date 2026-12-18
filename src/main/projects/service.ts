@@ -32,6 +32,7 @@ import { projectScope } from '../pi/launch.ts';
 import type { LaunchRequest } from '../pi/launch.ts';
 import { defaultProjectFolder, rootDir } from '../paths.ts';
 import { botFirstPrompt, botSystemPrompt } from '../preset.ts';
+import type { KnowledgeManager } from './knowledge.ts';
 import type { GroupRecord } from '../state/groups.ts';
 import {
   normalizeRepoPath,
@@ -100,6 +101,10 @@ export type ProjectServiceDeps = {
   cliPath(): string;
   now(): number;
   newSessionId(): string;
+  /** 프로젝트 전용 지식 관리자. 없으면 이 기능을 쓰지 않는 테스트·경로다. */
+  knowledge?: KnowledgeManager;
+  /** 지식 관리자 시작 전 모델 준비(모델 다운로드 시작). */
+  ensureModel?(): void;
 };
 
 export type ProjectProgressListener = (progress: ProjectProgress) => void;
@@ -282,7 +287,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
 
   return {
     async create(request, onProgress) {
-      const failed = (error: string): ProjectCreateResult => ({ ok: false, projectId: null, error, botError: null });
+      const failed = (error: string): ProjectCreateResult => ({ ok: false, projectId: null, error, botError: null, knowledgeError: null });
       const jobId = request.jobId;
       const controller = new AbortController();
       jobs.set(jobId, controller);
@@ -333,7 +338,13 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
           throw error;
         }
         const started = await startBot(project, false);
-        return { ok: true, projectId: project.id, error: null, botError: started.ok ? null : botStartError(started.error) };
+        let knowledgeError: string | null = null;
+        if (deps.knowledge !== undefined) {
+          deps.ensureModel?.();
+          const ensured = await deps.knowledge.ensureRootKnowledge(project.id);
+          if (!ensured.ok) knowledgeError = `지식 관리자를 시작하지 못했습니다: ${ensured.error}`;
+        }
+        return { ok: true, projectId: project.id, error: null, botError: started.ok ? null : botStartError(started.error), knowledgeError };
       } catch (error) {
         return failed(errorText(error));
       } finally {
@@ -471,10 +482,12 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         now: deps.now(),
         lastAttemptAt: attempts.get(projectId) ?? null,
       });
-      if (plan.action !== 'launch') return;
-      if (project.botTerminalId !== null) await deps.closeTerminal(project.botTerminalId).catch(() => undefined);
-      // restartBot 과 같다: 세션 파일이 있으면 같은 세션을 이어 시작한다. 새 시작이면 첫 프롬프트가 같은 세션에 다시 들어간다(검토 04e R-02).
-      await startBot(project, project.botSessionId !== null && deps.sessionFileExists(project.botSessionId));
+      if (plan.action === 'launch') {
+        if (project.botTerminalId !== null) await deps.closeTerminal(project.botTerminalId).catch(() => undefined);
+        // restartBot 과 같다: 세션 파일이 있으면 같은 세션을 이어 시작한다. 새 시작이면 첫 프롬프트가 같은 세션에 다시 들어간다(검토 04e R-02).
+        await startBot(project, project.botSessionId !== null && deps.sessionFileExists(project.botSessionId));
+      }
+      if (deps.knowledge !== undefined) await deps.knowledge.ensureRootKnowledge(projectId, active);
     },
   };
 }

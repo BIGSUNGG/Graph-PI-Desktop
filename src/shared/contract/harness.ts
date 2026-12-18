@@ -358,7 +358,11 @@ export type AgentCommandAction =
   /** 허브가 그룹 범위에서 요청한다. 워크트리 없는 읽기 전용 질의자 세션을 만든다. */
   | 'create-query'
   /** 허브가 그룹 범위에서 요청한다. 그 그룹의 질의자 세션 터미널을 닫는다. */
-  | 'remove-query';
+  | 'remove-query'
+  /** Merge 허브가 그룹 범위에서 요청한다. 병합한 그룹을 Root 위키로 반영한다. */
+  | 'reflect'
+  /** 프로젝트 봇이 프로젝트 범위에서 요청한다. 그룹과 워크트리·세션을 정리한다. */
+  | 'remove-group';
 
 /** `create-group`·`create-session`·`create-query` 가 싣는 인자. `--value`·`--target` 은 기존 `value`·`target` 필드를 쓴다. */
 export type AgentCommandArgs = {
@@ -382,7 +386,7 @@ export type AgentCommandRecord = HarnessEnvelope & {
   type: 'command';
   fromSessionId: string;
   action: AgentCommandAction;
-  /** create-group 은 쓰지 않아 빈 문자열이고, create-session 은 선택(`--target`), remove-query 는 질의자 세션 id 또는 `<그룹>/<이름>` 이다. */
+  /** create-group 은 빈 문자열 또는 Merge 대상 그룹 이름, create-session 은 선택(`--target`), remove-query 는 질의자 세션 id 또는 `<그룹>/<이름>`, remove-group 은 지울 그룹 이름이다. */
   target: string;
   /** 이름 변경일 때 새 이름, create-group 은 그룹 이름, create-session·create-query 는 표시 이름. */
   value: string | null;

@@ -2,7 +2,7 @@
  * 하네스 상태가 없으면 배너와 4탭 안내가 보이고, 그룹이 없으면 배너가 뜨지 않는다.
  * 배너 닫기는 라이브 영역·파일 생김/사라짐·낯선 요청을 따른다.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
@@ -19,7 +19,7 @@ function writeSession(dir: string, stamp: string, id: string, cwd: string, title
   writeFileSync(join(dir, SLUG, `${stamp.replace(/[:.]/g, '-')}_${id}.jsonl`), `${lines.join('\n')}\n`)
 }
 
-function seedGroup(data: string, cwd: string, hubId: string): void {
+function seedGroup(data: string, sessions: string, cwd: string, hubId: string): void {
   writeProjectGroups(data, [
     {
       id: 'bn',
@@ -37,6 +37,15 @@ function seedGroup(data: string, cwd: string, hubId: string): void {
       hubSessionId: hubId,
     },
   ])
+  // 지식 관리자 세션 파일이 있으면 시작 때 ensureBot 이 프로젝트 지식 세션을 다시 띄우지 않는다(모델 안내 배너·방 참가자 변화 방지).
+  writeSession(sessions, new Date(Date.now() - 50_000).toISOString(), 'knowledge', join(data, 'projects', 'e2e', 'root'), 'Banner 지식 관리자')
+  const projectsFile = join(data, 'projects.json')
+  const projects = JSON.parse(readFileSync(projectsFile, 'utf8')) as { projects: Array<Record<string, unknown>> }
+  if (projects.projects[0] !== undefined) {
+    projects.projects[0].knowledgeSessionId = 'knowledge'
+    projects.projects[0].knowledgeTerminalId = null
+  }
+  writeFileSync(projectsFile, JSON.stringify(projects))
   writeFileSync(
     join(data, 'app-settings.json'),
     JSON.stringify({ lastGroupId: 'bn', view: 'board', listFilter: 'all', inspectorTab: 'goal' }),
@@ -50,7 +59,7 @@ function groupFixture(prefix: string): { base: string; repo: string; stateFile: 
   writeFileSync(join(base, 'data', 'pi', 'auth.json'), JSON.stringify({ anthropic: { type: 'api_key', key: 'test-key' } }))
   mkdirSync(repo, { recursive: true })
   writeSession(join(base, 'sessions'), new Date(Date.now() - 60_000).toISOString(), 'hub', repo, 'Live 관리')
-  seedGroup(join(base, 'data'), repo, 'hub')
+  seedGroup(join(base, 'data'), join(base, 'sessions'), repo, 'hub')
   return { base, repo, stateFile: join(base, 'data', 'projects', 'e2e', 'group_bn', '.graph-pi', 'state.jsonl') }
 }
 

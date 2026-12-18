@@ -4,11 +4,13 @@
  */
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { addWikiWriter } from '../../../packages/harness/src/wiki/store.ts';
+import { addWikiWriter, appendGroupEvent, groupReflectionInfo } from '../../../packages/harness/src/wiki/store.ts';
 import { artifactDirOf } from './artifact-paths.ts';
 import type { HarnessSnapshot } from '../../shared/contract/harness.ts';
+import type { KnowledgeManager } from '../projects/knowledge.ts';
+import { removeGroupWorktree } from '../projects/worktree-remove.ts';
 import { launchRoleSession } from '../pi/launch.ts';
-import { dataDir } from '../paths.ts';
+import { dataDir, wikiDir } from '../paths.ts';
 import { normalizeRepoPath, repoPathKey } from '../state/projects.ts';
 import type { TerminalManager } from '../terminal/manager.ts';
 import type { WorktreeService } from '../worktree-service.ts';
@@ -30,12 +32,18 @@ export type CreateWireInput = {
   projects: ProjectStore;
   groups: GroupStore;
   settings: SettingsStore;
-  worktrees: Pick<WorktreeService, 'get' | 'refresh' | 'createWorktree'>;
+  worktrees: Pick<WorktreeService, 'get' | 'refresh' | 'createWorktree' | 'removeWorktree'>;
   terminals: Pick<TerminalManager, 'create' | 'close'>;
   cliPath(): string;
   readSnapshot(groupFolder: string | null, groupId: string): Promise<HarnessSnapshot>;
   /** 가드 확장 경로. 앱은 `wikiGuardPath()`, 앱 밖(시나리오)은 null 을 넘긴다(electron 없이 이 모듈을 불러오기 위해). */
   guardExtension?: string | null;
+  /** 지식 관리자 세션을 띄울 때 임베딩 모델 다운로드를 시작한다. */
+  ensureModel?: () => void;
+  /** 프로젝트 전용 지식 관리자(reflect). */
+  knowledge?: KnowledgeManager;
+  /** 그룹 기록·터미널·폴더 정리. 앱은 groupEditor.remove 를 넘긴다. */
+  removeGroupRecord?: (groupId: string) => Promise<{ ok: boolean; error: string | null }>;
 };
 
 export function createExecDeps(input: CreateWireInput): CreateExecDeps {
@@ -60,6 +68,8 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
         branch: req.branch,
         base: req.base,
       }),
+    worktrees: () => worktrees.get().worktrees,
+    repoPathOf: (repoId) => repoId,
     launch: (req) =>
       launchRoleSession(
         {
@@ -78,9 +88,23 @@ export function createExecDeps(input: CreateWireInput): CreateExecDeps {
     },
     cliPath: input.cliPath,
     newSessionId: () => randomUUID(),
-    addWikiWriter: (projectFolder, sessionId) => addWikiWriter(projectFolder, sessionId),
+    ensureModel: () => { input.ensureModel?.(); },
+    addWikiWriter: (wikiDirPath, sessionId) => addWikiWriter(wikiDirPath, sessionId),
+    appendGroupEvent: async (projectId, event) => {
+      const project = projects.get(projectId);
+      if (project === null) throw new Error(`프로젝트를 찾을 수 없습니다: ${projectId}`);
+      await appendGroupEvent(wikiDir(project.folder), event);
+    },
     artifactDir: (groupFolder, listItemId) => artifactDirOf(groupFolder, listItemId),
     scratchDir: () => join(dataDir(), 'scratch'),
+    ...(input.knowledge === undefined ? {} : { knowledge: input.knowledge }),
+    reflectionOf: async (projectId, groupId) => {
+      const project = projects.get(projectId);
+      if (project === null) return { state: 'none' as const, mergeGroupId: null };
+      return groupReflectionInfo(wikiDir(project.folder), groupId);
+    },
+    removeWorktree: (groupId, worktreeId) => removeGroupWorktree({ groups, worktrees }, { groupId, worktreeId }),
+    removeGroupRecord: input.removeGroupRecord ?? (async (groupId) => { await groups.remove(groupId); return { ok: true, error: null }; }),
   };
 }
 
@@ -88,6 +112,7 @@ export function createCommandDeps(input: CreateWireInput): CreateCommandDeps {
   const { projects, groups, worktrees } = input;
   const exec = createExecDeps(input);
   return {
+    ...exec,
     project: (projectId) => projects.get(projectId),
     group: (groupId) => groups.get(groupId),
     groupsOf: () => groups.list(),

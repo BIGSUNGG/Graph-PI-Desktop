@@ -59,10 +59,10 @@ async function rejects(promise: Promise<unknown>, code: string): Promise<void> {
   });
 }
 
-test('createHarnessTools 는 정의된 29개 이름과 1:1 이고 역할 도구는 모두 그 집합 안에 있다', () => {
+test('createHarnessTools 는 정의된 37개 이름과 1:1 이고 역할 도구는 모두 그 집합 안에 있다', () => {
   const { tools } = fixture();
   assert.deepEqual([...tools.keys()].sort(), [...HARNESS_TOOL_NAMES].sort());
-  assert.equal(tools.size, 29);
+  assert.equal(tools.size, 37);
   const all = new Set<string>(HARNESS_TOOL_NAMES);
   for (const role of ['bot', 'hub', 'querier', 'reviewer', 'auditor', 'planner', 'architect', 'implementer', 'senior', 'knowledge'] as const) {
     for (const name of activeToolNames(role)) {

@@ -137,7 +137,7 @@ tags: [spec, wiki, knowledge, cli, stale, embedding]
 
 ### 페이지
 
-페이지는 `kind`(`structure`·`feature`·`term`·`work`·`decision`·`issue`·`attempt`·`howto`·`group`)와 `summary`(20~200자), `status`(`draft`·`verified`·`archived`), `revision`, 작성자, 시각, 선택적 `anchors`·`supersedes`·`amends` 를 앞머리로 가진다. kind 별 필수·선택 절과 템플릿은 [[10-architecture/llm-wiki-v2-design]] 부록 A 에 있다.
+페이지는 `kind`(`structure`·`feature`·`plan`·`term`·`work`·`decision`·`issue`·`attempt`·`howto`)와 `summary`(20~200자), `status`(`draft`·`verified`·`archived`), `revision`, 작성자, 시각, 선택적 `anchors`·`supersedes`·`amends` 를 앞머리로 가진다. kind 별 필수·선택 절과 템플릿은 [[10-architecture/llm-wiki-v2-design]] 부록 A 에 있다.
 
 - `status` 는 `draft`(근거 부족)·`verified`(앵커와 근거 있음)·`archived`(검색 기본 제외)다.
 - `freshness` 는 저장하지 않고 읽을 때 메인 브랜치 ref 의 blob id 와 앵커를 대조해 `fresh`·`stale`·`unknown` 으로 계산한다.

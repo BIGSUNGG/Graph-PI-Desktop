@@ -153,7 +153,7 @@ test('create-group 은 --value·--preset·--prompt 가 필요하고 프리셋 �
     { argv: [...base, '--value', '로그인', '--folder', 'login', '--preset', 'feature'], pattern: /--prompt 값이 필요합니다/u },
     { argv: [...base, '--value', '로그인', '--folder', 'login', '--preset', 'feture', '--prompt', '만든다'], pattern: /--preset/u },
     { argv: [...base, '--value', '로그인', '--folder', 'bad name', '--preset', 'feature', '--prompt', '만든다'], pattern: /--folder 는 영문, 숫자, -, _ 만 쓸 수 있습니다/u },
-    { argv: [...base, ...full, '--target', 'wt1'], pattern: /--target 는 create-group 에서 쓰지 않습니다/u },
+    { argv: [...base, ...full, '--target', 'wt1'], pattern: /--target 는 merge 프리셋에서만 씁니다/u },
     { argv: [...base, ...full, '--role', 'planner'], pattern: /--role 는 create-group 에서 쓰지 않습니다/u },
     { argv: ['command', '--group', 'g1', '--action', 'create-group', ...full], pattern: /create-group 는 --project 범위 명령입니다/u },
   ];

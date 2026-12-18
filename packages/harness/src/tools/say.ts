@@ -2,7 +2,7 @@
 import { callCli, defineTool, failFromCli, parseOkId, requireProjectId, requireGroupId, schema, textResult, requireRole, fail } from './define-tool.ts';
 import type { HarnessToolContext, ToolDefinition, ToolRole } from './define-tool.ts';
 
-const ALL_ROLES: readonly ToolRole[] = ['bot', 'hub', 'auditor', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'querier'];
+const ALL_ROLES: readonly ToolRole[] = ['bot', 'hub', 'auditor', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'knowledge', 'merger', 'querier'];
 const DEFAULT_TO = '사용자';
 
 type SayParams = { text: string; to?: string };

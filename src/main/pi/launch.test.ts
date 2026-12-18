@@ -27,6 +27,7 @@ const BLANK_MODELS: RoleModels = {
   implementer: { model: null, thinking: null },
   senior: { model: null, thinking: null },
   reviewer: { model: null, thinking: null },
+  merger: { model: null, thinking: null },
   querier: { model: null, thinking: null },
   knowledge: { model: null, thinking: null },
   auditor: { model: null, thinking: null },

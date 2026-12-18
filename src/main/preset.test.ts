@@ -32,6 +32,7 @@ function makeContext(overrides: Partial<HubContext> = {}): HubContext {
     cliPath: CLI_PATH,
     preset: 'feature',
     firstPrompt: '로그인·회원가입을 백엔드에 구현해.',
+    mergeTarget: null,
     project: {
       projectId: 'p_nimbus',
       projectName: 'Nimbus 웹',
@@ -119,7 +120,7 @@ test('허브 지시문에 그룹·프로젝트 정보와 도구 이름이 들어
     'ask',
     'wiki_search',
     'wiki_read',
-    'wiki_sync',
+    'wiki_lint',
     'git_merge',
     'git_merge_abort',
     'git_status',
@@ -177,11 +178,11 @@ test('허브 세션 생성 절: create_session 인자·저장소·결과 형식�
 
 test('허브 지시문은 위키 검색·읽기와 지식 관리자 세션 생성을 안내하고 직접 쓰지 않는다', () => {
   const text = hubSystemPrompt(makeContext());
-  assert.ok(text.includes('wiki_search({query: "<검색어>"})'), 'wiki_search 안내 누락');
-  assert.ok(text.includes('wiki_read({page: "<폴더>/<이름>.md"})'), 'wiki_read 안내 누락');
+  assert.ok(text.includes('wiki_search({query: "<검색어>", group: "g_alpha1"})'), 'wiki_search 안내 누락');
+  assert.ok(text.includes('wiki_read({page: "<slug>", group: "g_alpha1"})'), 'wiki_read 안내 누락');
   assert.ok(text.includes('create_session({role: "knowledge"'), '지식 관리자 생성 안내 누락');
   assert.ok(text.includes('너는 검색·읽기만 한다'), '쓰기 금지 안내 누락');
-  assert.ok(text.includes('wiki_sync'), 'wiki_sync 안내 누락');
+  assert.ok(text.includes('wiki_lint'), 'wiki_lint 안내 누락');
 });
 
 test('허브 지시문은 질의자 절에서 create_query·say·remove_query 사용법을 알려준다', () => {
@@ -218,7 +219,7 @@ test('presetInstruction 은 프리셋마다 비어 있지 않은 지시 배열�
     assert.ok(text.includes('따라야 할 흐름:'), `${kind}: 흐름 줄 누락`);
     assertNoCli(text, `presetInstruction(${kind})`);
   }
-  assert.deepEqual([...PRESET_KINDS], ['feature', 'loop', 'manual']);
+  assert.deepEqual([...PRESET_KINDS], ['feature', 'loop', 'manual', 'merge']);
 });
 
 test('firstPrompt 가 비면 "첫 요청:" 줄이 없고 Manual 대기 문구가 있다', () => {
@@ -337,11 +338,12 @@ test('봇 지시문: 도구 제한·create_group·ask·기존 그룹 허브 say�
   for (const part of [ctx.projectId, ctx.projectName, ctx.projectFolder, 'C:/repos/web', 'Bot']) assert.ok(text.includes(part), `${part} 누락`);
   assert.ok(text.includes('`read`·`edit`·`write` 도구는 앱이 막아 두었다'), '도구 제한 안내 누락');
   assert.ok(text.includes('create_group({name: "<그룹 이름>", folder: "<폴더 이름>", preset: "feature|loop|manual", prompt: "<첫 프롬프트>"})'), 'create_group 안내 누락');
+  assert.ok(text.includes('preset: "merge", target: "<대상 그룹 이름>"'), 'merge create_group 안내 누락');
   assert.ok(text.includes('그룹 폴더는 프로젝트 폴더 아래 group_<folder> 다'), '그룹 폴더 규칙 누락');
   assert.ok(text.includes('say({text: "<내용>", to: "사용자"})'), '사용자 say 안내 누락');
   assert.ok(text.includes('ask({question: "<질문>", options: ["<선택지>" ...]})'), 'ask 도구 안내 누락');
   assert.ok(text.includes('say({to: "<그룹>/허브", text: "<내용>"})'), '기존 그룹 허브 say 안내 누락');
-  assert.ok(text.includes('`git_merge` 도구로 병합하고, 충돌이 나면 `git_merge_abort` 도구로 되돌리고 사용자에게 알린다'), '병합 규칙 누락');
+  assert.ok(text.includes('create_group` 도구로 preset "merge" 와 target 을 줘 Merge 그룹을 만든다'), '병합 규칙 누락');
   assert.ok(text.includes('워크트리·브랜치 정리(삭제)는 하기 전에 `ask` 도구로 묻는다'), '정리 전 ask 규칙 누락');
   assert.ok(text.includes('register_verify({projectId, command, kind: "exact|prefix", reason})'), 'register_verify 안내 누락');
   assert.ok(botFirstPrompt(ctx).includes('Bot'));
@@ -442,7 +444,7 @@ test('역할 세션 지시문: 허브 보고 say·사용자 답 say·위키 읽�
   assertNoCli(text, 'roleSystemPrompt');
   assert.ok(text.includes('say({text: "<내용>", to: "sess-hub-1"})'), '허브 보고 say 누락');
   assert.ok(text.includes('say({text: "<내용>", to: "사용자"})'), '사용자 say 누락');
-  assert.ok(text.includes('wiki_search({query: "<검색어>"})') && text.includes('wiki_read({page: "<폴더>/<이름>.md"})'), '위키 읽기 안내 누락');
+  assert.ok(text.includes('wiki_search({query: "<검색어>"') && text.includes('wiki_read({page: "<slug>"'), '위키 읽기 안내 누락');
   assert.ok(text.includes('wiki_request({question: "<질문>", reason: "<왜 필요한지>", scope: "<저장소 기준 경로>"})'), 'wiki_request 안내 누락');
   assert.ok(text.includes('loop_measure({loopId: "<Loop id>", value: "<측정값>"})'), '구현자 loop_measure 안내 누락');
   assert.ok(!text.includes('wiki_write'), '구현자 지시문에 위키 쓰기가 있다');
@@ -453,9 +455,8 @@ test('역할별 도구 안내: 리뷰어 verify·request_verify, 지식 관리�
   assert.ok(reviewer.includes('verify({command})') && reviewer.includes('request_verify({command, reason})'), '리뷰어 verify 안내 누락');
   assert.ok(!reviewer.includes('loop_measure'), '리뷰어 지시문에 loop_measure 가 있다');
   const knowledge = roleSystemPrompt(makeRole({ role: 'knowledge', scratchDir: 'C:/tmp/scratch' }));
-  assert.ok(knowledge.includes('wiki_write({page: "<폴더>/<이름>.md"'), '지식 관리자 wiki_write 안내 누락');
-  assert.ok(knowledge.includes('wiki_resolve({id: "<KR id>", page: "<페이지 경로>", unknown: "<모르는 점>"})'), 'wiki_resolve 안내 누락');
-  assert.ok(knowledge.includes('C:/tmp/scratch'), 'scratch 폴더 안내 누락');
+  assert.ok(knowledge.includes('wiki_write({page: "<slug>", baseRevision'), '지식 관리자 wiki_write 안내 누락');
+  assert.ok(knowledge.includes('wiki_resolve({id: "<KR id>", page: "<slug>"})'), 'wiki_resolve 안내 누락');
   const planner = roleSystemPrompt(makeRole({ role: 'planner', artifactDir: 'C:/artifacts' }));
   assert.ok(planner.includes('산출물 폴더: C:/artifacts'), '산출물 폴더 안내 누락');
   assert.ok(planner.includes('위키 파일을 직접 열거나 고치지 않는다'), '위키 파일 금지 안내 누락');
@@ -488,7 +489,7 @@ test('querierSystemPrompt 그룹: 허브 id 로 say·사용자 say·읽기 전�
   assert.ok(text.includes('읽기 전용이다'), '읽기 전용 안내 누락');
   assert.ok(text.includes('say({text: "<내용>", to: "sess-hub-1"})'), '그룹 허브 say 안내 누락');
   assert.ok(text.includes(`say({text: "<내용>", to: "사용자"})`), '사용자 say 안내 누락');
-  assert.ok(text.includes('wiki_search({query: "<검색어>"})') && text.includes('wiki_read({page: "<폴더>/<이름>.md"})'), '위키 읽기 안내 누락');
+  assert.ok(text.includes('wiki_search({query: "<검색어>"') && text.includes('wiki_read({page: "<slug>"'), '위키 읽기 안내 누락');
   assert.ok(text.includes('git_log({limit?, path?})') && text.includes('git_diff({ref?, path?})'), 'git 읽기 도구 안내 누락');
   assert.ok(text.includes('`show` 도구'), 'show 안내 누락');
   assert.ok(!text.includes('create_session') && !text.includes('remove_worktree'), '질의자 지시문에 세션·워크트리 도구가 있다');
@@ -514,4 +515,44 @@ test('모든 프리셋·문맥의 지시문에 CLI 명령줄과 셸 인용 규�
     assertNoCli(roleSystemPrompt(makeRole({ role })), `role(${role})`);
   }
   assertNoCli(querierSystemPrompt(makeQuerier()), 'querier');
+});
+
+test('Merge 허브: mergeTarget 컨텍스트와 병합 단계·병합자 생성·ff-only·reflect·정리 질문을 도구로 안내한다', () => {
+  const ctx = makeContext({
+    preset: 'merge',
+    groupName: '병합-로그인',
+    firstPrompt: '',
+    mergeTarget: { groupId: 'g_login', name: '로그인', worktrees: [{ repo: 'C:/repos/web', branch: 'feat/login' }] },
+  });
+  const system = hubSystemPrompt(ctx);
+  assert.ok(system.includes('병합 대상 그룹: "로그인"(id: g_login)'));
+  assert.ok(system.includes('repo=C:/repos/web branch=feat/login'));
+  assert.ok(system.includes('병합 워크트리에서만'));
+  assert.ok(system.includes('merge --ff-only <병합 브랜치>'));
+  assert.ok(system.includes('허브가 직접 하지 않는다'), 'Merge 허브가 메인을 직접 갱신하게 안내한다');
+  assert.ok(!system.includes('bash 로 `git -C'), 'Merge 허브에게 bash 로 메인을 갱신하라는 안내가 남아 있다');
+  assert.ok(system.includes('Merge 그룹에는 지식 관리자를 만들지 않는다'));
+  assert.ok(system.includes('wiki_search'));
+  const first = hubFirstPrompt(ctx);
+  for (const part of ['병합 워크트리', 'create_session({role: "merger"', '--ff-only', '3번', 'wiki_lint({fileRequests: true})', '`reflect` 도구', '반영된 그룹 위키도 함께 지워집니다', '삭제 승인됨', '병합자에게 `say` 로', '새 메인 HEAD']) {
+    assert.ok(first.includes(part), `Merge 흐름 누락: ${part}`);
+  }
+  assert.ok(!first.includes(MANUAL_WAIT_LINE), 'firstPrompt 가 비어도 Merge 는 흐름을 실행한다');
+});
+
+test('봇 지시문: 병합은 Merge 그룹으로만, 삭제는 승인 알림·직접 요청 때만 remove_group 으로 한다', () => {
+  const text = botSystemPrompt(makeBot());
+  for (const part of ['preset "merge"', '직접 병합하지 않고', '이미 병합 중인 대상이나 Merge 그룹은 대상으로 쓸 수 없다', '삭제 승인됨', 'remove_group', '대상 그룹, Merge 그룹 순서로 지운다']) {
+    assert.ok(text.includes(part), `봇 Merge 안내 누락: ${part}`);
+  }
+  assert.ok(!text.includes('git merge --abort'), '봇에게 그룹 허브용 병합 중단 규칙이 남아 있다');
+});
+
+test('병합자 지시문: 역할·책임과 대상 Group Wiki 읽기, Root request 를 도구로 안내한다', () => {
+  const ctx = makeRole({ role: 'merger', displayName: '병합자', groupId: 'g_merge', groupName: '병합-로그인', mergeTargetGroupId: 'g_login' });
+  const text = roleSystemPrompt(ctx);
+  for (const part of ['병합자 "병합자"', 'git merge --no-ff <대상 브랜치>', '기능 추가·리팩터링은 하지 않는다', 'wiki_search', 'wiki_read', 'wiki_request', 'g_login', '허브가 `say` 로 지시한 뒤에만', 'merge --ff-only <병합 브랜치>', '새 메인 HEAD']) {
+    assert.ok(text.includes(part), `병합자 지시 누락: ${part}`);
+  }
+  assert.ok(!text.includes('wiki_write'), '병합자에게 쓰기 도구가 있다');
 });

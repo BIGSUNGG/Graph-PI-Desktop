@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   SESSIONS_UNCHECKED_FALLBACK,
+  UNREFLECTED_WIKI_WARNING,
+  unreflectedWikiWarning,
   deleteRowsOf,
   dirtyWarning,
   groupDeleteStopMessage,
@@ -102,8 +104,8 @@ test('행 표시: 확인 중·미커밋·확인 못 함·지움·실패·없음'
 /* ── 실행 중 세션 ──────────────────────────────────────────────── */
 
 test('세션 수 조회 답을 세션 상태로 바꾼다(0 도 읽은 값이다)', () => {
-  assert.deepEqual(sessionsStateOf({ ok: true, runningSessions: 2, totalSessions: 4 }), { kind: 'ok', total: 4, running: 2 })
-  assert.deepEqual(sessionsStateOf({ ok: true, runningSessions: 0, totalSessions: 0 }), { kind: 'ok', total: 0, running: 0 })
+  assert.deepEqual(sessionsStateOf({ ok: true, runningSessions: 2, totalSessions: 4, unreflectedWiki: false }), { kind: 'ok', total: 4, running: 2, unreflectedWiki: false })
+  assert.deepEqual(sessionsStateOf({ ok: true, runningSessions: 0, totalSessions: 0, unreflectedWiki: false }), { kind: 'ok', total: 0, running: 0, unreflectedWiki: false })
 })
 
 test('세션 수를 못 읽으면 0 이 아니라 확인 못 함이다(IPC 실패·거부 사유·빈 사유)', () => {
@@ -114,15 +116,22 @@ test('세션 수를 못 읽으면 0 이 아니라 확인 못 함이다(IPC 실�
 
 test('실행 중 세션 경고: 있으면 개수, 못 읽으면 사유, 없거나 기다리는 중이면 null', () => {
   assert.equal(runningSessionsWarning('checking'), null)
-  assert.equal(runningSessionsWarning({ kind: 'ok', total: 3, running: 0 }), null)
+  assert.equal(runningSessionsWarning({ kind: 'ok', total: 3, running: 0, unreflectedWiki: false }), null)
   assert.equal(
-    runningSessionsWarning({ kind: 'ok', total: 3, running: 2 }),
+    runningSessionsWarning({ kind: 'ok', total: 3, running: 2, unreflectedWiki: false }),
     '실행 중인 세션이 2개 있습니다. 그룹을 지우면 이 그룹의 터미널이 닫혀 응답이 끊깁니다.',
   )
   assert.equal(
     runningSessionsWarning({ kind: 'unchecked', reason: REQUEST_FAILED_MESSAGE }),
     '실행 중 세션을 확인하지 못했습니다(요청을 보내지 못했습니다. 앱 연결을 확인하세요.)',
   )
+})
+
+test('Root 에 반영되지 않은 위키 경고: 확인된 참일 때만 보인다', () => {
+  assert.equal(unreflectedWikiWarning({ kind: 'ok', total: 0, running: 0, unreflectedWiki: false }), null)
+  assert.equal(unreflectedWikiWarning({ kind: 'ok', total: 0, running: 0, unreflectedWiki: true }), UNREFLECTED_WIKI_WARNING)
+  assert.equal(unreflectedWikiWarning('checking'), null)
+  assert.equal(unreflectedWikiWarning({ kind: 'unchecked', reason: 'x' }), null)
 })
 
 /* ── 중단 문구 ─────────────────────────────────────────────────── */

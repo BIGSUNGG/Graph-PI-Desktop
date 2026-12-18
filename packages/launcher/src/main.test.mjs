@@ -42,7 +42,7 @@ function fixture() {
   return { root, config, configPath };
 }
 
-const ROLES = ['bot', 'hub', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'querier', 'knowledge', 'auditor'];
+const ROLES = ['bot', 'hub', 'planner', 'architect', 'implementer', 'senior', 'reviewer', 'querier', 'knowledge', 'merger', 'auditor'];
 
 test('--dump-system-prompt 는 역할별 지정 시스템 프롬프트를 격리해 읽는다', () => {
   for (const role of ROLES) {
