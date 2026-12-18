@@ -1,4 +1,5 @@
 // S15: 실제 모델로 구현자 요청 → 그룹 지식 → 봇 Merge 생성 → 병합·검증 → ff-only(병합자) → Root 반영 → 검색 → 쓰기 차단 → 삭제 승인을 확인한다.
+// 같은 그룹의 같은 저장소는 워크트리 경로(`<그룹>/repository/<저장소>`)가 하나뿐이라, 지식 관리자·리뷰어는 구현자 워크트리를 `--target` 으로 함께 쓴다.
 // 앱 경로(create-commands·runCommands·launchRoleSession·하네스 도구·가드)를 그대로 쓰고, 터미널만 가짜로 바꿔 같은 런처를 `--print` 로 돌린다.
 // 봇·허브에는 bash 가 없으므로 하네스 도구(create_group·say·reflect·remove_group …)로만 지시한다. 실제 모델·네트워크가 필요하므로 `npm test` 에 넣지 않는다.
 //
@@ -43,6 +44,7 @@ process.env['PI_CODING_AGENT_SESSION_DIR'] = SESSIONS
 const { runCommands } = await import('../src/main/harness/commands.ts')
 const { createCommandDeps } = await import('../src/main/harness/create-wire.ts')
 const { readGroupSnapshot, readProjectSnapshot, appendGroupRecord, appendProjectRecord } = await import('../src/main/harness/bridge.ts')
+const { answeredQuestion } = await import('../src/main/harness/question-records.ts')
 const { launchRoleSession, projectScope } = await import('../src/main/pi/launch.ts')
 const { createGroupStore } = await import('../src/main/state/groups.ts')
 const { createProjectStore } = await import('../src/main/state/projects.ts')
@@ -201,8 +203,26 @@ const readGroupText = (groupId) => {
 }
 
 // ── 앱의 명령 펌프를 대신한다. 도구가 쓴 command 레코드를 `runCommands` 로 처리한다(모델이 도는 동안 계속 돈다).
+// 사용자 대역: 허브·봇의 `ask` 도구는 답이 올 때까지 기다리므로, 대기 질문에 앱과 같은 레코드(`answeredQuestion`)로 승인 쪽 보기를 답한다.
+const pickApproval = (question) => {
+  const labels = question.options.map((option) => option.label)
+  return labels.find((label) => /승인|진행|삭제|예|yes/i.test(label) && !/안|취소|아니|no/i.test(label)) ?? labels[0] ?? '승인'
+}
+const answerPending = async (snapshot, append) => {
+  let siblings = snapshot.questions
+  for (const record of snapshot.questions.filter((item) => item.status === 'pending')) {
+    const answer = Object.fromEntries(record.questions.map((question) => [question.header, [pickApproval(question)]]))
+    const answered = answeredQuestion(record, siblings, answer, new Date().toISOString())
+    siblings = [...siblings, answered]
+    const appended = await append(answered)
+    if (!appended.ok) throw new Error(appended.error ?? '질문 답 append 실패')
+    emit(`ASK answered id=${record.id} answer=${oneLine(JSON.stringify(answer))}`)
+  }
+}
 const pumpProject = async () => {
-  const pending = (await readProjectSnapshot(PROJECT_FOLDER, projectId)).commands.filter((c) => c.status === 'pending')
+  const snapshot = await readProjectSnapshot(PROJECT_FOLDER, projectId)
+  await answerPending(snapshot, (record) => appendProjectRecord(PROJECT_FOLDER, record))
+  const pending = snapshot.commands.filter((c) => c.status === 'pending')
   if (pending.length === 0) return 0
   return runCommands(pending, { worktreeName: () => null, terminalForSession: () => null }, {
     removeWorktree: async () => ({ ok: false, error: '프로젝트 범위에서는 워크트리를 지울 수 없습니다' }),
@@ -219,7 +239,9 @@ const pumpProject = async () => {
 const pumpGroup = async (groupId) => {
   const group = groups.get(groupId)
   if (group === null) return 0
-  const pending = (await readGroupSnapshot(group.hubCwd, groupId)).commands.filter((c) => c.status === 'pending')
+  const snapshot = await readGroupSnapshot(group.hubCwd, groupId)
+  await answerPending(snapshot, (record) => appendGroupRecord(group.hubCwd, record))
+  const pending = snapshot.commands.filter((c) => c.status === 'pending')
   if (pending.length === 0) return 0
   return runCommands(pending, {
     worktreeName: (id) => worktrees.get().worktrees.find((w) => w.id === id)?.displayName ?? null,
@@ -342,7 +364,7 @@ try {
 
   // ② 그룹 지식 관리자가 KR 을 해결하고 Group 페이지(work 포함)를 쓴다.
   await step('group-knowledge', async () => {
-    runCli(['command', '--group', featureGroupId, '--writer', featureGroup.hubSessionId, '--action', 'create-session', '--role', 'knowledge', '--value', '지식 관리자', '--repo', REPO, '--prompt', '그룹 지식 관리자로 대기하라'])
+    runCli(['command', '--group', featureGroupId, '--writer', featureGroup.hubSessionId, '--action', 'create-session', '--role', 'knowledge', '--value', '지식 관리자', '--repo', REPO, '--target', groups.get(featureGroupId).sessionWorktrees[implSessionId], '--prompt', '그룹 지식 관리자로 대기하라'])
     await pumpGroup(featureGroupId)
     const km = sessionLaunchByRole(featureGroupId, 'knowledge')
     const kr = /KR-[A-Za-z0-9_-]+/.exec(readOpenRequests(featureGroupId))?.[0]
@@ -475,7 +497,7 @@ try {
   // ⑥ 리뷰어가 Group→Root 검색으로 답한다.
   await step('reviewer-search', async () => {
     const latest = groups.get(featureGroupId)
-    runCli(['command', '--group', featureGroupId, '--writer', latest.hubSessionId, '--action', 'create-session', '--role', 'reviewer', '--value', '리뷰어', '--repo', REPO, '--prompt', 'Group→Root 위키 검색으로 답하라'])
+    runCli(['command', '--group', featureGroupId, '--writer', latest.hubSessionId, '--action', 'create-session', '--role', 'reviewer', '--value', '리뷰어', '--repo', REPO, '--target', groups.get(featureGroupId).sessionWorktrees[implSessionId], '--prompt', 'Group→Root 위키 검색으로 답하라'])
     await pumpGroup(featureGroupId)
     const reviewer = sessionLaunchByRole(featureGroupId, 'reviewer')
     const output = await runSession(reviewer.launch, [
